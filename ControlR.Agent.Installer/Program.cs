@@ -527,7 +527,19 @@ static IHost CreateInstallerHost(string? instanceId, Uri? serverUri)
   var builder = Host.CreateApplicationBuilder();
   builder.AddControlRInstallerServices(instanceId, serverUri, loadAppSettings: true);
   var pathProvider = GetTempPathProvider(builder);
-  builder.BootstrapSerilog(pathProvider.GetInstallerLogFilePath(), TimeSpan.FromDays(7));
+
+  // This is the only writer of the installer log, so it needs no cross-process mutex. Asking for one
+  // costs the whole log: Serilog's shared sink builds a named mutex from the path before it opens the
+  // file, and on Unix that throws when TMPDIR is missing or unusable — which covers every elevated
+  // run that did not come from a service unit pinning TMPDIR, such as a first install run via sudo.
+  // The failure reaches only SelfLog and the sink then stays silent, so the install completes with no
+  // log at all. RemoteLogs can still read the file: it opens it with FileShare.ReadWrite, which this
+  // sink's FileShare.Read already admits.
+  builder.BootstrapSerilog(
+    pathProvider.GetInstallerLogFilePath(),
+    TimeSpan.FromDays(7),
+    shared: false);
+
   builder.Services.AddSingleton<IBundleDownloader, BundleDownloader>();
   return builder.Build();
 }
