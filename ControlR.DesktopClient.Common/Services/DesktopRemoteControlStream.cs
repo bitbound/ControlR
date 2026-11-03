@@ -187,7 +187,14 @@ internal sealed class DesktopRemoteControlStream(
 
   private async Task HandleRelayDto(RemoteControlDtoWrapper wrapper)
   {
-    await _viewerCommandHandler.Handle(wrapper);
+    var result = await _viewerCommandHandler.Handle(wrapper);
+
+    if (RemoteControlCommandResults.IsAwaited(wrapper.DtoType))
+    {
+      await SendDto(
+        RemoteControlCommandResults.CreateAnswer(wrapper, result),
+        _appLifetime.ApplicationStopping);
+    }
   }
 
   private async Task HandleSendDtoToViewerMessage(

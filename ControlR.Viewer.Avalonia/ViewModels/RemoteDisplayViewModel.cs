@@ -1124,6 +1124,11 @@ public sealed partial class RemoteDisplayViewModel : ViewModelBase<RemoteDisplay
             await HandleRemoteControlSessionError(dto);
             break;
           }
+        case RemoteControlDtoType.CommandResult:
+          {
+            // Consumed by ViewerRemoteControlStream, which completes the command that awaited it.
+            break;
+          }
         default:
           Logger.LogWarning("Received unsupported DTO type: {RemoteControlDtoType}", Enum.GetName(message.DtoType));
           _snackbar.Add(string.Format(Resources.RemoteControl_UnsupportedDtoType, Enum.GetName(message.DtoType)), SnackbarSeverity.Warning);
