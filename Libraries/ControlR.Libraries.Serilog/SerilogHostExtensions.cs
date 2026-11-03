@@ -17,12 +17,11 @@ public static class SerilogHostExtensions
       this IHostApplicationBuilder hostBuilder,
       string logFilePath,
       TimeSpan logRetention,
-      Action<LoggerConfiguration>? extraLoggerConfig = null,
-      bool shared = true)
+      Action<LoggerConfiguration>? extraLoggerConfig = null)
   {
     var loggerConfig = new LoggerConfiguration();
     EnableSelfLog(logFilePath);
-    ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig, shared);
+    ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig);
     Log.Logger = loggerConfig.CreateBootstrapLogger();
     WarnIfSinkDidNotOpen(logFilePath);
     hostBuilder.Logging.AddSerilog(Log.Logger);
@@ -35,13 +34,12 @@ public static class SerilogHostExtensions
     IConfiguration configuration,
     string logFilePath,
     TimeSpan logRetention,
-    Action<LoggerConfiguration>? extraLoggerConfig = null,
-    bool shared = true)
+    Action<LoggerConfiguration>? extraLoggerConfig = null)
   {
     // https://github.com/serilog/serilog-aspnetcore#two-stage-initialization
     var loggerConfig = new LoggerConfiguration();
     EnableSelfLog(logFilePath);
-    ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig, shared);
+    ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig);
     Log.Logger = loggerConfig.CreateBootstrapLogger();
     WarnIfSinkDidNotOpen(logFilePath);
 
@@ -52,7 +50,7 @@ public static class SerilogHostExtensions
           .ReadFrom.Configuration(configuration)
           .ReadFrom.Services(serviceProvider);
 
-        ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig, shared);
+        ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig);
       },
       preserveStaticLogger: true);
 
@@ -65,39 +63,24 @@ public static class SerilogHostExtensions
     return services;
   }
 
-  // Daemon contexts (launchd, systemd, sudo) start with no TMPDIR. The shared file sink creates a
-  // cross-process named mutex at sink open, and named-mutex creation on Unix throws IOException when
-  // TMPDIR is unset. This is a best-effort backstop only: it runs after the runtime has already
-  // resolved its temp path, so it cannot be relied on. The reliable fix is declaring TMPDIR in the
-  // elevated service templates (LaunchDaemon.plist, InstallerDaemon.plist, controlr.agent.service).
-  // A sink that needs no cross-process mutex should pass shared: false instead of depending on this.
-  public static void EnsureUnixTempDirForSharedSinks()
-  {
-    if (!OperatingSystem.IsWindows() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TMPDIR")))
-    {
-      Environment.SetEnvironmentVariable("TMPDIR", "/var/tmp");
-    }
-  }
-
   private static void ApplySharedLoggerConfig(
     LoggerConfiguration loggerConfiguration,
     string logFilePath,
     TimeSpan logRetention,
-    Action<LoggerConfiguration>? extraLoggerConfig,
-    bool shared)
+    Action<LoggerConfiguration>? extraLoggerConfig)
   {
-    EnsureUnixTempDirForSharedSinks();
-
     loggerConfiguration
             .Destructure.ToMaximumDepth(3)
             .Enrich.FromLogContext()
             .Enrich.WithThreadId()
             .WriteTo.Console(outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss} {Level:u3}] {Message:lj} {Properties}{NewLine}{Exception}")
+            // Every log file here has exactly one writer process. Shared mode exists to coordinate
+            // concurrent writers with a cross-process named mutex, which is an extra way for the
+            // sink to fail open in elevated contexts. Readers are unaffected by this either way.
             .WriteTo.File(logFilePath,
                 rollingInterval: RollingInterval.Day,
                 retainedFileTimeLimit: logRetention,
-                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj} {Properties}{NewLine}{Exception}",
-                shared: shared);
+                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj} {Properties}{NewLine}{Exception}");
 
     extraLoggerConfig?.Invoke(loggerConfiguration);
   }
@@ -142,7 +125,7 @@ public static class SerilogHostExtensions
       {
         WriteDiagnostics(
           $"No log file was opened for {logFilePath}. File logging is disabled for this process. " +
-          "Check directory permissions and, on Unix, whether TMPDIR names a writable directory.",
+          "Check that the log directory exists and is writable by this process.",
           selfLogPath);
       }
     }
