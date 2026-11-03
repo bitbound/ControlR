@@ -32,6 +32,20 @@ public class AssistSessionCoordinatorTests
   }
 
   [Fact]
+  public async Task Connect_ServerBaseAccepted_ConnectsToTheAssistHubPath()
+  {
+    var hub = new FakeHubClient();
+    var controller = CreateController(hub);
+
+    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+
+    // The typed client treats this Uri as the hub address as-is, so a missing path sends the
+    // negotiation to the server root.
+    Assert.Equal(new Uri("https://server.example.com/hubs/assist"), hub.LastHubEndpoint);
+    await RunWithinTimeout(controller.DisposeAsync());
+  }
+
+  [Fact]
   public async Task EndSession_ReentrantServerNotification_CompletesWithoutDeadlock()
   {
     var hub = new FakeHubClient();
@@ -266,6 +280,7 @@ public class AssistSessionCoordinatorTests
     public bool IsConnected => true;
     public bool LastConsentApproved { get; private set; }
     public Guid LastConsentNonce { get; private set; }
+    public Uri? LastHubEndpoint { get; private set; }
     public Guid LastSessionId => _lastSessionId;
     public Action<Guid>? OnEndSession { get; set; }
     public IAssistHub Server => this;
@@ -279,6 +294,8 @@ public class AssistSessionCoordinatorTests
       Action<HttpConnectionOptions>? configure = null,
       CancellationToken cancellationToken = default)
     {
+      LastHubEndpoint = hubEndpoint;
+
       if (HangConnect)
       {
         // Simulates a server that keeps the hub retrying. Only the caller's token ends the attempt.

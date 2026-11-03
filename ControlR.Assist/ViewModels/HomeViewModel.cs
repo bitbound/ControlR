@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using ControlR.Assist.Services;
 using ControlR.Libraries.Branding;
@@ -34,9 +33,8 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     _navigationService = navigationService;
     _logger = logger;
     _settingsService = settingsService;
-    ServerUrl = BrandingConstants.ControlrServerUrl?.ToString() ?? settingsService.GetSettings().ServerUrl;
+    ServerUrl = BrandingConstants.ControlrServerUrl?.ToString() ?? _settingsService.GetSettings().ServerUrl;
     UrlConfirmed = BrandingConstants.ControlrServerUrl is not null;
-    RefreshSavedServers();
     _controller.StateChanged += HandleStateChanged;
     RefreshFromController();
   }
@@ -78,11 +76,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   /// true when the user confirms.
   /// </summary>
   public Func<string, Task<bool>>? RequestConfirmationAsync { get; set; }
-
-  /// <summary>
-  /// Servers this app has connected to successfully, most recent first.
-  /// </summary>
-  public ObservableCollection<string> SavedServerUrls { get; } = [];
 
   [ObservableProperty]
   public partial string? ServerUrl { get; set; }
@@ -281,8 +274,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
   private void RefreshFromController()
   {
-    var stateChanged = State != _controller.State;
-
     State = _controller.State;
     Code = FormatCode(_controller.Code);
     StatusMessage = _controller.StatusMessage;
@@ -306,12 +297,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     _activeViewerName = State == AssistSessionState.Active ? _pendingViewerName : null;
     _activeViewerEmail = State == AssistSessionState.Active ? _pendingViewerEmail : null;
 
-    // A successful connect is the only thing that grows the history outside this view model.
-    if (stateChanged)
-    {
-      RefreshSavedServers();
-    }
-
     OnPropertyChanged(nameof(IsBusy));
     OnPropertyChanged(nameof(IsConsentPending));
     OnPropertyChanged(nameof(IsConnectedToServer));
@@ -324,36 +309,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     OnPropertyChanged(nameof(ShowTrustNotice));
     RaiseFlowPropertyChanges();
     OnPropertyChanged(nameof(ShowConsentEmail));
-  }
-
-  private void RefreshSavedServers()
-  {
-    SavedServerUrls.Clear();
-
-    foreach (var url in _settingsService.GetSettings().ServerUrlHistory ?? [])
-    {
-      SavedServerUrls.Add(url);
-    }
-  }
-
-  [RelayCommand]
-  private void RemoveSavedServer(string? url)
-  {
-    if (string.IsNullOrWhiteSpace(url))
-    {
-      return;
-    }
-
-    var settings = _settingsService.GetSettings();
-    AssistSettingsService.ForgetUrl(settings, url);
-    _ = _settingsService.SaveAsync(settings, CancellationToken.None);
-
-    if (string.Equals(ServerUrl, url, StringComparison.OrdinalIgnoreCase))
-    {
-      ServerUrl = null;
-    }
-
-    RefreshSavedServers();
   }
 
   [RelayCommand]
