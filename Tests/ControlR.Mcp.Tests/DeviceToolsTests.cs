@@ -180,7 +180,7 @@ public class DeviceToolsTests
   [Fact]
   public async Task GetDesktopSessions_WhenTheDeviceIsOffline_KeepsTheHubMessage()
   {
-    // Verified against a live hub: an offline device answers 409, and this endpoint's generated
+    // Verified against a live hub. An offline device answers 409, and this endpoint's generated
     // client copies the problem+json detail into Reason, which is the only explanation a tool
     // caller gets. Pin it so a client upgrade that drops the message is caught here.
     var handler = new FakeHubHandler(_ => new HttpResponseMessage(HttpStatusCode.Conflict)

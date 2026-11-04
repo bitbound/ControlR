@@ -12,8 +12,8 @@ using ControlR.Mcp.Tools;
 
 if (!ControlRHubConfig.TryCreate(out var config, out var startupError))
 {
-  // Nothing else runs. A server that cannot reach a hub would only turn one clear startup failure
-  // into a stream of tool errors.
+  // A server that cannot reach a hub would only turn one clear startup failure into a stream of
+  // tool errors.
   await Console.Error.WriteLineAsync($"controlr-mcp: {startupError}");
   return 1;
 }
