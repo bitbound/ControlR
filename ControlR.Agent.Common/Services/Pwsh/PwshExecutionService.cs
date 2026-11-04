@@ -167,6 +167,22 @@ internal class PwshExecutionService(
     return string.Concat(rendered.Select(x => x?.BaseObject?.ToString()));
   }
 
+  private static string TakeUtf8Prefix(string value, int maxBytes)
+  {
+    var bytes = Encoding.UTF8.GetBytes(value);
+    return bytes.Length <= maxBytes ?
+      value :
+      Encoding.UTF8.GetString(bytes, 0, maxBytes);
+  }
+
+  private static string TakeUtf8Suffix(string value, int maxBytes)
+  {
+    var bytes = Encoding.UTF8.GetBytes(value);
+    return bytes.Length <= maxBytes ?
+      value :
+      Encoding.UTF8.GetString(bytes, bytes.Length - maxBytes, maxBytes);
+  }
+
   /// <summary>
   /// Keeps the beginning and the end of an over-long stream, since a table's header and the summary at
   /// the foot of a log are both things a caller reads.
@@ -185,22 +201,6 @@ internal class PwshExecutionService(
     var tail = TakeUtf8Suffix(value, contentBudget - Encoding.UTF8.GetByteCount(head));
 
     return ($"{head}{ElisionMarker}{tail}", true);
-  }
-
-  private static string TakeUtf8Prefix(string value, int maxBytes)
-  {
-    var bytes = Encoding.UTF8.GetBytes(value);
-    return bytes.Length <= maxBytes ?
-      value :
-      Encoding.UTF8.GetString(bytes, 0, maxBytes);
-  }
-
-  private static string TakeUtf8Suffix(string value, int maxBytes)
-  {
-    var bytes = Encoding.UTF8.GetBytes(value);
-    return bytes.Length <= maxBytes ?
-      value :
-      Encoding.UTF8.GetString(bytes, bytes.Length - maxBytes, maxBytes);
   }
 
   /// <summary>
