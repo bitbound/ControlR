@@ -17768,7 +17768,7 @@
             "type": "boolean"
           }
         },
-        "description": "The result of running one PowerShell command to completion on the device. A command that ran but\nreported errors is still a successful request, so its failure text lands in `Stderr` with a\nnon-zero `ExitCode` rather than in an error response. `ExitCode` is the code the command\nasked the shell to exit with, or the exit code of the last native command it ran, or `-1` when\nit was stopped for outliving the caller's timeout."
+        "description": "The result of running one PowerShell command to completion on the device. A command that ran but\nreported errors is still a successful request, so its failure text lands in `Stderr` with a\nnon-zero `ExitCode`. `ExitCode` is the code the command asked the shell to exit with, the\nexit code of the last native command it ran, or `-1` when it was stopped for outliving the\ncaller's timeout. A truncated stream has its flag set and keeps its beginning and its end."
       },
       "RemoveDeviceGroupMembersRequestDto": {
         "required": [

@@ -1,25 +1,17 @@
 using System.Security.Claims;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
-using ControlR.Web.Server.Services.DeviceFileSystem;
+using ControlR.Web.Server.Services.DeviceManagement;
 using Microsoft.AspNetCore.SignalR;
 
 namespace ControlR.Web.Server.Services.Pwsh;
 
 /// <summary>
-/// Runs one PowerShell command on a connected agent over the hub and returns what it produced, under
-/// the same guards as the device file system operations.
+/// Runs one PowerShell command on a connected agent over the hub and returns what it produced.
 /// </summary>
-/// <remarks>
-/// The service never chooses a status code; that belongs to the caller.
-/// <para>
-/// The agent enforces the command timeout. The <c>expectedTenantId</c> overload matches the device
-/// load to the caller's tenant, as the versioned API passes.
-/// </para>
-/// </remarks>
-public interface IPwshExecutionService
+public interface IDevicePwshDispatcher
 {
-  Task<FileSystemOutcome<PwshExecuteResponseDto>> Execute(
+  Task<DeviceOperationOutcome<PwshExecuteResponseDto>> Execute(
     ClaimsPrincipal user,
     Guid deviceId,
     string command,
@@ -28,11 +20,11 @@ public interface IPwshExecutionService
     Guid? expectedTenantId = null);
 }
 
-public class PwshExecutionService(
+public class DevicePwshDispatcher(
   AppDb appDb,
   IAuthorizationService authorizationService,
   IHubContext<AgentHub, IAgentHubClient> agentHub,
-  ILogger<PwshExecutionService> logger) : IPwshExecutionService
+  ILogger<DevicePwshDispatcher> logger) : IDevicePwshDispatcher
 {
   private static readonly TimeSpan _cancelGrace = TimeSpan.FromSeconds(5);
   private static readonly TimeSpan _transportGrace = TimeSpan.FromSeconds(15);
@@ -40,9 +32,9 @@ public class PwshExecutionService(
   private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub = agentHub;
   private readonly AppDb _appDb = appDb;
   private readonly IAuthorizationService _authorizationService = authorizationService;
-  private readonly ILogger<PwshExecutionService> _logger = logger;
+  private readonly ILogger<DevicePwshDispatcher> _logger = logger;
 
-  public async Task<FileSystemOutcome<PwshExecuteResponseDto>> Execute(
+  public async Task<DeviceOperationOutcome<PwshExecuteResponseDto>> Execute(
     ClaimsPrincipal user,
     Guid deviceId,
     string command,
@@ -55,7 +47,7 @@ public class PwshExecutionService(
     if (device is null)
     {
       _logger.LogWarning("Device {DeviceId} not found.", deviceId);
-      return new(FileSystemFailure.DeviceNotFound, null, null);
+      return new(DeviceOperationFailure.DeviceNotFound, null, null);
     }
 
     var authResult = await _authorizationService.AuthorizeAsync(user, device, DeviceResourcePolicies.TerminalUse);
@@ -66,15 +58,14 @@ public class PwshExecutionService(
         "Authorization failed for user {UserName} on device {DeviceId}.",
         user.Identity?.Name,
         deviceId);
-      return new(FileSystemFailure.Forbidden, null, null);
+      return new(DeviceOperationFailure.Forbidden, null, null);
     }
 
-    // The connection id is checked alongside the online flag because the hub call below addresses it,
-    // and SignalR's Clients.Client("") is a no-op that never returns a result.
+    // Checked alongside IsOnline because Clients.Client("") is a no-op that never returns a result.
     if (!device.IsOnline || string.IsNullOrWhiteSpace(device.ConnectionId))
     {
       _logger.LogWarning("Device {DeviceId} is not online.", deviceId);
-      return new(FileSystemFailure.DeviceOffline, null, null);
+      return new(DeviceOperationFailure.DeviceOffline, null, null);
     }
 
     var executionId = Guid.NewGuid();
@@ -82,8 +73,7 @@ public class PwshExecutionService(
 
     try
     {
-      // The agent enforces the command timeout itself. This bound only covers the transport, so a
-      // wedged agent cannot hold the request open past the command's own deadline plus grace.
+      // The agent enforces the command timeout. This bound covers only the transport.
       using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
       linkedCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds) + _transportGrace);
 
@@ -96,27 +86,27 @@ public class PwshExecutionService(
       if (result is null)
       {
         _logger.LogWarning("No response received from agent for PowerShell execution on device {DeviceId}", deviceId);
-        return new(FileSystemFailure.NoResponse, null, null);
+        return new(DeviceOperationFailure.NoResponse, null, null);
       }
 
       if (!result.IsSuccess)
       {
         _logger.LogWarning("PowerShell execution failed on device {DeviceId}: {Reason}", deviceId, result.Reason);
-        return new(FileSystemFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
+        return new(DeviceOperationFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
       }
 
-      return new(FileSystemFailure.None, null, result.Value);
+      return new(DeviceOperationFailure.None, null, result.Value);
     }
     catch (OperationCanceledException)
     {
       _logger.LogWarning("PowerShell execution on device {DeviceId} was canceled or timed out.", deviceId);
       await TryCancelAgent(device.ConnectionId, executionId);
-      return new(FileSystemFailure.Cancelled, null, null);
+      return new(DeviceOperationFailure.Cancelled, null, null);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error executing PowerShell command on device {DeviceId}", deviceId);
-      return new(FileSystemFailure.Unexpected, ex.Message, null);
+      return new(DeviceOperationFailure.Unexpected, ex.Message, null);
     }
   }
 

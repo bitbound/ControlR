@@ -2,7 +2,7 @@ using Asp.Versioning;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.DevicePwsh;
 using ControlR.Web.Server.Constants;
-using ControlR.Web.Server.Services.DeviceFileSystem;
+using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Services.Pwsh;
 using Microsoft.AspNetCore.Mvc;
 
@@ -16,14 +16,14 @@ namespace ControlR.Web.Server.Api.V1;
 [Authorize]
 [ApiVersion(ApiVersions.V1)]
 public class DevicePwshController(
-  IPwshExecutionService pwshExecution,
+  IDevicePwshDispatcher dispatcher,
   ILogger<DevicePwshController> logger) : ControllerBase
 {
   private const int MaxTimeoutSeconds = 300;
   private const int MinTimeoutSeconds = 1;
 
+  private readonly IDevicePwshDispatcher _dispatcher = dispatcher;
   private readonly ILogger<DevicePwshController> _logger = logger;
-  private readonly IPwshExecutionService _pwshExecution = pwshExecution;
 
   /// <summary>
   /// Runs <c>command</c> to completion on <paramref name="deviceId"/>. A command that runs but reports
@@ -61,7 +61,7 @@ public class DevicePwshController(
       return InvalidRequest($"Timeout seconds must be between {MinTimeoutSeconds} and {MaxTimeoutSeconds}.");
     }
 
-    var outcome = await _pwshExecution.Execute(
+    var outcome = await _dispatcher.Execute(
       User,
       deviceId,
       request.Command,
@@ -86,10 +86,10 @@ public class DevicePwshController(
   }
 
   private IActionResult MapFailure(
-    FileSystemOutcome outcome,
+    DeviceOperationOutcome outcome,
     string unexpectedFailureDetail)
   {
-    if (outcome.Failure is FileSystemFailure.None)
+    if (outcome.Failure is DeviceOperationFailure.None)
     {
       _logger.LogError(
         "A PowerShell execution operation reported success without a payload ({Outcome}).",
@@ -103,11 +103,11 @@ public class DevicePwshController(
 
     return outcome.Failure switch
     {
-      FileSystemFailure.DeviceNotFound => Problem(
+      DeviceOperationFailure.DeviceNotFound => Problem(
         statusCode: StatusCodes.Status404NotFound,
         title: V1ProblemTitles.NotFound),
-      FileSystemFailure.Forbidden => Forbid(),
-      FileSystemFailure.DeviceOffline => Problem(
+      DeviceOperationFailure.Forbidden => Forbid(),
+      DeviceOperationFailure.DeviceOffline => Problem(
         detail: "Device is currently offline.",
         statusCode: StatusCodes.Status409Conflict,
         title: V1ProblemTitles.Conflict,
@@ -115,16 +115,16 @@ public class DevicePwshController(
         {
           ["failureCode"] = OperationFailureCode.DeviceOffline,
         }),
-      FileSystemFailure.RemoteFailure => MapRemoteFailure(outcome),
-      FileSystemFailure.NoResponse => Problem(
+      DeviceOperationFailure.RemoteFailure => MapRemoteFailure(outcome),
+      DeviceOperationFailure.NoResponse => Problem(
         detail: "The device did not return a result.",
         statusCode: StatusCodes.Status502BadGateway,
         title: V1ProblemTitles.BadGateway),
-      FileSystemFailure.Cancelled => Problem(
+      DeviceOperationFailure.Cancelled => Problem(
         detail: "The wait for the remote device was canceled.",
         statusCode: StatusCodes.Status408RequestTimeout,
         title: V1ProblemTitles.RequestTimedOut),
-      FileSystemFailure.Unexpected => Problem(
+      DeviceOperationFailure.Unexpected => Problem(
         detail: unexpectedFailureDetail,
         statusCode: StatusCodes.Status500InternalServerError,
         title: V1ProblemTitles.InternalServerError),
@@ -135,7 +135,7 @@ public class DevicePwshController(
     };
   }
 
-  private ObjectResult MapRemoteFailure(FileSystemOutcome outcome)
+  private ObjectResult MapRemoteFailure(DeviceOperationOutcome outcome)
   {
     var statusCode = outcome.Code switch
     {

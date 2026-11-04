@@ -119,7 +119,7 @@ internal static class HostApplicationBuilderExtensions
     services.AddSingleton<IDesktopClientRepairCoordinator, DesktopClientRepairCoordinator>();
     services.AddSingleton<ITerminalSessionFactory, TerminalSessionFactory>();
     services.AddSingleton<ITerminalStore, TerminalStore>();
-    services.AddSingleton<IPwshExecutionService, PwshExecutionService>();
+    services.AddSingleton<IPwshCommandRunner, PwshCommandRunner>();
     services.AddSingleton<IIpcServerStore, IpcServerStore>();
     services.AddSingleton<IIpcClientAuthenticator, IpcClientAuthenticator>();
     services.AddSingleton<IAgentHeartbeatTimer, AgentHeartbeatTimer>();

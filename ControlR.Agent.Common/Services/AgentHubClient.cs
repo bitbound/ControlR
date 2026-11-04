@@ -33,7 +33,7 @@ internal class AgentHubClient(
   IOptionsAccessor optionsAccessor,
   IProcessManager processManager,
   IPowerControl powerControl,
-  IPwshExecutionService pwshExecution,
+  IPwshCommandRunner pwshRunner,
   ILocalSocketProxy localProxy,
   IFileManager fileManager,
   IFileSystem fileSystem,
@@ -64,7 +64,7 @@ internal class AgentHubClient(
   private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
   private readonly IPowerControl _powerControl = powerControl;
   private readonly IProcessManager _processManager = processManager;
-  private readonly IPwshExecutionService _pwshExecution = pwshExecution;
+  private readonly IPwshCommandRunner _pwshRunner = pwshRunner;
   private readonly IRetryer _retryer = retryer;
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
   private readonly ITerminalStore _terminalStore = terminalStore;
@@ -72,7 +72,7 @@ internal class AgentHubClient(
 
   public Task<HubResult> CancelPwsh(PwshCancelRequestDto request)
   {
-    return Task.FromResult(_pwshExecution.Cancel(request.ExecutionId) ?
+    return Task.FromResult(_pwshRunner.Cancel(request.ExecutionId) ?
       HubResult.Ok() :
       HubResult.Fail("The PowerShell command is no longer running."));
   }
@@ -350,7 +350,7 @@ internal class AgentHubClient(
   {
     try
     {
-      return (await _pwshExecution.Execute(
+      return (await _pwshRunner.Execute(
         request.Command,
         request.TimeoutSeconds,
         request.ExecutionId,

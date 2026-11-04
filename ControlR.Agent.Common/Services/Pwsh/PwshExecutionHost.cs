@@ -6,8 +6,7 @@ namespace ControlR.Agent.Common.Services.Pwsh;
 
 /// <summary>
 /// Non-interactive host that collects whatever a command writes through the host interface, so
-/// <c>Write-Host</c> and formatted output land in the same buffers as the success and error streams.
-/// A one-shot command never nests a prompt and never gets an answer to a prompt it issues.
+/// <c>Write-Host</c> lands in the same buffer as the success stream.
 /// </summary>
 internal class PwshExecutionHost(StringBuilder standardOutput, StringBuilder standardError) : PSHost
 {

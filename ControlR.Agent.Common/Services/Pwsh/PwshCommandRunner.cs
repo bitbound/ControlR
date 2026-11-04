@@ -7,11 +7,10 @@ using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 namespace ControlR.Agent.Common.Services.Pwsh;
 
 /// <summary>
-/// Runs one PowerShell command to completion in an embedded runspace and returns its exit code,
-/// captured output streams, and whether it hit the caller's timeout. Kept separate from the
-/// hub-backed <c>TerminalSession</c>, which streams to a viewer and has no per-command exit code.
+/// Runs one PowerShell command to completion in an embedded runspace and returns its exit code and
+/// captured output.
 /// </summary>
-public interface IPwshExecutionService
+public interface IPwshCommandRunner
 {
   bool Cancel(Guid executionId);
 
@@ -22,15 +21,15 @@ public interface IPwshExecutionService
     CancellationToken cancellationToken);
 }
 
-internal class PwshExecutionService(
+internal class PwshCommandRunner(
   ISystemEnvironment systemEnvironment,
-  ILogger<PwshExecutionService> logger) : IPwshExecutionService
+  ILogger<PwshCommandRunner> logger) : IPwshCommandRunner
 {
   private const string ElisionMarker = "\n... output truncated ...\n";
   private const int OutputWidth = 4096;
   private const int TimedOutExitCode = -1;
 
-  private readonly ILogger<PwshExecutionService> _logger = logger;
+  private readonly ILogger<PwshCommandRunner> _logger = logger;
   private readonly ConcurrentDictionary<Guid, PowerShell> _running = new();
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
 
@@ -43,8 +42,7 @@ internal class PwshExecutionService(
 
     try
     {
-      // Stopping waits on the pipeline thread, so it goes out on a callback rather than holding the
-      // hub handler that delivered the cancel.
+      // Stopping waits on the pipeline thread, so it goes out on a callback.
       powerShell.BeginStop(asyncResult => powerShell.EndStop(asyncResult), null);
       return true;
     }
@@ -83,8 +81,7 @@ internal class PwshExecutionService(
 
     try
     {
-      // The overload that takes an output collection never fills it; the returned collection is the
-      // success stream.
+      // The overload that takes an output collection never fills it. The returned one is the stream.
       successStream = await powerShell.InvokeAsync().WaitAsync(timeoutCts.Token);
     }
     catch (OperationCanceledException)
@@ -148,8 +145,7 @@ internal class PwshExecutionService(
   }
 
   /// <summary>
-  /// Formats the success stream the way a console would, so objects arrive as tables rather than
-  /// bare type names.
+  /// Formats the success stream as a console would, so objects arrive as tables.
   /// </summary>
   private static string Render(Runspace runspace, PSDataCollection<PSObject> pipelineOutput)
   {
@@ -184,8 +180,8 @@ internal class PwshExecutionService(
   }
 
   /// <summary>
-  /// Keeps the beginning and the end of an over-long stream, since a table's header and the summary at
-  /// the foot of a log are both things a caller reads.
+  /// Keeps the head and the tail of an over-long stream, since a table's header and a log's summary are
+  /// both things a caller reads.
   /// </summary>
   private static (string Value, bool Truncated) Truncate(string value)
   {
@@ -204,7 +200,7 @@ internal class PwshExecutionService(
   }
 
   /// <summary>
-  /// Applies the same policy the interactive terminal does, so a script that runs there also runs here.
+  /// Applies the policy the interactive terminal applies, so a script that runs there runs here too.
   /// </summary>
   private async Task ApplyExecutionPolicy(Runspace runspace)
   {

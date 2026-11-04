@@ -164,7 +164,7 @@ public class AgentHubClientPermissionPreflightTests
       Mock.Of<IOptionsAccessor>(),
       Mock.Of<IProcessManager>(),
       Mock.Of<IPowerControl>(),
-      Mock.Of<IPwshExecutionService>(),
+      Mock.Of<IPwshCommandRunner>(),
       Mock.Of<ILocalSocketProxy>(),
       Mock.Of<IFileManager>(),
       Mock.Of<IFileSystem>(),

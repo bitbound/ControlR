@@ -284,7 +284,7 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddSingleton<IDeviceConnectionRegistry, DeviceConnectionRegistry>();
     builder.Services.AddScoped<IDeviceManager, DeviceManager>();
     builder.Services.AddScoped<IDeviceFileSystemService, DeviceFileSystemService>();
-    builder.Services.AddScoped<IPwshExecutionService, PwshExecutionService>();
+    builder.Services.AddScoped<IDevicePwshDispatcher, DevicePwshDispatcher>();
     builder.Services.AddScoped<IEffectiveUserPreferencesResolver, EffectiveUserPreferencesResolver>();
     builder.Services.AddScoped<IUserPreferencesManager, UserPreferencesManager>();
     builder.Services.AddScoped<ITenantSettingsManager, TenantSettingsManager>();
