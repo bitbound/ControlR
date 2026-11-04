@@ -22,6 +22,26 @@ public static class AppConstants
   public const int DefaultRemoteControlManualQuality = 75;
   public const double DefaultRemoteControlMaxBandwidthMbps = 15d;
   public const int DefaultVncPort = 5900;
+
+  /// <summary>
+  /// Bytes left in a hub message for the invocation envelope around a payload that is capped at
+  /// <see cref="MaxHubReceiveMessageSize" />.
+  /// </summary>
+  public const int HubMessageEnvelopeReserveBytes = 4_096;
+
+  /// <summary>
+  /// The largest hub message either end will accept. Both the server's SignalR configuration and any
+  /// payload that has to fit in a single hub message derive from this, so they cannot drift apart.
+  /// </summary>
+  public const int MaxHubReceiveMessageSize = 100_000;
+
+  /// <summary>
+  /// The most bytes one output stream may contribute to a single hub response, so the response and its
+  /// envelope stay under <see cref="MaxHubReceiveMessageSize" />.
+  /// </summary>
+  public const int PwshMaxOutputBytesPerStream =
+    (MaxHubReceiveMessageSize - HubMessageEnvelopeReserveBytes) / 2;
+
   public const string ViewerHubPath = "/hubs/viewer";
   public const string WebSocketRelayPath = "/relay";
 

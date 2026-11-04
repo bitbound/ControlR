@@ -12,6 +12,7 @@ internal partial class V1Api(ControlrApi client) :
   IDeviceGroupsApi,
   IDeviceTagsApi,
   IDevicesApi,
+  IDevicePwshApi,
   IEffectivePermissionsApi,
   IEffectiveUserPreferencesApi,
   IInstallerKeysApi,
@@ -44,6 +45,7 @@ internal partial class V1Api(ControlrApi client) :
   public IDesktopPreviewApi DesktopPreview => this;
   public IDeviceFileSystemApi DeviceFileSystem => this;
   public IDeviceGroupsApi DeviceGroups => this;
+  public IDevicePwshApi DevicePwsh => this;
   public IDevicesApi Devices => this;
   public IDeviceTagsApi DeviceTags => this;
   public IEffectivePermissionsApi EffectivePermissions => this;

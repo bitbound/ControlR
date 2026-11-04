@@ -2,6 +2,7 @@ using Asp.Versioning;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.DeviceFileSystem;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Web.Server.Services.DeviceFileSystem;
+using ControlR.Web.Server.Services.DeviceManagement;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
@@ -712,10 +713,10 @@ public class DeviceFileSystemController(
   /// The one place every operation translates an outcome's condition into a status.
   /// </summary>
   private IActionResult MapFailure(
-    FileSystemOutcome outcome,
+    DeviceOperationOutcome outcome,
     string unexpectedFailureDetail)
   {
-    if (outcome.Failure is FileSystemFailure.None)
+    if (outcome.Failure is DeviceOperationFailure.None)
     {
       // Reported success but carried no payload, which none of the payload-carrying operations do.
       // Reaching here is a bug in this server rather than a device fault, so the detail says
@@ -732,11 +733,11 @@ public class DeviceFileSystemController(
 
     return outcome.Failure switch
     {
-      FileSystemFailure.DeviceNotFound => Problem(
+      DeviceOperationFailure.DeviceNotFound => Problem(
         statusCode: StatusCodes.Status404NotFound,
         title: V1ProblemTitles.NotFound),
-      FileSystemFailure.Forbidden => Forbid(),
-      FileSystemFailure.DeviceOffline => Problem(
+      DeviceOperationFailure.Forbidden => Forbid(),
+      DeviceOperationFailure.DeviceOffline => Problem(
         detail: "Device is currently offline.",
         statusCode: StatusCodes.Status409Conflict,
         title: V1ProblemTitles.Conflict,
@@ -744,16 +745,16 @@ public class DeviceFileSystemController(
         {
           ["failureCode"] = OperationFailureCode.DeviceOffline,
         }),
-      FileSystemFailure.RemoteFailure => MapRemoteFailure(outcome),
-      FileSystemFailure.NoResponse => Problem(
+      DeviceOperationFailure.RemoteFailure => MapRemoteFailure(outcome),
+      DeviceOperationFailure.NoResponse => Problem(
         detail: "The device did not return a result.",
         statusCode: StatusCodes.Status502BadGateway,
         title: V1ProblemTitles.BadGateway),
-      FileSystemFailure.Cancelled => Problem(
+      DeviceOperationFailure.Cancelled => Problem(
         detail: "The wait for the remote device was canceled.",
         statusCode: StatusCodes.Status408RequestTimeout,
         title: V1ProblemTitles.RequestTimedOut),
-      FileSystemFailure.Unexpected => Problem(
+      DeviceOperationFailure.Unexpected => Problem(
         detail: unexpectedFailureDetail,
         statusCode: StatusCodes.Status500InternalServerError,
         title: V1ProblemTitles.InternalServerError),
@@ -767,7 +768,7 @@ public class DeviceFileSystemController(
   /// <summary>
   /// Maps the agent's failure reason to a status.
   /// </summary>
-  private ObjectResult MapRemoteFailure(FileSystemOutcome outcome)
+  private ObjectResult MapRemoteFailure(DeviceOperationOutcome outcome)
   {
     var statusCode = outcome.Code switch
     {
