@@ -6,6 +6,7 @@ namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.DevicePwsh;
 /// non-zero <c>ExitCode</c>. <c>ExitCode</c> is the code the command asked the shell to exit with, the
 /// exit code of the last native command it ran, or <c>-1</c> when it was stopped for outliving the
 /// caller's timeout. A truncated stream has its flag set and keeps its beginning and its end.
+/// <c>Stdout</c> also carries host output such as <c>Write-Host</c> and <c>Write-Information</c>.
 /// </summary>
 public sealed record PwshExecutionResponseDto(
   int ExitCode,

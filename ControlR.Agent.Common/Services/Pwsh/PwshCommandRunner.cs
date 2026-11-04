@@ -66,6 +66,10 @@ internal class PwshCommandRunner(
     runspace.Open();
     runspace.SessionStateProxy.Path.SetLocation(_systemEnvironment.StartupDirectory);
 
+    // The console default is SilentlyContinue, which drops Write-Information output. A caller with no
+    // terminal of its own wants that text back.
+    runspace.SessionStateProxy.PSVariable.Set("InformationPreference", "Continue");
+
     using var powerShell = PowerShell.Create();
     powerShell.Runspace = runspace;
     _running[executionId] = powerShell;
