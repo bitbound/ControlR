@@ -25,9 +25,13 @@ is never written to the log, never returned in a tool result, and never included
 
 ## Install
 
+Set the local NuGet feed, then run the publish script. It packs into that feed, bumps the patch
+version over what is there, and installs the tool into `~/.local/bin` (override with
+`CONTROLR_MCP_TOOL_PATH`):
+
 ```powershell
+$env:NUGET_LOCAL_SOURCE = "$HOME/.nuget/local-packages"
 ./.scripts/publish-mcp-local.ps1
-dotnet tool install --add-source $env:NUGET_LOCAL_SOURCE --tool-path ~/.local/bin ControlR.Mcp
 ```
 
 Or run it straight from a build:
@@ -110,19 +114,21 @@ A command that runs and reports errors is a successful call, so read `exitCode` 
 of treating the result as a failure. `timeoutSeconds` is between 1 and 300, and a command stopped for
 outliving it comes back with `timedOut` set and `exitCode` `-1`. `stdout` also carries host output such
 as `Write-Host` and `Write-Information`. A stream too long to return keeps its beginning and its end
-with its truncation flag set. The HTTP client's timeout is raised to five minutes so a command at the
-server's cap is answered by the server rather than cut off by the client.
+with its truncation flag set. The HTTP client's timeout sits above the server's 300-second cap so a
+command at the cap is answered by the server's `timedOut` payload rather than cancelled by the client.
 
 ### ViewerHub session
 
 On startup the server opens a long-lived SignalR connection to `/hubs/viewer`, authenticated with the
-same personal access token, and reconnects with backoff. It lives only in this project. No tool calls
-it yet. It is there so the PAT-authenticated SignalR session exists and is observable in the log.
+same personal access token, through the repository's strongly typed SignalR client convention
+(`AddStronglyTypedSignalrClient` in `ControlR.Libraries.Signalr.Client`), which owns the protocol and
+the reconnection policy. No tool calls it yet. It is there so the PAT-authenticated SignalR session
+exists and is observable in the log.
 
 ## Agent skill
 
-`skills/controlr-mcp/SKILL.md` teaches a fresh agent to use these tools: the result envelope every tool
-returns and the three that do not, what each status code obliges the caller to do, the tenant and token
+`skills/controlr-mcp/SKILL.md` teaches a fresh agent to use these tools: the result envelope most tools
+return and the four that do not, what each status code obliges the caller to do, the tenant and token
 model, device-side path syntax, and the desktop session and PowerShell traps. Load it by copying the
 `controlr-mcp` folder into `.qwen/skills/` (project) or `~/.qwen/skills/` (user), or install it from this
 repo's GitHub URL. The committed copy sits under `skills/` rather than `.qwen/skills/` so it survives a

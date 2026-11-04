@@ -1,5 +1,7 @@
 using System.Net;
 using ControlR.Libraries.Api.Contracts.Enums;
+using ControlR.Libraries.Shared.Services.FileSystem;
+using ControlR.Libraries.TestingUtilities.FileSystem;
 
 namespace ControlR.Mcp.Tests;
 
@@ -7,6 +9,16 @@ public class DeviceFileSystemToolsTests
 {
   private const string DeviceId = "8e20ad7a-1800-48f8-9057-b3b3c609adbe";
   private const string TenantId = HubTestHost.TenantId;
+  private const string FileSystemEntryJson = """
+    { "name": "notes.txt", "fullPath": "/tmp/notes.txt", "isDirectory": false, "size": 12,
+      "lastModified": "2026-11-03T20:00:00+00:00", "isHidden": false, "canRead": true,
+      "canWrite": true, "hasSubfolders": false }
+    """;
+
+  private static DeviceFileSystemTools CreateTools(ServiceProvider provider, IFileSystem? fileSystem = null)
+  {
+    return new DeviceFileSystemTools(HubTestHost.V1(provider), HubTestHost.Config(), fileSystem ?? new FakeFileSystem());
+  }
 
   [Fact]
   public async Task ListDeviceLogs_UnwrapsTheLogFileGroupsEnvelope()
@@ -30,7 +42,7 @@ public class DeviceFileSystemToolsTests
       """));
 
     using var provider = HubTestHost.Create(handler);
-    var tools = new DeviceFileSystemTools(HubTestHost.V1(provider), HubTestHost.Config());
+    var tools = CreateTools(provider);
 
     var result = await tools.ListDeviceLogs(
       Guid.Parse(DeviceId),
@@ -64,7 +76,7 @@ public class DeviceFileSystemToolsTests
     });
 
     using var provider = HubTestHost.Create(handler);
-    var tools = new DeviceFileSystemTools(HubTestHost.V1(provider), HubTestHost.Config());
+    var tools = CreateTools(provider);
 
     var result = await tools.ListDeviceLogs(
       Guid.Parse(DeviceId),
@@ -83,14 +95,11 @@ public class DeviceFileSystemToolsTests
   [Fact]
   public async Task GetDirectoryContents_SendsTenantIdAsQueryAndDeviceInBody()
   {
-    var handler = new FakeHubHandler(_ => FakeHubHandler.Json("""
-      { "items": [ { "name": "notes.txt", "fullPath": "/tmp/notes.txt", "isDirectory": false,
-        "size": 12, "lastModified": "2026-11-03T20:00:00+00:00", "isHidden": false, "canRead": true,
-        "canWrite": true, "hasSubfolders": false } ], "directoryExists": true }
-      """));
+    var handler = new FakeHubHandler(_ => FakeHubHandler.Json(
+      $$"""{ "items": [ {{FileSystemEntryJson}} ], "directoryExists": true }"""));
 
     using var provider = HubTestHost.Create(handler);
-    var tools = new DeviceFileSystemTools(HubTestHost.V1(provider), HubTestHost.Config());
+    var tools = CreateTools(provider);
 
     var result = await tools.GetDirectoryContents(
       Guid.Parse(DeviceId),
@@ -110,6 +119,135 @@ public class DeviceFileSystemToolsTests
   }
 
   [Fact]
+  public async Task GetSubdirectories_SendsTenantIdAsQueryAndDeviceAndPathInBody()
+  {
+    var handler = new FakeHubHandler(_ => FakeHubHandler.Json(
+      $$"""{ "subdirectories": [ {{FileSystemEntryJson}} ] }"""));
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider);
+
+    var result = await tools.GetSubdirectories(
+      Guid.Parse(DeviceId),
+      "/var/log",
+      TestContext.Current.CancellationToken);
+
+    var request = Assert.Single(handler.Captured);
+    Assert.Equal("POST", request.Method);
+    Assert.Equal("/api/v1/device-file-system/subdirectories", request.Uri.AbsolutePath);
+    Assert.Contains($"tenantId={TenantId}", request.Uri.Query);
+    Assert.Contains($"\"deviceId\":\"{DeviceId}\"", request.Body);
+    Assert.Contains("\"directoryPath\":\"/var/log\"", request.Body);
+
+    Assert.True(result.IsSuccess);
+    Assert.Equal("notes.txt", Assert.Single(result.Value!.Subdirectories).Name);
+  }
+
+  [Fact]
+  public async Task GetRootDrives_SendsTenantIdAsQueryAndDeviceInBody()
+  {
+    var handler = new FakeHubHandler(_ => FakeHubHandler.Json(
+      $$"""{ "drives": [ {{FileSystemEntryJson}} ] }"""));
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider);
+
+    var result = await tools.GetRootDrives(
+      Guid.Parse(DeviceId),
+      TestContext.Current.CancellationToken);
+
+    var request = Assert.Single(handler.Captured);
+    Assert.Equal("POST", request.Method);
+    Assert.Equal("/api/v1/device-file-system/root-drives", request.Uri.AbsolutePath);
+    Assert.Contains($"tenantId={TenantId}", request.Uri.Query);
+    Assert.Contains($"\"deviceId\":\"{DeviceId}\"", request.Body);
+    Assert.DoesNotContain("directoryPath", request.Body);
+
+    Assert.True(result.IsSuccess);
+    Assert.Single(result.Value!.Drives);
+  }
+
+  [Fact]
+  public async Task GetPathSegments_SendsTenantIdAsQueryAndDeviceAndPathInBody()
+  {
+    var handler = new FakeHubHandler(_ => FakeHubHandler.Json("""
+      { "errorMessage": null, "pathExists": true, "pathSegments": ["C:", "Users", "jared"],
+        "pathSeparator": "\\", "success": true }
+      """));
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider);
+
+    var result = await tools.GetPathSegments(
+      Guid.Parse(DeviceId),
+      "C:/Users/jared",
+      TestContext.Current.CancellationToken);
+
+    var request = Assert.Single(handler.Captured);
+    Assert.Equal("POST", request.Method);
+    Assert.Equal("/api/v1/device-file-system/path-segments", request.Uri.AbsolutePath);
+    Assert.Contains($"tenantId={TenantId}", request.Uri.Query);
+    Assert.Contains($"\"deviceId\":\"{DeviceId}\"", request.Body);
+    Assert.Contains("\"targetPath\":\"C:/Users/jared\"", request.Body);
+
+    Assert.True(result.IsSuccess);
+    Assert.True(result.Value!.Success);
+    Assert.Equal("\\", result.Value.PathSeparator);
+    Assert.Equal(["C:", "Users", "jared"], result.Value.PathSegments);
+  }
+
+  [Fact]
+  public async Task ValidatePath_KeepsANegativeAnswerAsASuccessfulResult()
+  {
+    var handler = new FakeHubHandler(_ => FakeHubHandler.Json(
+      """{ "isValid": false, "errorMessage": "The file name contains invalid characters." }"""));
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider);
+
+    var result = await tools.ValidatePath(
+      Guid.Parse(DeviceId),
+      "/tmp",
+      "bad|name.txt",
+      TestContext.Current.CancellationToken);
+
+    var request = Assert.Single(handler.Captured);
+    Assert.Equal("POST", request.Method);
+    Assert.Equal($"/api/v1/device-file-system/validate-path/{DeviceId}", request.Uri.AbsolutePath);
+    Assert.Contains($"tenantId={TenantId}", request.Uri.Query);
+    Assert.Contains("\"directoryPath\":\"/tmp\"", request.Body);
+    Assert.Contains("\"fileName\":\"bad|name.txt\"", request.Body);
+
+    Assert.True(result.IsSuccess);
+    Assert.False(result.Value!.IsValid);
+    Assert.Contains("invalid characters", result.Value.ErrorMessage);
+  }
+
+  [Fact]
+  public async Task DeletePath_SendsDeleteWithTenantQueryAndFilePathBody()
+  {
+    var handler = new FakeHubHandler(_ => FakeHubHandler.Json(
+      """{ "message": "Path deleted successfully.", "filePath": "/tmp/gone" }"""));
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider);
+
+    var result = await tools.DeletePath(
+      Guid.Parse(DeviceId),
+      "/tmp/gone",
+      TestContext.Current.CancellationToken);
+
+    var request = Assert.Single(handler.Captured);
+    Assert.Equal("DELETE", request.Method);
+    Assert.Equal($"/api/v1/device-file-system/delete-path/{DeviceId}", request.Uri.AbsolutePath);
+    Assert.Contains($"tenantId={TenantId}", request.Uri.Query);
+    Assert.Contains("\"filePath\":\"/tmp/gone\"", request.Body);
+
+    Assert.True(result.IsSuccess);
+    Assert.Equal("/tmp/gone", result.Value!.FilePath);
+  }
+
+  [Fact]
   public async Task GetDeviceLogContents_SendsKindFileNameAndUsernameAndOmitsAnAbsentUsername()
   {
     var handler = new FakeHubHandler(
@@ -117,7 +255,7 @@ public class DeviceFileSystemToolsTests
       _ => FakeHubHandler.Json("\"2026-11-03 started\\n\""));
 
     using var provider = HubTestHost.Create(handler);
-    var tools = new DeviceFileSystemTools(HubTestHost.V1(provider), HubTestHost.Config());
+    var tools = CreateTools(provider);
 
     var withUser = await tools.GetDeviceLogContents(
       Guid.Parse(DeviceId),
@@ -152,7 +290,7 @@ public class DeviceFileSystemToolsTests
     var handler = new FakeHubHandler(_ => FakeHubHandler.NoContent());
 
     using var provider = HubTestHost.Create(handler);
-    var tools = new DeviceFileSystemTools(HubTestHost.V1(provider), HubTestHost.Config());
+    var tools = CreateTools(provider);
 
     var result = await tools.CreateDirectory(
       Guid.Parse(DeviceId),
@@ -170,34 +308,60 @@ public class DeviceFileSystemToolsTests
   }
 
   [Fact]
-  public async Task DownloadFile_WritesTheStreamedBodyToTheCallerProvidedPath()
+  public async Task DownloadFile_CreatesParentDirectoriesAndWritesTheStreamedBodyToTheCallerPath()
   {
     var payload = "report contents"u8.ToArray();
     var handler = new FakeHubHandler(_ => FakeHubHandler.Bytes(payload, "application/octet-stream"));
+    var fileSystem = new FakeFileSystem();
 
     using var provider = HubTestHost.Create(handler);
-    var tools = new DeviceFileSystemTools(HubTestHost.V1(provider), HubTestHost.Config());
+    var tools = CreateTools(provider, fileSystem);
 
-    var target = Path.Combine(Path.GetTempPath(), "controlr-mcp-tests", Guid.NewGuid().ToString("N"), "report.txt");
+    var target = "/tmp/controlr-mcp-tests/report.txt";
 
-    try
-    {
-      var message = await tools.DownloadFile(
-        Guid.Parse(DeviceId),
-        "/tmp/report.txt",
-        target,
-        TestContext.Current.CancellationToken);
+    var message = await tools.DownloadFile(
+      Guid.Parse(DeviceId),
+      "/tmp/report.txt",
+      target,
+      TestContext.Current.CancellationToken);
 
-      Assert.Equal(payload, await File.ReadAllBytesAsync(target, TestContext.Current.CancellationToken));
-      Assert.Contains($"{payload.Length} bytes", message);
-      Assert.Contains(target, message);
+    Assert.Equal(payload, await fileSystem.ReadAllBytesAsync(target));
+    Assert.True(fileSystem.DirectoryExists("/tmp/controlr-mcp-tests"));
+    Assert.Contains($"{payload.Length} bytes", message);
+    Assert.Contains(target, message);
 
-      Assert.Contains("filePath=%2Ftmp%2Freport.txt", Assert.Single(handler.Captured).Uri.Query);
-    }
-    finally
-    {
-      Directory.Delete(Path.GetDirectoryName(Path.GetDirectoryName(target)!)!, recursive: true);
-    }
+    Assert.Contains("filePath=%2Ftmp%2Freport.txt", Assert.Single(handler.Captured).Uri.Query);
+  }
+
+  [Fact]
+  public async Task DownloadArchive_SendsPathsAndNameAndWritesTheBodyToTheCallerPath()
+  {
+    var payload = "PK\x03\x04zipbytes"u8.ToArray();
+    var handler = new FakeHubHandler(_ => FakeHubHandler.Bytes(payload, "application/octet-stream"));
+    var fileSystem = new FakeFileSystem();
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider, fileSystem);
+
+    var target = "/tmp/controlr-mcp-tests/bundle.zip";
+
+    var message = await tools.DownloadArchive(
+      Guid.Parse(DeviceId),
+      ["/var/log/syslog", "/etc/hosts"],
+      "bundle.zip",
+      target,
+      TestContext.Current.CancellationToken);
+
+    var request = Assert.Single(handler.Captured);
+    Assert.Equal("POST", request.Method);
+    Assert.Equal($"/api/v1/device-file-system/download-archive/{DeviceId}", request.Uri.AbsolutePath);
+    Assert.Contains($"tenantId={TenantId}", request.Uri.Query);
+    Assert.Contains("\"archiveFileName\":\"bundle.zip\"", request.Body);
+    Assert.Contains("\"/var/log/syslog\"", request.Body);
+    Assert.Contains("\"/etc/hosts\"", request.Body);
+
+    Assert.Equal(payload, await fileSystem.ReadAllBytesAsync(target));
+    Assert.Contains(target, message);
   }
 
   [Fact]
@@ -206,38 +370,53 @@ public class DeviceFileSystemToolsTests
     var handler = new FakeHubHandler(_ => FakeHubHandler.Json(
       """{ "message": "File uploaded successfully", "fileName": "payload.bin" }"""));
 
-    var source = Path.GetTempFileName();
-    await File.WriteAllTextAsync(source, "hello", TestContext.Current.CancellationToken);
+    var fileSystem = new FakeFileSystem();
+    fileSystem.AddFile("/incoming/payload.bin", "hello");
 
-    try
-    {
-      using var provider = HubTestHost.Create(handler);
-      var tools = new DeviceFileSystemTools(HubTestHost.V1(provider), HubTestHost.Config());
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider, fileSystem);
 
-      var result = await tools.UploadFile(
-        Guid.Parse(DeviceId),
-        source,
-        "/tmp/incoming",
-        overwrite: true,
-        TestContext.Current.CancellationToken);
+    var result = await tools.UploadFile(
+      Guid.Parse(DeviceId),
+      "/incoming/payload.bin",
+      "/tmp/incoming",
+      overwrite: true,
+      TestContext.Current.CancellationToken);
 
-      var request = Assert.Single(handler.Captured);
-      Assert.Equal($"/api/v1/device-file-system/upload/{DeviceId}", request.Uri.AbsolutePath);
-      Assert.Contains("multipart/form-data", request.Headers["Content-Type"]);
+    var request = Assert.Single(handler.Captured);
+    Assert.Equal($"/api/v1/device-file-system/upload/{DeviceId}", request.Uri.AbsolutePath);
+    Assert.Contains("multipart/form-data", request.Headers["Content-Type"]);
 
-      // The names and the unquoted form are what ControlR.ApiClient emits and what the hub's IFormFile
-      // binder reads, so pin them here rather than trusting the generated client silently.
-      Assert.Contains("name=file;", request.Body);
-      Assert.Contains($"filename={Path.GetFileName(source)}", request.Body);
-      Assert.Contains("name=targetSaveDirectory", request.Body);
-      Assert.Contains("/tmp/incoming", request.Body);
-      Assert.Contains("name=overwrite", request.Body);
-      Assert.True(result.IsSuccess);
-      Assert.Equal("payload.bin", result.Value!.FileName);
-    }
-    finally
-    {
-      File.Delete(source);
-    }
+    // The names and the unquoted form are what ControlR.ApiClient emits and what the hub's IFormFile
+    // binder reads, so pin them here rather than trusting the generated client silently.
+    Assert.Contains("name=file;", request.Body);
+    Assert.Contains("filename=payload.bin", request.Body);
+    Assert.Contains("hello", request.Body);
+    Assert.Contains("name=targetSaveDirectory", request.Body);
+    Assert.Contains("/tmp/incoming", request.Body);
+    Assert.Contains("name=overwrite", request.Body);
+    Assert.True(result.IsSuccess);
+    Assert.Equal("payload.bin", result.Value!.FileName);
+  }
+
+  [Fact]
+  public async Task UploadFile_WhenTheLocalFileIsMissing_FailsWithoutARequest()
+  {
+    var handler = new FakeHubHandler(_ => FakeHubHandler.NoContent());
+    var fileSystem = new FakeFileSystem();
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider, fileSystem);
+
+    var result = await tools.UploadFile(
+      Guid.Parse(DeviceId),
+      "/incoming/absent.bin",
+      "/tmp/incoming",
+      overwrite: false,
+      TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    Assert.Contains("absent.bin", result.Reason);
+    Assert.Empty(handler.Captured);
   }
 }

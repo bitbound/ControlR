@@ -22,7 +22,8 @@ public class ControlRHubConfigTests
     Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
     Assert.Null(config);
     Assert.Contains("CONTROLR_BASE_URL", error);
-    Assert.DoesNotContain("CONTROLR_PAT is", error);
+    Assert.DoesNotContain("CONTROLR_PAT", error);
+    Assert.DoesNotContain("CONTROLR_TENANT_ID", error);
   }
 
   [Fact]
@@ -33,6 +34,8 @@ public class ControlRHubConfigTests
     Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
     Assert.Null(config);
     Assert.Contains("CONTROLR_PAT", error);
+    Assert.DoesNotContain("CONTROLR_BASE_URL", error);
+    Assert.DoesNotContain("CONTROLR_TENANT_ID", error);
   }
 
   [Fact]
@@ -46,7 +49,8 @@ public class ControlRHubConfigTests
     Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
     Assert.Null(config);
     Assert.Contains("CONTROLR_TENANT_ID", error);
-    Assert.DoesNotContain("CONTROLR_PAT is", error);
+    Assert.DoesNotContain("CONTROLR_BASE_URL", error);
+    Assert.DoesNotContain("CONTROLR_PAT", error);
   }
 
   [Theory]

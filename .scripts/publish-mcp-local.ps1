@@ -2,6 +2,10 @@ $VersionPrefix = "1.0.0"
 $LocalSourceDir = $env:NUGET_LOCAL_SOURCE
 $RepoDir = Split-Path -Parent $PSScriptRoot
 
+if (-Not $LocalSourceDir) {
+    throw 'NUGET_LOCAL_SOURCE is not set. Set it to your local NuGet feed directory first, for example: $env:NUGET_LOCAL_SOURCE = "$HOME/.nuget/local-packages"'
+}
+
 # An MCP client launches the installed tool rather than the package in the feed, so packing alone
 # leaves it running the previous payload. Point this elsewhere when the client launches from
 # somewhere other than the default tool directory.
@@ -39,12 +43,14 @@ $PackExitCode = $LASTEXITCODE
 
 $ToolExitCode = $PackExitCode
 if ($PackExitCode -eq 0) {
-    dotnet tool update --tool-path $ToolPath --add-source $LocalSourceDir $PackageId
+    # Pin the version so resolution cannot pick a same-id package from another feed, and --add-source
+    # merely adds the local dir to the configured set.
+    dotnet tool update --tool-path $ToolPath --version $VersionPrefix --add-source $LocalSourceDir $PackageId
     $ToolExitCode = $LASTEXITCODE
 
     if ($ToolExitCode -ne 0) {
         # A machine that never had the tool installed has nothing to update.
-        dotnet tool install --tool-path $ToolPath --add-source $LocalSourceDir $PackageId
+        dotnet tool install --tool-path $ToolPath --version $VersionPrefix --add-source $LocalSourceDir $PackageId
         $ToolExitCode = $LASTEXITCODE
     }
 }

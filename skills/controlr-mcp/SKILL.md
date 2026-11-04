@@ -19,10 +19,11 @@ Most tools return the hub's result object rather than throwing on failure.
 
 Read `isSuccess` and `statusCode` before drawing a conclusion. A call that came back without an error bar is not proof the device did anything. `reason` carries the hub's or the agent's own words, and it is usually the whole diagnosis.
 
-Three tools break the pattern, so do not parse them the same way.
+Four tools break the pattern, so do not parse them the same way.
 
-- `download_file` and `download_archive` return a plain sentence. `Saved 41873 bytes to /tmp/x.log` is the success case, `Download failed: ...` is the failure case. Both write to the machine you are on, not the device.
+- `download_file` and `download_archive` return a plain sentence. `Saved 41873 bytes to /tmp/x.log` is the success case, `Download failed: ...` is the failure case. Both write to the machine you are on, not the device, and replace any file already at the local path.
 - `list_device_logs` strips the hub's envelope and hands back the groups directly.
+- `get_desktop_preview` returns image content on success and an `isError`-flagged text object on failure. Check `isError` for this tool, not `isSuccess`.
 
 Several tools answer a negative inside a successful result, and the call itself is fine. `validate_path` sets `isValid` to false, `get_directory_contents` sets `directoryExists` to false, and `exec_pwsh` reports a nonzero `exitCode` with populated `stderr`. Check the field the tool names rather than treating the call as failed.
 

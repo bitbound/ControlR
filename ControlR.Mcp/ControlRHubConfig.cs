@@ -12,11 +12,6 @@ public sealed class ControlRHubConfig
   public const string PatVariableName = "CONTROLR_PAT";
   public const string TenantIdVariableName = "CONTROLR_TENANT_ID";
 
-  /// <summary>
-  /// Matches <c>PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName</c> on the hub.
-  /// </summary>
-  public const string PatHeaderName = "x-personal-token";
-
   public required Uri BaseUrl { get; init; }
 
   public required string PersonalAccessToken { get; init; }

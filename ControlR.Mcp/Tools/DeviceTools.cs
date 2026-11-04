@@ -122,12 +122,23 @@ public sealed class DeviceTools(IControlrV1Api api, ControlRHubConfig config)
       targetProcessId,
       cancellationToken);
 
-    if (!result.IsSuccess || result.Value is not { Length: > 0 } image)
+    if (!result.IsSuccess)
     {
       return new CallToolResult
       {
         IsError = true,
         Content = [new TextContentBlock { Text = result.ToString() }],
+      };
+    }
+
+    if (result.Value is not { Length: > 0 } image)
+    {
+      // The call succeeded with no frame. Saying so beats handing back a ToString that reads
+      // "IsSuccess: True" under an error flag.
+      return new CallToolResult
+      {
+        IsError = true,
+        Content = [new TextContentBlock { Text = "The hub reported a successful preview with no image data." }],
       };
     }
 

@@ -4,6 +4,7 @@ using ControlR.ApiClient.Interfaces.V1;
 using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.DeviceFileSystem;
 using ControlR.Libraries.Api.Contracts.Enums;
+using ControlR.Libraries.Shared.Services.FileSystem;
 using ModelContextProtocol.Server;
 
 namespace ControlR.Mcp.Tools;
@@ -12,9 +13,10 @@ namespace ControlR.Mcp.Tools;
 /// The device file system operations the hub relays to a connected agent, one tool per endpoint.
 /// </summary>
 [McpServerToolType]
-public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig config)
+public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig config, IFileSystem fileSystem)
 {
-  private readonly IDeviceFileSystemApi _fileSystem = api.DeviceFileSystem;
+  private readonly IDeviceFileSystemApi _deviceFileSystem = api.DeviceFileSystem;
+  private readonly IFileSystem _fileSystem = fileSystem;
   private readonly Guid _tenantId = config.TenantId;
 
   [McpServerTool(Name = "get_directory_contents", ReadOnly = true)]
@@ -29,7 +31,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     string directoryPath,
     CancellationToken cancellationToken = default)
   {
-    return _fileSystem.GetDeviceDirectoryContents(
+    return _deviceFileSystem.GetDeviceDirectoryContents(
       _tenantId,
       new DeviceDirectoryContentsRequestDto(deviceId, directoryPath),
       cancellationToken);
@@ -45,7 +47,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     string directoryPath,
     CancellationToken cancellationToken = default)
   {
-    return _fileSystem.GetDeviceSubdirectories(
+    return _deviceFileSystem.GetDeviceSubdirectories(
       _tenantId,
       new DeviceSubdirectoriesRequestDto(deviceId, directoryPath),
       cancellationToken);
@@ -60,7 +62,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     Guid deviceId,
     CancellationToken cancellationToken = default)
   {
-    return _fileSystem.GetDeviceRootDrives(_tenantId, new DeviceRootDrivesRequestDto(deviceId), cancellationToken);
+    return _deviceFileSystem.GetDeviceRootDrives(_tenantId, new DeviceRootDrivesRequestDto(deviceId), cancellationToken);
   }
 
   [McpServerTool(Name = "get_path_segments", ReadOnly = true)]
@@ -75,7 +77,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     string targetPath,
     CancellationToken cancellationToken = default)
   {
-    return _fileSystem.GetDevicePathSegments(
+    return _deviceFileSystem.GetDevicePathSegments(
       _tenantId,
       new DevicePathSegmentsRequestDto(deviceId, targetPath),
       cancellationToken);
@@ -95,7 +97,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     string fileName,
     CancellationToken cancellationToken = default)
   {
-    return _fileSystem.ValidateDeviceFilePath(
+    return _deviceFileSystem.ValidateDeviceFilePath(
       deviceId,
       _tenantId,
       new ValidateDeviceFilePathRequestDto(directoryPath, fileName),
@@ -115,7 +117,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     string directoryName,
     CancellationToken cancellationToken = default)
   {
-    return _fileSystem.CreateDeviceDirectory(
+    return _deviceFileSystem.CreateDeviceDirectory(
       deviceId,
       _tenantId,
       new CreateDeviceDirectoryRequestDto(parentPath, directoryName),
@@ -133,17 +135,17 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     string filePath,
     CancellationToken cancellationToken = default)
   {
-    return _fileSystem.DeleteDevicePath(
+    return _deviceFileSystem.DeleteDevicePath(
       deviceId,
       _tenantId,
       new DeleteDevicePathRequestDto(filePath),
       cancellationToken);
   }
 
-  [McpServerTool(Name = "download_file", ReadOnly = true)]
+  [McpServerTool(Name = "download_file")]
   [Description(
     "Downloads one file from a device and writes it to a path on this machine, creating parent " +
-    "directories as needed. Returns where it landed.")]
+    "directories as needed and replacing any file already at that path. Returns where it landed.")]
   public async Task<string> DownloadFile(
     [Description("The device id, as returned by search_devices.")]
     Guid deviceId,
@@ -153,7 +155,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     string localFilePath,
     CancellationToken cancellationToken = default)
   {
-    var result = await _fileSystem.DownloadDeviceFile(deviceId, _tenantId, filePath, cancellationToken);
+    var result = await _deviceFileSystem.DownloadDeviceFile(deviceId, _tenantId, filePath, cancellationToken);
     return await SaveStreamAsync(result, localFilePath, cancellationToken);
   }
 
@@ -172,22 +174,16 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     bool overwrite,
     CancellationToken cancellationToken = default)
   {
-    if (!File.Exists(localFilePath))
+    if (!_fileSystem.FileExists(localFilePath))
     {
       return Task.FromResult(ApiResult.Fail<DeviceFileUploadResponseDto>(
         $"The file to upload was not found on this machine: {localFilePath}"));
     }
 
     // The hub takes ownership of the stream and closes it, so it is opened fresh for every call.
-    var fileStream = new FileStream(
-      localFilePath,
-      FileMode.Open,
-      FileAccess.Read,
-      FileShare.Read,
-      81920,
-      FileOptions.Asynchronous);
+    var fileStream = _fileSystem.CreateFileStream(localFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
 
-    return _fileSystem.UploadDeviceFile(
+    return _deviceFileSystem.UploadDeviceFile(
       deviceId,
       _tenantId,
       fileStream,
@@ -197,10 +193,11 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
       cancellationToken);
   }
 
-  [McpServerTool(Name = "download_archive", ReadOnly = true)]
+  [McpServerTool(Name = "download_archive")]
   [Description(
     "Packs several paths on a device into one archive and writes it to a path on this machine, " +
-    "creating parent directories as needed. Returns where it landed.")]
+    "creating parent directories as needed and replacing any file already at that path. Returns " +
+    "where it landed.")]
   public async Task<string> DownloadArchive(
     [Description("The device id, as returned by search_devices.")]
     Guid deviceId,
@@ -212,7 +209,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     string localFilePath,
     CancellationToken cancellationToken = default)
   {
-    var result = await _fileSystem.DownloadDeviceArchive(
+    var result = await _deviceFileSystem.DownloadDeviceArchive(
       deviceId,
       _tenantId,
       new DownloadDeviceArchiveRequestDto(archiveFileName, targetPaths),
@@ -231,7 +228,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     Guid deviceId,
     CancellationToken cancellationToken = default)
   {
-    var result = await _fileSystem.GetDeviceLogFiles(deviceId, _tenantId, cancellationToken);
+    var result = await _deviceFileSystem.GetDeviceLogFiles(deviceId, _tenantId, cancellationToken);
 
     // The hub wraps the groups in a single-property envelope, which carries nothing the caller needs.
     return result.IsSuccess && result.Value is { } response
@@ -261,7 +258,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     string? username = null,
     CancellationToken cancellationToken = default)
   {
-    return _fileSystem.GetDeviceLogFileContents(
+    return _deviceFileSystem.GetDeviceLogFileContents(
       deviceId,
       _tenantId,
       kind,
@@ -270,7 +267,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
       cancellationToken);
   }
 
-  private static async Task<string> SaveStreamAsync(
+  private async Task<string> SaveStreamAsync(
     ApiResult<ResponseStream> result,
     string localFilePath,
     CancellationToken cancellationToken)
@@ -285,21 +282,19 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
       var directory = Path.GetDirectoryName(Path.GetFullPath(localFilePath));
       if (!string.IsNullOrEmpty(directory))
       {
-        Directory.CreateDirectory(directory);
+        _fileSystem.CreateDirectory(directory);
       }
 
-      await using var target = new FileStream(
+      await using var target = _fileSystem.CreateFileStream(
         localFilePath,
         FileMode.Create,
         FileAccess.Write,
-        FileShare.None,
-        81920,
-        FileOptions.Asynchronous);
+        FileShare.None);
 
       await responseStream.Stream.CopyToAsync(target, cancellationToken);
     }
 
-    var size = new FileInfo(localFilePath).Length;
+    var size = _fileSystem.GetFileInfo(localFilePath).Length;
     return $"Saved {size} bytes to {localFilePath}";
   }
 }

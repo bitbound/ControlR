@@ -1,4 +1,5 @@
 using System.Net;
+using ControlR.Libraries.Api.Contracts.FilterSort;
 using ModelContextProtocol.Protocol;
 
 namespace ControlR.Mcp.Tests;
@@ -60,6 +61,74 @@ public class DeviceToolsTests
     Assert.Equal(
       [Guid.Parse("11111111-1111-1111-1111-111111111111")],
       device.TagIds!.Value.ToArray());
+  }
+
+  [Fact]
+  public async Task SearchDevices_ForwardsEveryFilterSortAndPagingParameter()
+  {
+    // Every parameter carries a distinct value so a swapped mapping in the request build reads as a
+    // failed assertion rather than a passing default.
+    var handler = new FakeHubHandler(_ => FakeHubHandler.Json("""
+      {
+        "anyDevicesForUser": false,
+        "filterCounts": { "onlineDevices": 0, "offlineDevices": 0, "taggedDevices": 0, "untaggedDevices": 0 },
+        "totalItems": 0,
+        "items": []
+      }
+      """));
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = new DeviceTools(HubTestHost.V1(provider), HubTestHost.Config());
+
+    await tools.SearchDevices(
+      searchText: "craft",
+      page: 2,
+      pageSize: 3,
+      hideOfflineDevices: true,
+      customerIds: [Guid.Parse("33333333-3333-3333-3333-333333333333")],
+      tagIds: [Guid.Parse("11111111-1111-1111-1111-111111111111")],
+      tagFilterMatchMode: FilterMatchMode.All,
+      deviceGroupIds: [Guid.Parse("22222222-2222-2222-2222-222222222222")],
+      deviceGroupFilterMatchMode: FilterMatchMode.Any,
+      showOnlyUntaggedDevices: true,
+      showOnlyUngroupedDevices: true,
+      filterDefinitions:
+      [
+        new DeviceColumnFilter { PropertyName = "osDescription", Operator = "contains", Value = "Windows" },
+      ],
+      sortDefinitions:
+      [
+        new DeviceColumnSort { PropertyName = "name", Descending = true, SortOrder = 1 },
+      ],
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    var body = Assert.Single(handler.Captured).Body;
+    Assert.Contains("\"searchText\":\"craft\"", body);
+    Assert.Contains("\"page\":2", body);
+    Assert.Contains("\"pageSize\":3", body);
+    Assert.Contains("\"hideOfflineDevices\":true", body);
+    Assert.Contains("\"showOnlyUntaggedDevices\":true", body);
+    Assert.Contains("\"showOnlyUngroupedDevices\":true", body);
+    Assert.Contains(
+      "\"customerIds\":[\"33333333-3333-3333-3333-333333333333\"]",
+      body,
+      StringComparison.OrdinalIgnoreCase);
+    Assert.Contains(
+      "\"tagIds\":[\"11111111-1111-1111-1111-111111111111\"]",
+      body,
+      StringComparison.OrdinalIgnoreCase);
+    Assert.Contains(
+      "\"deviceGroupIds\":[\"22222222-2222-2222-2222-222222222222\"]",
+      body,
+      StringComparison.OrdinalIgnoreCase);
+    Assert.Contains("\"tagFilterMatchMode\":\"All\"", body);
+    Assert.Contains("\"deviceGroupFilterMatchMode\":\"Any\"", body);
+    Assert.Contains("\"propertyName\":\"osDescription\"", body);
+    Assert.Contains("\"operator\":\"contains\"", body);
+    Assert.Contains("\"value\":\"Windows\"", body);
+    Assert.Contains("\"propertyName\":\"name\"", body);
+    Assert.Contains("\"descending\":true", body);
+    Assert.Contains("\"sortOrder\":1", body);
   }
 
   [Fact]
@@ -177,6 +246,27 @@ public class DeviceToolsTests
     Assert.True(result.IsError);
     var text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content));
     Assert.Contains("offline", text.Text, StringComparison.OrdinalIgnoreCase);
+  }
+
+  [Fact]
+  public async Task GetDesktopPreview_WhenTheFrameIsEmpty_ReportsNoImageWithoutClaimingSuccess()
+  {
+    // A 200 with a zero-length body is an error to the caller, but the text must not read
+    // "IsSuccess: True" under the error flag, which invites retry loops.
+    var handler = new FakeHubHandler(_ => FakeHubHandler.Bytes([], "image/jpeg"));
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = new DeviceTools(HubTestHost.V1(provider), HubTestHost.Config());
+
+    var result = await tools.GetDesktopPreview(
+      Guid.Parse(DeviceId),
+      4321,
+      TestContext.Current.CancellationToken);
+
+    Assert.True(result.IsError);
+    var text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content));
+    Assert.Contains("no image data", text.Text, StringComparison.OrdinalIgnoreCase);
+    Assert.DoesNotContain("IsSuccess: True", text.Text);
   }
 
   [Fact]
