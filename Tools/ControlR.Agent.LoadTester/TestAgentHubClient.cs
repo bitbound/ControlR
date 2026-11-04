@@ -1,6 +1,7 @@
 using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.PwshCommandCompletions;
 using ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 using ControlR.Libraries.Api.Contracts.Enums;
@@ -55,6 +56,12 @@ public class TestAgentHubClient : IAgentHubClient
   {
     Console.WriteLine($"Received file upload request for {dto.FileName} to {dto.TargetDirectoryPath}");
     return HubResult.Ok().AsTaskResult();
+  }
+
+  public Task<HubResult<PwshExecuteResponseDto>> ExecutePwsh(PwshExecuteRequestDto request)
+  {
+    Console.WriteLine($"Received PowerShell execution request: {request.Command}");
+    return HubResult.Ok(new PwshExecuteResponseDto(0, string.Empty, string.Empty, false)).AsTaskResult();
   }
 
   public Task<DesktopSession[]> GetActiveDesktopSessions()
