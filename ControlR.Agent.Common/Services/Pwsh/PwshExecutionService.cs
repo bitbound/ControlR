@@ -1,13 +1,13 @@
-using System.ComponentModel;
-using System.Diagnostics;
+using System.Management.Automation;
+using System.Management.Automation.Runspaces;
+using System.Text;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
-using ControlR.Libraries.Shared.Services.Processes;
 
 namespace ControlR.Agent.Common.Services.Pwsh;
 
 /// <summary>
-/// Runs one PowerShell command to completion outside the interactive terminal and returns its exit
-/// code, captured output streams, and whether it hit the caller's timeout. Kept separate from the
+/// Runs one PowerShell command to completion in an embedded runspace and returns its exit code,
+/// captured output streams, and whether it hit the caller's timeout. Kept separate from the
 /// hub-backed <c>TerminalSession</c>, which streams to a viewer and has no per-command exit code.
 /// </summary>
 public interface IPwshExecutionService
@@ -19,14 +19,12 @@ public interface IPwshExecutionService
 }
 
 internal class PwshExecutionService(
-  IProcessManager processManager,
   ISystemEnvironment systemEnvironment,
   ILogger<PwshExecutionService> logger) : IPwshExecutionService
 {
-  private const int KillGraceSeconds = 5;
+  private const int OutputWidth = 4096;
 
   private readonly ILogger<PwshExecutionService> _logger = logger;
-  private readonly IProcessManager _processManager = processManager;
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
 
   public async Task<Result<PwshExecuteResponseDto>> Execute(
@@ -39,140 +37,105 @@ internal class PwshExecutionService(
       return Result.Fail<PwshExecuteResponseDto>("A command is required.");
     }
 
-    IProcess? process = null;
+    var standardOutput = new StringBuilder();
+    var standardError = new StringBuilder();
+    var host = new PwshExecutionHost(standardOutput, standardError);
 
-    foreach (var shell in GetShellCandidates())
-    {
-      try
-      {
-        process = _processManager.Start(BuildStartInfo(shell, command));
-      }
-      catch (Win32Exception)
-      {
-        // The shell is not installed under this name. Try the next candidate.
-        continue;
-      }
+    using var runspace = RunspaceFactory.CreateRunspace(host);
+    runspace.Open();
+    runspace.SessionStateProxy.Path.SetLocation(_systemEnvironment.StartupDirectory);
 
-      if (process is not null)
-      {
-        break;
-      }
-    }
+    using var powerShell = PowerShell.Create();
+    powerShell.Runspace = runspace;
+    powerShell.AddScript(command);
 
-    if (process is null)
-    {
-      _logger.LogWarning("No PowerShell executable could be started on the device.");
-      return Result.Fail<PwshExecuteResponseDto>("PowerShell is not available on this device.");
-    }
+    PSDataCollection<PSObject> successStream = [];
+    var timedOut = false;
+    using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
 
-    using (process)
-    {
-      // Drain both streams before waiting, so a child that fills a pipe buffer cannot block on a
-      // write while the parent waits for exit. The reads ride the caller's token, not the timeout,
-      // so a timeout that kills the child still lets the buffers flush.
-      var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-      var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-
-      var timedOut = false;
-      using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-      timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
-
-      try
-      {
-        await process.WaitForExitAsync(timeoutCts.Token);
-      }
-      catch (OperationCanceledException)
-      {
-        timedOut = true;
-        KillTree(process);
-      }
-
-      var stdout = await ReadToEnd(stdoutTask);
-      var stderr = await ReadToEnd(stderrTask);
-
-      var exitCode = timedOut ? -1 : ReadExitCode(process);
-
-      return Result.Ok(new PwshExecuteResponseDto(exitCode, stdout, stderr, timedOut));
-    }
-  }
-
-  private static void KillTree(IProcess process)
-  {
     try
     {
-      process.Kill(entireProcessTree: true);
-
-      using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(KillGraceSeconds));
-      process.WaitForExitAsync(grace.Token).GetAwaiter().GetResult();
-    }
-    catch (Exception)
-    {
-      // A process that will not die is not worth failing the whole request over.
-    }
-  }
-
-  private static int ReadExitCode(IProcess process)
-  {
-    try
-    {
-      return process.HasExited ? process.ExitCode : 0;
-    }
-    catch (Exception)
-    {
-      return 0;
-    }
-  }
-
-  private static async Task<string> ReadToEnd(Task<string> readTask)
-  {
-    try
-    {
-      return await readTask;
+      // The overload that takes an output collection never fills it; the returned collection is the
+      // success stream.
+      successStream = await powerShell.InvokeAsync().WaitAsync(timeoutCts.Token);
     }
     catch (OperationCanceledException)
     {
-      return string.Empty;
+      timedOut = true;
+      powerShell.Stop();
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error while executing PowerShell command.");
+      standardError.AppendLine(ex.Message);
+    }
+    finally
+    {
+      // Render enumerates the collection, and its enumerator waits for the collection to close.
+      successStream.Complete();
+    }
+
+    standardOutput.Append(Render(runspace, successStream));
+    AppendErrorStream(powerShell, standardError);
+
+    return Result.Ok(
+      new PwshExecuteResponseDto(
+        ReadExitCode(host, runspace, powerShell, timedOut),
+        standardOutput.ToString(),
+        standardError.ToString(),
+        timedOut));
+  }
+
+  private static void AppendErrorStream(PowerShell powerShell, StringBuilder standardError)
+  {
+    foreach (var errorRecord in powerShell.Streams.Error)
+    {
+      standardError.AppendLine(errorRecord.ToString());
     }
   }
 
-  private ProcessStartInfo BuildStartInfo(string fileName, string command)
+  private static int ReadExitCode(
+    PwshExecutionHost host,
+    Runspace runspace,
+    PowerShell powerShell,
+    bool timedOut)
   {
-    var startInfo = new ProcessStartInfo
+    if (timedOut)
     {
-      FileName = fileName,
-      WorkingDirectory = _systemEnvironment.StartupDirectory,
-      UseShellExecute = false,
-      RedirectStandardOutput = true,
-      RedirectStandardError = true,
-      CreateNoWindow = true
-    };
-
-    startInfo.ArgumentList.Add("-NoProfile");
-    startInfo.ArgumentList.Add("-NonInteractive");
-
-    if (_systemEnvironment.IsWindows())
-    {
-      startInfo.ArgumentList.Add("-ExecutionPolicy");
-      startInfo.ArgumentList.Add("Bypass");
+      return -1;
     }
 
-    startInfo.ArgumentList.Add("-Command");
-    startInfo.ArgumentList.Add(command);
+    if (host.RequestedExitCode is int requestedExitCode)
+    {
+      return requestedExitCode;
+    }
 
-    return startInfo;
+    if (runspace.SessionStateProxy.PSVariable.GetValue("LASTEXITCODE") is int lastExitCode)
+    {
+      return lastExitCode;
+    }
+
+    return powerShell.HadErrors ? 1 : 0;
   }
 
   /// <summary>
-  /// PowerShell 7 (<c>pwsh</c>) where it is installed, falling back to Windows PowerShell on Windows.
+  /// Formats the success stream the way a console would, so objects arrive as tables rather than
+  /// bare type names.
   /// </summary>
-  private IEnumerable<string> GetShellCandidates()
+  private static string Render(Runspace runspace, PSDataCollection<PSObject> pipelineOutput)
   {
-    yield return "pwsh";
-
-    if (_systemEnvironment.IsWindows())
+    if (pipelineOutput.Count == 0)
     {
-      var systemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
-      yield return Path.Combine(systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+      return string.Empty;
     }
+
+    using var formatter = PowerShell.Create();
+    formatter.Runspace = runspace;
+    formatter.AddCommand("Out-String");
+    formatter.AddParameter("Width", OutputWidth);
+
+    var rendered = formatter.Invoke(pipelineOutput.AsEnumerable());
+    return string.Concat(rendered.Select(x => x?.BaseObject?.ToString()));
   }
 }

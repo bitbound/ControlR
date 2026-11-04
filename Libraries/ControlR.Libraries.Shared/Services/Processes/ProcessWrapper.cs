@@ -35,7 +35,6 @@ public interface IProcess : IDisposable
   nint ProcessorAffinity { get; set; }
   bool Responding { get; }
   int SessionId { get; }
-  StreamReader StandardError { get; }
   StreamWriter StandardInput { get; }
   StreamReader StandardOutput { get; }
   ProcessStartInfo StartInfo { get; set; }
@@ -129,7 +128,6 @@ public class ProcessWrapper(Process process) : IProcess
   public nint ProcessorAffinity { get => _process.ProcessorAffinity; set => _process.ProcessorAffinity = value; }
   public bool Responding => _process.Responding;
   public int SessionId => _process.SessionId;
-  public StreamReader StandardError => _process.StandardError;
   public StreamWriter StandardInput => _process.StandardInput;
   public StreamReader StandardOutput => _process.StandardOutput;
   public ProcessStartInfo StartInfo { get => _process.StartInfo; set => _process.StartInfo = value; }
