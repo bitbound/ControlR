@@ -12,15 +12,10 @@ namespace ControlR.Agent.Common.Services.Pwsh;
 /// Non-interactive host that collects whatever a command writes through the host interface, so
 /// <c>Write-Host</c> and formatted output land in the same buffers as the success and error streams.
 /// </summary>
-internal class PwshExecutionHost : PSHost
+internal class PwshExecutionHost(StringBuilder standardOutput, StringBuilder standardError) : PSHost
 {
   private readonly Guid _instanceId = Guid.NewGuid();
-  private readonly PwshExecutionHostUI _ui;
-
-  public PwshExecutionHost(StringBuilder standardOutput, StringBuilder standardError)
-  {
-    _ui = new PwshExecutionHostUI(standardOutput, standardError);
-  }
+  private readonly PwshExecutionHostUI _ui = new(standardOutput, standardError);
 
   public override CultureInfo CurrentCulture => CultureInfo.CurrentCulture;
 
