@@ -4,7 +4,8 @@
     <IncludeReferencedProjects>true</IncludeReferencedProjects>
     <Deterministic>true</Deterministic>
     <DebugType>portable</DebugType>
-    <IncludeSymbols>true</IncludeSymbols>
+    <!-- NuGet refuses to build a symbol package for a dotnet tool, which packs under tools/ instead of lib/. -->
+    <IncludeSymbols Condition="'$(PackAsTool)' != 'true'">true</IncludeSymbols>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>

@@ -1,0 +1,25 @@
+namespace ControlR.Mcp.Tests;
+
+/// <summary>
+/// Sets the environment variables the server reads and restores them afterwards, so configuration
+/// tests do not leak state into each other or into a developer's shell.
+/// </summary>
+internal sealed class EnvironmentScope : IDisposable
+{
+  public EnvironmentScope(
+    string? baseUrl = null,
+    string? pat = null,
+    string? tenantId = HubTestHost.TenantId)
+  {
+    Environment.SetEnvironmentVariable(ControlRHubConfig.BaseUrlVariableName, baseUrl);
+    Environment.SetEnvironmentVariable(ControlRHubConfig.PatVariableName, pat);
+    Environment.SetEnvironmentVariable(ControlRHubConfig.TenantIdVariableName, tenantId);
+  }
+
+  public void Dispose()
+  {
+    Environment.SetEnvironmentVariable(ControlRHubConfig.BaseUrlVariableName, null);
+    Environment.SetEnvironmentVariable(ControlRHubConfig.PatVariableName, null);
+    Environment.SetEnvironmentVariable(ControlRHubConfig.TenantIdVariableName, null);
+  }
+}
