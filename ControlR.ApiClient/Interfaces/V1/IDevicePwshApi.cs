@@ -6,8 +6,7 @@ namespace ControlR.ApiClient.Interfaces.V1;
 
 /// <summary>
 /// Runs one PowerShell command on a connected device and returns what it produced, as the versioned
-/// API publishes it. The command runs to completion on the device, so a command that fails on the
-/// device is still a successful call whose failure text is in the response body.
+/// API publishes it.
 /// </summary>
 public interface IDevicePwshApi
 {

@@ -23,6 +23,7 @@ internal class PwshExecutionService(
   ILogger<PwshExecutionService> logger) : IPwshExecutionService
 {
   private const int OutputWidth = 4096;
+  private const int TimedOutExitCode = -1;
 
   private readonly ILogger<PwshExecutionService> _logger = logger;
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
@@ -32,11 +33,6 @@ internal class PwshExecutionService(
     int timeoutSeconds,
     CancellationToken cancellationToken)
   {
-    if (string.IsNullOrWhiteSpace(command))
-    {
-      return Result.Fail<PwshExecuteResponseDto>("A command is required.");
-    }
-
     var standardOutput = new StringBuilder();
     var standardError = new StringBuilder();
     var host = new PwshExecutionHost(standardOutput, standardError);
@@ -81,7 +77,7 @@ internal class PwshExecutionService(
 
     return Result.Ok(
       new PwshExecuteResponseDto(
-        ReadExitCode(host, runspace, powerShell, timedOut),
+        timedOut ? TimedOutExitCode : ReadExitCode(host, runspace, powerShell),
         standardOutput.ToString(),
         standardError.ToString(),
         timedOut));
@@ -98,14 +94,8 @@ internal class PwshExecutionService(
   private static int ReadExitCode(
     PwshExecutionHost host,
     Runspace runspace,
-    PowerShell powerShell,
-    bool timedOut)
+    PowerShell powerShell)
   {
-    if (timedOut)
-    {
-      return -1;
-    }
-
     if (host.RequestedExitCode is int requestedExitCode)
     {
       return requestedExitCode;

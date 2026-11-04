@@ -9,8 +9,6 @@ namespace ControlR.Web.Server.Api.V1;
 
 /// <summary>
 /// Runs one PowerShell command on a connected device and returns its exit code and captured output.
-/// The command is relayed to the agent over the hub, so it is a request/response counterpart to the
-/// duplex terminal that the viewer hub exposes.
 /// </summary>
 [Route(HttpConstants.V1.DevicesEndpoint)]
 [ApiController]
@@ -86,9 +84,6 @@ public class DevicePwshController(
       title: V1ProblemTitles.InvalidRequest);
   }
 
-  /// <summary>
-  /// The one place the operation translates an outcome's condition into a status.
-  /// </summary>
   private IActionResult MapFailure(
     FileSystemOutcome outcome,
     string unexpectedFailureDetail)
@@ -147,10 +142,6 @@ public class DevicePwshController(
       OperationFailureCode.PermissionDenied => StatusCodes.Status403Forbidden,
       OperationFailureCode.InvalidInput => StatusCodes.Status400BadRequest,
       OperationFailureCode.DeviceFailure => StatusCodes.Status502BadGateway,
-      OperationFailureCode.AlreadyExists
-        or OperationFailureCode.DeviceBusy
-        or OperationFailureCode.Unknown
-        or OperationFailureCode.DeviceOffline => StatusCodes.Status409Conflict,
       _ => StatusCodes.Status409Conflict,
     };
 

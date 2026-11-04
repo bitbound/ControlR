@@ -7,11 +7,16 @@ using Microsoft.AspNetCore.SignalR;
 namespace ControlR.Web.Server.Services.Pwsh;
 
 /// <summary>
-/// Runs one PowerShell command on a connected agent over the hub and returns what it produced. The
-/// guards match the device file system operations: load the device, authorize the caller against it,
-/// require the agent online, then dispatch. What stopped an operation is reported as a
-/// <see cref="FileSystemOutcome" /> rather than as a response.
+/// Runs one PowerShell command on a connected agent over the hub and returns what it produced, under
+/// the same guards as the device file system operations.
 /// </summary>
+/// <remarks>
+/// The service never chooses a status code; that belongs to the caller.
+/// <para>
+/// The agent enforces the command timeout. The <c>expectedTenantId</c> overload matches the device
+/// load to the caller's tenant, as the versioned API passes.
+/// </para>
+/// </remarks>
 public interface IPwshExecutionService
 {
   Task<FileSystemOutcome<PwshExecuteResponseDto>> Execute(

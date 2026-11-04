@@ -17734,7 +17734,7 @@
             "format": "int32"
           }
         },
-        "description": "One PowerShell command to run to completion on the device, with how long to wait for it."
+        "description": "The target device comes from the route, so the body carries no device id."
       },
       "PwshExecutionResponseDto": {
         "required": [
@@ -17760,7 +17760,7 @@
             "type": "boolean"
           }
         },
-        "description": "The result of running one PowerShell command to completion on the device. A command that ran but\nreported errors is still a successful request, so its failure text lands in `Stderr` with a\nnon-zero `ExitCode` rather than in an error response."
+        "description": "The result of running one PowerShell command to completion on the device. A command that ran but\nreported errors is still a successful request, so its failure text lands in `Stderr` with a\nnon-zero `ExitCode` rather than in an error response. `ExitCode` is the code the command\nasked the shell to exit with, or the exit code of the last native command it ran, or `-1` when\nit was stopped for outliving the caller's timeout."
       },
       "RemoveDeviceGroupMembersRequestDto": {
         "required": [
