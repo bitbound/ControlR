@@ -16,7 +16,7 @@ must be a non-empty GUID.
 
 | Variable | Meaning |
 | --- | --- |
-| `CONTROLR_BASE_URL` | Your hub's base URL, e.g. `https://controlr.example.com`. A path base is preserved. |
+| `CONTROLR_BASE_URL` | Your hub's root URL, e.g. `https://controlr.example.com`. A path base is not supported. |
 | `CONTROLR_PAT` | A ControlR personal access token, sent as the `x-personal-token` header on every request. |
 | `CONTROLR_TENANT_ID` | The tenant that owns the devices. Sent as `tenantId` on every device-scoped call. |
 

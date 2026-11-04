@@ -114,12 +114,13 @@ public class ControlRHubConfigTests
   }
 
   [Fact]
-  public void TryCreate_KeepsAPathBaseAndEnsuresATrailingSlash()
+  public void TryCreate_RejectsAUrlWithAPathBase()
   {
     using var env = new EnvironmentScope(baseUrl: "https://hub.example.com/controlr", pat: "token");
 
-    Assert.True(ControlRHubConfig.TryCreate(out var config, out var error));
-    Assert.Equal("https://hub.example.com/controlr/", config!.BaseUrl.ToString());
+    Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
+    Assert.Null(config);
+    Assert.Contains("CONTROLR_BASE_URL", error);
   }
 
   [Fact]

@@ -85,11 +85,14 @@ public sealed class ControlRHubConfig
       return false;
     }
 
-    // Trailing slash so a hub hosted under a path base survives the later relative combination.
-    if (!parsed.AbsolutePath.EndsWith('/'))
+    // Leading-slash request URIs drop a path base when HttpClient resolves them against the base
+    // address, so a prefixed URL would connect the hub yet break every REST route.
+    if (parsed.AbsolutePath != "/")
     {
-      var builder = new UriBuilder(parsed) { Path = parsed.AbsolutePath + '/' };
-      parsed = builder.Uri;
+      error = $"{BaseUrlVariableName} must be the root URL of your ControlR hub, for example " +
+        "https://controlr.example.com. A URL with a path base, such as " +
+        "https://controlr.example.com/controlr, is not supported.";
+      return false;
     }
 
     // The hub answers 400 for an empty tenant before a request reaches a controller, so a value that
