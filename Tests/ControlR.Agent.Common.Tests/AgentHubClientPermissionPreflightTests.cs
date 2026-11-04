@@ -2,6 +2,7 @@ using Bitbound.SimpleMessenger;
 using ControlR.Agent.Common.Interfaces;
 using ControlR.Agent.Common.Services;
 using ControlR.Agent.Common.Services.FileManager;
+using ControlR.Agent.Common.Services.Pwsh;
 using ControlR.Agent.Common.Services.Terminal;
 using ControlR.Agent.Shared.Interfaces;
 using ControlR.Agent.Shared.Services;
@@ -163,6 +164,7 @@ public class AgentHubClientPermissionPreflightTests
       Mock.Of<IOptionsAccessor>(),
       Mock.Of<IProcessManager>(),
       Mock.Of<IPowerControl>(),
+      Mock.Of<IPwshCommandRunner>(),
       Mock.Of<ILocalSocketProxy>(),
       Mock.Of<IFileManager>(),
       Mock.Of<IFileSystem>(),

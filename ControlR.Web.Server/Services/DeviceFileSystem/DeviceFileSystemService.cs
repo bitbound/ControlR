@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Threading.Channels;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
+using ControlR.Web.Server.Services.DeviceManagement;
 using Microsoft.AspNetCore.SignalR;
 
 namespace ControlR.Web.Server.Services.DeviceFileSystem;
@@ -10,7 +11,7 @@ namespace ControlR.Web.Server.Services.DeviceFileSystem;
 /// Runs the device file system operations that ask a connected agent over the hub. Every operation
 /// applies the same guards in the same order: load the device, authorize the caller against it,
 /// require the agent to be online, then dispatch. What stopped an operation is reported as a
-/// <see cref="FileSystemOutcome" /> rather than as a response.
+/// <see cref="DeviceOperationOutcome" /> rather than as a response.
 /// </summary>
 /// <remarks>
 /// The service never chooses a status code; that belongs to the caller.
@@ -28,7 +29,7 @@ public interface IDeviceFileSystemService
   /// request body can read it only after the device accepted the upload. UploadFile guards again, so
   /// it stays a complete operation on its own.
   /// </summary>
-  Task<FileSystemOutcome> AuthorizeUpload(
+  Task<DeviceOperationOutcome> AuthorizeUpload(
     ClaimsPrincipal user,
     Guid deviceId,
     CancellationToken cancellationToken,
@@ -36,10 +37,10 @@ public interface IDeviceFileSystemService
 
   /// <summary>
   /// Asks the agent to create a directory under <see cref="CreateDirectoryHubDto.ParentPath" />. The
-  /// agent's own failure text is reported as <see cref="FileSystemFailure.RemoteFailure" />, and an
-  /// agent that never answered is reported as <see cref="FileSystemFailure.NoResponse" />.
+  /// agent's own failure text is reported as <see cref="DeviceOperationFailure.RemoteFailure" />, and an
+  /// agent that never answered is reported as <see cref="DeviceOperationFailure.NoResponse" />.
   /// </summary>
-  Task<FileSystemOutcome> CreateDirectory(
+  Task<DeviceOperationOutcome> CreateDirectory(
     ClaimsPrincipal user,
     Guid deviceId,
     InternalDtos.CreateDirectoryRequestDto request,
@@ -50,7 +51,7 @@ public interface IDeviceFileSystemService
   /// Asks the agent to delete a path. Only the path is forwarded. The agent stats it and deletes a
   /// directory tree or a file accordingly. The agent's answer is reported, as with directory creation.
   /// </summary>
-  Task<FileSystemOutcome> DeletePath(
+  Task<DeviceOperationOutcome> DeletePath(
     ClaimsPrincipal user,
     Guid deviceId,
     InternalDtos.DeletePathRequestDto request,
@@ -61,7 +62,7 @@ public interface IDeviceFileSystemService
   /// Asks the agent to stream a directory's entries and flattens what arrives before the stream closes.
   /// The agent's directory-exists signal travels in the stream's metadata.
   /// </summary>
-  Task<FileSystemOutcome<InternalDtos.GetDirectoryContentsResponseDto>> GetDirectoryContents(
+  Task<DeviceOperationOutcome<InternalDtos.GetDirectoryContentsResponseDto>> GetDirectoryContents(
     ClaimsPrincipal user,
     InternalDtos.GetDirectoryContentsRequestDto request,
     CancellationToken cancellationToken,
@@ -70,7 +71,7 @@ public interface IDeviceFileSystemService
   /// <summary>
   /// Asks the agent which log files it has on disk.
   /// </summary>
-  Task<FileSystemOutcome<InternalDtos.GetLogFilesResponseDto>> GetLogFiles(
+  Task<DeviceOperationOutcome<InternalDtos.GetLogFilesResponseDto>> GetLogFiles(
     ClaimsPrincipal user,
     Guid deviceId,
     CancellationToken cancellationToken,
@@ -78,9 +79,9 @@ public interface IDeviceFileSystemService
 
   /// <summary>
   /// Asks the agent to split a path into its segments. An agent that answers with nothing at all is
-  /// reported as <see cref="FileSystemFailure.NoResponse" />.
+  /// reported as <see cref="DeviceOperationFailure.NoResponse" />.
   /// </summary>
-  Task<FileSystemOutcome<InternalDtos.PathSegmentsResponseDto>> GetPathSegments(
+  Task<DeviceOperationOutcome<InternalDtos.PathSegmentsResponseDto>> GetPathSegments(
     ClaimsPrincipal user,
     InternalDtos.GetPathSegmentsRequestDto request,
     CancellationToken cancellationToken,
@@ -89,7 +90,7 @@ public interface IDeviceFileSystemService
   /// <summary>
   /// Asks the agent for the file system entries at its roots. The request is forwarded verbatim.
   /// </summary>
-  Task<FileSystemOutcome<InternalDtos.GetRootDrivesResponseDto>> GetRootDrives(
+  Task<DeviceOperationOutcome<InternalDtos.GetRootDrivesResponseDto>> GetRootDrives(
     ClaimsPrincipal user,
     InternalDtos.GetRootDrivesRequestDto request,
     CancellationToken cancellationToken,
@@ -99,7 +100,7 @@ public interface IDeviceFileSystemService
   /// Asks the agent to stream the subdirectories of a directory and flattens what arrives before
   /// the stream closes.
   /// </summary>
-  Task<FileSystemOutcome<InternalDtos.GetSubdirectoriesResponseDto>> GetSubdirectories(
+  Task<DeviceOperationOutcome<InternalDtos.GetSubdirectoriesResponseDto>> GetSubdirectories(
     ClaimsPrincipal user,
     InternalDtos.GetSubdirectoriesRequestDto request,
     CancellationToken cancellationToken,
@@ -109,7 +110,7 @@ public interface IDeviceFileSystemService
   /// Asks the agent to pack the requested paths into one archive and stream it back. The reported size
   /// is the agent's, not a count of what has arrived.
   /// </summary>
-  Task<FileSystemOutcome<FileTransferSession>> StartArchiveDownload(
+  Task<DeviceOperationOutcome<FileTransferSession>> StartArchiveDownload(
     ClaimsPrincipal user,
     Guid deviceId,
     InternalDtos.DownloadArchiveRequestDto request,
@@ -120,7 +121,7 @@ public interface IDeviceFileSystemService
   /// Asks the agent to stream one file back. The transfer carries the agent's own display name for the
   /// file, which is what the response's <c>Content-Disposition</c> should carry.
   /// </summary>
-  Task<FileSystemOutcome<FileTransferSession>> StartFileDownload(
+  Task<DeviceOperationOutcome<FileTransferSession>> StartFileDownload(
     ClaimsPrincipal user,
     Guid deviceId,
     string filePath,
@@ -131,7 +132,7 @@ public interface IDeviceFileSystemService
   /// Asks the agent to stream one enumerated log file's contents back. A log file's length is unknown
   /// up front, so the session reports no size.
   /// </summary>
-  Task<FileSystemOutcome<FileTransferSession>> StartLogFileContents(
+  Task<DeviceOperationOutcome<FileTransferSession>> StartLogFileContents(
     ClaimsPrincipal user,
     Guid deviceId,
     LogKind kind,
@@ -144,7 +145,7 @@ public interface IDeviceFileSystemService
   /// Pipes <paramref name="fileStream" /> to the agent, which writes it to disk. The bytes flow while
   /// the agent call is in flight rather than being buffered first.
   /// </summary>
-  Task<FileSystemOutcome> UploadFile(
+  Task<DeviceOperationOutcome> UploadFile(
     ClaimsPrincipal user,
     Guid deviceId,
     Stream fileStream,
@@ -159,7 +160,7 @@ public interface IDeviceFileSystemService
   /// Asks the agent whether a directory and file name combine into a usable path. The agent's answer
   /// is returned as-is, including an answer that the path is invalid.
   /// </summary>
-  Task<FileSystemOutcome<InternalDtos.ValidateFilePathResponseDto>> ValidateFilePath(
+  Task<DeviceOperationOutcome<InternalDtos.ValidateFilePathResponseDto>> ValidateFilePath(
     ClaimsPrincipal user,
     Guid deviceId,
     InternalDtos.ValidateFilePathRequestDto request,
@@ -180,7 +181,7 @@ public class DeviceFileSystemService(
   private readonly IHubStreamStore _hubStreamStore = hubStreamStore;
   private readonly ILogger<DeviceFileSystemService> _logger = logger;
 
-  public async Task<FileSystemOutcome> AuthorizeUpload(
+  public async Task<DeviceOperationOutcome> AuthorizeUpload(
     ClaimsPrincipal user,
     Guid deviceId,
     CancellationToken cancellationToken,
@@ -196,7 +197,7 @@ public class DeviceFileSystemService(
     return new(guarded.Failure, guarded.Reason);
   }
 
-  public async Task<FileSystemOutcome> CreateDirectory(
+  public async Task<DeviceOperationOutcome> CreateDirectory(
     ClaimsPrincipal user,
     Guid deviceId,
     InternalDtos.CreateDirectoryRequestDto request,
@@ -229,25 +230,25 @@ public class DeviceFileSystemService(
       if (result is null)
       {
         _logger.LogWarning("No response received from agent for directory creation on device {DeviceId}", deviceId);
-        return new(FileSystemFailure.NoResponse, null);
+        return new(DeviceOperationFailure.NoResponse, null);
       }
 
       if (!result.IsSuccess)
       {
-        return new(FileSystemFailure.RemoteFailure, result.Reason) { Code = result.FailureCode };
+        return new(DeviceOperationFailure.RemoteFailure, result.Reason) { Code = result.FailureCode };
       }
 
-      return new(FileSystemFailure.None, null);
+      return new(DeviceOperationFailure.None, null);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error creating directory {DirectoryName} in {ParentPath} on device {DeviceId}",
         request.DirectoryName, request.ParentPath, deviceId);
-      return new(FileSystemFailure.Unexpected, ex.Message);
+      return new(DeviceOperationFailure.Unexpected, ex.Message);
     }
   }
 
-  public async Task<FileSystemOutcome> DeletePath(
+  public async Task<DeviceOperationOutcome> DeletePath(
     ClaimsPrincipal user,
     Guid deviceId,
     InternalDtos.DeletePathRequestDto request,
@@ -280,25 +281,25 @@ public class DeviceFileSystemService(
       if (result is null)
       {
         _logger.LogWarning("No response received from agent for path deletion on device {DeviceId}", deviceId);
-        return new(FileSystemFailure.NoResponse, null);
+        return new(DeviceOperationFailure.NoResponse, null);
       }
 
       if (!result.IsSuccess)
       {
-        return new(FileSystemFailure.RemoteFailure, result.Reason) { Code = result.FailureCode };
+        return new(DeviceOperationFailure.RemoteFailure, result.Reason) { Code = result.FailureCode };
       }
 
-      return new(FileSystemFailure.None, null);
+      return new(DeviceOperationFailure.None, null);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error deleting path {FilePath} on device {DeviceId}",
         request.FilePath, deviceId);
-      return new(FileSystemFailure.Unexpected, ex.Message);
+      return new(DeviceOperationFailure.Unexpected, ex.Message);
     }
   }
 
-  public async Task<FileSystemOutcome<InternalDtos.GetDirectoryContentsResponseDto>> GetDirectoryContents(
+  public async Task<DeviceOperationOutcome<InternalDtos.GetDirectoryContentsResponseDto>> GetDirectoryContents(
     ClaimsPrincipal user,
     InternalDtos.GetDirectoryContentsRequestDto request,
     CancellationToken cancellationToken,
@@ -333,22 +334,22 @@ public class DeviceFileSystemService(
         return new(streamed.Failure, streamed.Reason, null);
       }
 
-      return new(FileSystemFailure.None, null, new InternalDtos.GetDirectoryContentsResponseDto(
+      return new(DeviceOperationFailure.None, null, new InternalDtos.GetDirectoryContentsResponseDto(
         [.. entries.Items], entries.DirectoryExists));
     }
     catch (OperationCanceledException)
     {
       _logger.LogWarning("Directory contents stream canceled/timed out for device {DeviceId} path {DirectoryPath}", request.DeviceId, request.DirectoryPath);
-      return new(FileSystemFailure.Cancelled, null, null);
+      return new(DeviceOperationFailure.Cancelled, null, null);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error while streaming directory contents for device {DeviceId} path {DirectoryPath}", request.DeviceId, request.DirectoryPath);
-      return new(FileSystemFailure.Unexpected, ex.Message, null);
+      return new(DeviceOperationFailure.Unexpected, ex.Message, null);
     }
   }
 
-  public async Task<FileSystemOutcome<InternalDtos.GetLogFilesResponseDto>> GetLogFiles(
+  public async Task<DeviceOperationOutcome<InternalDtos.GetLogFilesResponseDto>> GetLogFiles(
     ClaimsPrincipal user,
     Guid deviceId,
     CancellationToken cancellationToken,
@@ -376,26 +377,26 @@ public class DeviceFileSystemService(
       if (result is null)
       {
         _logger.LogWarning("No response received from agent for log files request on device {DeviceId}", deviceId);
-        return new(FileSystemFailure.NoResponse, null, null);
+        return new(DeviceOperationFailure.NoResponse, null, null);
       }
 
       if (!result.IsSuccess)
       {
         _logger.LogError("Get log files request failed for device {DeviceId}: {Reason}",
           deviceId, result.Reason);
-        return new(FileSystemFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
+        return new(DeviceOperationFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
       }
 
-      return new(FileSystemFailure.None, null, result.Value);
+      return new(DeviceOperationFailure.None, null, result.Value);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error getting log files from device {DeviceId}", deviceId);
-      return new(FileSystemFailure.Unexpected, ex.Message, null);
+      return new(DeviceOperationFailure.Unexpected, ex.Message, null);
     }
   }
 
-  public async Task<FileSystemOutcome<InternalDtos.PathSegmentsResponseDto>> GetPathSegments(
+  public async Task<DeviceOperationOutcome<InternalDtos.PathSegmentsResponseDto>> GetPathSegments(
     ClaimsPrincipal user,
     InternalDtos.GetPathSegmentsRequestDto request,
     CancellationToken cancellationToken,
@@ -411,7 +412,7 @@ public class DeviceFileSystemService(
       if (device is null)
       {
         _logger.LogWarning("Device not found for path segments request: {DeviceId}", request.DeviceId);
-        return new(FileSystemFailure.DeviceNotFound, null, null);
+        return new(DeviceOperationFailure.DeviceNotFound, null, null);
       }
 
       var authResult = await _authorizationService.AuthorizeAsync(
@@ -420,13 +421,13 @@ public class DeviceFileSystemService(
         DeviceResourcePolicies.FileSystemRead);
       if (!authResult.Succeeded)
       {
-        return new(FileSystemFailure.Forbidden, null, null);
+        return new(DeviceOperationFailure.Forbidden, null, null);
       }
 
       if (!device.IsOnline)
       {
         _logger.LogWarning("Device {DeviceId} is not online.", request.DeviceId);
-        return new(FileSystemFailure.DeviceOffline, null, null);
+        return new(DeviceOperationFailure.DeviceOffline, null, null);
       }
 
       _logger.LogInformation("Getting path segments for device {DeviceId} path {TargetPath}", request.DeviceId, request.TargetPath);
@@ -439,19 +440,19 @@ public class DeviceFileSystemService(
       if (result is null)
       {
         _logger.LogWarning("No response received from agent for path segments request on device {DeviceId} path {TargetPath}", request.DeviceId, request.TargetPath);
-        return new(FileSystemFailure.NoResponse, null, null);
+        return new(DeviceOperationFailure.NoResponse, null, null);
       }
 
-      return new(FileSystemFailure.None, null, result);
+      return new(DeviceOperationFailure.None, null, result);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error while getting path segments for device {DeviceId} path {TargetPath}", request.DeviceId, request.TargetPath);
-      return new(FileSystemFailure.Unexpected, ex.Message, null);
+      return new(DeviceOperationFailure.Unexpected, ex.Message, null);
     }
   }
 
-  public async Task<FileSystemOutcome<InternalDtos.GetRootDrivesResponseDto>> GetRootDrives(
+  public async Task<DeviceOperationOutcome<InternalDtos.GetRootDrivesResponseDto>> GetRootDrives(
     ClaimsPrincipal user,
     InternalDtos.GetRootDrivesRequestDto request,
     CancellationToken cancellationToken,
@@ -477,26 +478,26 @@ public class DeviceFileSystemService(
       if (result is null)
       {
         _logger.LogWarning("No response received from agent for root drives request on device {DeviceId}", request.DeviceId);
-        return new(FileSystemFailure.NoResponse, null, null);
+        return new(DeviceOperationFailure.NoResponse, null, null);
       }
 
       if (result.IsSuccess)
       {
-        return new(FileSystemFailure.None, null, result.Value);
+        return new(DeviceOperationFailure.None, null, result.Value);
       }
 
       _logger.LogWarning("Failed to get root drives for device {DeviceId}: {Reason}",
         request.DeviceId, result.Reason);
-      return new(FileSystemFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
+      return new(DeviceOperationFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error while getting root drives for device {DeviceId}", request.DeviceId);
-      return new(FileSystemFailure.Unexpected, ex.Message, null);
+      return new(DeviceOperationFailure.Unexpected, ex.Message, null);
     }
   }
 
-  public async Task<FileSystemOutcome<InternalDtos.GetSubdirectoriesResponseDto>> GetSubdirectories(
+  public async Task<DeviceOperationOutcome<InternalDtos.GetSubdirectoriesResponseDto>> GetSubdirectories(
     ClaimsPrincipal user,
     InternalDtos.GetSubdirectoriesRequestDto request,
     CancellationToken cancellationToken,
@@ -531,21 +532,21 @@ public class DeviceFileSystemService(
         return new(streamed.Failure, streamed.Reason, null);
       }
 
-      return new(FileSystemFailure.None, null, new InternalDtos.GetSubdirectoriesResponseDto(entries.Items.ToArray()));
+      return new(DeviceOperationFailure.None, null, new InternalDtos.GetSubdirectoriesResponseDto(entries.Items.ToArray()));
     }
     catch (OperationCanceledException)
     {
       _logger.LogWarning("Subdirectories stream canceled/timed out for device {DeviceId} path {DirectoryPath}", request.DeviceId, request.DirectoryPath);
-      return new(FileSystemFailure.Cancelled, null, null);
+      return new(DeviceOperationFailure.Cancelled, null, null);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error while streaming subdirectories for device {DeviceId} path {DirectoryPath}", request.DeviceId, request.DirectoryPath);
-      return new(FileSystemFailure.Unexpected, ex.Message, null);
+      return new(DeviceOperationFailure.Unexpected, ex.Message, null);
     }
   }
 
-  public async Task<FileSystemOutcome<FileTransferSession>> StartArchiveDownload(
+  public async Task<DeviceOperationOutcome<FileTransferSession>> StartArchiveDownload(
     ClaimsPrincipal user,
     Guid deviceId,
     InternalDtos.DownloadArchiveRequestDto request,
@@ -582,14 +583,14 @@ public class DeviceFileSystemService(
       if (result is null)
       {
         _logger.LogWarning("No response received from agent for archive download on device {DeviceId}", deviceId);
-        return new(FileSystemFailure.NoResponse, null, null);
+        return new(DeviceOperationFailure.NoResponse, null, null);
       }
 
       if (!result.IsSuccess)
       {
         _logger.LogWarning("Archive download request failed for device {DeviceId}: {Reason}",
           deviceId, result.Reason);
-        return new(FileSystemFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
+        return new(DeviceOperationFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
       }
 
       _logger.LogInformation("Archive download started for device {DeviceId} with {ItemCount} item(s)",
@@ -601,17 +602,17 @@ public class DeviceFileSystemService(
         result.Value.FileSize,
         cancellationToken);
 
-      return new(FileSystemFailure.None, null, session);
+      return new(DeviceOperationFailure.None, null, session);
     }
     catch (OperationCanceledException)
     {
       _logger.LogWarning("Archive download for device {DeviceId} was canceled.", deviceId);
-      return new(FileSystemFailure.Cancelled, null, null);
+      return new(DeviceOperationFailure.Cancelled, null, null);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error starting archive download from device {DeviceId}", deviceId);
-      return new(FileSystemFailure.Unexpected, ex.Message, null);
+      return new(DeviceOperationFailure.Unexpected, ex.Message, null);
     }
     finally
     {
@@ -624,7 +625,7 @@ public class DeviceFileSystemService(
     }
   }
 
-  public async Task<FileSystemOutcome<FileTransferSession>> StartFileDownload(
+  public async Task<DeviceOperationOutcome<FileTransferSession>> StartFileDownload(
     ClaimsPrincipal user,
     Guid deviceId,
     string filePath,
@@ -659,14 +660,14 @@ public class DeviceFileSystemService(
       {
         _logger.LogWarning("No response received from agent for file download of {FilePath} on device {DeviceId}",
           filePath, deviceId);
-        return new(FileSystemFailure.NoResponse, null, null);
+        return new(DeviceOperationFailure.NoResponse, null, null);
       }
 
       if (!result.IsSuccess)
       {
         _logger.LogWarning("File download request failed for {FilePath} on device {DeviceId}: {Reason}",
           filePath, deviceId, result.Reason);
-        return new(FileSystemFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
+        return new(DeviceOperationFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
       }
 
       _logger.LogInformation("File download started for {FilePath} from device {DeviceId}",
@@ -678,19 +679,19 @@ public class DeviceFileSystemService(
         result.Value.FileSize,
         cancellationToken);
 
-      return new(FileSystemFailure.None, null, session);
+      return new(DeviceOperationFailure.None, null, session);
     }
     catch (OperationCanceledException)
     {
       _logger.LogWarning("File download for {FilePath} from device {DeviceId} was canceled.",
         filePath, deviceId);
-      return new(FileSystemFailure.Cancelled, null, null);
+      return new(DeviceOperationFailure.Cancelled, null, null);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error starting file download of {FilePath} from device {DeviceId}",
         filePath, deviceId);
-      return new(FileSystemFailure.Unexpected, ex.Message, null);
+      return new(DeviceOperationFailure.Unexpected, ex.Message, null);
     }
     finally
     {
@@ -701,7 +702,7 @@ public class DeviceFileSystemService(
     }
   }
 
-  public async Task<FileSystemOutcome<FileTransferSession>> StartLogFileContents(
+  public async Task<DeviceOperationOutcome<FileTransferSession>> StartLogFileContents(
     ClaimsPrincipal user,
     Guid deviceId,
     LogKind kind,
@@ -738,32 +739,32 @@ public class DeviceFileSystemService(
       {
         _logger.LogWarning("No response received from agent for log file {FileName} on device {DeviceId}",
           fileName, deviceId);
-        return new(FileSystemFailure.NoResponse, null, null);
+        return new(DeviceOperationFailure.NoResponse, null, null);
       }
 
       if (!result.IsSuccess)
       {
         _logger.LogWarning("Log file contents stream request failed for {FileName} on device {DeviceId}: {Reason}",
           fileName, deviceId, result.Reason);
-        return new(FileSystemFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
+        return new(DeviceOperationFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
       }
 
       // The agent streams text with no length, so the response states none.
       session = new FileTransferSession(signaler, fileName, null, cancellationToken);
 
-      return new(FileSystemFailure.None, null, session);
+      return new(DeviceOperationFailure.None, null, session);
     }
     catch (OperationCanceledException)
     {
       _logger.LogWarning("Log file contents stream for {FileName} on device {DeviceId} was canceled.",
         fileName, deviceId);
-      return new(FileSystemFailure.Cancelled, null, null);
+      return new(DeviceOperationFailure.Cancelled, null, null);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error starting log file contents stream for {FileName} on device {DeviceId}",
         fileName, deviceId);
-      return new(FileSystemFailure.Unexpected, ex.Message, null);
+      return new(DeviceOperationFailure.Unexpected, ex.Message, null);
     }
     finally
     {
@@ -774,7 +775,7 @@ public class DeviceFileSystemService(
     }
   }
 
-  public async Task<FileSystemOutcome> UploadFile(
+  public async Task<DeviceOperationOutcome> UploadFile(
     ClaimsPrincipal user,
     Guid deviceId,
     Stream fileStream,
@@ -821,7 +822,7 @@ public class DeviceFileSystemService(
         _logger.LogWarning("No response received from agent for file upload of {FileName} to device {DeviceId}",
           fileName, deviceId);
         await AbandonUpload(writeToStreamTask, signaler);
-        return new(FileSystemFailure.NoResponse, null);
+        return new(DeviceOperationFailure.NoResponse, null);
       }
 
       if (!result.IsSuccess)
@@ -829,7 +830,7 @@ public class DeviceFileSystemService(
         _logger.LogWarning("File upload request failed for {FileName} to device {DeviceId}: {Reason}",
           fileName, deviceId, result.Reason);
         await AbandonUpload(writeToStreamTask, signaler);
-        return new(FileSystemFailure.RemoteFailure, result.Reason) { Code = result.FailureCode };
+        return new(DeviceOperationFailure.RemoteFailure, result.Reason) { Code = result.FailureCode };
       }
 
       // Only an agent that accepted is draining the channel. Waiting for the copy before that answer
@@ -840,23 +841,23 @@ public class DeviceFileSystemService(
       _logger.LogInformation("File upload completed for {FileName} to device {DeviceId}",
         fileName, deviceId);
 
-      return new(FileSystemFailure.None, null);
+      return new(DeviceOperationFailure.None, null);
     }
     catch (OperationCanceledException)
     {
       _logger.LogWarning("File upload for {FileName} to device {DeviceId} timed out or was canceled.",
         fileName, deviceId);
-      return new(FileSystemFailure.Cancelled, null);
+      return new(DeviceOperationFailure.Cancelled, null);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error uploading file {FileName} to device {DeviceId}",
         fileName, deviceId);
-      return new(FileSystemFailure.Unexpected, ex.Message);
+      return new(DeviceOperationFailure.Unexpected, ex.Message);
     }
   }
 
-  public async Task<FileSystemOutcome<InternalDtos.ValidateFilePathResponseDto>> ValidateFilePath(
+  public async Task<DeviceOperationOutcome<InternalDtos.ValidateFilePathResponseDto>> ValidateFilePath(
     ClaimsPrincipal user,
     Guid deviceId,
     InternalDtos.ValidateFilePathRequestDto request,
@@ -888,20 +889,20 @@ public class DeviceFileSystemService(
       if (result is null)
       {
         _logger.LogWarning("No response received from agent for path validation on device {DeviceId}", deviceId);
-        return new(FileSystemFailure.NoResponse, null, null);
+        return new(DeviceOperationFailure.NoResponse, null, null);
       }
 
       _logger.LogInformation(
         "File path validation completed for {FileName} in {DirectoryPath} on device {DeviceId}: {IsValid}",
         request.FileName, request.DirectoryPath, deviceId, result.IsValid);
 
-      return new(FileSystemFailure.None, null, result);
+      return new(DeviceOperationFailure.None, null, result);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error validating file path {FileName} in {DirectoryPath} on device {DeviceId}",
         request.FileName, request.DirectoryPath, deviceId);
-      return new(FileSystemFailure.Unexpected, ex.Message, null);
+      return new(DeviceOperationFailure.Unexpected, ex.Message, null);
     }
   }
 
@@ -927,7 +928,7 @@ public class DeviceFileSystemService(
   /// <summary>
   /// Loads the device, applies the operation's device resource policy, and requires the agent online.
   /// </summary>
-  private async Task<FileSystemOutcome<Device>> Guard(
+  private async Task<DeviceOperationOutcome<Device>> Guard(
     ClaimsPrincipal user,
     Guid deviceId,
     string policyName,
@@ -939,7 +940,7 @@ public class DeviceFileSystemService(
     if (device is null)
     {
       _logger.LogWarning("Device {DeviceId} not found.", deviceId);
-      return new(FileSystemFailure.DeviceNotFound, null, null);
+      return new(DeviceOperationFailure.DeviceNotFound, null, null);
     }
 
     var authResult = await _authorizationService.AuthorizeAsync(user, device, policyName);
@@ -948,16 +949,16 @@ public class DeviceFileSystemService(
     {
       _logger.LogCritical("Authorization failed for user {UserName} on device {DeviceId}.",
         user.Identity?.Name, deviceId);
-      return new(FileSystemFailure.Forbidden, null, null);
+      return new(DeviceOperationFailure.Forbidden, null, null);
     }
 
     if (!device.IsOnline)
     {
       _logger.LogWarning("Device {DeviceId} is not online.", deviceId);
-      return new(FileSystemFailure.DeviceOffline, null, null);
+      return new(DeviceOperationFailure.DeviceOffline, null, null);
     }
 
-    return new(FileSystemFailure.None, null, device);
+    return new(DeviceOperationFailure.None, null, device);
   }
 
   /// <summary>
@@ -983,7 +984,7 @@ public class DeviceFileSystemService(
   /// <summary>
   /// Opens a stream session, asks the agent to fill it, and collects what arrives before it closes.
   /// </summary>
-  private async Task<FileSystemOutcome<StreamedEntries>> StreamEntries(
+  private async Task<DeviceOperationOutcome<StreamedEntries>> StreamEntries(
     Device device,
     string operationName,
     string directoryPath,
@@ -999,14 +1000,14 @@ public class DeviceFileSystemService(
     {
       _logger.LogWarning("No response received from agent for {OperationName} stream on device {DeviceId} path {DirectoryPath}",
         operationName, device.Id, directoryPath);
-      return new(FileSystemFailure.NoResponse, null, null);
+      return new(DeviceOperationFailure.NoResponse, null, null);
     }
 
     if (!result.IsSuccess)
     {
       _logger.LogWarning("Failed to initiate {OperationName} stream for device {DeviceId} path {DirectoryPath}: {Reason}",
         operationName, device.Id, directoryPath, result.Reason);
-      return new(FileSystemFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
+      return new(DeviceOperationFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
     }
 
     var items = new List<InternalDtos.FileSystemEntryDto>();
@@ -1015,7 +1016,7 @@ public class DeviceFileSystemService(
       items.AddRange(chunk);
     }
 
-    return new(FileSystemFailure.None, null, new StreamedEntries(items, signaler.Metadata is bool exists && exists));
+    return new(DeviceOperationFailure.None, null, new StreamedEntries(items, signaler.Metadata is bool exists && exists));
   }
 
   /// <summary>

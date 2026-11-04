@@ -1,10 +1,10 @@
-namespace ControlR.Web.Server.Services.DeviceFileSystem;
+namespace ControlR.Web.Server.Services.DeviceManagement;
 
 /// <summary>
 /// Why a device file system operation stopped before it produced a payload. Carries no HTTP meaning;
 /// each caller picks its own status for a given condition.
 /// </summary>
-public enum FileSystemFailure
+public enum DeviceOperationFailure
 {
   /// <summary>
   /// The request reached the agent and the operation completed.
@@ -32,14 +32,14 @@ public enum FileSystemFailure
   Cancelled,
 
   /// <summary>
-  /// The agent answered, and the operation failed on the device. <see cref="FileSystemOutcome.Reason" />
+  /// The agent answered, and the operation failed on the device. <see cref="DeviceOperationOutcome.Reason" />
   /// holds the agent's own explanation.
   /// </summary>
   RemoteFailure,
 
   /// <summary>
   /// The agent never answered, so there is nothing to report about the operation itself.
-  /// <see cref="FileSystemOutcome.Reason" /> is null.
+  /// <see cref="DeviceOperationOutcome.Reason" /> is null.
   /// </summary>
   NoResponse,
 

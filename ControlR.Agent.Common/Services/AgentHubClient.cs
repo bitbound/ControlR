@@ -3,8 +3,10 @@ using System.Threading.Channels;
 using ControlR.Agent.Common.Interfaces;
 using ControlR.Agent.Common.Models.Messages;
 using ControlR.Agent.Common.Services.FileManager;
+using ControlR.Agent.Common.Services.Pwsh;
 using ControlR.Agent.Common.Services.Terminal;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.PwshCommandCompletions;
 using ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 using ControlR.Libraries.Shared.Helpers;
@@ -31,6 +33,7 @@ internal class AgentHubClient(
   IOptionsAccessor optionsAccessor,
   IProcessManager processManager,
   IPowerControl powerControl,
+  IPwshCommandRunner pwshRunner,
   ILocalSocketProxy localProxy,
   IFileManager fileManager,
   IFileSystem fileSystem,
@@ -61,10 +64,18 @@ internal class AgentHubClient(
   private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
   private readonly IPowerControl _powerControl = powerControl;
   private readonly IProcessManager _processManager = processManager;
+  private readonly IPwshCommandRunner _pwshRunner = pwshRunner;
   private readonly IRetryer _retryer = retryer;
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
   private readonly ITerminalStore _terminalStore = terminalStore;
   private readonly IWakeOnLanService _wakeOnLan = wakeOnLan;
+
+  public Task<HubResult> CancelPwsh(PwshCancelRequestDto request)
+  {
+    return Task.FromResult(_pwshRunner.Cancel(request.ExecutionId) ?
+      HubResult.Ok() :
+      HubResult.Fail("The PowerShell command is no longer running."));
+  }
 
   public async Task<HubResult> CloseChatSession(Guid sessionId, int targetProcessId)
   {
@@ -332,6 +343,25 @@ internal class AgentHubClient(
       _logger.LogError(ex, "Error while downloading file from viewer: {FileName} to {Directory}",
         dto.FileName, dto.TargetDirectoryPath);
       return HubResult.Fail("An error occurred while downloading file from viewer.", OperationFailureCode.DeviceFailure);
+    }
+  }
+
+  public async Task<HubResult<PwshExecuteResponseDto>> ExecutePwsh(PwshExecuteRequestDto request)
+  {
+    try
+    {
+      return (await _pwshRunner.Execute(
+        request.Command,
+        request.TimeoutSeconds,
+        request.ExecutionId,
+        _appLifetime.ApplicationStopping)).ToHubResult();
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error while executing a PowerShell command.");
+      return HubResult.Fail<PwshExecuteResponseDto>(
+        "An error occurred while executing the PowerShell command.",
+        OperationFailureCode.DeviceFailure);
     }
   }
 

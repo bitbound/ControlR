@@ -8,6 +8,7 @@ public interface IControlrV1Api
   IDesktopPreviewApi DesktopPreview { get; }
   IDeviceFileSystemApi DeviceFileSystem { get; }
   IDeviceGroupsApi DeviceGroups { get; }
+  IDevicePwshApi DevicePwsh { get; }
   IDevicesApi Devices { get; }
   IDeviceTagsApi DeviceTags { get; }
   IEffectivePermissionsApi EffectivePermissions { get; }

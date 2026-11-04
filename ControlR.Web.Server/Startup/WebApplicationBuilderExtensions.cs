@@ -17,6 +17,7 @@ using ControlR.Web.Server.Services.Assist;
 using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.DeviceFileSystem;
 using ControlR.Web.Server.Services.DeviceManagement;
+using ControlR.Web.Server.Services.Pwsh;
 using ControlR.Libraries.Shared.Services.Locks;
 using System.Globalization;
 using System.Threading.RateLimiting;
@@ -220,7 +221,7 @@ public static class WebApplicationBuilderExtensions
       .AddSignalR(options =>
       {
         options.EnableDetailedErrors = appOptions.EnableSignalrDetailedErrors;
-        options.MaximumReceiveMessageSize = 100_000;
+        options.MaximumReceiveMessageSize = AppConstants.MaxHubReceiveMessageSize;
         options.MaximumParallelInvocationsPerClient = 2;
         options.AddFilter<ViewerHubTraceFilter>();
       })
@@ -283,6 +284,7 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddSingleton<IDeviceConnectionRegistry, DeviceConnectionRegistry>();
     builder.Services.AddScoped<IDeviceManager, DeviceManager>();
     builder.Services.AddScoped<IDeviceFileSystemService, DeviceFileSystemService>();
+    builder.Services.AddScoped<IDevicePwshDispatcher, DevicePwshDispatcher>();
     builder.Services.AddScoped<IEffectiveUserPreferencesResolver, EffectiveUserPreferencesResolver>();
     builder.Services.AddScoped<IUserPreferencesManager, UserPreferencesManager>();
     builder.Services.AddScoped<ITenantSettingsManager, TenantSettingsManager>();
