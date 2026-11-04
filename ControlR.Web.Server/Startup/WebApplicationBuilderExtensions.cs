@@ -221,7 +221,7 @@ public static class WebApplicationBuilderExtensions
       .AddSignalR(options =>
       {
         options.EnableDetailedErrors = appOptions.EnableSignalrDetailedErrors;
-        options.MaximumReceiveMessageSize = 100_000;
+        options.MaximumReceiveMessageSize = AppConstants.MaxHubReceiveMessageSize;
         options.MaximumParallelInvocationsPerClient = 2;
         options.AddFilter<ViewerHubTraceFilter>();
       })

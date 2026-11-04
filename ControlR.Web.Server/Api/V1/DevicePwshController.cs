@@ -1,4 +1,5 @@
 using Asp.Versioning;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.DevicePwsh;
 using ControlR.Web.Server.Constants;
 using ControlR.Web.Server.Services.DeviceFileSystem;
@@ -73,7 +74,7 @@ public class DevicePwshController(
       return MapFailure(outcome, "An error occurred while executing the PowerShell command.");
     }
 
-    return Ok(new PwshExecutionResponseDto(result.ExitCode, result.Stdout, result.Stderr, result.TimedOut));
+    return Ok(ToV1Dto(result));
   }
 
   private ObjectResult InvalidRequest(string detail)
@@ -150,5 +151,16 @@ public class DevicePwshController(
       statusCode: statusCode,
       title: V1ProblemTitles.ForStatusCode(statusCode),
       extensions: new Dictionary<string, object?> { ["failureCode"] = outcome.Code });
+  }
+
+  private PwshExecutionResponseDto ToV1Dto(PwshExecuteResponseDto source)
+  {
+    return new(
+      source.ExitCode,
+      source.Stdout,
+      source.StdoutTruncated,
+      source.Stderr,
+      source.StderrTruncated,
+      source.TimedOut);
   }
 }

@@ -17740,7 +17740,9 @@
         "required": [
           "exitCode",
           "stdout",
+          "stdoutTruncated",
           "stderr",
+          "stderrTruncated",
           "timedOut"
         ],
         "type": "object",
@@ -17753,8 +17755,14 @@
           "stdout": {
             "type": "string"
           },
+          "stdoutTruncated": {
+            "type": "boolean"
+          },
           "stderr": {
             "type": "string"
+          },
+          "stderrTruncated": {
+            "type": "boolean"
           },
           "timedOut": {
             "type": "boolean"

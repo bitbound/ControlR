@@ -11,6 +11,12 @@ namespace ControlR.Agent.LoadTester;
 
 public class TestAgentHubClient : IAgentHubClient
 {
+  public Task<HubResult> CancelPwsh(PwshCancelRequestDto request)
+  {
+    Console.WriteLine($"Canceling PowerShell execution {request.ExecutionId}");
+    return Task.FromResult(HubResult.Ok());
+  }
+
   public Task<HubResult> CloseChatSession(Guid sessionId, int targetProcessId)
   {
     Console.WriteLine($"Closing chat session {sessionId} for process {targetProcessId}");
@@ -61,7 +67,7 @@ public class TestAgentHubClient : IAgentHubClient
   public Task<HubResult<PwshExecuteResponseDto>> ExecutePwsh(PwshExecuteRequestDto request)
   {
     Console.WriteLine($"Received PowerShell execution request: {request.Command}");
-    return HubResult.Ok(new PwshExecuteResponseDto(0, string.Empty, string.Empty, false)).AsTaskResult();
+    return HubResult.Ok(new PwshExecuteResponseDto(0, string.Empty, false, string.Empty, false, false)).AsTaskResult();
   }
 
   public Task<DesktopSession[]> GetActiveDesktopSessions()

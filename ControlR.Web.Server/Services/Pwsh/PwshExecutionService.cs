@@ -34,6 +34,7 @@ public class PwshExecutionService(
   IHubContext<AgentHub, IAgentHubClient> agentHub,
   ILogger<PwshExecutionService> logger) : IPwshExecutionService
 {
+  private static readonly TimeSpan _cancelGrace = TimeSpan.FromSeconds(5);
   private static readonly TimeSpan _transportGrace = TimeSpan.FromSeconds(15);
 
   private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub = agentHub;
@@ -68,19 +69,21 @@ public class PwshExecutionService(
       return new(FileSystemFailure.Forbidden, null, null);
     }
 
-    if (!device.IsOnline)
+    // The connection id is checked alongside the online flag because the hub call below addresses it,
+    // and SignalR's Clients.Client("") is a no-op that never returns a result.
+    if (!device.IsOnline || string.IsNullOrWhiteSpace(device.ConnectionId))
     {
       _logger.LogWarning("Device {DeviceId} is not online.", deviceId);
       return new(FileSystemFailure.DeviceOffline, null, null);
     }
 
-    var request = new PwshExecuteRequestDto(command, timeoutSeconds);
+    var executionId = Guid.NewGuid();
+    var request = new PwshExecuteRequestDto(command, timeoutSeconds, executionId);
 
     try
     {
-      // The agent enforces the command timeout and kills the shell there. This bound only covers the
-      // transport, so a wedged agent cannot hold the request open past the command's own deadline plus
-      // grace.
+      // The agent enforces the command timeout itself. This bound only covers the transport, so a
+      // wedged agent cannot hold the request open past the command's own deadline plus grace.
       using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
       linkedCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds) + _transportGrace);
 
@@ -107,6 +110,7 @@ public class PwshExecutionService(
     catch (OperationCanceledException)
     {
       _logger.LogWarning("PowerShell execution on device {DeviceId} was canceled or timed out.", deviceId);
+      await TryCancelAgent(device.ConnectionId, executionId);
       return new(FileSystemFailure.Cancelled, null, null);
     }
     catch (Exception ex)
@@ -131,5 +135,27 @@ public class PwshExecutionService(
     }
 
     return await query.FirstOrDefaultAsync(cancellationToken);
+  }
+
+  /// <summary>
+  /// Tells the agent to stop a command the caller has stopped waiting on, so an abandoned request does
+  /// not leave the command running on the device until its own deadline. Best effort, since the caller
+  /// already has its response.
+  /// </summary>
+  private async Task TryCancelAgent(string connectionId, Guid executionId)
+  {
+    try
+    {
+      using var cts = new CancellationTokenSource(_cancelGrace);
+      await _agentHub
+        .Clients
+        .Client(connectionId)
+        .CancelPwsh(new PwshCancelRequestDto(executionId))
+        .WaitAsync(cts.Token);
+    }
+    catch (Exception ex)
+    {
+      _logger.LogWarning(ex, "Unable to cancel PowerShell execution {ExecutionId} on the agent.", executionId);
+    }
   }
 }

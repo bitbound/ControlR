@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
 using System.Text;
@@ -12,9 +13,12 @@ namespace ControlR.Agent.Common.Services.Pwsh;
 /// </summary>
 public interface IPwshExecutionService
 {
+  bool Cancel(Guid executionId);
+
   Task<Result<PwshExecuteResponseDto>> Execute(
     string command,
     int timeoutSeconds,
+    Guid executionId,
     CancellationToken cancellationToken);
 }
 
@@ -22,15 +26,38 @@ internal class PwshExecutionService(
   ISystemEnvironment systemEnvironment,
   ILogger<PwshExecutionService> logger) : IPwshExecutionService
 {
+  private const string ElisionMarker = "\n... output truncated ...\n";
   private const int OutputWidth = 4096;
   private const int TimedOutExitCode = -1;
 
   private readonly ILogger<PwshExecutionService> _logger = logger;
+  private readonly ConcurrentDictionary<Guid, PowerShell> _running = new();
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
+
+  public bool Cancel(Guid executionId)
+  {
+    if (!_running.TryRemove(executionId, out var powerShell))
+    {
+      return false;
+    }
+
+    try
+    {
+      // Stopping waits on the pipeline thread, so it goes out on a callback rather than holding the
+      // hub handler that delivered the cancel.
+      powerShell.BeginStop(asyncResult => powerShell.EndStop(asyncResult), null);
+      return true;
+    }
+    catch (ObjectDisposedException)
+    {
+      return false;
+    }
+  }
 
   public async Task<Result<PwshExecuteResponseDto>> Execute(
     string command,
     int timeoutSeconds,
+    Guid executionId,
     CancellationToken cancellationToken)
   {
     var standardOutput = new StringBuilder();
@@ -43,6 +70,10 @@ internal class PwshExecutionService(
 
     using var powerShell = PowerShell.Create();
     powerShell.Runspace = runspace;
+    _running[executionId] = powerShell;
+
+    await ApplyExecutionPolicy(runspace);
+
     powerShell.AddScript(command);
 
     PSDataCollection<PSObject> successStream = [];
@@ -68,6 +99,8 @@ internal class PwshExecutionService(
     }
     finally
     {
+      _running.TryRemove(executionId, out _);
+
       // Render enumerates the collection, and its enumerator waits for the collection to close.
       successStream.Complete();
     }
@@ -75,11 +108,16 @@ internal class PwshExecutionService(
     standardOutput.Append(Render(runspace, successStream));
     AppendErrorStream(powerShell, standardError);
 
+    var (stdout, stdoutTruncated) = Truncate(standardOutput.ToString());
+    var (stderr, stderrTruncated) = Truncate(standardError.ToString());
+
     return Result.Ok(
       new PwshExecuteResponseDto(
         timedOut ? TimedOutExitCode : ReadExitCode(host, runspace, powerShell),
-        standardOutput.ToString(),
-        standardError.ToString(),
+        stdout,
+        stdoutTruncated,
+        stderr,
+        stderrTruncated,
         timedOut));
   }
 
@@ -127,5 +165,57 @@ internal class PwshExecutionService(
 
     var rendered = formatter.Invoke(pipelineOutput.AsEnumerable());
     return string.Concat(rendered.Select(x => x?.BaseObject?.ToString()));
+  }
+
+  /// <summary>
+  /// Keeps the beginning and the end of an over-long stream, since a table's header and the summary at
+  /// the foot of a log are both things a caller reads.
+  /// </summary>
+  private static (string Value, bool Truncated) Truncate(string value)
+  {
+    if (Encoding.UTF8.GetByteCount(value) <= AppConstants.PwshMaxOutputBytesPerStream)
+    {
+      return (value, false);
+    }
+
+    var contentBudget = AppConstants.PwshMaxOutputBytesPerStream
+                        - Encoding.UTF8.GetByteCount(ElisionMarker);
+    var half = contentBudget / 2;
+    var head = TakeUtf8Prefix(value, half);
+    var tail = TakeUtf8Suffix(value, contentBudget - Encoding.UTF8.GetByteCount(head));
+
+    return ($"{head}{ElisionMarker}{tail}", true);
+  }
+
+  private static string TakeUtf8Prefix(string value, int maxBytes)
+  {
+    var bytes = Encoding.UTF8.GetBytes(value);
+    return bytes.Length <= maxBytes ?
+      value :
+      Encoding.UTF8.GetString(bytes, 0, maxBytes);
+  }
+
+  private static string TakeUtf8Suffix(string value, int maxBytes)
+  {
+    var bytes = Encoding.UTF8.GetBytes(value);
+    return bytes.Length <= maxBytes ?
+      value :
+      Encoding.UTF8.GetString(bytes, bytes.Length - maxBytes, maxBytes);
+  }
+
+  /// <summary>
+  /// Applies the same policy the interactive terminal does, so a script that runs there also runs here.
+  /// </summary>
+  private async Task ApplyExecutionPolicy(Runspace runspace)
+  {
+    if (!_systemEnvironment.IsWindows())
+    {
+      return;
+    }
+
+    using var powerShell = PowerShell.Create();
+    powerShell.Runspace = runspace;
+    powerShell.AddScript("Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process");
+    await powerShell.InvokeAsync();
   }
 }

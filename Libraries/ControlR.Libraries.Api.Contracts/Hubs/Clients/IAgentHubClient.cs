@@ -9,6 +9,7 @@ namespace ControlR.Libraries.Api.Contracts.Hubs.Clients;
 
 public interface IAgentHubClient
 {
+  Task<HubResult> CancelPwsh(PwshCancelRequestDto request);
   Task<HubResult> CloseChatSession(Guid sessionId, int targetProcessId);
   Task CloseTerminalSession(Guid terminalSessionId);
   Task<HubResult> CreateDirectory(CreateDirectoryHubDto dto);

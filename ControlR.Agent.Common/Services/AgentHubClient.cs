@@ -70,6 +70,13 @@ internal class AgentHubClient(
   private readonly ITerminalStore _terminalStore = terminalStore;
   private readonly IWakeOnLanService _wakeOnLan = wakeOnLan;
 
+  public Task<HubResult> CancelPwsh(PwshCancelRequestDto request)
+  {
+    return Task.FromResult(_pwshExecution.Cancel(request.ExecutionId) ?
+      HubResult.Ok() :
+      HubResult.Fail("The PowerShell command is no longer running."));
+  }
+
   public async Task<HubResult> CloseChatSession(Guid sessionId, int targetProcessId)
   {
     try
@@ -346,12 +353,15 @@ internal class AgentHubClient(
       return (await _pwshExecution.Execute(
         request.Command,
         request.TimeoutSeconds,
+        request.ExecutionId,
         _appLifetime.ApplicationStopping)).ToHubResult();
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error while executing a PowerShell command.");
-      return HubResult.Fail<PwshExecuteResponseDto>("An error occurred while executing the PowerShell command.");
+      return HubResult.Fail<PwshExecuteResponseDto>(
+        "An error occurred while executing the PowerShell command.",
+        OperationFailureCode.DeviceFailure);
     }
   }
 
