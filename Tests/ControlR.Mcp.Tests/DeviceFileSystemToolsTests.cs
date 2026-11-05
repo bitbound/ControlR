@@ -34,7 +34,7 @@ public class DeviceFileSystemToolsTests
             ]
           },
           {
-            "groupName": "DesktopClient-Jared", "kind": 2, "username": "Jared",
+            "groupName": "DesktopClient-testuser", "kind": 2, "username": "testuser",
             "logFiles": []
           }
         ]
@@ -60,7 +60,7 @@ public class DeviceFileSystemToolsTests
     Assert.Equal("agent.log", file.FileName);
     Assert.Equal(2048, file.Size);
 
-    Assert.Equal("Jared", result.Value[1].Username);
+    Assert.Equal("testuser", result.Value[1].Username);
     Assert.Empty(result.Value[1].LogFiles);
   }
 
@@ -171,7 +171,7 @@ public class DeviceFileSystemToolsTests
   public async Task GetPathSegments_SendsTenantIdAsQueryAndDeviceAndPathInBody()
   {
     var handler = new FakeHubHandler(_ => FakeHubHandler.Json("""
-      { "errorMessage": null, "pathExists": true, "pathSegments": ["C:", "Users", "jared"],
+      { "errorMessage": null, "pathExists": true, "pathSegments": ["C:", "Users", "testuser"],
         "pathSeparator": "\\", "success": true }
       """));
 
@@ -180,7 +180,7 @@ public class DeviceFileSystemToolsTests
 
     var result = await tools.GetPathSegments(
       Guid.Parse(DeviceId),
-      "C:/Users/jared",
+      "C:/Users/testuser",
       TestContext.Current.CancellationToken);
 
     var request = Assert.Single(handler.Captured);
@@ -188,12 +188,12 @@ public class DeviceFileSystemToolsTests
     Assert.Equal("/api/v1/device-file-system/path-segments", request.Uri.AbsolutePath);
     Assert.Contains($"tenantId={TenantId}", request.Uri.Query);
     Assert.Contains($"\"deviceId\":\"{DeviceId}\"", request.Body);
-    Assert.Contains("\"targetPath\":\"C:/Users/jared\"", request.Body);
+    Assert.Contains("\"targetPath\":\"C:/Users/testuser\"", request.Body);
 
     Assert.True(result.IsSuccess);
     Assert.True(result.Value!.Success);
     Assert.Equal("\\", result.Value.PathSeparator);
-    Assert.Equal(["C:", "Users", "jared"], result.Value.PathSegments);
+    Assert.Equal(["C:", "Users", "testuser"], result.Value.PathSegments);
   }
 
   [Fact]
@@ -261,7 +261,7 @@ public class DeviceFileSystemToolsTests
       Guid.Parse(DeviceId),
       LogKind.DesktopClient,
       "client.log",
-      "Jared",
+      "testuser",
       TestContext.Current.CancellationToken);
 
     var withoutUser = await tools.GetDeviceLogContents(
@@ -274,7 +274,7 @@ public class DeviceFileSystemToolsTests
     Assert.Equal($"/api/v1/device-file-system/logs/{DeviceId}/contents", handler.Captured[0].Uri.AbsolutePath);
     Assert.Contains("kind=DesktopClient", handler.Captured[0].Uri.Query);
     Assert.Contains("fileName=client.log", handler.Captured[0].Uri.Query);
-    Assert.Contains("username=Jared", handler.Captured[0].Uri.Query);
+    Assert.Contains("username=testuser", handler.Captured[0].Uri.Query);
     Assert.Contains($"tenantId={TenantId}", handler.Captured[0].Uri.Query);
 
     Assert.DoesNotContain("username=", handler.Captured[1].Uri.Query);

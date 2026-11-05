@@ -19,16 +19,16 @@ public class DeviceToolsTests
         "totalItems": 3,
         "items": [
           {
-            "name": "Crafty", "alias": "workstation", "agentVersion": "0.31.2.0",
+            "name": "Sample", "alias": "workstation", "agentVersion": "0.31.2.0",
             "cpuUtilization": 0.5, "id": "8e20ad7a-1800-48f8-9057-b3b3c609adbe",
             "is64Bit": true, "isOnline": true, "lastSeen": "2026-11-03T21:35:49.280793+00:00",
             "osArchitecture": 1, "platform": 1, "processorCount": 16, "connectionId": "abc",
             "osDescription": "Microsoft Windows 10.0.26300",
             "tenantId": "e0b9b1d0-731f-4835-a571-bca20a3b6ea7",
             "totalMemory": 28.9, "totalStorage": 410.16, "usedMemory": 16.5, "usedStorage": 159.08,
-            "currentUsers": ["Jared"], "macAddresses": ["B0416F0F7BC6"],
+            "currentUsers": ["testuser"], "macAddresses": ["0123456789AB"],
             "publicIpV4": "192.168.0.5", "publicIpV6": "", "localIpV4": "192.168.0.5", "localIpV6": "",
-            "drives": [], "isOutdated": false, "dnsHostName": "crafty",
+            "drives": [], "isOutdated": false, "dnsHostName": "sample",
             "tagIds": ["11111111-1111-1111-1111-111111111111"],
             "customerId": "22222222-2222-2222-2222-222222222222", "customerName": "Acme"
           }
@@ -39,12 +39,12 @@ public class DeviceToolsTests
     using var provider = HubTestHost.Create(handler);
     var tools = new DeviceTools(HubTestHost.V1(provider), HubTestHost.Config());
 
-    var result = await tools.SearchDevices(searchText: "craft", pageSize: 7, cancellationToken: TestContext.Current.CancellationToken);
+    var result = await tools.SearchDevices(searchText: "sample", pageSize: 7, cancellationToken: TestContext.Current.CancellationToken);
 
     var request = Assert.Single(handler.Captured);
     Assert.Equal("POST", request.Method);
     Assert.Equal("/api/v1/devices/search", request.Uri.AbsolutePath);
-    Assert.Contains("\"searchText\":\"craft\"", request.Body);
+    Assert.Contains("\"searchText\":\"sample\"", request.Body);
     Assert.Contains("\"pageSize\":7", request.Body);
     Assert.Contains("\"page\":0", request.Body);
     Assert.Equal("test-token-never-logged", request.Headers["x-personal-token"]);
@@ -54,7 +54,7 @@ public class DeviceToolsTests
     Assert.Equal(1, result.Value.FilterCounts.OnlineDevices);
 
     var device = Assert.Single(result.Value.Items!);
-    Assert.Equal("Crafty", device.Name);
+    Assert.Equal("Sample", device.Name);
     Assert.Equal("workstation", device.Alias);
     Assert.Equal("Acme", device.CustomerName);
     Assert.Equal(Guid.Parse(TenantId), device.TenantId);
@@ -136,7 +136,7 @@ public class DeviceToolsTests
   {
     var handler = new FakeHubHandler(_ => FakeHubHandler.Json("""
       {
-        "name": "Crafty", "agentVersion": "0.31.2.0", "cpuUtilization": 0, "id": "8e20ad7a-1800-48f8-9057-b3b3c609adbe",
+        "name": "Sample", "agentVersion": "0.31.2.0", "cpuUtilization": 0, "id": "8e20ad7a-1800-48f8-9057-b3b3c609adbe",
         "is64Bit": true, "isOnline": false, "lastSeen": "2026-11-03T21:35:49+00:00", "osArchitecture": 1,
         "platform": 1, "processorCount": 8, "connectionId": "", "osDescription": "Windows",
         "tenantId": "e0b9b1d0-731f-4835-a571-bca20a3b6ea7", "totalMemory": 16, "totalStorage": 512,
@@ -163,7 +163,7 @@ public class DeviceToolsTests
   {
     var handler = new FakeHubHandler(_ => FakeHubHandler.Json("""
       { "items": [ { "areRemoteControlPermissionsGranted": true, "desktopName": "WinSta0\\Default",
-        "name": "Console", "processId": 4321, "systemSessionId": 1, "type": "Console", "username": "Jared" } ] }
+        "name": "Console", "processId": 4321, "systemSessionId": 1, "type": "Console", "username": "testuser" } ] }
       """));
 
     using var provider = HubTestHost.Create(handler);
@@ -174,7 +174,7 @@ public class DeviceToolsTests
     Assert.Equal($"/api/v1/devices/{DeviceId}/desktop-sessions", Assert.Single(handler.Captured).Uri.AbsolutePath);
     var session = Assert.Single(result.Value!.Items);
     Assert.Equal(4321, session.ProcessId);
-    Assert.Equal("Jared", session.Username);
+    Assert.Equal("testuser", session.Username);
   }
 
   [Fact]
@@ -273,7 +273,7 @@ public class DeviceToolsTests
   public async Task ExecutePwsh_PostsCommandAndTimeoutWithTheConfiguredTenantAndMapsTheResponse()
   {
     var handler = new FakeHubHandler(_ => FakeHubHandler.Json(
-      """{ "exitCode": 0, "stdout": "desktop\\jared\r\n", "stdoutTruncated": false, "stderr": "", "stderrTruncated": false, "timedOut": false }"""));
+      """{ "exitCode": 0, "stdout": "desktop\\testuser\r\n", "stdoutTruncated": false, "stderr": "", "stderrTruncated": false, "timedOut": false }"""));
 
     using var provider = HubTestHost.Create(handler);
     var tools = new DeviceTools(HubTestHost.V1(provider), HubTestHost.Config());
@@ -294,7 +294,7 @@ public class DeviceToolsTests
 
     Assert.True(result.IsSuccess);
     Assert.Equal(0, result.Value!.ExitCode);
-    Assert.Equal("desktop\\jared\r\n", result.Value.Stdout);
+    Assert.Equal("desktop\\testuser\r\n", result.Value.Stdout);
     Assert.Equal(string.Empty, result.Value.Stderr);
     Assert.False(result.Value.StdoutTruncated);
     Assert.False(result.Value.StderrTruncated);

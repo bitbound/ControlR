@@ -1,6 +1,6 @@
 ---
 name: controlr-mcp
-description: 'Operate a remote ControlR device through the controlr-mcp MCP server: inventory, desktop capture, the device file system, device logs, and unattended PowerShell. USE FOR: working on a machine you are not sitting at, finding a device by name or tag, capturing its screen, browsing or reading its directories, uploading and downloading files, reading its agent or installer or desktop-client logs, running PowerShell on it. DO NOT USE FOR: the local machine, the ControlR web or desktop UI itself (use controlr-ui), ControlR server administration such as users and permissions (use controlr-permissions).'
+description: 'Operate a remote ControlR device through the controlr-mcp MCP server: inventory, desktop capture, the device file system, device logs, and unattended PowerShell. USE FOR: working on a machine you are not sitting at, finding a device by name or tag, capturing its screen, browsing or reading its directories, uploading and downloading files, reading its agent or installer or desktop-client logs, running PowerShell on it. DO NOT USE FOR: the local machine, the ControlR web or desktop UI, or ControlR server administration such as users and permissions.'
 argument-hint: 'The device task to perform, or a question about these tools'
 user-invocable: true
 ---
@@ -47,7 +47,7 @@ The token goes out as the `x-personal-token` header. It carries the identity and
 
 ## Reaching the file system
 
-Paths are the device's own syntax, never yours. A Windows target wants `C:\Users\jared` and a Linux target wants `/home/jared`, and the response reports the separator the device actually used.
+Paths are the device's own syntax, never yours. A Windows target wants `C:\Users\testuser` and a Linux target wants `/home/testuser`, and the response reports the separator the device actually used.
 
 Start at `get_root_drives`, which gives drive letters on Windows and one root on Unix-like systems. `get_path_segments` shows how a device would split a path and tells you whether it exists, which settles a path before you act on it rather than after. `get_subdirectories` is the cheap way down a tree when you do not want the files beside them.
 

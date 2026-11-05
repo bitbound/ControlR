@@ -157,8 +157,7 @@ The tests drive the real API client over a fake `HttpMessageHandler`, so nothing
 ## Local publish
 
 `.scripts/publish-mcp-local.ps1` packs into `$env:NUGET_LOCAL_SOURCE` and bumps the patch version over whatever is
-already there, then refreshes the installed tool from that feed, so set the source first, for example to
-the `bitbound-local` feed:
+already there, then refreshes the installed tool from that feed, so set the source first:
 
 ```powershell
 $env:NUGET_LOCAL_SOURCE = "$HOME/.nuget/local-packages"
