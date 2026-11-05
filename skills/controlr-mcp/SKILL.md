@@ -1,6 +1,6 @@
 ---
 name: controlr-mcp
-description: 'Operate a remote ControlR device through the controlr-mcp MCP server: inventory, desktop capture, the device file system, device logs, and unattended PowerShell. USE FOR: working on a machine you are not sitting at, finding a device by name or tag, capturing its screen, browsing or reading its directories, uploading and downloading files, reading its agent or installer or desktop-client logs, running PowerShell on it. DO NOT USE FOR: the local machine, the ControlR web or desktop UI, or ControlR server administration such as users and permissions.'
+description: 'Operate a remote ControlR device through the controlr-mcp MCP server: inventory, desktop capture, the device file system, device logs, and unattended PowerShell. USE FOR: working on a machine you are not sitting at, finding a device by name or tag, capturing its screen, browsing or reading its directories, uploading and downloading files, reading its agent or installer or desktop-client logs, running PowerShell on it. DO NOT USE FOR: the local machine.'
 argument-hint: 'The device task to perform, or a question about these tools'
 user-invocable: true
 ---
