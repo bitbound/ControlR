@@ -111,16 +111,13 @@ public class DeviceToolsTests
     Assert.Contains("\"showOnlyUngroupedDevices\":true", body);
     Assert.Contains(
       "\"customerIds\":[\"33333333-3333-3333-3333-333333333333\"]",
-      body,
-      StringComparison.OrdinalIgnoreCase);
+      body);
     Assert.Contains(
       "\"tagIds\":[\"11111111-1111-1111-1111-111111111111\"]",
-      body,
-      StringComparison.OrdinalIgnoreCase);
+      body);
     Assert.Contains(
       "\"deviceGroupIds\":[\"22222222-2222-2222-2222-222222222222\"]",
-      body,
-      StringComparison.OrdinalIgnoreCase);
+      body);
     Assert.Contains("\"tagFilterMatchMode\":\"All\"", body);
     Assert.Contains("\"deviceGroupFilterMatchMode\":\"Any\"", body);
     Assert.Contains("\"propertyName\":\"osDescription\"", body);
@@ -219,6 +216,7 @@ public class DeviceToolsTests
     Assert.Equal($"/api/v1/desktop-preview/{DeviceId}/4321", request.Uri.AbsolutePath);
     Assert.Contains($"tenantId={TenantId}", request.Uri.Query);
 
+    Assert.True(result.IsError is not true);
     var block = Assert.IsType<ImageContentBlock>(Assert.Single(result.Content));
     Assert.Equal("image/jpeg", block.MimeType);
     Assert.Equal(jpeg, block.DecodedData.ToArray());

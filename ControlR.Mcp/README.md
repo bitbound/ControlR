@@ -95,6 +95,10 @@ account permissions, not the desktop or file-system permissions inside a remote 
 | `upload_file` | `device.file-system.transfer-upload` |
 | `exec_pwsh` | `device.terminal.use` |
 
+`list_device_logs` is the one tool whose failure `reason` is only a status line, because the API
+client reads that endpoint without the problem+json body its siblings parse. Judge a failed
+`list_device_logs` by `statusCode`.
+
 ### tenantId comes from the environment
 
 No tool takes a `tenantId` input. The server sends the `CONTROLR_TENANT_ID` value on every
@@ -123,7 +127,9 @@ On startup the server opens a long-lived SignalR connection to `/hubs/viewer`, a
 same personal access token, through the repository's strongly typed SignalR client convention
 (`AddStronglyTypedSignalrClient` in `ControlR.Libraries.Signalr.Client`), which owns the protocol and
 the reconnection policy. No tool calls it yet. It is there so the PAT-authenticated SignalR session
-exists and is observable in the log.
+exists and is observable in the log. The session is not invisible on the hub: while it is up, the PAT
+user shows as online in the server's statistics and the user's last-login time keeps advancing,
+tracking the lifetime of this process rather than a person viewing anything.
 
 ## Agent skill
 
@@ -139,11 +145,14 @@ global `.qwen/` ignore rule.
 The stdio transport owns stdout for JSON-RPC, so all logging goes to stderr and to a daily file:
 
 ```
-~/.local/share/controlr-mcp/logs/controlr-mcp-yyyyMMdd.log
+%LOCALAPPDATA%\controlr-mcp\logs\controlr-mcp-yyyyMMdd.log   (Windows)
+~/.local/share/controlr-mcp/logs/controlr-mcp-yyyyMMdd.log   (elsewhere)
 ```
 
-That is where the hub request trail, the ViewerHub connection lifecycle, and tool failures land. If
-the log directory cannot be created the server still runs, logging to stderr only.
+The path comes from the OS local-application-data folder, so `XDG_DATA_HOME` moves the non-Windows
+path from its default. That is where the hub request trail, the ViewerHub connection lifecycle, and
+tool failures land. If the log directory cannot be created the server still runs, logging to stderr
+only.
 
 ## Build and test
 

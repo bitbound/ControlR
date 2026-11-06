@@ -22,7 +22,7 @@ Read `isSuccess` and `statusCode` before drawing a conclusion. A call that came 
 Four tools break the pattern, so do not parse them the same way.
 
 - `download_file` and `download_archive` return a plain sentence. `Saved 41873 bytes to /tmp/x.log` is the success case, `Download failed: ...` is the failure case. Both write to the machine you are on, not the device, and replace any file already at the local path.
-- `list_device_logs` strips the hub's envelope and hands back the groups directly.
+- `list_device_logs` strips the hub's envelope and hands back the groups directly. Its failure `reason` is only a status line, because that endpoint is read without the problem+json body the sibling file tools parse, so use `statusCode` alone for this tool.
 - `get_desktop_preview` returns image content on success and an `isError`-flagged text object on failure. Check `isError` for this tool, not `isSuccess`.
 
 Several tools answer a negative inside a successful result, and the call itself is fine. `validate_path` sets `isValid` to false, `get_directory_contents` sets `directoryExists` to false, and `exec_pwsh` reports a nonzero `exitCode` with populated `stderr`. Check the field the tool names rather than treating the call as failed.
@@ -33,8 +33,10 @@ Several tools answer a negative inside a successful result, and the call itself 
 |---|---|---|
 | 409 | The device is offline or the agent refused, with its reason in `reason` | Do not retry. Re-check the device with `get_device`. |
 | 403 | The token is not allowed this device or this action | Report the missing scope. Do not re-authenticate. |
-| 404 from `get_desktop_preview` | The hub has desktop preview switched off | Not a missing route and not a bad device id. |
-| 502 | The agent never answered the hub | The device may be half-connected. One retry is fair. |
+| 404 from `get_desktop_preview` | Either desktop preview is switched off in the hub configuration, or the hub has no device with that id. The two answers are identical. | Rule the id out first with `get_device`. Suspect `DisableDesktopPreview` only once the device exists. |
+| 502 with reason `The device did not return a result.` | The agent answered with an empty payload | The device may be half-connected. One retry is fair for read-only tools. |
+| 502 with any other reason | The agent answered with a failure after the command may already have run | The reason is the agent's own words. Do not retry a state-changing tool. |
+| 408 | The wait for the device was canceled; the agent never answered | Treat a long `exec_pwsh` 408 as the device-side cancel it is, not a transient blip. |
 | 400 | A tenant or argument the hub could not accept | Check the environment, not the device. |
 
 `search_devices` returning an empty list is not evidence that no devices exist. The token is filtered by tenant and by permission, so an empty page can mean the token simply cannot see them.
