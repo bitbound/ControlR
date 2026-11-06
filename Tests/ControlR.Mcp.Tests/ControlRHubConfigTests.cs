@@ -132,4 +132,44 @@ public class ControlRHubConfigTests
     Assert.Equal("http://hub.example.com/", config!.BaseUrl.ToString());
     Assert.Equal("token", config.PersonalAccessToken);
   }
+
+  [Fact]
+  public void TryCreate_WhenTheBaseUrlIsPlainHttpOnARemoteHost_StillAcceptsButWarnsOnStderr()
+  {
+    using var env = new EnvironmentScope(baseUrl: "http://hub.example.com", pat: "token");
+    var originalError = Console.Error;
+    using var capture = new StringWriter();
+    Console.SetError(capture);
+    try
+    {
+      Assert.True(ControlRHubConfig.TryCreate(out var config, out _));
+      Assert.Equal("http://hub.example.com/", config!.BaseUrl.ToString());
+    }
+    finally
+    {
+      Console.SetError(originalError);
+    }
+
+    Assert.Contains("unencrypted", capture.ToString());
+  }
+
+  [Fact]
+  public void TryCreate_WhenTheBaseUrlIsPlainHttpOnLoopback_DoesNotWarn()
+  {
+    using var env = new EnvironmentScope(baseUrl: "http://localhost:9000", pat: "token");
+    var originalError = Console.Error;
+    using var capture = new StringWriter();
+    Console.SetError(capture);
+    try
+    {
+      Assert.True(ControlRHubConfig.TryCreate(out var config, out _));
+      Assert.NotNull(config);
+    }
+    finally
+    {
+      Console.SetError(originalError);
+    }
+
+    Assert.Equal(string.Empty, capture.ToString());
+  }
 }

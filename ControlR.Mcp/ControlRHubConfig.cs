@@ -103,6 +103,17 @@ public sealed class ControlRHubConfig
       return false;
     }
 
+    // Accepted rather than refused: localhost development hubs legitimately run on http, and a
+    // startup failure there would be worse than the warning. Console.Error because stdout may carry
+    // the stdio transport's JSON-RPC framing.
+    if (parsed.Scheme == Uri.UriSchemeHttp && !IsLoopbackHost(parsed.Host))
+    {
+      Console.Error.WriteLine(
+        $"controlr-mcp: {BaseUrlVariableName} is plain http, so the personal access token in " +
+        $"{PatVariableName} and all device traffic cross the network unencrypted. Use an https URL " +
+        "unless the hub is on a trusted network.");
+    }
+
     config = new ControlRHubConfig
     {
       BaseUrl = parsed,
@@ -110,6 +121,12 @@ public sealed class ControlRHubConfig
       TenantId = parsedTenantId,
     };
     return true;
+  }
+
+  private static bool IsLoopbackHost(string host)
+  {
+    return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+      (System.Net.IPAddress.TryParse(host, out var address) && System.Net.IPAddress.IsLoopback(address));
   }
 
   private static string? Read(string? value)
