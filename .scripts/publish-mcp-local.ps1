@@ -22,7 +22,9 @@ $highest = $null
 if (Test-Path -Path $LocalSourceDir) {
     foreach ($package in Get-ChildItem -Path $LocalSourceDir -Filter "$PackageId.*.nupkg" -File) {
         if ($package.BaseName -notmatch $VersionPattern) {
-            continue
+            # Skipping a file the scan cannot read would reset the version to 1.0.0 and pack a
+            # package older than the feed already holds, so an unreadable name stops the run.
+            throw "Unrecognized package file name '$($package.Name)' in $LocalSourceDir. Expected $PackageId.<major>.<minor>.<patch>.nupkg."
         }
 
         $candidate = [Version]$Matches[1]
@@ -43,14 +45,14 @@ $PackExitCode = $LASTEXITCODE
 
 $ToolExitCode = $PackExitCode
 if ($PackExitCode -eq 0) {
-    # Pin the version so resolution cannot pick a same-id package from another feed, and --add-source
-    # merely adds the local dir to the configured set.
-    dotnet tool update --tool-path $ToolPath --version $VersionPrefix --add-source $LocalSourceDir $PackageId
+    # --source replaces the configured sources for this operation, so the pinned version can only
+    # resolve from the local feed. --add-source would leave remote sources in the set.
+    dotnet tool update --tool-path $ToolPath --version $VersionPrefix --source $LocalSourceDir $PackageId
     $ToolExitCode = $LASTEXITCODE
 
     if ($ToolExitCode -ne 0) {
         # A machine that never had the tool installed has nothing to update.
-        dotnet tool install --tool-path $ToolPath --version $VersionPrefix --add-source $LocalSourceDir $PackageId
+        dotnet tool install --tool-path $ToolPath --version $VersionPrefix --source $LocalSourceDir $PackageId
         $ToolExitCode = $LASTEXITCODE
     }
 }
