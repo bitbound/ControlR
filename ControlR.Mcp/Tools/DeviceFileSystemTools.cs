@@ -163,7 +163,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
   [Description(
     "Uploads a file from this machine into a directory on a device. The hub closes the file once the " +
     "upload is sent, so sending the same file twice means calling this twice.")]
-  public Task<ApiResult<DeviceFileUploadResponseDto>> UploadFile(
+  public async Task<ApiResult<DeviceFileUploadResponseDto>> UploadFile(
     [Description("The device id, as returned by search_devices.")]
     Guid deviceId,
     [Description("The path of the file on this machine to send.")]
@@ -176,21 +176,30 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
   {
     if (!_fileSystem.FileExists(localFilePath))
     {
-      return Task.FromResult(ApiResult.Fail<DeviceFileUploadResponseDto>(
-        $"The file to upload was not found on this machine: {localFilePath}"));
+      return ApiResult.Fail<DeviceFileUploadResponseDto>(
+        $"The file to upload was not found on this machine: {localFilePath}");
     }
 
-    // The hub takes ownership of the stream and closes it, so it is opened fresh for every call.
+    // The multipart body takes over and closes the stream on the normal path, but an early return
+    // inside the API call never constructs the body, so the opener disposes it here. Disposing an
+    // already-closed FileStream is a no-op.
     var fileStream = _fileSystem.CreateFileStream(localFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
 
-    return _deviceFileSystem.UploadDeviceFile(
-      deviceId,
-      _tenantId,
-      fileStream,
-      Path.GetFileName(localFilePath),
-      targetSaveDirectory,
-      overwrite,
-      cancellationToken);
+    try
+    {
+      return await _deviceFileSystem.UploadDeviceFile(
+        deviceId,
+        _tenantId,
+        fileStream,
+        Path.GetFileName(localFilePath),
+        targetSaveDirectory,
+        overwrite,
+        cancellationToken);
+    }
+    finally
+    {
+      await fileStream.DisposeAsync();
+    }
   }
 
   [McpServerTool(Name = "download_archive")]
@@ -279,19 +288,32 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
 
     await using (responseStream)
     {
-      var directory = Path.GetDirectoryName(Path.GetFullPath(localFilePath));
+      var fullPath = Path.GetFullPath(localFilePath);
+      var directory = Path.GetDirectoryName(fullPath);
+      var tempPath = Path.Combine(directory ?? ".", $".{Path.GetFileName(fullPath)}.tmp");
       if (!string.IsNullOrEmpty(directory))
       {
         _fileSystem.CreateDirectory(directory);
       }
 
-      await using var target = _fileSystem.CreateFileStream(
-        localFilePath,
-        FileMode.Create,
-        FileAccess.Write,
-        FileShare.None);
+      // Written beside the target and moved over it only after a complete copy, so a body that
+      // drops mid-transfer leaves the file that was already at the target untouched.
+      try
+      {
+        await using (var temp = _fileSystem.CreateFileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+          await responseStream.Stream.CopyToAsync(temp, cancellationToken);
+        }
 
-      await responseStream.Stream.CopyToAsync(target, cancellationToken);
+        _fileSystem.MoveFile(tempPath, localFilePath, overwrite: true);
+      }
+      finally
+      {
+        if (_fileSystem.FileExists(tempPath))
+        {
+          _fileSystem.DeleteFile(tempPath);
+        }
+      }
     }
 
     var size = _fileSystem.GetFileInfo(localFilePath).Length;

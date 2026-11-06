@@ -86,9 +86,10 @@ public class DeviceFileSystemToolsTests
     Assert.Null(result.Value);
     Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
 
-    // Unlike the file-system endpoints, this one's generated client does not read the problem+json
-    // body, so Reason falls back to the status-code message and the status code is the only
-    // machine-readable signal a tool caller gets.
+    // The API client reads this endpoint with GetFromJsonAsync, so EnsureSuccessStatusCode drops the
+    // problem+json body and Reason degrades to the bare status line. Issue #444 tracks fixing the
+    // client to read the body like its siblings do. Until then, statusCode is the only
+    // machine-readable signal a tool caller gets, and the tool documents it as such.
     Assert.Contains("409", result.Reason);
   }
 
@@ -330,7 +331,106 @@ public class DeviceFileSystemToolsTests
     Assert.Contains($"{payload.Length} bytes", message);
     Assert.Contains(target, message);
 
-    Assert.Contains("filePath=%2Ftmp%2Freport.txt", Assert.Single(handler.Captured).Uri.Query);
+    var request = Assert.Single(handler.Captured);
+    Assert.Equal("GET", request.Method);
+    Assert.Equal($"/api/v1/device-file-system/download/{DeviceId}", request.Uri.AbsolutePath);
+    Assert.Contains($"tenantId={TenantId}", request.Uri.Query);
+    Assert.Contains("filePath=%2Ftmp%2Freport.txt", request.Uri.Query);
+  }
+
+  [Fact]
+  public async Task DownloadFile_WhenTheHubFails_ReportsTheFailureAndLeavesNoTargetFile()
+  {
+    var handler = new FakeHubHandler(_ => new HttpResponseMessage(HttpStatusCode.Conflict)
+    {
+      Content = new StringContent(
+        """{ "title": "Conflict", "detail": "Device is currently offline." }""",
+        Encoding.UTF8,
+        "application/problem+json"),
+    });
+    var fileSystem = new FakeFileSystem();
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider, fileSystem);
+
+    var message = await tools.DownloadFile(
+      Guid.Parse(DeviceId),
+      "/tmp/report.txt",
+      "/tmp/controlr-mcp-tests/report.txt",
+      TestContext.Current.CancellationToken);
+
+    // The published contract for these two tools is the sentence, with the hub's own words for the
+    // reason, so pin both halves plus the absence of a half-written file.
+    Assert.StartsWith("Download failed:", message);
+    Assert.Contains("Device is currently offline.", message);
+    Assert.False(fileSystem.FileExists("/tmp/controlr-mcp-tests/report.txt"));
+  }
+
+  [Fact]
+  public async Task DownloadArchive_WhenTheHubFails_ReportsTheFailureAndLeavesNoTargetFile()
+  {
+    var handler = new FakeHubHandler(_ => new HttpResponseMessage(HttpStatusCode.Conflict)
+    {
+      Content = new StringContent(
+        """{ "title": "Conflict", "detail": "Device is currently offline." }""",
+        Encoding.UTF8,
+        "application/problem+json"),
+    });
+    var fileSystem = new FakeFileSystem();
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider, fileSystem);
+
+    var message = await tools.DownloadArchive(
+      Guid.Parse(DeviceId),
+      ["/var/log/syslog"],
+      "bundle.zip",
+      "/tmp/controlr-mcp-tests/bundle.zip",
+      TestContext.Current.CancellationToken);
+
+    Assert.StartsWith("Download failed:", message);
+    Assert.Contains("Device is currently offline.", message);
+    Assert.False(fileSystem.FileExists("/tmp/controlr-mcp-tests/bundle.zip"));
+  }
+
+  [Fact]
+  public async Task DownloadFile_WhenTheBodyFailsMidStream_KeepsTheExistingFileAtTheTargetPath()
+  {
+    var handler = new FakeHubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+    {
+      Content = new StreamContent(new BodyThatFailsMidStream("partial"u8.ToArray())),
+    });
+    var fileSystem = new FakeFileSystem();
+    var target = "/tmp/controlr-mcp-tests/report.txt";
+    fileSystem.AddFile(target, "ORIGINAL CONTENT");
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider, fileSystem);
+
+    await Assert.ThrowsAsync<IOException>(() => tools.DownloadFile(
+      Guid.Parse(DeviceId),
+      "/tmp/report.txt",
+      target,
+      TestContext.Current.CancellationToken));
+
+    // The body is copied to a sibling temp file and moved over the target only once complete, so a
+    // dropped transfer must leave both the original bytes and no temp behind.
+    Assert.Equal("ORIGINAL CONTENT"u8.ToArray(), await fileSystem.ReadAllBytesAsync(target));
+    Assert.False(fileSystem.FileExists("/tmp/controlr-mcp-tests/.report.txt.tmp"));
+  }
+
+  private sealed class BodyThatFailsMidStream(byte[] prefix) : MemoryStream(prefix)
+  {
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+      if (Position >= Length)
+      {
+        return ValueTask.FromException<int>(
+          new IOException("The device dropped the connection mid-transfer."));
+      }
+
+      return base.ReadAsync(buffer, cancellationToken);
+    }
   }
 
   [Fact]
@@ -385,6 +485,7 @@ public class DeviceFileSystemToolsTests
 
     var request = Assert.Single(handler.Captured);
     Assert.Equal($"/api/v1/device-file-system/upload/{DeviceId}", request.Uri.AbsolutePath);
+    Assert.Contains($"tenantId={TenantId}", request.Uri.Query);
     Assert.Contains("multipart/form-data", request.Headers["Content-Type"]);
 
     // The names and the unquoted form are what ControlR.ApiClient emits and what the hub's IFormFile
@@ -395,8 +496,36 @@ public class DeviceFileSystemToolsTests
     Assert.Contains("name=targetSaveDirectory", request.Body);
     Assert.Contains("/tmp/incoming", request.Body);
     Assert.Contains("name=overwrite", request.Body);
+
+    // The overwrite value decides whether a file on a live device is replaced, so pin the value in
+    // the segment that carries it, not just the field name.
+    Assert.Contains("True", request.Body!.Split("name=overwrite").Last());
     Assert.True(result.IsSuccess);
     Assert.Equal("payload.bin", result.Value!.FileName);
+  }
+
+  [Fact]
+  public async Task UploadFile_WhenOverwriteIsFalse_SendsThatValueNotATrue()
+  {
+    var handler = new FakeHubHandler(_ => FakeHubHandler.Json(
+      """{ "message": "File uploaded successfully", "fileName": "payload.bin" }"""));
+
+    var fileSystem = new FakeFileSystem();
+    fileSystem.AddFile("/incoming/payload.bin", "hello");
+
+    using var provider = HubTestHost.Create(handler);
+    var tools = CreateTools(provider, fileSystem);
+
+    var result = await tools.UploadFile(
+      Guid.Parse(DeviceId),
+      "/incoming/payload.bin",
+      "/tmp/incoming",
+      overwrite: false,
+      TestContext.Current.CancellationToken);
+
+    var request = Assert.Single(handler.Captured);
+    Assert.Contains("False", request.Body!.Split("name=overwrite").Last());
+    Assert.True(result.IsSuccess);
   }
 
   [Fact]

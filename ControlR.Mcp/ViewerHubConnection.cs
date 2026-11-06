@@ -18,6 +18,24 @@ public sealed class ViewerHubConnection(
   {
     var hubUri = new Uri(config.BaseUrl, AppConstants.ViewerHubPath.TrimStart('/'));
 
+    // Subscribed before Connect because the shared connection re-attaches its handlers on every
+    // retry-loop attempt, so a late subscription can miss a first-attempt failure.
+    hubConnection.Reconnecting += ex =>
+    {
+      logger.LogWarning(ex, "ViewerHub connection lost. Reconnecting.");
+      return Task.CompletedTask;
+    };
+    hubConnection.Reconnected += connectionId =>
+    {
+      logger.LogInformation("ViewerHub reconnected as {ConnectionId}.", connectionId);
+      return Task.CompletedTask;
+    };
+    hubConnection.Closed += ex =>
+    {
+      logger.LogWarning(ex, "ViewerHub connection closed.");
+      return Task.CompletedTask;
+    };
+
     try
     {
       await hubConnection.Connect(
@@ -37,7 +55,9 @@ public sealed class ViewerHubConnection(
 
   public override async Task StopAsync(CancellationToken cancellationToken)
   {
-    await hubConnection.DisposeAsync();
+    // base.StopAsync cancels the token Connect waits on, so it must run before the tokenless
+    // teardown inside DisposeAsync.
     await base.StopAsync(cancellationToken);
+    await hubConnection.DisposeAsync();
   }
 }
