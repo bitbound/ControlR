@@ -47,7 +47,47 @@ public class FileLogger(
     }
     catch (Exception ex)
     {
-      Console.WriteLine($"Error queuing log entry: {ex.Message}");
+      // Consumers log through this provider while stdout carries a protocol, so self-failure
+      // diagnostics go to stderr.
+      Console.Error.WriteLine($"Error queuing log entry: {ex.Message}");
+    }
+  }
+
+  /// <summary>
+  /// Writes everything queued so far to <paramref name="logPathFactory"/>, without the pause the
+  /// periodic drain holds after each write. Queue and locks are static, so this drains for every
+  /// logger in the process into the single path the caller supplies.
+  /// </summary>
+  public static async Task FlushAsync(Func<string> logPathFactory)
+  {
+    try
+    {
+      await _innerLock.WaitAsync();
+      try
+      {
+        var outputBuilder = new StringBuilder();
+        while (_writeQueue.TryDequeue(out var message))
+        {
+          outputBuilder.AppendLine(message);
+        }
+
+        if (outputBuilder.Length == 0)
+        {
+          return;
+        }
+
+        var logPath = logPathFactory();
+        Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+        await File.AppendAllTextAsync(logPath, outputBuilder.ToString());
+      }
+      finally
+      {
+        _innerLock.Release();
+      }
+    }
+    catch (Exception ex)
+    {
+      Console.Error.WriteLine($"Error while flushing the log queue.  Message: {ex.Message}");
     }
   }
 
@@ -82,7 +122,7 @@ public class FileLogger(
       }
       catch (Exception ex)
       {
-        Console.WriteLine($"Error while trying to delete log file {file.FullName}.  Message: {ex.Message}");
+        Console.Error.WriteLine($"Error while trying to delete log file {file.FullName}.  Message: {ex.Message}");
       }
     }
   }
@@ -125,7 +165,7 @@ public class FileLogger(
     }
     catch (Exception ex)
     {
-      Console.WriteLine($"Error while trying to drain log queue.  Message: {ex.Message}");
+      Console.Error.WriteLine($"Error while trying to drain log queue.  Message: {ex.Message}");
     }
     finally
     {
