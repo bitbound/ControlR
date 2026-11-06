@@ -12,6 +12,9 @@ public class FileLoggerProvider(
 
   public void Dispose()
   {
+    // Accepted lines sit in the static queue until the periodic drain reaches them. Draining here
+    // keeps lines logged shortly before shutdown from dying with the process.
+    FileLogger.FlushAsync(logPathFactory).GetAwaiter().GetResult();
     GC.SuppressFinalize(this);
   }
 }
