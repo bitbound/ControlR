@@ -13,6 +13,12 @@ public static class SerilogHostExtensions
   // without producing a log file and say nothing about it.
   private const string SelfLogFileName = "ControlR.SelfLog.txt";
 
+  // A sink that fails permanently writes to SelfLog once per event, measured at ~133 bytes per
+  // event on Serilog.Sinks.File 7.0.0. The cap keeps an unwritable log directory from turning this
+  // diagnostic into an unbounded file on the volume that just failed.
+  private const long SelfLogMaxBytes = 1024 * 1024;
+  private static int _selfLogTruncationAnnounced;
+
   public static IHostApplicationBuilder BootstrapSerilog(
       this IHostApplicationBuilder hostBuilder,
       string logFilePath,
@@ -141,6 +147,22 @@ public static class SerilogHostExtensions
 
     try
     {
+      var selfLogFile = new FileInfo(selfLogPath);
+      if (selfLogFile.Exists && selfLogFile.Length >= SelfLogMaxBytes)
+      {
+        // Flag only after the notice lands. Concurrent callbacks can make an append lose a sharing
+        // violation, and a flag set beforehand would leave the file capped with no marker.
+        if (Volatile.Read(ref _selfLogTruncationAnnounced) == 0)
+        {
+          File.AppendAllText(
+            selfLogPath,
+            $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} SelfLog output capped at {SelfLogMaxBytes} bytes.{Environment.NewLine}");
+          Interlocked.Exchange(ref _selfLogTruncationAnnounced, 1);
+        }
+
+        return;
+      }
+
       File.AppendAllText(selfLogPath, $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} {message}{Environment.NewLine}");
     }
     catch
