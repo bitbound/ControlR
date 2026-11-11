@@ -53,6 +53,7 @@
     <Project Path="Tests/ControlR.Libraries.Shared.Tests/ControlR.Libraries.Shared.Tests.csproj" />
     <Project Path="Tests/ControlR.Libraries.Signalr.Client.Tests/ControlR.Libraries.Signalr.Client.Tests.csproj" />
     <Project Path="Tests/ControlR.Libraries.WebSocketRelay.Tests/ControlR.Libraries.WebSocketRelay.Tests.csproj" />
+    <Project Path="Tests/ControlR.Mcp.Tests/ControlR.Mcp.Tests.csproj" />
     <Project Path="Tests/ControlR.Viewer.Avalonia.Tests/ControlR.Viewer.Avalonia.Tests.csproj" />
     <Project Path="Tests/ControlR.Web.Server.Tests/ControlR.Web.Server.Tests.csproj" />
     <Project Path="Tests/ControlR.Web.Client.Tests/ControlR.Web.Client.Tests.csproj" />
@@ -73,6 +74,7 @@
   <Project Path="ControlR.DesktopClient.Mac/ControlR.DesktopClient.Mac.csproj" />
   <Project Path="ControlR.DesktopClient.Windows/ControlR.DesktopClient.Windows.csproj" />
   <Project Path="ControlR.DesktopClient/ControlR.DesktopClient.csproj" />
+  <Project Path="ControlR.Mcp/ControlR.Mcp.csproj" />
   <Project Path="ControlR.Viewer.Avalonia/ControlR.Viewer.Avalonia.csproj" Id="51c176f7-d11b-4d42-8e01-d3d5c1c4433f" />
   <Project Path="ControlR.Web.AppHost/ControlR.Web.AppHost.csproj" />
   <Project Path="ControlR.Web.Client/ControlR.Web.Client.csproj" />

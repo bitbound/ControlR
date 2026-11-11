@@ -9,11 +9,12 @@ namespace ControlR.Assist.Services;
 public class AssistAppSettings
 {
   public string? Language { get; set; }
+
+  /// <summary>
+  /// The last server the app connected to, in scheme://host[:port] form.
+  /// </summary>
   public string? ServerUrl { get; set; }
 
-  // Nullable because a settings file written by another build can carry a null history, and the
-  // deserializer would overwrite the initializer with it.
-  public List<string>? ServerUrlHistory { get; set; } = [];
   public AvaloniaThemeMode Theme { get; set; } = AvaloniaThemeMode.System;
 }
 
@@ -29,8 +30,6 @@ public interface IAssistSettingsService
 
 public sealed class AssistSettingsService(ILogger<AssistSettingsService> logger) : IAssistSettingsService
 {
-  private const int MaxHistoryEntries = 10;
-
   private static readonly string _settingsDirectory = Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
     InstallPathNames.UnixDirectoryTail(BrandingConstants.Publisher, BrandingConstants.BrandName),
@@ -46,17 +45,6 @@ public sealed class AssistSettingsService(ILogger<AssistSettingsService> logger)
   public static string AppDataDirectoryPath => _settingsDirectory;
 
   public static string LogFilePath => Path.Combine(_settingsDirectory, "assist.log");
-
-  public static void ForgetUrl(AssistAppSettings settings, string url)
-  {
-    settings.ServerUrlHistory ??= [];
-    _ = settings.ServerUrlHistory.Remove(url);
-
-    if (string.Equals(settings.ServerUrl, url, StringComparison.OrdinalIgnoreCase))
-    {
-      settings.ServerUrl = null;
-    }
-  }
 
   /// <summary>
   /// Reads only the saved language, for the one caller that needs it before the app container and
@@ -83,21 +71,6 @@ public sealed class AssistSettingsService(ILogger<AssistSettingsService> logger)
     }
   }
 
-  public static void RememberUrl(AssistAppSettings settings, string url)
-  {
-    settings.ServerUrl = url;
-
-    var history = settings.ServerUrlHistory ??= [];
-
-    history.RemoveAll(x => string.Equals(x, url, StringComparison.OrdinalIgnoreCase));
-    history.Insert(0, url);
-
-    if (history.Count > MaxHistoryEntries)
-    {
-      history.RemoveRange(MaxHistoryEntries, history.Count - MaxHistoryEntries);
-    }
-  }
-
   public string? GetLanguage()
   {
     var language = GetSettings().Language;
@@ -117,7 +90,6 @@ public sealed class AssistSettingsService(ILogger<AssistSettingsService> logger)
       var settings = JsonSerializer.Deserialize(json, AssistSettingsJsonContext.Default.AssistAppSettings)
         ?? new AssistAppSettings();
 
-      settings.ServerUrlHistory ??= [];
       return settings;
     }
     catch (Exception ex)

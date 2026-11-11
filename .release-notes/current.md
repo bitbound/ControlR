@@ -8,6 +8,9 @@ None.
 
 ## Fixes
 
+- The agent installer now writes its log when run elevated, so a first install no longer finishes with no installer log to read.
+- Downloading a log folder from a device now includes the log file the agent is still writing, which was previously left out of the archive.
+- The desktop client no longer opens a second writer on its own log file for each remote control session, which could overwrite entries in that log.
 - Remote control commands that report a result now wait for the remote device to answer before the viewer calls them a success. A clipboard write the device refused, or that a Quick Support session's view-only setting dropped, no longer shows as sent.
 
 ## Removals
@@ -16,4 +19,5 @@ None.
 
 ## Internal
 
-None.
+- Log file sinks no longer use shared-writer mode. Each log file has a single writer process, so the cross-process mutex that mode exists to coordinate is only another way for a sink to fail open.
+- A file log sink that fails to open now reports it to a ControlR.SelfLog.txt beside the log instead of falling silent with no explanation.
