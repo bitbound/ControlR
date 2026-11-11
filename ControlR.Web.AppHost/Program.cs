@@ -18,12 +18,22 @@ var postgres = builder
 
 var pgEndpoint = postgres.GetEndpoint("tcp");
 
+// Dev-only wiring. Production ships RedisOptions:Enabled false, and it stays that way until #428
+// and #429 make a second node safe, so this is the only place the Redis-enabled server path runs
+// against a real Redis. The dev database is the shared docker-compose volume, so a boot-time
+// consumer that writes device or user state has to be judged against that before it is enabled here.
+var redis = builder
+    .AddRedis(ServiceNames.Redis)
+    .ExcludeFromManifest();
+
 var web = builder
     .AddProject<Projects.ControlR_Web_Server>(ServiceNames.Controlr, launchProfileName: "https")
     .WithEnvironment("POSTGRES_USER", pgUser)
     .WithEnvironment("POSTGRES_PASSWORD", pgPassword)
     .WithEnvironment("ControlR_POSTGRES_HOST", pgEndpoint.Property(EndpointProperty.Host))
     .WithEnvironment("ControlR_POSTGRES_PORT", pgEndpoint.Property(EndpointProperty.Port))
+    .WithEnvironment("ControlR_RedisOptions__Enabled", "true")
+    .WithEnvironment("ControlR_RedisOptions__ConnectionString", redis.Resource.ConnectionStringExpression)
     // A local run writes the same rolling daily log file the container writes to its volume, so a
     // support session produces a file to read either way.
     .WithEnvironment(
