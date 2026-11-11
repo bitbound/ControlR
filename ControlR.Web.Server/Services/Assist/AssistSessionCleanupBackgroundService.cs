@@ -43,8 +43,10 @@ public class AssistSessionCleanupBackgroundService(
       {
         case AssistSessionStatus.PendingConsent when age > _consentExpiry:
           {
+            // The worker ages sessions out of every tenant, so it passes no tenant scope.
             var returned = await _sessionCache.TryReturnToWaitingAsync(
               session.SessionId,
+              tenantId: null,
               session.ConsentNonce ?? Guid.Empty,
               stoppingToken);
             if (returned is not null &&

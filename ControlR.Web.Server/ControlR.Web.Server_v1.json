@@ -8487,6 +8487,58 @@
         }
       }
     },
+    "/api/v1/public-tenants": {
+      "get": {
+        "tags": [
+          "PublicTenants"
+        ],
+        "parameters": [
+          {
+            "name": "api-version",
+            "in": "query",
+            "description": "The requested API version",
+            "schema": {
+              "enum": [
+                "1.0"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicTenantsResponseDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicTenantsResponseDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicTenantsResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/server-alert": {
       "get": {
         "tags": [
@@ -17718,6 +17770,37 @@
         },
         "description": "Server-side settings exposed to any caller, including unauthenticated clients, so a client\ncan adapt to server configuration before authenticating. Never put sensitive or per-tenant\ndata here."
       },
+      "PublicTenantDto": {
+        "required": [
+          "tenantId",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "A tenant offered to an unauthenticated caller so it can pick which tenant to connect to. Only the\nidentifier and the display name are exposed. Never add another member here, because this shape is\nserved without a login."
+      },
+      "PublicTenantsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicTenantDto"
+            }
+          }
+        }
+      },
       "PwshExecutionRequestDto": {
         "required": [
           "command",
@@ -18908,6 +18991,9 @@
     },
     {
       "name": "PublicServerSettings"
+    },
+    {
+      "name": "PublicTenants"
     },
     {
       "name": "ServerAlert"

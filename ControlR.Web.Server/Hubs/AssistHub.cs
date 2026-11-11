@@ -38,7 +38,12 @@ public class AssistHub(
   {
     try
     {
-      var session = await _sessionCache.TryGetAsync(request.SessionId, Context.ConnectionAborted);
+      var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
+      var session = await _sessionCache.TryGetAsync(
+        request.SessionId,
+        tenantId,
+        Context.ConnectionAborted);
       if (session is null)
       {
         return HubResult.Ok();
@@ -48,9 +53,10 @@ public class AssistHub(
       {
         return HubResult.Fail("Unauthorized.");
       }
- 
+
       var returned = await _sessionCache.TryReturnToWaitingAsync(
         request.SessionId,
+        tenantId,
         request.ConsentNonce,
         Context.ConnectionAborted);
       if (returned is null)
@@ -76,7 +82,8 @@ public class AssistHub(
     }
   }
 
-  public async Task<HubResult<CreateAssistSessionResponseDto>> CreateAssistSession()
+  public async Task<HubResult<CreateAssistSessionResponseDto>> CreateAssistSession(
+    CreateAssistSessionRequestDto request)
   {
     try
     {
@@ -96,7 +103,10 @@ public class AssistHub(
           "Too many sessions have been started from this address recently. Wait a minute and try again.");
       }
 
-      var session = await _sessionCache.CreateAsync(Context.ConnectionId, Context.ConnectionAborted);
+      var session = await _sessionCache.CreateAsync(
+        request.TenantId,
+        Context.ConnectionId,
+        Context.ConnectionAborted);
 
       _logger.LogInformation(
         "Assist session {SessionId} created for connection {ConnectionId}.",
@@ -122,7 +132,12 @@ public class AssistHub(
   {
     try
     {
-      var session = await _sessionCache.TryGetAsync(request.SessionId, Context.ConnectionAborted);
+      var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
+      var session = await _sessionCache.TryGetAsync(
+        request.SessionId,
+        tenantId,
+        Context.ConnectionAborted);
       if (session is null)
       {
         return HubResult.Ok();
@@ -154,6 +169,10 @@ public class AssistHub(
         return HubResult.Fail<JoinAssistSessionResponseDto>("Unauthorized.");
       }
 
+      // Resolved once for the whole method, so the code lookup and the consent transition can never
+      // disagree about which tenant the technician is acting within.
+      var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
       if (!await CanTechnicianConnectAsync())
       {
         return HubResult.Fail<JoinAssistSessionResponseDto>(
@@ -172,7 +191,7 @@ public class AssistHub(
 
       var code = new string(request.Code.Where(char.IsDigit).ToArray());
       var session = code.Length == AssistSessionCache.CodeLength
-        ? await _sessionCache.TryGetByCodeAsync(code, Context.ConnectionAborted)
+        ? await _sessionCache.TryGetByCodeAsync(code, tenantId, Context.ConnectionAborted)
         : null;
 
       if (session is null)
@@ -196,6 +215,7 @@ public class AssistHub(
 
       var pending = await _sessionCache.TryBeginConsentAsync(
         session.SessionId,
+        tenantId,
         Context.ConnectionId,
         userId,
         displayName,
@@ -240,6 +260,11 @@ public class AssistHub(
     using var cleanupCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     var cleanupToken = cleanupCts.Token;
 
+    // The caller dropping the connection is the same caller that joined the session, so their
+    // tenant is the scope these transitions need. Null is the anonymous assist connection or a
+    // server principal, both of which hold the session unscoped.
+    var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
     try
     {
       var assistSessions = await _sessionCache.RemoveByAssistConnectionIdAsync(
@@ -267,6 +292,7 @@ public class AssistHub(
         var returned = session.Status == AssistSessionStatus.PendingConsent
           ? await _sessionCache.TryReturnToWaitingAsync(
             session.SessionId,
+            tenantId,
             session.ConsentNonce ?? Guid.Empty,
             cleanupToken)
           : null;
@@ -297,7 +323,15 @@ public class AssistHub(
   {
     try
     {
-      var session = await _sessionCache.TryGetAsync(request.SessionId, Context.ConnectionAborted);
+      // The customer answering the prompt is anonymous, so this resolves to null and the ownership
+      // check below carries the call. A technician principal cannot drive this path into a session
+      // outside its own tenant.
+      var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
+      var session = await _sessionCache.TryGetAsync(
+        request.SessionId,
+        tenantId,
+        Context.ConnectionAborted);
       if (session is null)
       {
         return HubResult.Fail("The session was not found.");
@@ -312,6 +346,7 @@ public class AssistHub(
       {
         var returned = await _sessionCache.TryReturnToWaitingAsync(
           request.SessionId,
+          tenantId,
           request.ConsentNonce,
           Context.ConnectionAborted);
         if (returned is not null && session.ViewerConnectionId is { Length: > 0 })
@@ -327,6 +362,7 @@ public class AssistHub(
 
       var activated = await _sessionCache.TryActivateAsync(
         request.SessionId,
+        tenantId,
         request.ConsentNonce,
         Context.ConnectionAborted);
       if (activated?.ViewerConnectionId is not { Length: > 0 } viewerConnectionId)

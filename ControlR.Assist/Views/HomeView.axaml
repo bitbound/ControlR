@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:ControlR.Assist.ViewModels"
              xmlns:local="using:ControlR.Assist"
+             xmlns:services="using:ControlR.Assist.Services"
              xmlns:brand="using:ControlR.Libraries.Branding"
              xmlns:controls="using:ControlR.Libraries.Avalonia.Controls"
              mc:Ignorable="d"
@@ -116,6 +117,29 @@
                          TextWrapping="Wrap"
                          Text="{Binding ServerUrl}" />
             </StackPanel>
+
+            <!-- A server that offers several tenants parks the connect here until one is chosen.
+                 Choosing an entry saves it beside the server and creates the session, so there is
+                 no confirm button. A single-tenant server never raises this. -->
+            <StackPanel Spacing="6"
+                        Margin="0,8,0,0"
+                        IsVisible="{Binding ShowTenantSelection}">
+              <TextBlock Text="{x:Static local:Localization.TenantLabel}"
+                         FontWeight="SemiBold" />
+              <TextBlock Classes="Small Secondary"
+                         TextWrapping="Wrap"
+                         Text="{x:Static local:Localization.TenantChoiceHelp}" />
+              <ComboBox ItemsSource="{Binding TenantOptions}"
+                        SelectedItem="{Binding SelectedTenantOption, Mode=TwoWay}"
+                        HorizontalAlignment="Stretch"
+                        MinHeight="36">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="services:AssistTenantOption">
+                    <TextBlock Text="{Binding DisplayText}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
             <controls:ThemeButton Content="{x:Static local:Localization.ConnectButtonText}"
                                   MinHeight="36"
                                   Margin="0,8,0,0"
@@ -123,6 +147,7 @@
                                   HorizontalContentAlignment="Center"
                                   Color="Primary"
                                   Variant="Filled"
+                                  IsVisible="{Binding ShowConnectButton}"
                                   Command="{Binding ConnectCommand}" />
             <controls:ThemeButton Margin="0,4,0,0"
                                   HorizontalAlignment="Left"

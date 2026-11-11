@@ -78,12 +78,18 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   public Func<string, Task<bool>>? RequestConfirmationAsync { get; set; }
 
   [ObservableProperty]
+  public partial AssistTenantOption? SelectedTenantOption { get; set; }
+
+  [ObservableProperty]
   public partial string? ServerUrl { get; set; }
   public bool ShowCode =>
     State is AssistSessionState.Ready
       or AssistSessionState.PendingConsent
       or AssistSessionState.Active;
   public bool ShowConnectAction => State == AssistSessionState.Disconnected && (UrlConfirmed || !CanEditServerUrl);
+
+  // Choosing a tenant is what starts the session, so the pick replaces the Connect button.
+  public bool ShowConnectButton => ShowConnectAction && !ShowTenantSelection;
 
   // The decorated status line replaces the plain one while an active session has a viewer email.
   public bool ShowConnectedStatus =>
@@ -102,6 +108,9 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       && !ShowConnectedStatus;
   public bool ShowStatusAlert => State == AssistSessionState.Disconnected && !string.IsNullOrWhiteSpace(StatusMessage);
   public bool ShowStepCard => ShowUrlEntry || ShowConnectAction || IsBusy;
+
+  // Only the coordinator decides a pick is owed, so a server that offers one tenant never shows this.
+  public bool ShowTenantSelection => ShowConnectAction && _controller.RequiresTenantChoice;
   public bool ShowTrustNotice => State == AssistSessionState.Disconnected;
   public bool ShowUrlEntry => ShowTrustNotice && CanEditServerUrl && !UrlConfirmed;
 
@@ -110,6 +119,12 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
   [ObservableProperty]
   public partial string? StatusMessage { get; set; }
+
+  /// <summary>
+  /// The tenants the server offered for the connect in progress. Empty until a connect reaches the
+  /// offer, which keeps the picker out of the way.
+  /// </summary>
+  public IReadOnlyList<AssistTenantOption> TenantOptions => _controller.TenantOptions;
 
   [ObservableProperty]
   public partial bool UrlConfirmed { get; set; }
@@ -152,44 +167,11 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     RequestConfirmationAsync is null || await RequestConfirmationAsync.Invoke(message);
 
   [RelayCommand]
-  private async Task<bool> ConnectAsync()
-  {
-    if (_connectCts is not null)
-    {
-      return false;
-    }
-
-    _connectCancelledByUser = false;
-    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(ConnectTimeoutSeconds));
-    _connectCts = cts;
-
-    try
-    {
-      return await _controller.ConnectAsync(
-        BrandingConstants.ControlrServerUrl?.ToString() ?? ServerUrl ?? string.Empty,
-        cts.Token);
-    }
-    catch (OperationCanceledException)
-    {
-      if (!_connectCancelledByUser)
-      {
-        _logger.LogError("Connection attempt timed out.");
-        StatusMessage = Localization.ConnectionTimedOut;
-      }
-
-      return false;
-    }
-    catch (Exception ex)
-    {
-      _logger.LogError(ex, "Failed to connect to server.");
-      StatusMessage = Localization.StatusFailedToConnect;
-      return false;
-    }
-    finally
-    {
-      _connectCts = null;
-    }
-  }
+  private Task<bool> ConnectAsync() => RunHandshakeAsync(
+    ct => _controller.ConnectAsync(
+      BrandingConstants.ControlrServerUrl?.ToString() ?? ServerUrl ?? string.Empty,
+      ct),
+    Localization.StatusFailedToConnect);
 
   [RelayCommand]
   private Task DeclineConsentAsync() => _controller.RespondToConsentAsync(approved: false);
@@ -257,6 +239,17 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     UrlConfirmed = true;
   }
 
+  partial void OnSelectedTenantOptionChanged(AssistTenantOption? value)
+  {
+    // The picker has no button of its own, so choosing an entry is the request to save that tenant
+    // and create the session. An option already held by the coordinator arrives from a refresh
+    // rather than from the user, and must not start another handshake.
+    if (value is not null && value.TenantId != _controller.SelectedTenantId)
+    {
+      SelectTenantCommand.Execute(null);
+    }
+  }
+
   partial void OnStatusMessageChanged(string? value)
   {
     OnPropertyChanged(nameof(ShowStatusAlert));
@@ -269,7 +262,9 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   {
     OnPropertyChanged(nameof(ShowUrlEntry));
     OnPropertyChanged(nameof(ShowConnectAction));
+    OnPropertyChanged(nameof(ShowConnectButton));
     OnPropertyChanged(nameof(ShowStepCard));
+    OnPropertyChanged(nameof(ShowTenantSelection));
   }
 
   private void RefreshFromController()
@@ -280,6 +275,16 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     ConsentViewerName = _controller.PendingConsentViewerName;
     ConsentEmail = _controller.PendingConsentEmail;
     IsViewOnly = _controller.IsViewOnly;
+
+    // Mid-handshake the coordinator has not settled on a tenant yet, and overwriting the entry the
+    // user just chose would clear the picker the connecting card is about to hide anyway.
+    if (!IsBusy)
+    {
+      var selectedTenantId = _controller.SelectedTenantId;
+      SelectedTenantOption = selectedTenantId is { } tenantId
+        ? _controller.TenantOptions.FirstOrDefault(x => x.TenantId == tenantId)
+        : null;
+    }
 
     // The controller clears the pending consent fields when the session starts, so cache the
     // viewer identity while consent is pending and reuse it for the active-session status line.
@@ -307,8 +312,71 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     OnPropertyChanged(nameof(ShowStatusAlert));
     OnPropertyChanged(nameof(ShowStepCard));
     OnPropertyChanged(nameof(ShowTrustNotice));
+    OnPropertyChanged(nameof(TenantOptions));
     RaiseFlowPropertyChanges();
     OnPropertyChanged(nameof(ShowConsentEmail));
+  }
+
+  /// <summary>
+  /// Runs one handshake on the coordinator with the shared timeout and the cancellation the Cancel
+  /// button drives. Both the Connect button and a tenant pick enter here, so neither can leave the
+  /// app stranded in the Connecting state.
+  /// </summary>
+  private async Task<bool> RunHandshakeAsync(
+    Func<CancellationToken, Task<bool>> handshake,
+    string failedStatusMessage)
+  {
+    if (_connectCts is not null)
+    {
+      return false;
+    }
+
+    _connectCancelledByUser = false;
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(ConnectTimeoutSeconds));
+    _connectCts = cts;
+
+    try
+    {
+      return await handshake(cts.Token);
+    }
+    catch (OperationCanceledException)
+    {
+      if (!_connectCancelledByUser)
+      {
+        _logger.LogError("Connection attempt timed out.");
+        StatusMessage = Localization.ConnectionTimedOut;
+      }
+
+      return false;
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Failed to complete the connection handshake.");
+      StatusMessage = failedStatusMessage;
+      return false;
+    }
+    finally
+    {
+      _connectCts = null;
+    }
+  }
+
+  /// <summary>
+  /// Saves the tenant chosen in the picker beside the server and creates the session in it. The
+  /// coordinator ignores a pick it did not offer, so this cannot start a session somewhere the
+  /// server never named.
+  /// </summary>
+  [RelayCommand]
+  private Task<bool> SelectTenantAsync()
+  {
+    if (SelectedTenantOption is not { } option || option.TenantId == _controller.SelectedTenantId)
+    {
+      return Task.FromResult(false);
+    }
+
+    return RunHandshakeAsync(
+      ct => _controller.ChooseTenantAsync(option.TenantId, ct),
+      Localization.StatusSessionCreateFailed);
   }
 
   [RelayCommand]
