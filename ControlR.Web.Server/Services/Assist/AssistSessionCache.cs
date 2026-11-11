@@ -142,10 +142,12 @@ public interface IAssistSessionCache
 /// process only.
 /// </para>
 /// <para>
-/// TODO: HybridCache. Move this state behind HybridCache when Redis and horizontal scalability
-/// land. The lock will not serialize sessions across nodes, and the code-uniqueness lookup in
+/// TODO: distributed store. This dictionary is per-process, so a second node sees none of these
+/// sessions. Moving it to a shared store needs compare-and-set on <c>(Status, StatusChangedAt)</c>
+/// and on <c>ConsentNonce</c>, which a plain distributed cache cannot express, plus a key that
+/// carries the tenant. Sessions hold <c>AccessToken</c> and viewer PII, so the store must be
+/// treated as secret material.
 /// </para>
-/// <see cref="CreateAsync"/> will need to pair with the distributed lock work to be race-free.
 /// </summary>
 public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? codeGenerator = null) : IAssistSessionCache
 {
