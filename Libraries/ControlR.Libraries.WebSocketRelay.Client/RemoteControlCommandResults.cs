@@ -9,7 +9,10 @@ namespace ControlR.Libraries.WebSocketRelay.Client;
 /// round trip of its own.  A viewer that awaits an outcome sends through
 /// <see cref="ManagedRelayStream.Send"/> and reads its answer back with
 /// <see cref="TryReadAnswer"/>, while the responder answers with <see cref="CreateAnswer"/>.
-/// Both sides key off <see cref="IsAwaited"/>, so a command never waits on an answer no one will send.
+/// Only the responder consults <see cref="IsAwaited"/>. The viewer waits wherever it calls
+/// InvokeDto, which today is every Task&lt;HubResult&gt; member of IViewerRemoteControlStream, and
+/// RemoteControlCommandResultsTests.AwaitedStreamMethods_AnsweredKindsMatch fails if the two sides
+/// drift apart.
 /// </summary>
 public static class RemoteControlCommandResults
 {
