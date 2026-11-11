@@ -72,6 +72,10 @@ public class RedisRegistrationTests
     Assert.Contains("ready", registration.Tags);
     Assert.DoesNotContain("live", registration.Tags);
     Assert.Equal(HealthStatus.Degraded, registration.FailureStatus);
+
+    // /health answers for every check under one 5 second request timeout, so a check that waits on
+    // Redis for that long takes the probe with it and the node loses traffic it could still serve.
+    Assert.Equal(TimeSpan.FromSeconds(1), registration.Timeout);
   }
 
   [Fact]

@@ -76,7 +76,12 @@ public static class RedisRegistrationExtensions
       .AddCheck<RedisHealthCheck>(
         HealthCheckName,
         failureStatus: HealthStatus.Degraded,
-        tags: [ReadyTag]);
+        tags: [ReadyTag],
+        // /health maps every registered check under a 5 second request timeout. Without a bound of
+        // its own, a Redis that is unreachable can spend that whole budget, and the readiness probe
+        // then drops a node that is otherwise serving fine. The framework turns a timeout here into
+        // the failure status above rather than an unhealthy one.
+        timeout: TimeSpan.FromSeconds(1));
 
     return builder;
   }
