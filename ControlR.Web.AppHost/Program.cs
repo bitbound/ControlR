@@ -18,10 +18,8 @@ var postgres = builder
 
 var pgEndpoint = postgres.GetEndpoint("tcp");
 
-// Dev-only wiring. Production ships RedisOptions:Enabled false, and it stays that way until #428
-// and #429 make a second node safe, so this is the only place the Redis-enabled server path runs
-// against a real Redis. The dev database is the shared docker-compose volume, so a boot-time
-// consumer that writes device or user state has to be judged against that before it is enabled here.
+// Dev-only. Production keeps RedisOptions:Enabled false until the multi-node state work lands, so
+// this is the only place the Redis-enabled server path runs against a real Redis.
 var redis = builder
     .AddRedis(ServiceNames.Redis)
     .ExcludeFromManifest();
@@ -43,7 +41,8 @@ var web = builder
         "ControlR",
         "logs"))
     .WithReference(postgres)
-    .WaitFor(postgres);
+    .WaitFor(postgres)
+    .WaitFor(redis);
 
 var webEndpoint = web.GetEndpoint("http");
 
