@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using ControlR.Assist.Services;
 using ControlR.Libraries.Branding;
@@ -20,8 +21,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   private string? _activeViewerName;
   private bool _connectCancelledByUser;
   private CancellationTokenSource? _connectCts;
-  private string? _pendingViewerEmail;
-  private string? _pendingViewerName;
+  private readonly Dictionary<Guid, AssistViewerRow> _viewerRows = [];
 
   public HomeViewModel(
     AssistSessionCoordinator controller,
@@ -63,13 +63,15 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   [NotifyPropertyChangedFor(nameof(NewCodeText))]
   public partial bool IsNewCodeEnabled { get; set; } = true;
   public bool IsSessionActive => State == AssistSessionState.Active;
-
-  [ObservableProperty]
-  public partial bool IsViewOnly { get; set; }
   public string NewCodeText =>
     IsNewCodeEnabled
       ? Localization.NewCodeButtonText
       : string.Format(Localization.NewCodeCooldownFormat, CooldownSeconds);
+
+  /// <summary>
+  /// How many joiners are queued behind the consent prompt on screen, including the one being shown.
+  /// </summary>
+  public int PendingConsentCount => _controller.PendingConsentCount;
 
   /// <summary>
   /// Set by the main window to present a modal confirmation. Receives the message and returns
@@ -94,6 +96,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   // The decorated status line replaces the plain one while an active session has a viewer email.
   public bool ShowConnectedStatus =>
     IsSessionActive
+    && Viewers.Count == 1
     && !string.IsNullOrWhiteSpace(ActiveViewerEmail)
     && !string.Equals(ActiveViewerEmail, ActiveViewerName, StringComparison.OrdinalIgnoreCase);
 
@@ -128,6 +131,12 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
   [ObservableProperty]
   public partial bool UrlConfirmed { get; set; }
+
+  /// <summary>
+  /// The technicians currently connected, one row each. Consent prompts arrive from anyone, but only
+  /// approved viewers appear here.
+  /// </summary>
+  public ObservableCollection<AssistViewerRow> Viewers { get; } = [];
 
   public void Dispose()
   {
@@ -258,6 +267,40 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
   partial void OnUrlConfirmedChanged(bool value) => RaiseFlowPropertyChanges();
 
+  /// <summary>
+  /// Mirrors the coordinator's roster into the on-screen rows. Rows already present are reused and
+  /// only re-read their gate, so a view-only toggle repaints one switch instead of the whole list.
+  /// </summary>
+  private void SyncViewerRows()
+  {
+    var active = _controller.ActiveViewers;
+    if (!Viewers.Select(x => x.ViewerId).SequenceEqual(active.Select(x => x.ViewerId)))
+    {
+      var stillConnected = active.Select(x => x.ViewerId).ToHashSet();
+      foreach (var departedId in _viewerRows.Keys.Except(stillConnected).ToList())
+      {
+        _viewerRows.Remove(departedId);
+      }
+
+      Viewers.Clear();
+      foreach (var info in active)
+      {
+        if (!_viewerRows.TryGetValue(info.ViewerId, out var row))
+        {
+          row = new AssistViewerRow(_controller, info);
+          _viewerRows[info.ViewerId] = row;
+        }
+
+        Viewers.Add(row);
+      }
+    }
+
+    foreach (var row in Viewers)
+    {
+      row.Refresh();
+    }
+  }
+
   private void RaiseFlowPropertyChanges()
   {
     OnPropertyChanged(nameof(ShowUrlEntry));
@@ -274,7 +317,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     StatusMessage = _controller.StatusMessage;
     ConsentViewerName = _controller.PendingConsentViewerName;
     ConsentEmail = _controller.PendingConsentEmail;
-    IsViewOnly = _controller.IsViewOnly;
+    SyncViewerRows();
 
     // Mid-handshake the coordinator has not settled on a tenant yet, and overwriting the entry the
     // user just chose would clear the picker the connecting card is about to hide anyway.
@@ -286,23 +329,14 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
         : null;
     }
 
-    // The controller clears the pending consent fields when the session starts, so cache the
-    // viewer identity while consent is pending and reuse it for the active-session status line.
-    if (State == AssistSessionState.PendingConsent)
-    {
-      _pendingViewerName = ConsentViewerName;
-      _pendingViewerEmail = ConsentEmail;
-    }
-    else if (State != AssistSessionState.Active)
-    {
-      _pendingViewerName = null;
-      _pendingViewerEmail = null;
-    }
-
-    _activeViewerName = State == AssistSessionState.Active ? _pendingViewerName : null;
-    _activeViewerEmail = State == AssistSessionState.Active ? _pendingViewerEmail : null;
+    // The roster is the record of who is actually connected, so the status line reads from it rather
+    // than from a copy of the consent prompt that outlives the viewer it described.
+    var firstViewer = Viewers.FirstOrDefault();
+    _activeViewerName = State == AssistSessionState.Active ? firstViewer?.DisplayName : null;
+    _activeViewerEmail = State == AssistSessionState.Active ? firstViewer?.Email : null;
 
     OnPropertyChanged(nameof(IsBusy));
+    OnPropertyChanged(nameof(PendingConsentCount));
     OnPropertyChanged(nameof(IsConsentPending));
     OnPropertyChanged(nameof(IsConnectedToServer));
     OnPropertyChanged(nameof(IsSessionActive));
@@ -378,9 +412,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       ct => _controller.ChooseTenantAsync(option.TenantId, ct),
       Localization.StatusSessionCreateFailed);
   }
-
-  [RelayCommand]
-  private void SetViewOnly() => _controller.SetViewOnly(IsViewOnly);
 
   [RelayCommand]
   private void ShowAbout() => _navigationService.NavigateTo<AboutViewModel>();

@@ -14,5 +14,11 @@ public interface IAssistHub
   Task<HubResult<CreateAssistSessionResponseDto>> CreateAssistSession(CreateAssistSessionRequestDto request);
   Task<HubResult> EndAssistSession(EndAssistSessionRequestDto request);
   Task<HubResult<JoinAssistSessionResponseDto>> JoinAssistSession(JoinAssistSessionRequestDto request);
+
+  /// <summary>
+  /// Removes one viewer from a session that keeps running. The customer's own "End session" is a
+  /// different control, <see cref="EndAssistSession"/>, and is the one that gets everyone out.
+  /// </summary>
+  Task<HubResult> RemoveAssistViewer(RemoveAssistViewerRequestDto request);
   Task<HubResult> RespondToAssistConsent(RespondToAssistConsentRequestDto request);
 }

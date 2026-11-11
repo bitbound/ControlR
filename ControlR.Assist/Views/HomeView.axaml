@@ -246,20 +246,52 @@
                        TextWrapping="Wrap"
                        Text="{x:Static local:Localization.SessionActiveCaption}" />
           </StackPanel>
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <ToggleSwitch HorizontalAlignment="Left"
-                          VerticalAlignment="Center"
-                          OnContent="{x:Static local:Localization.ViewOnlyButtonText}"
-                          OffContent="{x:Static local:Localization.ViewOnlyButtonText}"
-                          IsChecked="{Binding IsViewOnly}"
-                          Command="{Binding SetViewOnlyCommand}" />
-            <controls:ThemeButton Grid.Column="1"
-                                  Content="{x:Static local:Localization.EndSessionButtonText}"
-                                  MinHeight="36"
-                                  Color="Error"
-                                  Variant="Filled"
-                                  Command="{Binding EndSessionCommand}" />
-          </Grid>
+          <!-- One row per technician. View-only and removal are per viewer, since a session-wide
+               switch would let the first viewer's mode govern everyone who joins after them. -->
+          <ItemsControl ItemsSource="{Binding Viewers}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="6" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:AssistViewerRow">
+                <Grid ColumnDefinitions="*,Auto,Auto"
+                      ColumnSpacing="8">
+                  <StackPanel Orientation="Horizontal"
+                              Spacing="6"
+                              VerticalAlignment="Center">
+                    <TextBlock FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Text="{Binding DisplayName}" />
+                    <TextBlock Classes="Small Secondary"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               IsVisible="{Binding ShowEmail}"
+                               Text="{Binding Email}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                OnContent="{x:Static local:Localization.ViewOnlyButtonText}"
+                                OffContent="{x:Static local:Localization.ViewOnlyButtonText}"
+                                IsChecked="{Binding IsViewOnly}" />
+                  <controls:ThemeButton Grid.Column="2"
+                                        Content="{x:Static local:Localization.RemoveViewerButtonText}"
+                                        MinHeight="36"
+                                        Variant="Text"
+                                        Command="{Binding RemoveCommand}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <controls:ThemeButton Content="{x:Static local:Localization.EndSessionButtonText}"
+                                MinHeight="36"
+                                HorizontalAlignment="Left"
+                                Color="Error"
+                                Variant="Filled"
+                                Command="{Binding EndSessionCommand}" />
         </StackPanel>
       </StackPanel>
 

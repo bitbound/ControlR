@@ -66,6 +66,7 @@ public partial class MainWindow : Window
         break;
       case nameof(HomeViewModel.ConsentViewerName):
       case nameof(HomeViewModel.ConsentEmail):
+      case nameof(HomeViewModel.PendingConsentCount):
         Dispatcher.UIThread.Post(() =>
         {
           if (Home.IsConsentPending)
@@ -95,6 +96,16 @@ public partial class MainWindow : Window
     if (Home.ShowConsentEmail && Home.ConsentEmail is { } email)
     {
       inlines.Add(new Run($" ({email})") { Foreground = SecondaryBrush });
+    }
+
+    // Joiners behind this one are a count rather than a list. The customer answers one at a time, and
+    // the row list under the code names everyone already approved.
+    if (Home.PendingConsentCount > 1)
+    {
+      inlines.Add(new Run($" {string.Format(Localization.PendingConsentQueueFormat, Home.PendingConsentCount - 1)}")
+      {
+        Foreground = SecondaryBrush
+      });
     }
 
     inlines.Add(new Run(suffix));

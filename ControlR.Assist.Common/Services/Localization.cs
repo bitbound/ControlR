@@ -71,6 +71,8 @@ public static class Localization
   public static string NewCodeCooldownFormat => GetString();
   public static string NextButtonText => GetString();
   public static string OpenLogFolderButtonText => GetString();
+  public static string PendingConsentQueueFormat => GetString();
+  public static string RemoveViewerButtonText => GetString();
   public static string ServerUrlHelp => GetString();
   public static string ServerUrlLabel => GetString();
   public static string ServerUrlWatermark => GetString();
