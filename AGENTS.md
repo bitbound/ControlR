@@ -61,3 +61,16 @@ Services use extension methods, not direct `Program.cs` registrations:
 ## Planning
 
 - Planning documents and implementation notes go in `/.plans/` (not committed).
+
+## Unattended Backlog Work
+
+When told to work the backlog unattended, act as the engineer on it rather than pausing per step.
+
+- Take the queue in order, one issue at a time. Decide design detail yourself, record the decision, and keep going. Ask only where the answer changes what ships.
+- Pair every design call with `deepseek-v4.1-flash-1017` through `create_sub_session`, judging code rather than prose. Escalate to `qwen4-max-preview` only without high-confidence consensus. Where pair and agent disagree, re-derive from code and record both positions instead of averaging.
+- Before pushing, run a `simplify` pass, then open the PR, then review it yourself. Wait at most 5 minutes for Copilot, which does not fire on this repo.
+- Merge only after `dotnet build ControlR.slnx --verbosity quiet` and the covering test project pass. Read the merge SHA back from git rather than asserting success, and record pre-existing red so it is not blamed on the change. `.NET SDK updates` and `Windows Client Tests` are declared baseline failures while `global.json` pins an SDK those runners lack.
+- Never merge a partial cut of a change that widens an authorization surface, even if the rest would be inert. Push the branch with the failing output and move on instead.
+- One kebab-case branch per task. Commit messages are one sentence, sentence case, trailing period, no conventional-commit prefix.
+- Report per task: the issue, the merge SHA or the reason it did not merge, and what was verified by running versus inferred.
+
