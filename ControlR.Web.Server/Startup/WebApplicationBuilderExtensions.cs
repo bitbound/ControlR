@@ -295,6 +295,7 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddSingleton<ServiceAccountCredentialCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ServiceAccountCredentialCleanupBackgroundService>());
     builder.Services.AddSingleton<IAssistSessionCache, AssistSessionCache>();
+    builder.Services.AddSingleton<IAssistJoinAttemptTracker, AssistJoinAttemptTracker>();
     builder.Services.AddSingleton<AssistSessionCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<AssistSessionCleanupBackgroundService>());
     builder.Services.AddScoped<IAgentInstallerKeyManager, AgentInstallerKeyManager>();

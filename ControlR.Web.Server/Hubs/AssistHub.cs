@@ -19,6 +19,7 @@ namespace ControlR.Web.Server.Hubs;
 public class AssistHub(
   UserManager<AppUser> userManager,
   IAssistSessionCache sessionCache,
+  IAssistJoinAttemptTracker joinAttemptTracker,
   PartitionedRateLimiter<HubCallerContext> sessionCreateLimiter,
   IPermissionEvaluator permissionEvaluator,
   IResourceDescriptorFactory resourceFactory,
@@ -27,6 +28,7 @@ public class AssistHub(
 {
   private const int MaxInvalidJoinAttempts = 10;
 
+  private readonly IAssistJoinAttemptTracker _joinAttemptTracker = joinAttemptTracker;
   private readonly ILogger<AssistHub> _logger = logger;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
@@ -179,14 +181,14 @@ public class AssistHub(
           "You don't have permission to connect with Flash Assist. Ask an administrator for the Flash Assist permission.");
       }
 
-      var attempts = GetItem(0, nameof(JoinAssistSession));
+      var attempts = _joinAttemptTracker.GetAttempts(userId);
       if (attempts >= MaxInvalidJoinAttempts)
       {
         _logger.LogWarning(
-          "User {UserId} exceeded the invalid assist code limit on connection {ConnectionId}.",
-          userId,
-          Context.ConnectionId);
-        return HubResult.Fail<JoinAssistSessionResponseDto>("Too many invalid codes were entered. Reconnect and try again.");
+          "User {UserId} exceeded the invalid assist code limit.",
+          userId);
+        return HubResult.Fail<JoinAssistSessionResponseDto>(
+          "Too many invalid codes were entered. Wait before trying again.");
       }
 
       var code = new string(request.Code.Where(char.IsDigit).ToArray());
@@ -196,9 +198,11 @@ public class AssistHub(
 
       if (session is null)
       {
-        SetItem(attempts + 1, nameof(JoinAssistSession));
+        _joinAttemptTracker.RecordInvalidAttempt(userId);
         return HubResult.Fail<JoinAssistSessionResponseDto>("The code is invalid or no longer active.");
       }
+
+      _joinAttemptTracker.Reset(userId);
 
       var user = await _userManager.Users
         .AsNoTracking()
