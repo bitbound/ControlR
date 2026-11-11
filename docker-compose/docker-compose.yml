@@ -64,6 +64,18 @@ services:
       # instead of password authentication. Requires DefaultAzureCredential chain.
       # ControlR_POSTGRES_USE_ENTRA_ID: false
 
+      # Redis for state that has to be shared between server processes. Nothing reads it yet, and
+      # running two nodes stays unsupported until the per-process hub stream store, assist session
+      # cache, and device connection registry move (#428, #429, #432), because this server marks
+      # every device and user offline at startup. Leave this false until that work lands.
+      ControlR_RedisOptions__Enabled: false
+
+      # The StackExchange.Redis connection string, read only when the option above is true.  Use
+      # the service name below as the host.  TLS buys nothing between two containers on one bridge
+      # network, but it is required the moment Redis lives on another host, and the server prints a
+      # warning at startup until it is on.
+      #ControlR_RedisOptions__ConnectionString: "redis:6379,password=replace-me,ssl=true"
+
       # Whether to enable the configuration provider for Docker Secrets.
       ControlR_AppOptions__EnableDockerSecrets: false
 
@@ -323,6 +335,28 @@ services:
       POSTGRES_PASSWORD: *pgPassword
       POSTGRES_DB: controlr
 
+  # OPTIONAL REDIS.  Uncomment this and the ControlR_RedisOptions__* block above to give the server
+  # a store for state that has to outlive one process.  Nothing reads it yet, and running two
+  # server nodes stays unsupported until the per-process hub stream store, assist session cache,
+  # and device connection registry move (#428, #429, #432), because the server marks every device
+  # and user offline at startup.
+  #
+  # Set ControlR_REDIS_PASSWORD in the host environment or .env first.  The :?error below makes
+  # compose refuse to start rather than bring up an open datastore when it is missing.  Reachable
+  # only on the Docker network: expose, never ports, because publishing 6379 would put this store
+  # on the host for anything that can reach the machine.
+  #redis:
+  #  image: redis:7-alpine
+  #  container_name: redis
+  #  restart: unless-stopped
+  #  command: ["redis-server", "--requirepass", "${ControlR_REDIS_PASSWORD:?error}", "--appendonly", "yes"]
+  #  expose:
+  #    - "6379"
+  #  networks:
+  #    - controlr-network
+  #  volumes:
+  #    - controlr-redis:/data
+
   aspire:
     image: mcr.microsoft.com/aspire/dashboard:latest
     container_name: aspire
@@ -358,6 +392,9 @@ volumes:
   # Used by the optional Aspire persistence settings above.
   aspire-dashboard-data:
     name: "aspire-dashboard-data"
+  # Used by the optional redis service above.
+  #controlr-redis:
+  #  name: "controlr-redis"
 
 networks:
   controlr-network:

@@ -238,6 +238,10 @@ public static class WebApplicationBuilderExtensions
     // Configure DataProtection.
     builder.AddControlrDataProtection();
 
+    // Redis is optional. Nothing at all registers when RedisOptions:Enabled is false, so the
+    // server starts with no Redis present.
+    builder.AddControlrRedis();
+
     // Add SignalR.
     builder.Services
       .AddSignalR(options =>
