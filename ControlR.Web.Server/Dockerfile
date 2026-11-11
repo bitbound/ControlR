@@ -4,6 +4,9 @@
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
 RUN apt update
 RUN apt -y install curl
+# A named volume mounted at a path missing from the image arrives root-owned, which the non-root
+# app user cannot write to. Creating it here lets a fresh volume inherit this ownership instead.
+RUN mkdir -p /app/logs && chown $APP_UID:$APP_UID /app/logs
 USER $APP_UID
 WORKDIR /app
 EXPOSE 8080
@@ -20,6 +23,7 @@ COPY ["Libraries/ControlR.Libraries.Clients/ControlR.Libraries.Clients.csproj", 
 COPY ["Libraries/ControlR.Libraries.Shared/ControlR.Libraries.Shared.csproj", "Libraries/ControlR.Libraries.Shared/"]
 COPY ["Libraries/ControlR.Libraries.Signalr.Client/ControlR.Libraries.Signalr.Client.csproj", "Libraries/ControlR.Libraries.Signalr.Client/"]
 COPY ["ControlR.Web.ServiceDefaults/ControlR.Web.ServiceDefaults.csproj", "ControlR.Web.ServiceDefaults/"]
+COPY ["Libraries/ControlR.Libraries.Serilog/ControlR.Libraries.Serilog.csproj", "Libraries/ControlR.Libraries.Serilog/"]
 RUN dotnet restore "./ControlR.Web.Server/ControlR.Web.Server.csproj"
 COPY . .
 WORKDIR "/src/ControlR.Web.Server"

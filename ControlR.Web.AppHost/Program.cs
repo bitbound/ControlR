@@ -24,6 +24,14 @@ var web = builder
     .WithEnvironment("POSTGRES_PASSWORD", pgPassword)
     .WithEnvironment("ControlR_POSTGRES_HOST", pgEndpoint.Property(EndpointProperty.Host))
     .WithEnvironment("ControlR_POSTGRES_PORT", pgEndpoint.Property(EndpointProperty.Port))
+    // A local run writes the same rolling daily log file the container writes to its volume, so a
+    // support session produces a file to read either way.
+    .WithEnvironment(
+      "ControlR_ServerLogging__LogDirectory",
+      Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "ControlR",
+        "logs"))
     .WithReference(postgres)
     .WaitFor(postgres);
 

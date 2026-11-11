@@ -17,6 +17,13 @@ public static class SerilogHostExtensions
   // event on Serilog.Sinks.File 7.0.0. The cap keeps an unwritable log directory from turning this
   // diagnostic into an unbounded file on the volume that just failed.
   private const long SelfLogMaxBytes = 1024 * 1024;
+
+  // SelfLog has to survive the failure it exists to report. When the log directory itself is the
+  // failure, a diagnostic written beside the log file cannot land either, and a process detached
+  // under launchd or systemd has no console to fall back on. This destination does not share the
+  // log root's fate. Temp directories were rejected because a systemd unit with PrivateTmp gives
+  // the service a private /tmp that is discarded when it exits.
+  private static readonly string? _selfLogFallbackPath = GetSelfLogFallbackPath();
   private static int _selfLogTruncationAnnounced;
 
   public static IHostApplicationBuilder BootstrapSerilog(
@@ -35,18 +42,30 @@ public static class SerilogHostExtensions
     return hostBuilder;
   }
 
+  // writeConsoleSink: set to false when the host already writes every log event to the console
+  // itself, as ASP.NET Core does. The shared console sink would otherwise print each event twice.
   public static IServiceCollection BootstrapSerilog(
     this IServiceCollection services,
     IConfiguration configuration,
     string logFilePath,
     TimeSpan logRetention,
-    Action<LoggerConfiguration>? extraLoggerConfig = null)
+    Action<LoggerConfiguration>? extraLoggerConfig = null,
+    bool writeConsoleSink = true)
   {
     // https://github.com/serilog/serilog-aspnetcore#two-stage-initialization
     var loggerConfig = new LoggerConfiguration();
     EnableSelfLog(logFilePath);
-    ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig);
+    ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig, writeConsoleSink);
     Log.Logger = loggerConfig.CreateBootstrapLogger();
+
+    // The check below reports a missing directory as a dead sink, so the directory has to exist by the
+    // time it runs rather than relying on the file sink to create it as a side effect of first write.
+    var logsDir = Path.GetDirectoryName(logFilePath);
+    if (logsDir is not null)
+    {
+      _ = Directory.CreateDirectory(logsDir);
+    }
+
     WarnIfSinkDidNotOpen(logFilePath);
 
     services.AddSerilog(
@@ -56,15 +75,9 @@ public static class SerilogHostExtensions
           .ReadFrom.Configuration(configuration)
           .ReadFrom.Services(serviceProvider);
 
-        ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig);
+        ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig, writeConsoleSink);
       },
       preserveStaticLogger: true);
-
-    var logsDir = Path.GetDirectoryName(logFilePath);
-    if (logsDir is not null)
-    {
-      _ = Directory.CreateDirectory(logsDir);
-    }
 
     return services;
   }
@@ -73,13 +86,20 @@ public static class SerilogHostExtensions
     LoggerConfiguration loggerConfiguration,
     string logFilePath,
     TimeSpan logRetention,
-    Action<LoggerConfiguration>? extraLoggerConfig)
+    Action<LoggerConfiguration>? extraLoggerConfig,
+    bool writeConsoleSink = true)
   {
     loggerConfiguration
             .Destructure.ToMaximumDepth(3)
             .Enrich.FromLogContext()
-            .Enrich.WithThreadId()
-            .WriteTo.Console(outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss} {Level:u3}] {Message:lj} {Properties}{NewLine}{Exception}")
+            .Enrich.WithThreadId();
+
+    if (writeConsoleSink)
+    {
+      loggerConfiguration.WriteTo.Console(outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss} {Level:u3}] {Message:lj} {Properties}{NewLine}{Exception}");
+    }
+
+    loggerConfiguration
             // Every log file here has exactly one writer process. Shared mode exists to coordinate
             // concurrent writers with a cross-process named mutex, which is an extra way for the
             // sink to fail open in elevated contexts. Readers are unaffected by this either way.
@@ -98,9 +118,55 @@ public static class SerilogHostExtensions
     SelfLog.Enable(message => WriteDiagnostics(message, selfLogPath));
   }
 
+  private static string? GetSelfLogFallbackPath()
+  {
+    var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+    return string.IsNullOrEmpty(appDataPath)
+      ? null
+      : Path.Combine(appDataPath, "ControlR", SelfLogFileName);
+  }
+
   private static string GetSelfLogPath(string logFilePath)
   {
     return Path.Combine(Path.GetDirectoryName(logFilePath) ?? string.Empty, SelfLogFileName);
+  }
+
+  private static bool TryWriteDiagnostics(string message, string selfLogPath, bool createParentDirectory)
+  {
+    try
+    {
+      var selfLogFile = new FileInfo(selfLogPath);
+      if (selfLogFile.Exists && selfLogFile.Length >= SelfLogMaxBytes)
+      {
+        // Flag only after the notice lands. Concurrent callbacks can make an append lose a sharing
+        // violation, and a flag set beforehand would leave the file capped with no marker.
+        if (Volatile.Read(ref _selfLogTruncationAnnounced) == 0)
+        {
+          File.AppendAllText(
+            selfLogPath,
+            $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} SelfLog output capped at {SelfLogMaxBytes} bytes.{Environment.NewLine}");
+          Interlocked.Exchange(ref _selfLogTruncationAnnounced, 1);
+        }
+
+        return true;
+      }
+
+      if (createParentDirectory)
+      {
+        Directory.CreateDirectory(selfLogFile.DirectoryName!);
+      }
+
+      File.AppendAllText(selfLogPath, $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} {message}{Environment.NewLine}");
+
+      return true;
+    }
+    catch
+    {
+      // Reporting a logging failure must never itself throw, and the console line above already
+      // carries the message when neither destination is writable.
+      return false;
+    }
   }
 
   // The rolling sink opens its target on the first write rather than when it is built, so the check
@@ -145,30 +211,14 @@ public static class SerilogHostExtensions
   {
     Console.Error.WriteLine(message);
 
-    try
+    if (TryWriteDiagnostics(message, selfLogPath, createParentDirectory: false))
     {
-      var selfLogFile = new FileInfo(selfLogPath);
-      if (selfLogFile.Exists && selfLogFile.Length >= SelfLogMaxBytes)
-      {
-        // Flag only after the notice lands. Concurrent callbacks can make an append lose a sharing
-        // violation, and a flag set beforehand would leave the file capped with no marker.
-        if (Volatile.Read(ref _selfLogTruncationAnnounced) == 0)
-        {
-          File.AppendAllText(
-            selfLogPath,
-            $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} SelfLog output capped at {SelfLogMaxBytes} bytes.{Environment.NewLine}");
-          Interlocked.Exchange(ref _selfLogTruncationAnnounced, 1);
-        }
-
-        return;
-      }
-
-      File.AppendAllText(selfLogPath, $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} {message}{Environment.NewLine}");
+      return;
     }
-    catch
+
+    if (_selfLogFallbackPath is not null)
     {
-      // Reporting a logging failure must never itself throw, and the console line above already
-      // carries the message when the log directory is not writable.
+      _ = TryWriteDiagnostics(message, _selfLogFallbackPath, createParentDirectory: true);
     }
   }
 }
