@@ -57,10 +57,6 @@
   </Target>
 
   <ItemGroup>
-    <EmbeddedResource Include="Resources\Strings\en-US.json" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
@@ -80,6 +76,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference
+      Include="..\ControlR.Assist.Common\ControlR.Assist.Common.csproj" />
     <ProjectReference
       Include="..\ControlR.DesktopClient.Common\ControlR.DesktopClient.Common.csproj" />
     <ProjectReference

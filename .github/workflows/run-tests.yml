@@ -402,3 +402,32 @@ jobs:
               throw "Test execution failed for $project."
             }
           }
+
+      # Assist.Tests holds only non-UI code now, so it needs no macOS workload, RID, or self-contained flag.
+      - name: Build Assist Tests
+        run: |
+          $testProjects = @(
+            "Tests/ControlR.Assist.Tests/ControlR.Assist.Tests.csproj"
+          )
+
+          foreach ($project in $testProjects) {
+            Write-Host "Building $project..."
+            dotnet build $project -c Release
+            if ($LASTEXITCODE -ne 0) {
+              throw "Build failed for $project."
+            }
+          }
+
+      - name: Run Assist Tests
+        run: |
+          $testProjects = @(
+            "Tests/ControlR.Assist.Tests/ControlR.Assist.Tests.csproj"
+          )
+
+          foreach ($project in $testProjects) {
+            Write-Host "Running $project on macOS..."
+            dotnet run --project $project -c Release --no-build --no-restore
+            if ($LASTEXITCODE -ne 0) {
+              throw "Test execution failed for $project."
+            }
+          }
