@@ -93,9 +93,9 @@ public partial class MainWindow : Window
     var inlines = new InlineCollection();
     inlines.Add(new Run(prefix + name) { FontWeight = FontWeight.SemiBold });
 
-    if (Home.ShowConsentEmail && Home.ConsentEmail is { } email)
+    if (Home.ServerHost is { } serverHost)
     {
-      inlines.Add(new Run($" ({email})") { Foreground = SecondaryBrush });
+      inlines.Add(new Run($" ({serverHost})") { Foreground = SecondaryBrush });
     }
 
     // Joiners behind this one are a count rather than a list. The customer answers one at a time, and

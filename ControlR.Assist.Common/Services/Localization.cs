@@ -106,6 +106,7 @@ public static class Localization
   public static string ThemeLabel => GetString();
   public static string TrustNoticeText => GetString();
   public static string UnknownViewerLabel => GetString();
+  public static string UnknownViewerLabelLower => GetString();
   public static string Version => GetString();
   public static string ViewNotFoundMessage => GetString();
   public static string ViewOnlyButtonText => GetString();

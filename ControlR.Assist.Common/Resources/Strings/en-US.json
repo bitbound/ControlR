@@ -80,6 +80,7 @@
   "TenantLabel": "Support organization",
   "TrustNoticeText": "Only accept connection requests from people you trust.",
   "UnknownViewerLabel": "A technician",
+  "UnknownViewerLabelLower": "a technician",
   "Version": "Version",
   "ViewNotFoundMessage": "Unable to find a view for {0}.",
   "ViewOnlyButtonText": "View only"

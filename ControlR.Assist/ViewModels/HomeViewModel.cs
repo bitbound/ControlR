@@ -17,7 +17,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   private readonly INavigationService _navigationService;
   private readonly IAssistSettingsService _settingsService;
 
-  private string? _activeViewerEmail;
   private string? _activeViewerName;
   private bool _connectCancelledByUser;
   private CancellationTokenSource? _connectCts;
@@ -39,7 +38,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     RefreshFromController();
   }
 
-  public string? ActiveViewerEmail => _activeViewerEmail;
   public string? ActiveViewerName => _activeViewerName;
   public bool CanEditServerUrl => BrandingConstants.ControlrServerUrl is null;
 
@@ -93,18 +91,19 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   // Choosing a tenant is what starts the session, so the pick replaces the Connect button.
   public bool ShowConnectButton => ShowConnectAction && !ShowTenantSelection;
 
-  // The decorated status line replaces the plain one while an active session has a viewer email.
+  // The decorated status line replaces the plain one while an active session has a viewer and a
+  // server to name.
   public bool ShowConnectedStatus =>
     IsSessionActive
     && Viewers.Count == 1
-    && !string.IsNullOrWhiteSpace(ActiveViewerEmail)
-    && !string.Equals(ActiveViewerEmail, ActiveViewerName, StringComparison.OrdinalIgnoreCase);
+    && !string.IsNullOrWhiteSpace(ServerHost);
 
-  // The server falls back to the email when the technician has no display name.
-  // Showing both then duplicates the same text.
-  public bool ShowConsentEmail =>
-    !string.IsNullOrWhiteSpace(ConsentEmail)
-    && !string.Equals(ConsentEmail, ConsentViewerName, StringComparison.OrdinalIgnoreCase);
+  // Which server the customer is serving. The technician's identity stays to their display name, so
+  // this is what the secondary-color parenthesis carries.
+  public string? ServerHost =>
+    Uri.TryCreate(ServerUrl, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host)
+      ? uri.Host
+      : null;
   public bool ShowIdleStatus =>
     State is not (AssistSessionState.Disconnected or AssistSessionState.Connecting)
       && !string.IsNullOrWhiteSpace(StatusMessage)
@@ -333,7 +332,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     // than from a copy of the consent prompt that outlives the viewer it described.
     var firstViewer = Viewers.FirstOrDefault();
     _activeViewerName = State == AssistSessionState.Active ? firstViewer?.DisplayName : null;
-    _activeViewerEmail = State == AssistSessionState.Active ? firstViewer?.Email : null;
 
     OnPropertyChanged(nameof(IsBusy));
     OnPropertyChanged(nameof(PendingConsentCount));
@@ -341,6 +339,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     OnPropertyChanged(nameof(IsConnectedToServer));
     OnPropertyChanged(nameof(IsSessionActive));
     OnPropertyChanged(nameof(ShowCode));
+    OnPropertyChanged(nameof(ServerHost));
     OnPropertyChanged(nameof(ShowConnectedStatus));
     OnPropertyChanged(nameof(ShowIdleStatus));
     OnPropertyChanged(nameof(ShowStatusAlert));
@@ -348,7 +347,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     OnPropertyChanged(nameof(ShowTrustNotice));
     OnPropertyChanged(nameof(TenantOptions));
     RaiseFlowPropertyChanges();
-    OnPropertyChanged(nameof(ShowConsentEmail));
   }
 
   /// <summary>
