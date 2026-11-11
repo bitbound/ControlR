@@ -14,6 +14,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
   private bool _isJoining;
   private Guid? _linkedConsentNonce;
   private Guid? _linkedSessionId;
+  private Guid? _linkedViewerId;
   private IDisposable? _messengerRegistration;
   private string? _remoteDisplayName;
   private bool _sessionEndedHandled;
@@ -58,7 +59,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
     _messengerRegistration?.Dispose();
     _messengerRegistrations.Dispose();
     _pageCts.Cancel();
-    await CleanupSession(sendCloseStreamingSession: false, endHubSession: true);
+    await CleanupSession(sendCloseStreamingSession: false, removeViewerFromHub: true);
     _pageCts.Dispose();
   }
 
@@ -89,7 +90,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
       _ => "The session ended."
     };
 
-  private async Task CleanupSession(bool sendCloseStreamingSession, bool endHubSession)
+  private async Task CleanupSession(bool sendCloseStreamingSession, bool removeViewerFromHub)
   {
     RemoteControlState.ConnectionClosedRegistration?.Dispose();
     RemoteControlState.ConnectionClosedRegistration = null;
@@ -100,25 +101,27 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
       await RemoteControlStream.SendCloseStreamingSession(cts.Token);
     }
 
-    // Works for both active and consent-wait teardowns. The joined session is tracked by id,
-    // which exists before any local session object does.
-    if (endHubSession && _linkedSessionId is Guid hubSessionId)
+    // Works for both active and consent-wait teardowns. The joined viewer is tracked by id, which
+    // exists before any local session object does. This drops only this technician's row; ending the
+    // whole code is the customer's control, not the technician's.
+    if (removeViewerFromHub && _linkedSessionId is Guid hubSessionId && _linkedViewerId is Guid hubViewerId)
     {
       try
       {
         // The typed hub proxy cannot take a caller cancellation token, so bound the wait
         // instead. A half-open connection must not stall DisposeAsync indefinitely.
         _ = await AssistHub.Server
-          .EndAssistSession(new(hubSessionId))
+          .RemoveAssistViewer(new(hubSessionId, hubViewerId))
           .WaitAsync(TimeSpan.FromSeconds(5));
       }
       catch (Exception ex)
       {
-        Logger.LogWarning(ex, "Failed to end assist session {SessionId} on the server.", hubSessionId);
+        Logger.LogWarning(ex, "Failed to remove viewer {ViewerId} from assist session {SessionId}.", hubViewerId, hubSessionId);
       }
 
       _linkedSessionId = null;
       _linkedConsentNonce = null;
+      _linkedViewerId = null;
     }
 
     RemoteControlState.CurrentSession = null;
@@ -132,7 +135,10 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
     DtoReceivedMessage<AssistConsentRespondedDto> message)
   {
     var dto = message.Dto;
-    if (_linkedSessionId is not Guid linkedSessionId || dto.SessionId != linkedSessionId)
+    if (_linkedSessionId is not Guid linkedSessionId ||
+        _linkedViewerId is not Guid linkedViewerId ||
+        dto.SessionId != linkedSessionId ||
+        dto.ViewerId != linkedViewerId)
     {
       return;
     }
@@ -144,6 +150,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
         : "The remote user declined the connection.";
       _linkedSessionId = null;
       _linkedConsentNonce = null;
+      _linkedViewerId = null;
       await InvokeAsync(() =>
       {
         _state = AssistPageState.CodeEntry;
@@ -154,7 +161,10 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
       return;
     }
 
-    await StartRemoteControlAsync(dto.SessionId, dto.AccessToken);
+    // The relay pairs a responder with a requester on the viewer id, not the assist session id, so
+    // the id handed to the relay and stored as the current session has to be the viewer's own. Two
+    // technicians on one code get two pairs and two independent input streams.
+    await StartRemoteControlAsync(linkedViewerId, dto.AccessToken);
   }
 
   private async Task HandleAssistSessionEnded(object subscriber, DtoReceivedMessage<AssistSessionEndedDto> message)
@@ -174,7 +184,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
 
     _sessionEndedHandled = true;
 
-    await CleanupSession(sendCloseStreamingSession: false, endHubSession: false);
+    await CleanupSession(sendCloseStreamingSession: false, removeViewerFromHub: false);
 
     await InvokeAsync(() =>
     {
@@ -189,12 +199,14 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
   {
     // During consent-wait there is no remote control session yet, so CleanupSession would not
     // reach the hub. Tell the server directly so the customer's consent prompt closes.
-    if (RemoteControlState.CurrentSession is null && _linkedSessionId is Guid pendingSessionId)
+    if (RemoteControlState.CurrentSession is null &&
+        _linkedSessionId is Guid pendingSessionId &&
+        _linkedViewerId is Guid pendingViewerId)
     {
       try
       {
         _ = await AssistHub.Server
-          .CancelAssistConsent(new(pendingSessionId, _linkedConsentNonce ?? Guid.Empty))
+          .CancelAssistConsent(new(pendingSessionId, pendingViewerId, _linkedConsentNonce ?? Guid.Empty))
           .WaitAsync(TimeSpan.FromSeconds(5));
       }
       catch (Exception ex)
@@ -204,9 +216,10 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
 
       _linkedSessionId = null;
       _linkedConsentNonce = null;
+      _linkedViewerId = null;
     }
 
-    await CleanupSession(sendCloseStreamingSession: false, endHubSession: true);
+    await CleanupSession(sendCloseStreamingSession: false, removeViewerFromHub: true);
     _state = AssistPageState.CodeEntry;
     _statusMessage = "Connection request cancelled.";
     _statusSeverity = Severity.Info;
@@ -252,6 +265,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
       }
 
       _linkedSessionId = result.Value.SessionId;
+      _linkedViewerId = result.Value.ViewerId;
       _linkedConsentNonce = result.Value.ConsentNonce;
       _remoteDisplayName = "the remote user";
       _state = AssistPageState.WaitingForConsent;
@@ -271,7 +285,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
 
   private async Task HandleConnectionLost()
   {
-    await CleanupSession(sendCloseStreamingSession: false, endHubSession: true);
+    await CleanupSession(sendCloseStreamingSession: false, removeViewerFromHub: true);
 
     if (_sessionEndedHandled)
     {
@@ -289,7 +303,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
 
   private async Task HandleDisconnectRequested()
   {
-    await CleanupSession(sendCloseStreamingSession: true, endHubSession: true);
+    await CleanupSession(sendCloseStreamingSession: true, removeViewerFromHub: true);
 
     await InvokeAsync(() =>
     {
@@ -302,7 +316,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
 
   private async Task HandleFatalStreamingError(string message)
   {
-    await CleanupSession(sendCloseStreamingSession: false, endHubSession: true);
+    await CleanupSession(sendCloseStreamingSession: false, removeViewerFromHub: true);
 
     await InvokeAsync(() =>
     {
@@ -322,7 +336,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
       return;
     }
 
-    await CleanupSession(sendCloseStreamingSession: false, endHubSession: false);
+    await CleanupSession(sendCloseStreamingSession: false, removeViewerFromHub: false);
 
     await InvokeAsync(() =>
     {
@@ -342,7 +356,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
     await RemoteControlStream.SendCaptureSettings(RemoteControlState.ToCaptureSettingsDto(), cts.Token);
   }
 
-  private async Task StartRemoteControlAsync(Guid sessionId, string accessToken)
+  private async Task StartRemoteControlAsync(Guid viewerId, string accessToken)
   {
     try
     {
@@ -353,7 +367,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
       RemoteControlState.IsPrivacyScreenEnabled = false;
       await InitializeCaptureSettings();
 
-      var session = RemoteControlSession.CreateForAssistSession(sessionId);
+      var session = RemoteControlSession.CreateForAssistSession(viewerId);
       var serverUri = new Uri(NavManager.BaseUri).ToWebsocketUri();
       var relayUri = RelayUriBuilder.Build(
         serverUri,
@@ -378,7 +392,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
     catch (Exception ex)
     {
       Logger.LogError(ex, "Error while starting assist remote control session.");
-      await CleanupSession(sendCloseStreamingSession: false, endHubSession: true);
+      await CleanupSession(sendCloseStreamingSession: false, removeViewerFromHub: true);
 
       _state = AssistPageState.CodeEntry;
       _statusMessage = "An error occurred while connecting to the remote device.";

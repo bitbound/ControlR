@@ -6,24 +6,55 @@ namespace ControlR.Web.Server.Services.Assist;
 public enum AssistSessionStatus
 {
   WaitingForViewer,
+  Active,
+}
+
+public enum AssistViewerStatus
+{
   PendingConsent,
   Active,
 }
 
+/// <summary>
+/// One technician inside a session. Several belong to a session at once, and each carries what is
+/// per-peer rather than per-session: the relay access token, the consent nonce, and the status that
+/// ages the consent prompt.
+/// The <c>ViewerId</c> identifies this peer to the customer's app and to the relay. The relay pairs a
+/// responder with a requester on an opaque <c>Guid</c> plus a role and knows nothing about assist, so
+/// that id is what the pair is keyed by, and two viewers never share one. That is what keeps one
+/// viewer's relay credentials from opening another viewer's stream. <c>AccessToken</c> is minted per
+/// viewer at consent rather than per session at creation, so a peer the customer never approves never
+/// holds usable relay credentials. Treat it as secret.
+/// </summary>
+public sealed record AssistViewer(
+  Guid ViewerId,
+  string ConnectionId,
+  string UserId,
+  string DisplayName,
+  string? Email,
+  string AccessToken,
+  AssistViewerStatus Status,
+  DateTimeOffset CreatedAt,
+  DateTimeOffset StatusChangedAt,
+  Guid? ConsentNonce);
+
+/// <summary>
+/// A customer's assist session. The code and the customer's own connection live here; everything
+/// about a technician lives in the viewers.
+/// <c>Status</c> is derived from the viewers rather than stored alongside them: Active while any
+/// viewer is Active, otherwise WaitingForViewer. It only moves when that boundary is crossed, which
+/// is what keeps a technician who keeps rejoining a pending session from resetting the code's waiting
+/// expiry onto the long session clock.
+/// </summary>
 public sealed record AssistSession(
   Guid SessionId,
   Guid TenantId,
   string Code,
-  string AccessToken,
   string AssistConnectionId,
   AssistSessionStatus Status,
   DateTimeOffset CreatedAt,
   DateTimeOffset StatusChangedAt,
-  string? ViewerConnectionId = null,
-  string? ViewerUserId = null,
-  string? ViewerDisplayName = null,
-  string? ViewerEmail = null,
-  Guid? ConsentNonce = null);
+  IReadOnlyList<AssistViewer> Viewers);
 
 /// <summary>
 /// Thrown by <see cref="IAssistSessionCache.CreateAsync"/> when the global session cap is hit.
@@ -48,14 +79,19 @@ public sealed class AssistSessionCapacityExceededException : Exception
 /// whose principal does carry a tenant claim must pass that id, because null from one is how a
 /// technician reaches another tenant's session.
 /// </para>
+/// <para>
+/// Every viewer mutation is addressed by <c>viewerId</c> and resolved through its tenant-scoped
+/// session. Nothing reaches a viewer around its session, which is the property that stops one
+/// viewer's consent nonce from activating a different viewer's stream.
+/// </para>
 /// </summary>
 public interface IAssistSessionCache
 {
   /// <summary>
-  /// Creates a waiting session owned by <paramref name="tenantId"/>. Codes stay unique across every
-  /// tenant: the mint loop compares the candidate against every stored session, never only the
-  /// sessions of the tenant being created into, so a code minted in one tenant never resolves from
-  /// another.
+  /// Creates a waiting session owned by <paramref name="tenantId"/>, holding no viewers. Codes stay
+  /// unique across every tenant: the mint loop compares the candidate against every stored session,
+  /// never only the sessions of the tenant being created into, so a code minted in one tenant never
+  /// resolves from another.
   /// </summary>
   Task<AssistSession> CreateAsync(
     Guid tenantId,
@@ -71,20 +107,24 @@ public interface IAssistSessionCache
   Task<IReadOnlyList<AssistSession>> SnapshotAsync(CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Activates a pending session. A null <c>tenantId</c> means no tenant filter is applied, which
-  /// only an anonymous assist-side caller or a server principal may pass.
+  /// Activates one pending viewer. A null <c>tenantId</c> means no tenant filter is applied, which
+  /// only an anonymous assist-side caller or a server principal may pass. The viewer id and the nonce
+  /// must both match, so a stale approve for one peer cannot activate another.
   /// </summary>
-  Task<AssistSession?> TryActivateAsync(
+  Task<AssistViewer?> TryActivateAsync(
     Guid sessionId,
     Guid? tenantId,
+    Guid viewerId,
     Guid consentNonce,
     CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Moves a waiting session to pending consent. A null <c>tenantId</c> means no tenant filter is
-  /// applied, which only an anonymous assist-side caller or a server principal may pass.
+  /// Adds a viewer to a session and puts it in front of the customer. The code is reusable, so this
+  /// does not consume it, and a session that already holds viewers admits another. Returns null when
+  /// the session is gone, belongs to another tenant, already holds this user, or is at the
+  /// per-session viewer cap.
   /// </summary>
-  Task<AssistSession?> TryBeginConsentAsync(
+  Task<AssistViewer?> TryBeginConsentAsync(
     Guid sessionId,
     Guid? tenantId,
     string viewerConnectionId,
@@ -116,6 +156,14 @@ public interface IAssistSessionCache
     CancellationToken cancellationToken = default);
 
   /// <summary>
+  /// Gets the session holding a viewer on <paramref name="viewerConnectionId"/>, which is how
+  /// disconnect cleanup finds what to drop when it knows the connection and nothing else.
+  /// </summary>
+  Task<AssistSession?> TryGetByViewerConnectionIdAsync(
+    string viewerConnectionId,
+    CancellationToken cancellationToken = default);
+
+  /// <summary>
   /// Removes the session only if it still matches the given status and status timestamp. Guards
   /// cleanup paths that decided from a stale snapshot against deleting a since-transitioned session.
   /// </summary>
@@ -126,12 +174,25 @@ public interface IAssistSessionCache
     CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Returns a pending session to waiting. A null <c>tenantId</c> means no tenant filter is applied,
-  /// which only an anonymous assist-side caller or a server principal may pass.
+  /// Drops one viewer on the customer's authority, leaving the session and its code live for whoever
+  /// remains. A null <c>tenantId</c> means no tenant filter is applied, which only an anonymous
+  /// assist-side caller or a server principal may pass.
   /// </summary>
-  Task<AssistSession?> TryReturnToWaitingAsync(
+  Task<AssistViewer?> TryRemoveViewerAsync(
     Guid sessionId,
     Guid? tenantId,
+    Guid viewerId,
+    CancellationToken cancellationToken = default);
+
+  /// <summary>
+  /// Drops one viewer whose consent was declined or went unanswered. Requires the nonce, because the
+  /// caller is answering one specific prompt. A null <c>tenantId</c> means no tenant filter is
+  /// applied, which only an anonymous assist-side caller or a server principal may pass.
+  /// </summary>
+  Task<AssistViewer?> TryReturnViewerToWaitingAsync(
+    Guid sessionId,
+    Guid? tenantId,
+    Guid viewerId,
     Guid consentNonce,
     CancellationToken cancellationToken = default);
 }
@@ -143,16 +204,23 @@ public interface IAssistSessionCache
 /// </para>
 /// <para>
 /// TODO: distributed store. This dictionary is per-process, so a second node sees none of these
-/// sessions. Moving it to a shared store needs compare-and-set on <c>(Status, StatusChangedAt)</c>
-/// and on <c>ConsentNonce</c>, which a plain distributed cache cannot express, plus a key that
-/// carries the tenant. Sessions hold <c>AccessToken</c> and viewer PII, so the store must be
-/// treated as secret material.
+/// sessions. Moving it to a shared store needs compare-and-set on each viewer's
+/// <c>(Status, StatusChangedAt)</c> and on its <c>ConsentNonce</c>, which a plain distributed cache
+/// cannot express, plus a key that carries the tenant. Sessions hold viewer PII and every viewer's
+/// relay credentials, so the store must be treated as secret material.
 /// </para>
 /// </summary>
 public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? codeGenerator = null) : IAssistSessionCache
 {
   public const int CodeLength = 9;
   public const int MaxTrackedSessions = 10_000;
+
+  /// <summary>
+  /// Bounds how many technicians one code admits. A code is handed out by the customer over the
+  /// phone, so this is not a defense against a determined attacker. It is set for a support call that
+  /// has gotten away from them, and it bounds what one anonymous code can make the server hold.
+  /// </summary>
+  public const int MaxViewersPerSession = 8;
 
   private const string DigitPool = "0123456789";
 
@@ -201,11 +269,11 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
         Guid.NewGuid(),
         tenantId,
         code,
-        RandomGenerator.CreateAccessToken(),
         assistConnectionId,
         AssistSessionStatus.WaitingForViewer,
         now,
-        now);
+        now,
+        []);
 
       _sessions.Add(session.SessionId, session);
       return Task.FromResult(session);
@@ -239,22 +307,46 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     }
   }
 
-  public Task<AssistSession?> TryActivateAsync(
+  public Task<AssistViewer?> TryActivateAsync(
     Guid sessionId,
     Guid? tenantId,
+    Guid viewerId,
     Guid consentNonce,
     CancellationToken cancellationToken = default)
   {
-    return TryTransitionAsync(
+    return MutateViewerAsync(
       sessionId,
       tenantId,
-      AssistSessionStatus.PendingConsent,
-      AssistSessionStatus.Active,
+      viewerId,
       expectedConsentNonce: consentNonce,
+      canMutate: viewer => viewer.Status == AssistViewerStatus.PendingConsent,
+      mutate: (session, viewer) =>
+      {
+        var activated = viewer with
+        {
+          Status = AssistViewerStatus.Active,
+          StatusChangedAt = _timeProvider.GetUtcNow(),
+          ConsentNonce = null
+        };
+
+        // The session only moves when this approval is what makes it Active. Approving a second
+        // viewer onto an already-Active session leaves the timestamp alone, so the sweep's cap on a
+        // running session still counts from the first activation rather than the last.
+        var nextSession = session.Status == AssistSessionStatus.Active
+          ? session with { Viewers = ReplaceViewer(session.Viewers, activated) }
+          : session with
+          {
+            Viewers = ReplaceViewer(session.Viewers, activated),
+            Status = AssistSessionStatus.Active,
+            StatusChangedAt = activated.StatusChangedAt
+          };
+
+        return (nextSession, activated);
+      },
       cancellationToken);
   }
 
-  public Task<AssistSession?> TryBeginConsentAsync(
+  public Task<AssistViewer?> TryBeginConsentAsync(
     Guid sessionId,
     Guid? tenantId,
     string viewerConnectionId,
@@ -263,30 +355,39 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     string? email,
     CancellationToken cancellationToken = default)
   {
+    Guard.IsNotNullOrWhiteSpace(viewerConnectionId);
     cancellationToken.ThrowIfCancellationRequested();
 
     lock (_sync)
     {
-      if (!_sessions.TryGetValue(sessionId, out var existing) ||
-          !MatchesTenant(existing, tenantId) ||
-          existing.Status != AssistSessionStatus.WaitingForViewer)
+      if (!_sessions.TryGetValue(sessionId, out var session) || !MatchesTenant(session, tenantId))
       {
-        return Task.FromResult<AssistSession?>(null);
+        return Task.FromResult<AssistViewer?>(null);
       }
 
-      var session = existing with
+      // One row per technician per session. Without this, a second tab leaves the customer looking at
+      // two entries for the same person, each with its own input authority over one machine.
+      if (session.Viewers.Any(x => x.UserId == viewerUserId.ToString()) ||
+          session.Viewers.Count >= MaxViewersPerSession)
       {
-        Status = AssistSessionStatus.PendingConsent,
-        StatusChangedAt = _timeProvider.GetUtcNow(),
-        ViewerConnectionId = viewerConnectionId,
-        ViewerUserId = viewerUserId.ToString(),
-        ViewerDisplayName = displayName,
-        ViewerEmail = email,
-        ConsentNonce = Guid.NewGuid(),
-      };
+        return Task.FromResult<AssistViewer?>(null);
+      }
 
-      _sessions[sessionId] = session;
-      return Task.FromResult<AssistSession?>(session);
+      var now = _timeProvider.GetUtcNow();
+      var viewer = new AssistViewer(
+        Guid.NewGuid(),
+        viewerConnectionId,
+        viewerUserId.ToString(),
+        displayName,
+        email,
+        RandomGenerator.CreateAccessToken(),
+        AssistViewerStatus.PendingConsent,
+        now,
+        now,
+        Guid.NewGuid());
+
+      _sessions[sessionId] = session with { Viewers = [.. session.Viewers, viewer] };
+      return Task.FromResult<AssistViewer?>(viewer);
     }
   }
 
@@ -321,6 +422,15 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     return TryGetFirstAsync(x => x.Code == code && MatchesTenant(x, tenantId), cancellationToken);
   }
 
+  public Task<AssistSession?> TryGetByViewerConnectionIdAsync(
+    string viewerConnectionId,
+    CancellationToken cancellationToken = default)
+  {
+    return TryGetFirstAsync(
+      x => x.Viewers.Any(viewer => viewer.ConnectionId == viewerConnectionId),
+      cancellationToken);
+  }
+
   public Task<AssistSession?> TryRemoveAsync(
     Guid sessionId,
     AssistSessionStatus expectedStatus,
@@ -343,38 +453,37 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     }
   }
 
-  public Task<AssistSession?> TryReturnToWaitingAsync(
+  public Task<AssistViewer?> TryRemoveViewerAsync(
     Guid sessionId,
     Guid? tenantId,
+    Guid viewerId,
+    CancellationToken cancellationToken = default)
+  {
+    return MutateViewerAsync(
+      sessionId,
+      tenantId,
+      viewerId,
+      expectedConsentNonce: null,
+      canMutate: _ => true,
+      mutate: (session, viewer) => (RemoveViewer(session, viewer.ViewerId), viewer),
+      cancellationToken);
+  }
+
+  public Task<AssistViewer?> TryReturnViewerToWaitingAsync(
+    Guid sessionId,
+    Guid? tenantId,
+    Guid viewerId,
     Guid consentNonce,
     CancellationToken cancellationToken = default)
   {
-    cancellationToken.ThrowIfCancellationRequested();
-
-    lock (_sync)
-    {
-      if (!_sessions.TryGetValue(sessionId, out var existing) ||
-          !MatchesTenant(existing, tenantId) ||
-          existing.Status != AssistSessionStatus.PendingConsent ||
-          existing.ConsentNonce != consentNonce)
-      {
-        return Task.FromResult<AssistSession?>(null);
-      }
-
-      var session = existing with
-      {
-        Status = AssistSessionStatus.WaitingForViewer,
-        StatusChangedAt = _timeProvider.GetUtcNow(),
-        ViewerConnectionId = null,
-        ViewerUserId = null,
-        ViewerDisplayName = null,
-        ViewerEmail = null,
-        ConsentNonce = null,
-      };
-
-      _sessions[sessionId] = session;
-      return Task.FromResult<AssistSession?>(session);
-    }
+    return MutateViewerAsync(
+      sessionId,
+      tenantId,
+      viewerId,
+      expectedConsentNonce: consentNonce,
+      canMutate: viewer => viewer.Status == AssistViewerStatus.PendingConsent,
+      mutate: (session, viewer) => (RemoveViewer(session, viewer.ViewerId), viewer),
+      cancellationToken);
   }
 
   private static string GenerateCode()
@@ -390,6 +499,75 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
 
   private static bool MatchesTenant(AssistSession session, Guid? tenantId) =>
     tenantId is null || session.TenantId == tenantId;
+
+  private static IReadOnlyList<AssistViewer> ReplaceViewer(
+    IReadOnlyList<AssistViewer> viewers,
+    AssistViewer viewer)
+  {
+    var updated = viewers.ToList();
+    var index = updated.FindIndex(x => x.ViewerId == viewer.ViewerId);
+    if (index < 0)
+    {
+      updated.Add(viewer);
+    }
+    else
+    {
+      updated[index] = viewer;
+    }
+
+    return updated;
+  }
+
+  private Task<AssistViewer?> MutateViewerAsync(
+    Guid sessionId,
+    Guid? tenantId,
+    Guid viewerId,
+    Guid? expectedConsentNonce,
+    Func<AssistViewer, bool> canMutate,
+    Func<AssistSession, AssistViewer, (AssistSession Session, AssistViewer Viewer)> mutate,
+    CancellationToken cancellationToken)
+  {
+    cancellationToken.ThrowIfCancellationRequested();
+
+    lock (_sync)
+    {
+      // The session resolves under the tenant filter first, so a viewer is never reachable around its
+      // tenant, and the nonce is compared under the same lock that writes the result.
+      if (!_sessions.TryGetValue(sessionId, out var session) || !MatchesTenant(session, tenantId))
+      {
+        return Task.FromResult<AssistViewer?>(null);
+      }
+
+      var viewer = session.Viewers.FirstOrDefault(x => x.ViewerId == viewerId);
+      if (viewer is null ||
+          !canMutate(viewer) ||
+          (expectedConsentNonce is { } nonce && viewer.ConsentNonce != nonce))
+      {
+        return Task.FromResult<AssistViewer?>(null);
+      }
+
+      var (nextSession, nextViewer) = mutate(session, viewer);
+      _sessions[sessionId] = nextSession;
+      return Task.FromResult<AssistViewer?>(nextViewer);
+    }
+  }
+
+  private AssistSession RemoveViewer(AssistSession session, Guid viewerId)
+  {
+    var remaining = session.Viewers.Where(x => x.ViewerId != viewerId).ToList();
+    var stillActive = remaining.Any(x => x.Status == AssistViewerStatus.Active);
+
+    // Losing the last active viewer puts the code back in front of the customer as waiting, and the
+    // waiting clock starts here rather than at the original mint.
+    return session.Status != AssistSessionStatus.Active || stillActive
+      ? session with { Viewers = remaining }
+      : session with
+      {
+        Viewers = remaining,
+        Status = AssistSessionStatus.WaitingForViewer,
+        StatusChangedAt = _timeProvider.GetUtcNow()
+      };
+  }
 
   private Task<IReadOnlyList<AssistSession>> RemoveWhereAsync(
     Func<AssistSession, bool> predicate,
@@ -416,38 +594,6 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     lock (_sync)
     {
       return Task.FromResult(_sessions.Values.FirstOrDefault(predicate));
-    }
-  }
-
-  private Task<AssistSession?> TryTransitionAsync(
-    Guid sessionId,
-    Guid? tenantId,
-    AssistSessionStatus from,
-    AssistSessionStatus to,
-    Guid? expectedConsentNonce,
-    CancellationToken cancellationToken)
-  {
-    cancellationToken.ThrowIfCancellationRequested();
-
-    lock (_sync)
-    {
-      if (!_sessions.TryGetValue(sessionId, out var existing) ||
-          !MatchesTenant(existing, tenantId) ||
-          existing.Status != from ||
-          (expectedConsentNonce is { } nonce && existing.ConsentNonce != nonce))
-      {
-        return Task.FromResult<AssistSession?>(null);
-      }
-
-      var session = existing with
-      {
-        Status = to,
-        StatusChangedAt = _timeProvider.GetUtcNow(),
-        ConsentNonce = null,
-      };
-
-      _sessions[sessionId] = session;
-      return Task.FromResult<AssistSession?>(session);
     }
   }
 }

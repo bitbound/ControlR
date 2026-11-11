@@ -45,6 +45,8 @@
   "NewCodeCooldownFormat": "New code ({0}s)",
   "NextButtonText": "Next",
   "OpenLogFolderButtonText": "Open log folder",
+  "PendingConsentQueueFormat": "{0} more waiting.",
+  "RemoveViewerButtonText": "Remove",
   "ServerUrlHelp": "Enter the address of the support server you want to allow access to this device.",
   "ServerUrlLabel": "Server URL",
   "ServerUrlWatermark": "https://support.example.com",

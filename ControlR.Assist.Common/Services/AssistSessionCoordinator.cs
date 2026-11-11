@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Threading.Channels;
 using ControlR.Libraries.Api.Contracts.Dtos;
@@ -34,6 +35,19 @@ public sealed record AssistTenantOption(Guid TenantId, string? Name)
 }
 
 /// <summary>
+/// A viewer this app is currently serving, for the list the customer manages.
+/// </summary>
+/// <param name="ViewerId">The id the server issued for this join, which also keys the relay pair.</param>
+/// <param name="DisplayName">What the viewer's account carries as a name, which may be missing.</param>
+/// <param name="Email">The viewer's email, which the server falls back to for display.</param>
+/// <param name="IsViewOnly">Whether the customer has this viewer pinned to watching only.</param>
+public sealed record AssistViewerInfo(
+  Guid ViewerId,
+  string? DisplayName,
+  string? Email,
+  bool IsViewOnly);
+
+/// <summary>
 /// Drives the assist lifecycle: hub connection, one-time code, consent, and the per-session
 /// capture host. All state mutations run serially on a single background work queue, and hub
 /// event handlers only post to that queue. The SignalR receive loop is never blocked waiting on
@@ -45,20 +59,31 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   private static readonly TimeSpan _invokeTimeout = TimeSpan.FromSeconds(15);
   private static readonly TimeSpan _queueDrainTimeout = TimeSpan.FromSeconds(5);
 
+  /// <summary>
+  /// Joiners waiting on the customer's answer, in arrival order. The front entry is the one the
+  /// consent modal shows.
+  /// </summary>
+  private readonly List<PendingConsentPrompt> _consentPrompts = [];
+
+  /// <summary>
+  /// Viewers whose answer has already been sent. The modal stays up until the server's start push
+  /// arrives, so without this a second click would reach the server as "no longer pending" and tear
+  /// down the session the customer just approved.
+  /// </summary>
+  private readonly HashSet<Guid> _consentResponsesSent = [];
   private readonly IHubConnection<IAssistHub> _hubConnection;
   private readonly ILogger<AssistSessionCoordinator> _logger;
   private readonly Task _queueLoop;
   private readonly IAssistSessionHostFactory _sessionHostFactory;
+  private readonly ConcurrentDictionary<Guid, SessionResponder> _sessionHosts = [];
   private readonly IAssistSettingsService _settingsService;
   private readonly IAssistTenantListService _tenantListService;
   private readonly Channel<Func<Task>> _workQueue = Channel.CreateUnbounded<Func<Task>>();
 
   private Guid? _activeSessionId;
   private Uri? _connectedServerUri;
-  private Guid? _consentRespondedSessionId;
   private IReadOnlyList<AssistTenantOption> _offeredTenants = [];
   private Uri? _pendingServerUri;
-  private IHost? _sessionHost;
   private bool _suppressConnectionLost;
 
   public AssistSessionCoordinator(
@@ -78,10 +103,31 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
   public event Action? StateChanged;
 
+  /// <summary>
+  /// One id per responder this app is currently hosting, which is also the key that viewer's relay
+  /// pair is opened on.
+  /// </summary>
+  public IReadOnlyList<AssistViewerInfo> ActiveViewers =>
+    [.. _sessionHosts.Select(x => new AssistViewerInfo(
+      x.Key,
+      x.Value.ViewerName,
+      x.Value.Email,
+      x.Value.Host.Services.GetService<AssistInputGate>() is { } gate && gate.IsViewOnly))];
   public string? Code { get; private set; }
-  public bool IsViewOnly => _sessionHost?.Services.GetService<AssistInputGate>()?.IsViewOnly ?? false;
+
+  /// <summary>
+  /// How many joiners are waiting behind the prompt on screen.
+  /// </summary>
+  public int PendingConsentCount => _consentPrompts.Count;
+
+  /// <summary>
+  /// The consent prompt the customer is looking at. Prompts queue, because the customer approves
+  /// every joiner in their own round trip, so these describe the front entry rather than the only one.
+  /// </summary>
   public string? PendingConsentEmail { get; private set; }
+
   public Guid? PendingConsentNonce { get; private set; }
+  public Guid? PendingConsentViewerId { get; private set; }
   public string? PendingConsentViewerName { get; private set; }
   public Guid? PendingSessionId { get; private set; }
 
@@ -177,7 +223,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       _logger.LogWarning(ex, "Assist work queue did not drain before shutdown.");
     }
 
-    await StopSessionHostAsync().ConfigureAwait(false);
+    await StopAllSessionHostsAsync().ConfigureAwait(false);
     _suppressConnectionLost = true;
     await _hubConnection.DisposeAsync().ConfigureAwait(false);
   }
@@ -228,17 +274,56 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     return Task.CompletedTask;
   }
 
-  public Task RespondToConsentAsync(bool approved) => EnqueueAsync(() => RespondToConsentCoreAsync(approved));
-
-  public void SetViewOnly(bool enabled)
+  /// <summary>
+  /// Retires one viewer the server removed, either because the customer ended that pairing or because
+  /// that viewer's connection went away. Everyone else keeps their session and the code stays put.
+  /// </summary>
+  public Task HandleViewerEndedAsync(AssistViewerEndedDto dto)
   {
-    if (_sessionHost?.Services.GetService<AssistInputGate>() is not { } gate)
+    Post(() => HandleViewerEndedCoreAsync(dto));
+    return Task.CompletedTask;
+  }
+
+  /// <summary>
+  /// Whether the customer has this one viewer pinned to view-only. Each viewer carries its own gate,
+  /// because a session-wide switch would let the first viewer's mode silently govern everyone who
+  /// joins after them.
+  /// </summary>
+  public bool IsViewOnly(Guid viewerId) =>
+    _sessionHosts.TryGetValue(viewerId, out var responder) &&
+    responder.Host.Services.GetService<AssistInputGate>() is { } gate &&
+    gate.IsViewOnly;
+
+  public Task RemoveViewerAsync(Guid viewerId) => EnqueueAsync(() => RemoveViewerCoreAsync(viewerId));
+
+  /// <summary>
+  /// Answers the consent prompt the customer is looking at, which is the one at the front of the
+  /// queue. Everyone else keeps waiting for their own round trip.
+  /// </summary>
+  public Task RespondToConsentAsync(bool approved) => EnqueueAsync(() =>
+  {
+    if (_consentPrompts.FirstOrDefault() is not { } prompt)
+    {
+      _logger.LogWarning("Ignoring the consent response because no consent is pending.");
+      return Task.CompletedTask;
+    }
+
+    return RespondToConsentCoreAsync(prompt.ViewerId, approved);
+  });
+
+  public void SetViewOnly(Guid viewerId, bool enabled)
+  {
+    if (!_sessionHosts.TryGetValue(viewerId, out var responder) ||
+        responder.Host.Services.GetService<AssistInputGate>() is not { } gate)
     {
       return;
     }
 
     gate.IsViewOnly = enabled;
-    _logger.LogInformation("Customer {State} view-only mode.", enabled ? "enabled" : "disabled");
+    _logger.LogInformation(
+      "Customer {State} view-only mode for viewer {ViewerId}.",
+      enabled ? "enabled" : "disabled",
+      viewerId);
     RaiseStateChanged();
   }
 
@@ -489,13 +574,13 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   private async Task DisconnectCoreAsync()
   {
     await EndCurrentSessionAsync().ConfigureAwait(false);
-    await StopSessionHostAsync().ConfigureAwait(false);
+    await StopAllSessionHostsAsync().ConfigureAwait(false);
     _suppressConnectionLost = true;
     await _hubConnection.DisposeAsync().ConfigureAwait(false);
     _connectedServerUri = null;
     Code = null;
     ClearTenantChoice();
-    SetConsentPending(null, null, null, null);
+    ClearConsentPrompts();
     StatusMessage = null;
     SetState(AssistSessionState.Disconnected);
     RaiseStateChanged();
@@ -524,8 +609,8 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     // End on the server while the relay is still up so the technician reliably receives the
     // "ended by remote user" notification before the relay drop arrives.
     await EndCurrentSessionAsync().ConfigureAwait(false);
-    await StopSessionHostAsync().ConfigureAwait(false);
-    SetConsentPending(null, null, null, null);
+    await StopAllSessionHostsAsync().ConfigureAwait(false);
+    ClearConsentPrompts();
     await CreateSessionCoreAsync(CancellationToken.None, Localization.StatusSessionEnded).ConfigureAwait(false);
     RaiseStateChanged();
   }
@@ -585,7 +670,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       return;
     }
 
-    SetConsentPending(null, null, null, null);
+    ClearConsentPrompts();
     await EndCurrentSessionAsync().ConfigureAwait(false);
     await CreateSessionAsync(CancellationToken.None).ConfigureAwait(false);
   }
@@ -611,12 +696,12 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
 
     _logger.LogWarning("Assist hub connection lost. Reconnection was not possible.");
-    await StopSessionHostAsync().ConfigureAwait(false);
+    await StopAllSessionHostsAsync().ConfigureAwait(false);
     _activeSessionId = null;
     Code = null;
     _connectedServerUri = null;
     ClearTenantChoice();
-    SetConsentPending(null, null, null, null);
+    ClearConsentPrompts();
     StatusMessage = Localization.StatusConnectionLost;
     SetState(AssistSessionState.Disconnected);
     RaiseStateChanged();
@@ -624,16 +709,32 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
   private Task HandleConsentCancelledCoreAsync(AssistConsentCancelledDto dto)
   {
-    if (State != AssistSessionState.PendingConsent || PendingSessionId != dto.SessionId)
+    if (_activeSessionId != dto.SessionId)
     {
       return Task.CompletedTask;
     }
 
-    _logger.LogInformation("The consent request for assist session {SessionId} was cancelled by the technician.", dto.SessionId);
-    SetConsentPending(null, null, null, null);
-    StatusMessage = Localization.StatusConsentCancelled;
-    SetState(AssistSessionState.Ready);
-    RaiseStateChanged();
+    _logger.LogInformation(
+      "Viewer {ViewerId} cancelled their consent request for assist session {SessionId}.",
+      dto.ViewerId,
+      dto.SessionId);
+
+    if (!TryRemoveConsentPrompt(dto.ViewerId, out var wasFront))
+    {
+      return Task.CompletedTask;
+    }
+
+    if (_consentPrompts.Count == 0)
+    {
+      StatusMessage = Localization.StatusConsentCancelled;
+    }
+
+    if (wasFront)
+    {
+      SettleStateAfterPromptRemoved();
+      RaiseStateChanged();
+    }
+
     return Task.CompletedTask;
   }
 
@@ -644,25 +745,52 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       return Task.CompletedTask;
     }
 
-    SetConsentPending(dto.SessionId, dto.ViewerDisplayName, dto.ViewerEmail, dto.ConsentNonce);
+    if (_consentPrompts.Any(x => x.ViewerId == dto.ViewerId))
+    {
+      // A reconnecting viewer re-asks for the same person. Two prompts would make the customer
+      // approve the same join twice.
+      _logger.LogInformation(
+        "Ignoring a repeat consent request from viewer {ViewerId} of session {SessionId}.",
+        dto.ViewerId,
+        dto.SessionId);
+      return Task.CompletedTask;
+    }
+
+    _consentPrompts.Add(new(dto.ViewerId, dto.ConsentNonce, dto.ViewerDisplayName, dto.ViewerEmail));
+    PromoteFrontPrompt();
     StatusMessage = null;
     SetState(AssistSessionState.PendingConsent);
-    RaiseStateChanged();
     return Task.CompletedTask;
   }
 
   private Task HandleConsentTimedOutCoreAsync(AssistConsentTimedOutDto dto)
   {
-    if (State != AssistSessionState.PendingConsent || PendingSessionId != dto.SessionId)
+    if (_activeSessionId != dto.SessionId)
     {
       return Task.CompletedTask;
     }
 
-    _logger.LogInformation("The consent request for assist session {SessionId} timed out.", dto.SessionId);
-    SetConsentPending(null, null, null, null);
-    StatusMessage = Localization.StatusConsentTimedOut;
-    SetState(AssistSessionState.Ready);
-    RaiseStateChanged();
+    _logger.LogInformation(
+      "The consent request from viewer {ViewerId} of assist session {SessionId} timed out.",
+      dto.ViewerId,
+      dto.SessionId);
+
+    if (!TryRemoveConsentPrompt(dto.ViewerId, out var wasFront))
+    {
+      return Task.CompletedTask;
+    }
+
+    if (_consentPrompts.Count == 0)
+    {
+      StatusMessage = Localization.StatusConsentTimedOut;
+    }
+
+    if (wasFront)
+    {
+      SettleStateAfterPromptRemoved();
+      RaiseStateChanged();
+    }
+
     return Task.CompletedTask;
   }
 
@@ -671,8 +799,8 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     _logger.LogInformation("Assist hub reconnected. Generating a fresh code.");
 
     await EndCurrentSessionAsync().ConfigureAwait(false);
-    await StopSessionHostAsync().ConfigureAwait(false);
-    SetConsentPending(null, null, null, null);
+    await StopAllSessionHostsAsync().ConfigureAwait(false);
+    ClearConsentPrompts();
     await CreateSessionCoreAsync(CancellationToken.None, Localization.StatusReconnected).ConfigureAwait(false);
     RaiseStateChanged();
   }
@@ -684,24 +812,50 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       return;
     }
 
-    await StopSessionHostAsync().ConfigureAwait(false);
-    SetConsentPending(null, null, null, null);
+    await StopAllSessionHostsAsync().ConfigureAwait(false);
+    ClearConsentPrompts();
     await CreateSessionCoreAsync(CancellationToken.None, GetEndReasonMessage(dto.Reason)).ConfigureAwait(false);
     RaiseStateChanged();
   }
 
-  private async Task HandleSessionHostStoppedCoreAsync(Guid sessionId)
+  private async Task HandleViewerEndedCoreAsync(AssistViewerEndedDto dto)
   {
-    if (_activeSessionId != sessionId)
+    if (_activeSessionId != dto.SessionId)
     {
       return;
     }
 
-    // The host stopped itself, so it is still assigned here. Stopping it is what disposes the
+    TryRemoveConsentPrompt(dto.ViewerId, out _);
+    await StopSessionHostAsync(dto.ViewerId).ConfigureAwait(false);
+    if (_sessionHosts.IsEmpty)
+    {
+      SetState(_consentPrompts.Count > 0 ? AssistSessionState.PendingConsent : AssistSessionState.Ready);
+    }
+
+    RaiseStateChanged();
+  }
+
+  private async Task HandleSessionHostStoppedCoreAsync(Guid viewerId)
+  {
+    // Only that pairing ends. With other viewers still up the customer keeps the code and the
+    // remaining sessions keep running, so the fresh-code path is reserved for the last one.
+    if (_activeSessionId is null || !_sessionHosts.ContainsKey(viewerId))
+    {
+      return;
+    }
+
+    // The host stopped itself, so it is still registered here. Stopping it is what disposes the
     // container and the hosted services it owns.
-    await StopSessionHostAsync().ConfigureAwait(false);
+    await StopSessionHostAsync(viewerId).ConfigureAwait(false);
+    if (!_sessionHosts.IsEmpty || _consentPrompts.Count > 0)
+    {
+      SetState(_consentPrompts.Count > 0 ? AssistSessionState.PendingConsent : AssistSessionState.Active);
+      RaiseStateChanged();
+      return;
+    }
+
     await EndCurrentSessionAsync().ConfigureAwait(false);
-    SetConsentPending(null, null, null, null);
+    ClearConsentPrompts();
     await CreateSessionCoreAsync(CancellationToken.None, Localization.StatusSessionEnded).ConfigureAwait(false);
     RaiseStateChanged();
   }
@@ -718,7 +872,15 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       return;
     }
 
-    SetConsentPending(null, null, null, null);
+    if (_sessionHosts.ContainsKey(dto.ViewerId))
+    {
+      _logger.LogInformation(
+        "Ignoring the start of viewer {ViewerId}; its responder is already running.",
+        dto.ViewerId);
+      return;
+    }
+
+    TryRemoveConsentPrompt(dto.ViewerId, out _);
     var name = string.IsNullOrWhiteSpace(dto.ViewerDisplayName) ?
       Localization.UnknownViewerLabel :
       dto.ViewerDisplayName;
@@ -726,11 +888,14 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     SetState(AssistSessionState.Active);
     RaiseStateChanged();
 
-    await StartSessionHostAsync(new AssistSessionRequest(
-      serverUri,
-      dto.SessionId,
-      dto.AccessToken,
-      dto.ViewerDisplayName)).ConfigureAwait(false);
+    await StartSessionHostAsync(
+      dto.ViewerId,
+      dto.ViewerEmail,
+      new AssistSessionRequest(
+        serverUri,
+        dto.ViewerId,
+        dto.AccessToken,
+        dto.ViewerDisplayName)).ConfigureAwait(false);
   }
 
   private async Task<THubResult> InvokeHubAsync<THubResult>(
@@ -774,43 +939,115 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
   private void RaiseStateChanged() => StateChanged?.Invoke();
 
-  private async Task RespondToConsentCoreAsync(bool approved)
+  private async Task RespondToConsentCoreAsync(Guid viewerId, bool approved)
   {
-    // The first response for a pending session wins immediately. The consent modal stays up until
-    // the AssistSessionStarted push arrives, so without this a queued second click (accept then
-    // decline are separate commands) would reach the server, fail as "no longer pending", and
-    // tear down the session the customer just approved.
-    if (PendingSessionId is not Guid sessionId || _consentRespondedSessionId == sessionId)
+    // One answer per viewer wins immediately; the modal for that viewer stays up until the start push
+    // arrives. A different viewer's prompt is unaffected and stays answerable.
+    if (_activeSessionId is not Guid sessionId || !_consentResponsesSent.Add(viewerId))
     {
       return;
     }
 
-    _consentRespondedSessionId = sessionId;
+    if (_consentPrompts.FirstOrDefault(x => x.ViewerId == viewerId) is not { } prompt)
+    {
+      _consentResponsesSent.Remove(viewerId);
+      return;
+    }
 
-    var consentNonce = PendingConsentNonce ?? Guid.Empty;
     var result = await InvokeHubAsync(
-      ct => _hubConnection.Server.RespondToAssistConsent(new(sessionId, approved, consentNonce)),
+      ct => _hubConnection.Server.RespondToAssistConsent(
+        new(sessionId, viewerId, approved, prompt.ConsentNonce ?? Guid.Empty)),
       () => HubResult.Fail(Localization.StatusUnreachable));
     if (!result.IsSuccess)
     {
+      _consentResponsesSent.Remove(viewerId);
       StatusMessage = result.Reason ?? Localization.StatusConsentResponseFailed;
-      await GenerateNewCodeCoreAsync().ConfigureAwait(false);
+      RaiseStateChanged();
       return;
     }
 
-    if (!approved)
+    if (approved)
     {
-      await GenerateNewCodeCoreAsync().ConfigureAwait(false);
+      // The prompt leaves the queue when AssistSessionStarted arrives, which is also when the
+      // responder is built. Keeping it until then is what leaves the modal up over a live session.
+      return;
     }
+
+    TryRemoveConsentPrompt(viewerId, out _);
+    SettleStateAfterPromptRemoved();
+    RaiseStateChanged();
   }
 
-  private void SetConsentPending(Guid? sessionId, string? viewerName, string? email, Guid? consentNonce)
+  /// <summary>
+  /// Drops every queued prompt and every in-flight answer. Used when the session they belong to stops
+  /// existing.
+  /// </summary>
+  private void ClearConsentPrompts()
   {
-    PendingSessionId = sessionId;
-    PendingConsentViewerName = viewerName;
-    PendingConsentEmail = email;
-    PendingConsentNonce = consentNonce;
-    _consentRespondedSessionId = null;
+    _consentPrompts.Clear();
+    _consentResponsesSent.Clear();
+    PromoteFrontPrompt();
+  }
+
+  /// <summary>
+  /// Removes one queued prompt. Only the front entry is on screen, so whether the removed prompt was
+  /// the front decides if the modal has to repaint.
+  /// </summary>
+  private bool TryRemoveConsentPrompt(Guid viewerId, out bool wasFront)
+  {
+    var index = _consentPrompts.FindIndex(x => x.ViewerId == viewerId);
+    _consentResponsesSent.Remove(viewerId);
+    if (index < 0)
+    {
+      wasFront = false;
+      return false;
+    }
+
+    wasFront = index == 0;
+    _consentPrompts.RemoveAt(index);
+    if (wasFront)
+    {
+      PromoteFrontPrompt();
+    }
+
+    return true;
+  }
+
+  /// <summary>
+  /// Points the prompt properties at whatever is now at the front of the queue, which may be nothing.
+  /// </summary>
+  private void PromoteFrontPrompt()
+  {
+    if (_consentPrompts.FirstOrDefault() is { } front)
+    {
+      PendingSessionId = _activeSessionId;
+      PendingConsentViewerId = front.ViewerId;
+      PendingConsentViewerName = front.ViewerName;
+      PendingConsentEmail = front.ViewerEmail;
+      PendingConsentNonce = front.ConsentNonce;
+      return;
+    }
+
+    PendingSessionId = null;
+    PendingConsentViewerId = null;
+    PendingConsentViewerName = null;
+    PendingConsentEmail = null;
+    PendingConsentNonce = null;
+  }
+
+  /// <summary>
+  /// Settles the session state once a prompt leaves the queue. Active while any responder is still
+  /// up, Ready with the same code when nobody is connected, so the customer never loses a code just
+  /// because one of several joiners left.
+  /// </summary>
+  private void SettleStateAfterPromptRemoved()
+  {
+    if (_consentPrompts.Count > 0 || State == AssistSessionState.Disconnected)
+    {
+      return;
+    }
+
+    SetState(_sessionHosts.IsEmpty ? AssistSessionState.Ready : AssistSessionState.Active);
   }
 
   private void SetState(AssistSessionState state, string? statusMessage = null)
@@ -826,7 +1063,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     RaiseStateChanged();
   }
 
-  private async Task StartSessionHostAsync(AssistSessionRequest request)
+  private async Task StartSessionHostAsync(Guid viewerId, string? viewerEmail, AssistSessionRequest request)
   {
     try
     {
@@ -849,36 +1086,37 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
         // Skip the handoff when this side already tore the host down. That path finished
         // the session bookkeeping itself.
-        if (!ReferenceEquals(_sessionHost, host) && _sessionHost is null)
+        if (!_sessionHosts.TryGetValue(viewerId, out var current) || !ReferenceEquals(current.Host, host))
         {
           return;
         }
 
-        await EnqueueAsync(() => HandleSessionHostStoppedCoreAsync(request.SessionId)).ConfigureAwait(false);
+        await EnqueueAsync(() => HandleSessionHostStoppedCoreAsync(viewerId)).ConfigureAwait(false);
       });
 
       // Publish the host before starting it. If the host faults during StartAsync, the stopped
       // watcher still recognizes it and tears the session down instead of stranding it active.
-      _sessionHost = host;
+      _sessionHosts[viewerId] = new SessionResponder(host, request.ViewerDisplayName, viewerEmail);
       await host.StartAsync().ConfigureAwait(false);
     }
     catch (Exception ex)
     {
-      _logger.LogError(ex, "Failed to start the assist session host.");
-      await StopSessionHostAsync().ConfigureAwait(false);
+      _logger.LogError(ex, "Failed to start the assist session host for viewer {ViewerId}.", viewerId);
+      await StopSessionHostAsync(viewerId).ConfigureAwait(false);
       await EndCurrentSessionAsync().ConfigureAwait(false);
       await CreateSessionCoreAsync(CancellationToken.None, Localization.StatusSessionStartFailed).ConfigureAwait(false);
       RaiseStateChanged();
     }
   }
 
-  private async Task StopSessionHostAsync()
+  private async Task StopSessionHostAsync(Guid viewerId)
   {
-    var host = Interlocked.Exchange(ref _sessionHost, null);
-    if (host is null)
+    if (!_sessionHosts.TryRemove(viewerId, out var responder))
     {
       return;
     }
+
+    var host = responder.Host;
 
     try
     {
@@ -887,11 +1125,55 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
     catch (Exception ex)
     {
-      _logger.LogWarning(ex, "Error while stopping the assist session host.");
+      _logger.LogWarning(ex, "Error while stopping the assist session host for viewer {ViewerId}.", viewerId);
     }
     finally
     {
       host.Dispose();
     }
   }
+
+  private async Task StopAllSessionHostsAsync()
+  {
+    foreach (var viewerId in _sessionHosts.Keys.ToList())
+    {
+      await StopSessionHostAsync(viewerId).ConfigureAwait(false);
+    }
+  }
+
+  private async Task RemoveViewerCoreAsync(Guid viewerId)
+  {
+    if (_activeSessionId is not Guid sessionId)
+    {
+      return;
+    }
+
+    var result = await InvokeHubAsync(
+      ct => _hubConnection.Server.RemoveAssistViewer(new(sessionId, viewerId)),
+      () => HubResult.Fail(Localization.StatusUnreachable));
+    if (!result.IsSuccess)
+    {
+      StatusMessage = result.Reason ?? Localization.StatusUnreachable;
+      RaiseStateChanged();
+      return;
+    }
+
+    // The server answers a removal with AssistViewerEnded, which is what actually tears the responder
+    // down. Nothing to do here besides report a refusal.
+  }
+
+  /// <summary>
+  /// The responder host running for one viewer, plus what to show the customer about them.
+  /// </summary>
+  private sealed record SessionResponder(IHost Host, string? ViewerName, string? Email);
+
+  /// <summary>
+  /// A viewer waiting on the customer's answer. The nonce is the one the server minted for this
+  /// viewer at consent time and is what makes a stale answer fail instead of landing on someone else.
+  /// </summary>
+  private sealed record PendingConsentPrompt(
+    Guid ViewerId,
+    Guid? ConsentNonce,
+    string? ViewerName,
+    string? ViewerEmail);
 }
