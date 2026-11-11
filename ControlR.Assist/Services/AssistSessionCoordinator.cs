@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 using ControlR.Libraries.Api.Contracts.Hubs;
+using ControlR.Libraries.Shared.Constants;
 using ControlR.Libraries.Signalr.Client;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -244,7 +245,9 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     try
     {
       connected = await _hubConnection.Connect(
-        serverUri,
+        // The typed client uses this Uri as the hub address as-is, so it needs the hub path and
+        // not the server base. Negotiate against the base answers 405.
+        new Uri(serverUri, AppConstants.AssistHubPath),
         autoRetry: true,
         cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -269,9 +272,9 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
 
     var savedSettings = _settingsService.GetSettings();
-    AssistSettingsService.RememberUrl(savedSettings, serverUri.ToString());
+    savedSettings.ServerUrl = serverUri.ToString();
 
-    // The connect already succeeded, so the history is worth recording even if the caller gave up
+    // The connect already succeeded, so the server is worth recording even if the caller gave up
     // on the rest of the handshake. A cancellable save is another way to strand the Connecting state.
     await _settingsService.SaveAsync(savedSettings, CancellationToken.None).ConfigureAwait(false);
 
