@@ -332,6 +332,72 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     Assert.False(withRealCode.IsSuccess);
   }
 
+  /// <summary>
+  /// The whole point of the per-user attempt tracker. A technician who exhausts the invalid-code
+  /// budget on one connection must not get it back by reconnecting, so even the real code is
+  /// refused on a fresh connection.
+  /// </summary>
+  [Fact]
+  public async Task JoinAssistSession_ValidCodeAfterExhaustedAttemptsFromAPriorConnection_IsRefused()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+    var cache = GetCache(testApp);
+    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    await GrantAssistConnectAsync(testApp, user, tenant.Id);
+
+    var (firstHub, _) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-1");
+    for (var i = 0; i < 10; i++)
+    {
+      Assert.False((await firstHub.JoinAssistSession(new("123456789"))).IsSuccess);
+    }
+
+    var (reconnectedHub, _) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-2");
+    var result = await reconnectedHub.JoinAssistSession(new(session.Code));
+
+    Assert.False(result.IsSuccess);
+    Assert.Contains("Too many invalid codes", result.Reason);
+    var stored = await GetSessionAsync(cache, session.SessionId);
+    Assert.Equal(AssistSessionStatus.WaitingForViewer, stored.Status);
+    Assert.Null(stored.ViewerConnectionId);
+  }
+
+  /// <summary>
+  /// A valid code clears the technician's invalid-attempt budget, so a few earlier typos cannot
+  /// leave them one mistake from the cap on their next session. Without the reset, the tenth
+  /// invalid attempt below is refused instead of reporting an invalid code.
+  /// </summary>
+  [Fact]
+  public async Task JoinAssistSession_ValidCodeResetsTheAttemptBudget_AllowsAFullBudgetAfterwards()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+    var cache = GetCache(testApp);
+    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    await GrantAssistConnectAsync(testApp, user, tenant.Id);
+    var (hub, _) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-1");
+
+    for (var i = 0; i < 9; i++)
+    {
+      Assert.False((await hub.JoinAssistSession(new("123456789"))).IsSuccess);
+    }
+
+    Assert.True((await hub.JoinAssistSession(new(session.Code))).IsSuccess);
+
+    for (var i = 0; i < 10; i++)
+    {
+      var result = await hub.JoinAssistSession(new("123456789"));
+      Assert.False(result.IsSuccess);
+      Assert.Equal("The code is invalid or no longer active.", result.Reason);
+    }
+
+    Assert.Contains("Too many invalid codes", (await hub.JoinAssistSession(new("123456789"))).Reason);
+  }
+
   [Fact]
   public async Task JoinAssistSession_UnauthenticatedUser_ReturnsUnauthorized()
   {
@@ -645,6 +711,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var hub = new AssistHub(
       scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>(),
       testApp.Services.GetRequiredService<IAssistSessionCache>(),
+      testApp.Services.GetRequiredService<IAssistJoinAttemptTracker>(),
       sessionCreateLimiter
         ?? testApp.Services.GetRequiredService<PartitionedRateLimiter<HubCallerContext>>(),
       scope.ServiceProvider.GetRequiredService<IPermissionEvaluator>(),
