@@ -1,7 +1,7 @@
 {
   "sdk": {
     "version": "10.0.403",
-    "rollForward": "disable",
+    "rollForward": "latestPatch",
     "errorMessage": "The .NET SDK pinned in global.json is not installed."
   }
 }
