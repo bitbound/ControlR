@@ -36,9 +36,10 @@ public class RemoteControlSession
 
   /// <summary>
   /// Creates a session whose peer is an assist responder that talks to the relay directly. The
-  /// session id must match the one the assist control plane issued so both halves pair up.
+  /// session id must match the one the assist control plane issued so both halves pair up. An assist
+  /// session carries several viewers, so the id is the per-viewer one rather than the session's.
   /// </summary>
-  public static RemoteControlSession CreateForAssistSession(Guid sessionId) => new(sessionId);
+  public static RemoteControlSession CreateForAssistSession(Guid viewerId) => new(viewerId);
 
   public void CreateNewSessionId()
   {

@@ -160,13 +160,16 @@ public class AssistHub(
         return HubResult.Ok();
       }
 
-      if (!IsSessionParticipant(session))
+      // Ending is the anti-scam control, and it belongs to the customer. It has to get every
+      // technician out in one action rather than only the one who triggered it, which is exactly why
+      // a technician must not be able to call it: with several viewers connected, one technician's
+      // exit would be everyone else's teardown. A technician leaves through RemoveAssistViewer on
+      // their own viewer id. Removal also drops every per-viewer relay credential.
+      if (Context.ConnectionId != session.AssistConnectionId)
       {
         return HubResult.Fail("Unauthorized.");
       }
 
-      // Ending is the anti-scam control, so it has to get every technician out in one action rather
-      // than only the one who triggered it. Removal also drops every per-viewer relay credential.
       _ = await _sessionCache.RemoveAsync(request.SessionId, Context.ConnectionAborted);
 
       foreach (var viewer in session.Viewers)
@@ -178,11 +181,7 @@ public class AssistHub(
 
       await Clients
         .Client(session.AssistConnectionId)
-        .AssistSessionEnded(new(
-          session.SessionId,
-          Context.ConnectionId == session.AssistConnectionId
-            ? AssistSessionEndedReason.EndedByPeer
-            : AssistSessionEndedReason.PeerDisconnected));
+        .AssistSessionEnded(new(session.SessionId, AssistSessionEndedReason.EndedByPeer));
 
       return HubResult.Ok();
     }
@@ -190,63 +189,6 @@ public class AssistHub(
     {
       _logger.LogError(ex, "Error while ending assist session {SessionId}.", request.SessionId);
       return HubResult.Fail("An error occurred while ending the session.");
-    }
-  }
-
-  public async Task<HubResult> RemoveAssistViewer(RemoveAssistViewerRequestDto request)
-  {
-    try
-    {
-      var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
-
-      var session = await _sessionCache.TryGetAsync(
-        request.SessionId,
-        tenantId,
-        Context.ConnectionAborted);
-      if (session is null)
-      {
-        return HubResult.Ok();
-      }
-
-      if (Context.ConnectionId != session.AssistConnectionId)
-      {
-        return HubResult.Fail("Unauthorized.");
-      }
-
-      // Only the customer's connection may drop someone. A technician cannot free their own row by
-      // asking, and no other technician can remove a peer.
-      var removed = await _sessionCache.TryRemoveViewerAsync(
-        request.SessionId,
-        tenantId,
-        request.ViewerId,
-        Context.ConnectionAborted);
-      if (removed is null)
-      {
-        return HubResult.Ok();
-      }
-
-      _logger.LogInformation(
-        "Assist session {SessionId} removed viewer {ViewerId} on connection {ViewerConnectionId}.",
-        request.SessionId,
-        removed.ViewerId,
-        removed.ConnectionId);
-
-      // The peer learns it is out the same way it would learn the whole session ended, so its own
-      // relay requester and input handlers tear down rather than sit on a dead pair.
-      await Clients
-        .Client(removed.ConnectionId)
-        .AssistSessionEnded(new(request.SessionId, AssistSessionEndedReason.EndedByPeer));
-
-      await Clients
-        .Client(session.AssistConnectionId)
-        .AssistViewerEnded(new(request.SessionId, removed.ViewerId, AssistSessionEndedReason.EndedByPeer));
-
-      return HubResult.Ok();
-    }
-    catch (Exception ex)
-    {
-      _logger.LogError(ex, "Error while removing viewer {ViewerId} from assist session {SessionId}.", request.ViewerId, request.SessionId);
-      return HubResult.Fail("An error occurred while removing the viewer.");
     }
   }
 
@@ -387,6 +329,76 @@ public class AssistHub(
     }
 
     await base.OnDisconnectedAsync(exception);
+  }
+
+  public async Task<HubResult> RemoveAssistViewer(RemoveAssistViewerRequestDto request)
+  {
+    try
+    {
+      var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
+      var session = await _sessionCache.TryGetAsync(
+        request.SessionId,
+        tenantId,
+        Context.ConnectionAborted);
+      if (session is null)
+      {
+        return HubResult.Ok();
+      }
+
+      // Only the customer's connection may drop someone, plus one exception: a viewer may drop
+      // themselves, which is no stronger than closing the tab since the disconnect handler does the
+      // same thing. The row's own connection id is the proof, so a technician cannot name a peer's
+      // viewer id and have it accepted.
+      var target = session.Viewers.FirstOrDefault(x => x.ViewerId == request.ViewerId);
+      if (target is null)
+      {
+        return HubResult.Ok();
+      }
+
+      var endedByPeer = Context.ConnectionId != target.ConnectionId;
+      if (endedByPeer && Context.ConnectionId != session.AssistConnectionId)
+      {
+        return HubResult.Fail("Unauthorized.");
+      }
+
+      var removed = await _sessionCache.TryRemoveViewerAsync(
+        request.SessionId,
+        tenantId,
+        request.ViewerId,
+        Context.ConnectionAborted);
+      if (removed is null)
+      {
+        return HubResult.Ok();
+      }
+
+      _logger.LogInformation(
+        "Assist session {SessionId} removed viewer {ViewerId} on connection {ViewerConnectionId}.",
+        request.SessionId,
+        removed.ViewerId,
+        removed.ConnectionId);
+
+      // The peer learns it is out the same way it would learn the whole session ended, so its own
+      // relay requester and input handlers tear down rather than sit on a dead pair. Someone leaving
+      // on their own already tore themselves down and is not waiting on this notice.
+      if (endedByPeer)
+      {
+        await Clients
+          .Client(removed.ConnectionId)
+          .AssistSessionEnded(new(request.SessionId, AssistSessionEndedReason.EndedByPeer));
+      }
+
+      await Clients
+        .Client(session.AssistConnectionId)
+        .AssistViewerEnded(new(request.SessionId, removed.ViewerId, AssistSessionEndedReason.EndedByPeer));
+
+      return HubResult.Ok();
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error while removing viewer {ViewerId} from assist session {SessionId}.", request.ViewerId, request.SessionId);
+      return HubResult.Fail("An error occurred while removing the viewer.");
+    }
   }
 
   public async Task<HubResult> RespondToAssistConsent(RespondToAssistConsentRequestDto request)
@@ -541,17 +553,6 @@ public class AssistHub(
     }
 
     return decision.Allowed;
-  }
-
-  private bool IsSessionParticipant(AssistSession session)
-  {
-    if (Context.ConnectionId == session.AssistConnectionId)
-    {
-      return true;
-    }
-
-    return Context.User?.TryGetUserId(out var userId) == true &&
-      session.Viewers.Any(x => x.UserId == userId.ToString());
   }
 
   /// <summary>
