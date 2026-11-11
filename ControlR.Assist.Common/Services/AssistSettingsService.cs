@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ControlR.DesktopClient.Common.Startup;
 using ControlR.Libraries.Avalonia.Theming;
 using ControlR.Libraries.Branding;
+using ControlR.Libraries.Shared.Constants;
 using Microsoft.Extensions.Logging;
 
 namespace ControlR.Assist.Services;
@@ -46,11 +48,39 @@ public sealed class AssistSettingsService(ILogger<AssistSettingsService> logger)
   private readonly Lock _writeLock = new();
 
   /// <summary>
-  /// Where the app writes its settings file and its log file.
+  /// Where the app writes its settings file.
   /// </summary>
   public static string AppDataDirectoryPath => _settingsDirectory;
 
-  public static string LogFilePath => Path.Combine(_settingsDirectory, "assist.log");
+  /// <summary>
+  /// The log lives under a per-instance directory, so two Assist installs on one machine cannot
+  /// write the same file. Only the log is instance-scoped; settings stay in
+  /// <see cref="AppDataDirectoryPath"/>.
+  /// </summary>
+  public static string GetLogFilePath(string? instanceId, string? installDirectoryName) =>
+    Path.Combine(
+      _settingsDirectory,
+      GetEffectiveInstanceId(instanceId, installDirectoryName),
+      "assist.log");
+
+  public static string LogFilePath =>
+    GetLogFilePath(
+      ArgsParser.GetArgValue<string?>("instance-id", defaultValue: string.Empty),
+      Path.GetFileName(Path.GetDirectoryName(Environment.ProcessPath)));
+
+  // The app has no launcher to hand it an instance id the way the agent hands one to the desktop
+  // client, so the install directory is the fallback that still separates two same-brand installs.
+  private static string GetEffectiveInstanceId(string? instanceId, string? installDirectoryName)
+  {
+    if (!string.IsNullOrWhiteSpace(instanceId))
+    {
+      return instanceId;
+    }
+
+    return string.IsNullOrWhiteSpace(installDirectoryName)
+      ? AppConstants.DefaultInstanceId
+      : installDirectoryName;
+  }
 
   /// <summary>
   /// Reads only the saved language, for the one caller that needs it before the app container and
