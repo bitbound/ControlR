@@ -265,11 +265,6 @@
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"
                                Text="{Binding DisplayName}" />
-                    <TextBlock Classes="Small Secondary"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"
-                               IsVisible="{Binding ShowEmail}"
-                               Text="{Binding Email}" />
                   </StackPanel>
                   <ToggleSwitch Grid.Column="1"
                                 HorizontalAlignment="Right"

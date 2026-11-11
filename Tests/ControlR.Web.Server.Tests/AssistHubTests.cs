@@ -589,6 +589,34 @@ public class AssistHubTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task JoinAssistSession_WithoutADisplayNamePreference_SendsAnEmptyNameInsteadOfTheEmail()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    var tenant = await testApp.Services.CreateTestTenant();
+    // Seed a decoy user so the technician isn't auto-promoted to first-user server admin.
+    _ = await testApp.Services.CreateTestUser(tenant.Id, email: "seed@t.local");
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: "tech@example.com");
+    var cache = GetCache(testApp);
+    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    await GrantAssistConnectAsync(testApp, user, tenant.Id);
+    var (hub, clients) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-1");
+
+    var result = await hub.JoinAssistSession(new(session.Code));
+
+    Assert.True(result.IsSuccess);
+    var viewer = (await GetSessionAsync(cache, session.SessionId)).Viewers.Single();
+    // ControlR stores the email as the user name, so either fallback would hand the customer an
+    // address where a name belongs. Empty lets the assist app substitute its own localized label.
+    Assert.Equal(string.Empty, viewer.DisplayName);
+    clients.Assist.Verify(
+      c => c.AssistConsentRequested(It.Is<AssistConsentRequestedDto>(dto =>
+        dto.ViewerId == viewer.ViewerId &&
+        dto.ViewerDisplayName == string.Empty)),
+      Times.Once);
+  }
+
+  [Fact]
   public async Task JoinAssistSession_WithoutAssistConnectPermission_ReturnsFailureAndLeavesSessionWaiting()
   {
     var ct = TestContext.Current.CancellationToken;

@@ -263,9 +263,10 @@ public class AssistHub(
       }
 
       _logger.LogInformation(
-        "User {DisplayName} ({UserId}) requested assist session {SessionId} as viewer {ViewerId} from IP {RemoteIp}.",
+        "User {DisplayName} ({UserId}, {Email}) requested assist session {SessionId} as viewer {ViewerId} from IP {RemoteIp}.",
         displayName,
         userId,
+        user.Email,
         session.SessionId,
         viewer.ViewerId,
         Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString());
@@ -517,9 +518,10 @@ public class AssistHub(
       ?.FirstOrDefault(x => x.Name == UserPreferenceNames.UserDisplayName)
       ?.Value;
 
-    return string.IsNullOrWhiteSpace(displayName)
-      ? user.Email ?? user.UserName ?? "a technician"
-      : displayName;
+    // An address is not a name to show the customer being served. ControlR stores the email as the
+    // user name, so a login whose identity is an email reaches this method as one no matter which of
+    // the two is picked. Empty means the assist app renders its own localized placeholder.
+    return string.IsNullOrWhiteSpace(displayName) ? string.Empty : displayName;
   }
 
   /// <summary>

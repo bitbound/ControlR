@@ -16,21 +16,13 @@ public sealed class AssistViewerRow : ObservableObject
   {
     _controller = controller;
     ViewerId = info.ViewerId;
-    DisplayName =
-      !string.IsNullOrWhiteSpace(info.DisplayName)
-        ? info.DisplayName
-        : string.IsNullOrWhiteSpace(info.Email)
-          ? Localization.UnknownViewerLabel
-          : info.Email;
-    Email = info.Email;
-    ShowEmail =
-      !string.IsNullOrWhiteSpace(Email)
-      && !string.Equals(Email, DisplayName, StringComparison.OrdinalIgnoreCase);
+    DisplayName = string.IsNullOrWhiteSpace(info.DisplayName)
+      ? Localization.UnknownViewerLabel
+      : info.DisplayName;
     RemoveCommand = new AsyncRelayCommand(() => _controller.RemoveViewerAsync(ViewerId));
   }
 
   public string DisplayName { get; }
-  public string? Email { get; }
 
   public bool IsViewOnly
   {
@@ -39,12 +31,6 @@ public sealed class AssistViewerRow : ObservableObject
   }
 
   public IAsyncRelayCommand RemoveCommand { get; }
-
-  /// <summary>
-  /// The server falls back to the email when the technician has no display name, so showing both
-  /// then duplicates the same text.
-  /// </summary>
-  public bool ShowEmail { get; }
 
   public Guid ViewerId { get; }
 
