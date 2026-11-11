@@ -9,13 +9,13 @@ public class ServiceCollectionExtensionsTests
   // The log file is the artifact support asks for, so the registration has to produce a logger that
   // actually writes it. A build only proves the sink is referenced.
   [Fact]
-  public void AddControlrAssist_LogsToTheAssistLogFile()
+  public void AddControlrAssistCore_LogsToTheAssistLogFile()
   {
     var services = new ServiceCollection();
     var directory = Path.GetDirectoryName(AssistSettingsService.LogFilePath) ?? throw new InvalidOperationException("The log path has no directory.");
     var fileName = Path.GetFileNameWithoutExtension(AssistSettingsService.LogFilePath);
 
-    services.AddControlrAssist();
+    services.AddControlrAssistCore();
 
     using (var provider = services.BuildServiceProvider())
     {

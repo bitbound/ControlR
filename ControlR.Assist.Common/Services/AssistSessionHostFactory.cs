@@ -10,14 +10,6 @@ using ControlR.Libraries.WebSocketRelay.Client;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-#if IS_WINDOWS
-using ControlR.DesktopClient.Windows;
-#elif IS_MACOS
-using ControlR.DesktopClient.Mac;
-#elif IS_LINUX
-using ControlR.DesktopClient.Linux;
-#endif
-
 namespace ControlR.Assist.Services;
 
 public sealed record AssistSessionRequest(
@@ -38,13 +30,15 @@ public interface IAssistSessionHostFactory
 public sealed class AssistSessionHostFactory(
   ILoggerFactory loggerFactory,
   IUiDispatcher dispatcher,
-  IAsyncLock asyncLock) : IAssistSessionHostFactory
+  IAsyncLock asyncLock,
+  IRemoteControlPlatformRegistration platformRegistration) : IAssistSessionHostFactory
 {
   private const uint RelayTimeoutSeconds = 30;
 
   private readonly IAsyncLock _asyncLock = asyncLock;
   private readonly IUiDispatcher _dispatcher = dispatcher;
   private readonly ILoggerFactory _loggerFactory = loggerFactory;
+  private readonly IRemoteControlPlatformRegistration _platformRegistration = platformRegistration;
 
   public IHost CreateSessionHost(AssistSessionRequest request)
   {
@@ -73,7 +67,7 @@ public sealed class AssistSessionHostFactory(
         options.InstanceId = null;
       });
 
-    builder.AddRemoteControlPlatformServices();
+    _platformRegistration.AddPlatformServices(builder);
     WrapViewerCommandHandler(builder.Services);
     builder.ConfigureRemoteControlHostValidation();
 
