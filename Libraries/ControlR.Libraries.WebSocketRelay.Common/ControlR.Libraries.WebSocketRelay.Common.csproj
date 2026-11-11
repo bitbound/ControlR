@@ -5,7 +5,7 @@
     <Authors>Jared Goodwin</Authors>
 		<Copyright>©️ $([System.DateTime]::Now.Year) Bitbound</Copyright>
 		<PackageProjectUrl>https://github.com/bitbound/controlr</PackageProjectUrl>
-		<Description>An ASP.NET Core Native AOT library for bridging client websocket connections.</Description>
+		<Description>An ASP.NET Core library for bridging client websocket connections.</Description>
 		<PackageIcon>appicon.png</PackageIcon>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
 		<RepositoryUrl>https://github.com/bitbound/controlr</RepositoryUrl>

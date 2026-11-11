@@ -3,6 +3,7 @@ using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Web.Server.Constants;
 using ControlR.Web.Server.Services.DeviceFileSystem;
+using ControlR.Web.Server.Services.DeviceManagement;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -36,12 +37,12 @@ public class DeviceFileSystemController : ControllerBase
 
     return outcome.Failure switch
     {
-      FileSystemFailure.DeviceNotFound => NotFound(),
-      FileSystemFailure.Forbidden => Forbid(),
-      FileSystemFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
-      FileSystemFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
-      FileSystemFailure.NoResponse => NoResponseProblem(),
-      FileSystemFailure.Cancelled or FileSystemFailure.Unexpected => StatusCode(500, "An error occurred during directory creation."),
+      DeviceOperationFailure.DeviceNotFound => NotFound(),
+      DeviceOperationFailure.Forbidden => Forbid(),
+      DeviceOperationFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
+      DeviceOperationFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
+      DeviceOperationFailure.NoResponse => NoResponseProblem(),
+      DeviceOperationFailure.Cancelled or DeviceOperationFailure.Unexpected => StatusCode(500, "An error occurred during directory creation."),
       _ => NoContent(),
     };
   }
@@ -64,12 +65,12 @@ public class DeviceFileSystemController : ControllerBase
     // The payload is an anonymous type, so its property order is the response body's key order.
     return outcome.Failure switch
     {
-      FileSystemFailure.DeviceNotFound => NotFound(),
-      FileSystemFailure.Forbidden => Forbid(),
-      FileSystemFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
-      FileSystemFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
-      FileSystemFailure.NoResponse => NoResponseProblem(),
-      FileSystemFailure.Cancelled or FileSystemFailure.Unexpected => StatusCode(500, "An error occurred during path deletion."),
+      DeviceOperationFailure.DeviceNotFound => NotFound(),
+      DeviceOperationFailure.Forbidden => Forbid(),
+      DeviceOperationFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
+      DeviceOperationFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
+      DeviceOperationFailure.NoResponse => NoResponseProblem(),
+      DeviceOperationFailure.Cancelled or DeviceOperationFailure.Unexpected => StatusCode(500, "An error occurred during path deletion."),
       _ => Ok(new { Message = "Path deletion completed", request.FilePath }),
     };
   }
@@ -232,13 +233,13 @@ public class DeviceFileSystemController : ControllerBase
 
     return outcome.Failure switch
     {
-      FileSystemFailure.DeviceNotFound => NotFound(),
-      FileSystemFailure.Forbidden => Forbid(),
-      FileSystemFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
-      FileSystemFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
-      FileSystemFailure.NoResponse => NoResponseProblem(),
-      FileSystemFailure.Cancelled => StatusCode(StatusCodes.Status408RequestTimeout),
-      FileSystemFailure.Unexpected => StatusCode(500, "An error occurred while retrieving directory contents."),
+      DeviceOperationFailure.DeviceNotFound => NotFound(),
+      DeviceOperationFailure.Forbidden => Forbid(),
+      DeviceOperationFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
+      DeviceOperationFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
+      DeviceOperationFailure.NoResponse => NoResponseProblem(),
+      DeviceOperationFailure.Cancelled => StatusCode(StatusCodes.Status408RequestTimeout),
+      DeviceOperationFailure.Unexpected => StatusCode(500, "An error occurred while retrieving directory contents."),
       _ => Ok(outcome.Value),
     };
   }
@@ -373,12 +374,12 @@ public class DeviceFileSystemController : ControllerBase
 
     return outcome.Failure switch
     {
-      FileSystemFailure.DeviceNotFound => NotFound(),
-      FileSystemFailure.Forbidden => Forbid(),
-      FileSystemFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
-      FileSystemFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
-      FileSystemFailure.NoResponse => NoResponseProblem(),
-      FileSystemFailure.Cancelled or FileSystemFailure.Unexpected => Problem(
+      DeviceOperationFailure.DeviceNotFound => NotFound(),
+      DeviceOperationFailure.Forbidden => Forbid(),
+      DeviceOperationFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
+      DeviceOperationFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
+      DeviceOperationFailure.NoResponse => NoResponseProblem(),
+      DeviceOperationFailure.Cancelled or DeviceOperationFailure.Unexpected => Problem(
         detail: "An error occurred while retrieving log files.",
         statusCode: StatusCodes.Status500InternalServerError,
         title: V1ProblemTitles.InternalServerError),
@@ -400,11 +401,11 @@ public class DeviceFileSystemController : ControllerBase
     // there is no remote failure to report here beyond the agent never answering.
     return outcome.Failure switch
     {
-      FileSystemFailure.DeviceNotFound => BadRequest("Device not found."),
-      FileSystemFailure.Forbidden => Forbid(),
-      FileSystemFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
-      FileSystemFailure.NoResponse => NoResponseProblem(),
-      FileSystemFailure.Cancelled or FileSystemFailure.Unexpected => StatusCode(500, "An error occurred while getting path segments."),
+      DeviceOperationFailure.DeviceNotFound => BadRequest("Device not found."),
+      DeviceOperationFailure.Forbidden => Forbid(),
+      DeviceOperationFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
+      DeviceOperationFailure.NoResponse => NoResponseProblem(),
+      DeviceOperationFailure.Cancelled or DeviceOperationFailure.Unexpected => StatusCode(500, "An error occurred while getting path segments."),
       _ => Ok(outcome.Value),
     };
   }
@@ -420,12 +421,12 @@ public class DeviceFileSystemController : ControllerBase
 
     return outcome.Failure switch
     {
-      FileSystemFailure.DeviceNotFound => NotFound(),
-      FileSystemFailure.Forbidden => Forbid(),
-      FileSystemFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
-      FileSystemFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
-      FileSystemFailure.NoResponse => NoResponseProblem(),
-      FileSystemFailure.Cancelled or FileSystemFailure.Unexpected => StatusCode(500, "An error occurred while retrieving root drives."),
+      DeviceOperationFailure.DeviceNotFound => NotFound(),
+      DeviceOperationFailure.Forbidden => Forbid(),
+      DeviceOperationFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
+      DeviceOperationFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
+      DeviceOperationFailure.NoResponse => NoResponseProblem(),
+      DeviceOperationFailure.Cancelled or DeviceOperationFailure.Unexpected => StatusCode(500, "An error occurred while retrieving root drives."),
       _ => Ok(outcome.Value),
     };
   }
@@ -443,13 +444,13 @@ public class DeviceFileSystemController : ControllerBase
     // endpoint's response, unlike its directory contents sibling.
     return outcome.Failure switch
     {
-      FileSystemFailure.DeviceNotFound => NotFound(),
-      FileSystemFailure.Forbidden => Forbid(),
-      FileSystemFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
-      FileSystemFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
-      FileSystemFailure.NoResponse => NoResponseProblem(),
-      FileSystemFailure.Cancelled => StatusCode(StatusCodes.Status408RequestTimeout),
-      FileSystemFailure.Unexpected => StatusCode(500, "An error occurred while retrieving subdirectories."),
+      DeviceOperationFailure.DeviceNotFound => NotFound(),
+      DeviceOperationFailure.Forbidden => Forbid(),
+      DeviceOperationFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
+      DeviceOperationFailure.RemoteFailure => RemoteFailureProblem(outcome.Reason),
+      DeviceOperationFailure.NoResponse => NoResponseProblem(),
+      DeviceOperationFailure.Cancelled => StatusCode(StatusCodes.Status408RequestTimeout),
+      DeviceOperationFailure.Unexpected => StatusCode(500, "An error occurred while retrieving subdirectories."),
       _ => Ok(outcome.Value),
     };
   }
@@ -591,15 +592,15 @@ public class DeviceFileSystemController : ControllerBase
     // agent-side condition to report is that it never answered at all.
     return outcome.Failure switch
     {
-      FileSystemFailure.DeviceNotFound => NotFound(),
-      FileSystemFailure.Forbidden => Forbid(),
-      FileSystemFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
-      FileSystemFailure.NoResponse => NoResponseProblem(),
-      FileSystemFailure.Cancelled => Problem(
+      DeviceOperationFailure.DeviceNotFound => NotFound(),
+      DeviceOperationFailure.Forbidden => Forbid(),
+      DeviceOperationFailure.DeviceOffline => Conflict(DeviceOfflineMessage),
+      DeviceOperationFailure.NoResponse => NoResponseProblem(),
+      DeviceOperationFailure.Cancelled => Problem(
         detail: "The wait for the remote device was canceled.",
         statusCode: StatusCodes.Status408RequestTimeout,
         title: V1ProblemTitles.RequestTimedOut),
-      FileSystemFailure.Unexpected =>
+      DeviceOperationFailure.Unexpected =>
         StatusCode(500, "An error occurred while validating the file path."),
       _ => Ok(outcome.Value),
     };

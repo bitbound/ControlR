@@ -3,6 +3,7 @@
     "path": "..\\ControlR.slnx",
     "projects": [
       "ControlR.ApiClient\\ControlR.ApiClient.csproj",
+      "ControlR.Mcp\\ControlR.Mcp.csproj",
       "ControlR.Viewer.Avalonia\\ControlR.Viewer.Avalonia.csproj",
       "Libraries\\ControlR.Libraries.Api.Contracts\\ControlR.Libraries.Api.Contracts.csproj",
       "Libraries\\ControlR.Libraries.Avalonia\\ControlR.Libraries.Avalonia.csproj",
