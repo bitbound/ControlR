@@ -799,7 +799,11 @@ internal class FileManager(
   {
     var entry = archive.CreateEntry(entryName);
     await using var entryStream = entry.Open();
-    await using var fileStream = _fileSystem.OpenFileStream(filePath, FileMode.Open, FileAccess.Read);
+    // These are the agent's own live log files. The writer holds the file open for write, so a
+    // reader that only grants read sharing is refused on Windows and the file is silently left out
+    // of the archive by the per-file catch in AddDirectoryToZip.
+    await using var fileStream = _fileSystem.OpenFileStream(
+      filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
     await fileStream.CopyToAsync(entryStream);
   }
 

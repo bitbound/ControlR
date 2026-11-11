@@ -2,11 +2,23 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Serilog;
+using Serilog.Debugging;
 
 namespace ControlR.Libraries.Serilog;
 
 public static class SerilogHostExtensions
 {
+  // A file sink that cannot open its target reports the failure only to SelfLog, which is off by
+  // default, and then goes permanently silent. Without this a process can run its whole life
+  // without producing a log file and say nothing about it.
+  private const string SelfLogFileName = "ControlR.SelfLog.txt";
+
+  // A sink that fails permanently writes to SelfLog once per event, measured at ~133 bytes per
+  // event on Serilog.Sinks.File 7.0.0. The cap keeps an unwritable log directory from turning this
+  // diagnostic into an unbounded file on the volume that just failed.
+  private const long SelfLogMaxBytes = 1024 * 1024;
+  private static int _selfLogTruncationAnnounced;
+
   public static IHostApplicationBuilder BootstrapSerilog(
       this IHostApplicationBuilder hostBuilder,
       string logFilePath,
@@ -14,8 +26,10 @@ public static class SerilogHostExtensions
       Action<LoggerConfiguration>? extraLoggerConfig = null)
   {
     var loggerConfig = new LoggerConfiguration();
+    EnableSelfLog(logFilePath);
     ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig);
     Log.Logger = loggerConfig.CreateBootstrapLogger();
+    WarnIfSinkDidNotOpen(logFilePath);
     hostBuilder.Logging.AddSerilog(Log.Logger);
 
     return hostBuilder;
@@ -30,8 +44,10 @@ public static class SerilogHostExtensions
   {
     // https://github.com/serilog/serilog-aspnetcore#two-stage-initialization
     var loggerConfig = new LoggerConfiguration();
+    EnableSelfLog(logFilePath);
     ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig);
     Log.Logger = loggerConfig.CreateBootstrapLogger();
+    WarnIfSinkDidNotOpen(logFilePath);
 
     services.AddSerilog(
       (serviceProvider, loggerConfig) =>
@@ -49,18 +65,8 @@ public static class SerilogHostExtensions
     {
       _ = Directory.CreateDirectory(logsDir);
     }
-    return services;
-  }
 
-  // Daemon contexts (launchd, systemd, sudo) start with no TMPDIR. The shared file sink creates a
-  // cross-process named mutex at sink open, and named-mutex creation on Unix throws IOException when
-  // TMPDIR is unset. Call this before building any shared file sink that bypasses BootstrapSerilog.
-  public static void EnsureUnixTempDirForSharedSinks()
-  {
-    if (!OperatingSystem.IsWindows() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TMPDIR")))
-    {
-      Environment.SetEnvironmentVariable("TMPDIR", "/var/tmp");
-    }
+    return services;
   }
 
   private static void ApplySharedLoggerConfig(
@@ -69,19 +75,100 @@ public static class SerilogHostExtensions
     TimeSpan logRetention,
     Action<LoggerConfiguration>? extraLoggerConfig)
   {
-    EnsureUnixTempDirForSharedSinks();
-
     loggerConfiguration
             .Destructure.ToMaximumDepth(3)
             .Enrich.FromLogContext()
             .Enrich.WithThreadId()
             .WriteTo.Console(outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss} {Level:u3}] {Message:lj} {Properties}{NewLine}{Exception}")
+            // Every log file here has exactly one writer process. Shared mode exists to coordinate
+            // concurrent writers with a cross-process named mutex, which is an extra way for the
+            // sink to fail open in elevated contexts. Readers are unaffected by this either way.
             .WriteTo.File(logFilePath,
                 rollingInterval: RollingInterval.Day,
                 retainedFileTimeLimit: logRetention,
-                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj} {Properties}{NewLine}{Exception}",
-                shared: true);
+                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj} {Properties}{NewLine}{Exception}");
 
     extraLoggerConfig?.Invoke(loggerConfiguration);
+  }
+
+  private static void EnableSelfLog(string logFilePath)
+  {
+    var selfLogPath = GetSelfLogPath(logFilePath);
+
+    SelfLog.Enable(message => WriteDiagnostics(message, selfLogPath));
+  }
+
+  private static string GetSelfLogPath(string logFilePath)
+  {
+    return Path.Combine(Path.GetDirectoryName(logFilePath) ?? string.Empty, SelfLogFileName);
+  }
+
+  // The rolling sink opens its target on the first write rather than when it is built, so the check
+  // has to produce a write to have anything to look at. Detection is deliberately advisory: losing
+  // file logging must not also stop the process that lost it.
+  private static void WarnIfSinkDidNotOpen(string logFilePath)
+  {
+    var selfLogPath = GetSelfLogPath(logFilePath);
+
+    try
+    {
+      Log.Logger.Information("File logging starting. Path: {LogFilePath}", logFilePath);
+
+      var logsDir = Path.GetDirectoryName(logFilePath);
+      if (string.IsNullOrEmpty(logsDir) || !Directory.Exists(logsDir))
+      {
+        WriteDiagnostics($"The log directory does not exist after building the sink: {logsDir}", selfLogPath);
+        return;
+      }
+
+      var fileName = Path.GetFileName(logFilePath);
+      var prefix = Path.GetFileNameWithoutExtension(fileName);
+      var extension = Path.GetExtension(fileName);
+      var opened = Directory.EnumerateFiles(logsDir, prefix + "*" + extension)
+        .Any(path => DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromMinutes(2));
+
+      if (!opened)
+      {
+        WriteDiagnostics(
+          $"No log file was opened for {logFilePath}. File logging is disabled for this process. " +
+          "Check that the log directory exists and is writable by this process.",
+          selfLogPath);
+      }
+    }
+    catch (Exception ex)
+    {
+      WriteDiagnostics($"Failed to verify that the file sink opened: {ex}", selfLogPath);
+    }
+  }
+
+  private static void WriteDiagnostics(string message, string selfLogPath)
+  {
+    Console.Error.WriteLine(message);
+
+    try
+    {
+      var selfLogFile = new FileInfo(selfLogPath);
+      if (selfLogFile.Exists && selfLogFile.Length >= SelfLogMaxBytes)
+      {
+        // Flag only after the notice lands. Concurrent callbacks can make an append lose a sharing
+        // violation, and a flag set beforehand would leave the file capped with no marker.
+        if (Volatile.Read(ref _selfLogTruncationAnnounced) == 0)
+        {
+          File.AppendAllText(
+            selfLogPath,
+            $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} SelfLog output capped at {SelfLogMaxBytes} bytes.{Environment.NewLine}");
+          Interlocked.Exchange(ref _selfLogTruncationAnnounced, 1);
+        }
+
+        return;
+      }
+
+      File.AppendAllText(selfLogPath, $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} {message}{Environment.NewLine}");
+    }
+    catch
+    {
+      // Reporting a logging failure must never itself throw, and the console line above already
+      // carries the message when the log directory is not writable.
+    }
   }
 }

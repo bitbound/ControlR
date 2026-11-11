@@ -3,11 +3,8 @@ using ControlR.Libraries.Api.Contracts.Dtos.IpcDtos;
 using ControlR.Libraries.Shared.Primitives;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
+using Serilog;
 using System.Collections.Concurrent;
-using ControlR.Libraries.Serilog;
-using ControlR.Libraries.Shared.Services;
-using ControlR.DesktopClient.Common.Options;
 
 namespace ControlR.DesktopClient.Services;
 
@@ -27,28 +24,22 @@ public interface IRemoteControlHostManager
 public class RemoteControlHostManager : IRemoteControlHostManager
 {
    private readonly IHostApplicationLifetime _appLifetime;
-   private readonly IOptions<DesktopClientOptions> _desktopClientOptions;
    private readonly IRemoteControlHostBuilderFactory _hostBuilderFactory;
    private readonly ILogger<RemoteControlHostManager> _logger;
    private readonly HandlerCollection<ICollection<RemoteControlSession>> _sessionChangedHandlers;
    private readonly ConcurrentDictionary<Guid, RemoteControlSession> _sessions = new();
-   private readonly ISystemEnvironment _systemEnvironment;
    private readonly TimeProvider _timeProvider;
 
    public RemoteControlHostManager(
      TimeProvider timeProvider,
      IHostApplicationLifetime appLifetime,
-     IOptions<DesktopClientOptions> desktopClientOptions,
      IRemoteControlHostBuilderFactory hostBuilderFactory,
-     ISystemEnvironment systemEnvironment,
      ILogger<RemoteControlHostManager> logger)
    {
      _appLifetime = appLifetime;
-    _desktopClientOptions = desktopClientOptions;
     _hostBuilderFactory = hostBuilderFactory;
     _logger = logger;
     _timeProvider = timeProvider;
-    _systemEnvironment = systemEnvironment;
 
     _sessionChangedHandlers = new(exceptionHandler: ex =>
     {
@@ -81,16 +72,9 @@ public class RemoteControlHostManager : IRemoteControlHostManager
 
       var builder = _hostBuilderFactory.CreateHostBuilder(requestDto);
 
-      builder.BootstrapSerilog(
-        logFilePath: PathConstants.GetLogsPath(_desktopClientOptions.Value.InstanceId),
-        logRetention: TimeSpan.FromDays(7),
-        config =>
-        {
-          if (_systemEnvironment.IsDebug)
-          {
-            config.MinimumLevel.Debug();
-          }
-        });
+      // Route the session host into the logger the app already owns. Building a second sink here
+      // would put two writers on the same log file.
+      builder.Logging.AddSerilog(Log.Logger);
 
       var app = builder.Build();
       var session = CreateRemoteControlSession(requestDto, app);

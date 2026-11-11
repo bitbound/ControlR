@@ -568,7 +568,11 @@ static IHost CreateInstallerHost(string? instanceId, Uri? serverUri)
   var builder = Host.CreateApplicationBuilder();
   builder.AddControlRInstallerServices(instanceId, serverUri, loadAppSettings: true);
   var pathProvider = GetTempPathProvider(builder);
-  builder.BootstrapSerilog(pathProvider.GetInstallerLogFilePath(), TimeSpan.FromDays(7));
+
+  builder.BootstrapSerilog(
+    pathProvider.GetInstallerLogFilePath(),
+    TimeSpan.FromDays(7));
+
   builder.Services.AddSingleton<IBundleDownloader, BundleDownloader>();
   return builder.Build();
 }
