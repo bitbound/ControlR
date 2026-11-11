@@ -12,6 +12,7 @@ public enum AssistSessionStatus
 
 public sealed record AssistSession(
   Guid SessionId,
+  Guid TenantId,
   string Code,
   string AccessToken,
   string AssistConnectionId,
@@ -40,10 +41,26 @@ public sealed class AssistSessionCapacityExceededException : Exception
 /// Store for ad-hoc assist sessions. Sessions are ephemeral by design. A server restart clears
 /// them, which matches how one-time support codes behave on the products this mirrors. The async
 /// surface is deliberate so a distributed implementation can swap in without touching callers.
+/// <para>
+/// The members below that take a <c>tenantId</c> filter on the stored session's tenant and return
+/// null on a mismatch. A null there means the caller carries no tenant claim, so no tenant filter is
+/// applied, and it is reserved for anonymous assist-side callers and server principals. A caller
+/// whose principal does carry a tenant claim must pass that id, because null from one is how a
+/// technician reaches another tenant's session.
+/// </para>
 /// </summary>
 public interface IAssistSessionCache
 {
-  Task<AssistSession> CreateAsync(string assistConnectionId, CancellationToken cancellationToken = default);
+  /// <summary>
+  /// Creates a waiting session owned by <paramref name="tenantId"/>. Codes stay unique across every
+  /// tenant: the mint loop compares the candidate against every stored session, never only the
+  /// sessions of the tenant being created into, so a code minted in one tenant never resolves from
+  /// another.
+  /// </summary>
+  Task<AssistSession> CreateAsync(
+    Guid tenantId,
+    string assistConnectionId,
+    CancellationToken cancellationToken = default);
 
   Task<AssistSession?> RemoveAsync(Guid sessionId, CancellationToken cancellationToken = default);
 
@@ -53,26 +70,50 @@ public interface IAssistSessionCache
 
   Task<IReadOnlyList<AssistSession>> SnapshotAsync(CancellationToken cancellationToken = default);
 
+  /// <summary>
+  /// Activates a pending session. A null <c>tenantId</c> means no tenant filter is applied, which
+  /// only an anonymous assist-side caller or a server principal may pass.
+  /// </summary>
   Task<AssistSession?> TryActivateAsync(
     Guid sessionId,
+    Guid? tenantId,
     Guid consentNonce,
     CancellationToken cancellationToken = default);
 
+  /// <summary>
+  /// Moves a waiting session to pending consent. A null <c>tenantId</c> means no tenant filter is
+  /// applied, which only an anonymous assist-side caller or a server principal may pass.
+  /// </summary>
   Task<AssistSession?> TryBeginConsentAsync(
     Guid sessionId,
+    Guid? tenantId,
     string viewerConnectionId,
     Guid viewerUserId,
     string displayName,
     string? email,
     CancellationToken cancellationToken = default);
-    
-  Task<AssistSession?> TryGetAsync(Guid sessionId, CancellationToken cancellationToken = default);
+
+  /// <summary>
+  /// Gets a session by id. A null <c>tenantId</c> means no tenant filter is applied, which only an
+  /// anonymous assist-side caller or a server principal may pass.
+  /// </summary>
+  Task<AssistSession?> TryGetAsync(
+    Guid sessionId,
+    Guid? tenantId,
+    CancellationToken cancellationToken = default);
 
   Task<AssistSession?> TryGetByAssistConnectionIdAsync(
     string assistConnectionId,
     CancellationToken cancellationToken = default);
 
-  Task<AssistSession?> TryGetByCodeAsync(string code, CancellationToken cancellationToken = default);
+  /// <summary>
+  /// Gets the session holding <paramref name="code"/>. A null <c>tenantId</c> means no tenant filter
+  /// is applied, which only an anonymous assist-side caller or a server principal may pass.
+  /// </summary>
+  Task<AssistSession?> TryGetByCodeAsync(
+    string code,
+    Guid? tenantId,
+    CancellationToken cancellationToken = default);
 
   /// <summary>
   /// Removes the session only if it still matches the given status and status timestamp. Guards
@@ -84,8 +125,13 @@ public interface IAssistSessionCache
     DateTimeOffset expectedStatusChangedAt,
     CancellationToken cancellationToken = default);
 
+  /// <summary>
+  /// Returns a pending session to waiting. A null <c>tenantId</c> means no tenant filter is applied,
+  /// which only an anonymous assist-side caller or a server principal may pass.
+  /// </summary>
   Task<AssistSession?> TryReturnToWaitingAsync(
     Guid sessionId,
+    Guid? tenantId,
     Guid consentNonce,
     CancellationToken cancellationToken = default);
 }
@@ -113,7 +159,10 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
   private readonly object _sync = new();
   private readonly TimeProvider _timeProvider = timeProvider;
 
-  public Task<AssistSession> CreateAsync(string assistConnectionId, CancellationToken cancellationToken = default)
+  public Task<AssistSession> CreateAsync(
+    Guid tenantId,
+    string assistConnectionId,
+    CancellationToken cancellationToken = default)
   {
     Guard.IsNotNullOrWhiteSpace(assistConnectionId);
     cancellationToken.ThrowIfCancellationRequested();
@@ -139,12 +188,16 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
       string code;
       do
       {
+        // Uniqueness stays global, never per-tenant. Two tenants could otherwise hold the same
+        // code, and a lookup that carries no tenant, which is what an anonymous assist-side caller
+        // or a server principal does, would then be free to land on the wrong tenant's session.
         code = _codeGenerator();
       }
       while (_sessions.Values.Any(x => x.Code == code));
 
       var session = new AssistSession(
         Guid.NewGuid(),
+        tenantId,
         code,
         RandomGenerator.CreateAccessToken(),
         assistConnectionId,
@@ -186,11 +239,13 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
 
   public Task<AssistSession?> TryActivateAsync(
     Guid sessionId,
+    Guid? tenantId,
     Guid consentNonce,
     CancellationToken cancellationToken = default)
   {
     return TryTransitionAsync(
       sessionId,
+      tenantId,
       AssistSessionStatus.PendingConsent,
       AssistSessionStatus.Active,
       expectedConsentNonce: consentNonce,
@@ -199,6 +254,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
 
   public Task<AssistSession?> TryBeginConsentAsync(
     Guid sessionId,
+    Guid? tenantId,
     string viewerConnectionId,
     Guid viewerUserId,
     string displayName,
@@ -210,6 +266,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     lock (_sync)
     {
       if (!_sessions.TryGetValue(sessionId, out var existing) ||
+          !MatchesTenant(existing, tenantId) ||
           existing.Status != AssistSessionStatus.WaitingForViewer)
       {
         return Task.FromResult<AssistSession?>(null);
@@ -231,13 +288,19 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     }
   }
 
-  public Task<AssistSession?> TryGetAsync(Guid sessionId, CancellationToken cancellationToken = default)
+  public Task<AssistSession?> TryGetAsync(
+    Guid sessionId,
+    Guid? tenantId,
+    CancellationToken cancellationToken = default)
   {
     cancellationToken.ThrowIfCancellationRequested();
 
     lock (_sync)
     {
-      return Task.FromResult<AssistSession?>(_sessions.TryGetValue(sessionId, out var session) ? session : null);
+      return Task.FromResult<AssistSession?>(
+        _sessions.TryGetValue(sessionId, out var session) && MatchesTenant(session, tenantId)
+          ? session
+          : null);
     }
   }
 
@@ -248,9 +311,12 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     return TryGetFirstAsync(x => x.AssistConnectionId == assistConnectionId, cancellationToken);
   }
 
-  public Task<AssistSession?> TryGetByCodeAsync(string code, CancellationToken cancellationToken = default)
+  public Task<AssistSession?> TryGetByCodeAsync(
+    string code,
+    Guid? tenantId,
+    CancellationToken cancellationToken = default)
   {
-    return TryGetFirstAsync(x => x.Code == code, cancellationToken);
+    return TryGetFirstAsync(x => x.Code == code && MatchesTenant(x, tenantId), cancellationToken);
   }
 
   public Task<AssistSession?> TryRemoveAsync(
@@ -277,6 +343,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
 
   public Task<AssistSession?> TryReturnToWaitingAsync(
     Guid sessionId,
+    Guid? tenantId,
     Guid consentNonce,
     CancellationToken cancellationToken = default)
   {
@@ -285,6 +352,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     lock (_sync)
     {
       if (!_sessions.TryGetValue(sessionId, out var existing) ||
+          !MatchesTenant(existing, tenantId) ||
           existing.Status != AssistSessionStatus.PendingConsent ||
           existing.ConsentNonce != consentNonce)
       {
@@ -318,6 +386,9 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     return new string(chars);
   }
 
+  private static bool MatchesTenant(AssistSession session, Guid? tenantId) =>
+    tenantId is null || session.TenantId == tenantId;
+
   private Task<IReadOnlyList<AssistSession>> RemoveWhereAsync(
     Func<AssistSession, bool> predicate,
     CancellationToken cancellationToken)
@@ -348,6 +419,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
 
   private Task<AssistSession?> TryTransitionAsync(
     Guid sessionId,
+    Guid? tenantId,
     AssistSessionStatus from,
     AssistSessionStatus to,
     Guid? expectedConsentNonce,
@@ -358,6 +430,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     lock (_sync)
     {
       if (!_sessions.TryGetValue(sessionId, out var existing) ||
+          !MatchesTenant(existing, tenantId) ||
           existing.Status != from ||
           (expectedConsentNonce is { } nonce && existing.ConsentNonce != nonce))
       {

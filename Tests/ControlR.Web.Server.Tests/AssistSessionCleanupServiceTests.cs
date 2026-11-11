@@ -16,6 +16,7 @@ public class AssistSessionCleanupServiceTests
   private readonly AssistSessionCache _cache;
   private readonly Mock<IHubClients<IAssistHubClient>> _hubClients = new();
   private readonly Mock<IHubContext<AssistHub, IAssistHubClient>> _hubContext = new();
+  private readonly Guid _tenantId = Guid.NewGuid();
   private readonly FakeTimeProvider _timeProvider = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
   private readonly Mock<IAssistHubClient> _viewerClientProxy = new();
 
@@ -30,14 +31,14 @@ public class AssistSessionCleanupServiceTests
   [Fact]
   public async Task HandleElapsed_ActiveSessionExpired_NotifiesAssistEnded()
   {
-    var session = await _cache.CreateAsync("assist-conn-1", TestContext.Current.CancellationToken);
-    var pending = await _cache.TryBeginConsentAsync(session.SessionId, "viewer-conn-1", Guid.NewGuid(), "Jane", null, TestContext.Current.CancellationToken);
-    _ = await _cache.TryActivateAsync(session.SessionId, pending!.ConsentNonce!.Value, TestContext.Current.CancellationToken);
+    var session = await _cache.CreateAsync(_tenantId, "assist-conn-1", TestContext.Current.CancellationToken);
+    var pending = await _cache.TryBeginConsentAsync(session.SessionId, _tenantId, "viewer-conn-1", Guid.NewGuid(), "Jane", null, TestContext.Current.CancellationToken);
+    _ = await _cache.TryActivateAsync(session.SessionId, _tenantId, pending!.ConsentNonce!.Value, TestContext.Current.CancellationToken);
     _timeProvider.Advance(TimeSpan.FromHours(13));
 
     await RunCleanup();
 
-    Assert.Null(await _cache.TryGetAsync(session.SessionId, TestContext.Current.CancellationToken));
+    Assert.Null(await _cache.TryGetAsync(session.SessionId, tenantId: null, TestContext.Current.CancellationToken));
     _viewerClientProxy.Verify(
       c => c.AssistSessionEnded(It.Is<AssistSessionEndedDto>(dto =>
         dto.SessionId == session.SessionId && dto.Reason == AssistSessionEndedReason.SessionExpired)),
@@ -51,13 +52,13 @@ public class AssistSessionCleanupServiceTests
   [Fact]
   public async Task HandleElapsed_ConsentExpired_NotifiesViewerAndAssistAndReturnsSessionToWaiting()
   {
-    var session = await _cache.CreateAsync("assist-conn-1", TestContext.Current.CancellationToken);
-    _ = await _cache.TryBeginConsentAsync(session.SessionId, "viewer-conn-1", Guid.NewGuid(), "Jane", null, TestContext.Current.CancellationToken);
+    var session = await _cache.CreateAsync(_tenantId, "assist-conn-1", TestContext.Current.CancellationToken);
+    _ = await _cache.TryBeginConsentAsync(session.SessionId, _tenantId, "viewer-conn-1", Guid.NewGuid(), "Jane", null, TestContext.Current.CancellationToken);
     _timeProvider.Advance(TimeSpan.FromMinutes(2));
 
     await RunCleanup();
 
-    var current = await _cache.TryGetAsync(session.SessionId, TestContext.Current.CancellationToken);
+    var current = await _cache.TryGetAsync(session.SessionId, tenantId: null, TestContext.Current.CancellationToken);
     Assert.Equal(AssistSessionStatus.WaitingForViewer, current?.Status);
     _viewerClientProxy.Verify(
       c => c.AssistConsentResponded(It.Is<AssistConsentRespondedDto>(dto =>
@@ -71,13 +72,13 @@ public class AssistSessionCleanupServiceTests
   [Fact]
   public async Task HandleElapsed_ConsentNotYetExpired_KeepsPendingConsentAndSendsNothing()
   {
-    var session = await _cache.CreateAsync("assist-conn-1", TestContext.Current.CancellationToken);
-    _ = await _cache.TryBeginConsentAsync(session.SessionId, "viewer-conn-1", Guid.NewGuid(), "Jane", null, TestContext.Current.CancellationToken);
+    var session = await _cache.CreateAsync(_tenantId, "assist-conn-1", TestContext.Current.CancellationToken);
+    _ = await _cache.TryBeginConsentAsync(session.SessionId, _tenantId, "viewer-conn-1", Guid.NewGuid(), "Jane", null, TestContext.Current.CancellationToken);
     _timeProvider.Advance(TimeSpan.FromSeconds(30));
 
     await RunCleanup();
 
-    var current = await _cache.TryGetAsync(session.SessionId, TestContext.Current.CancellationToken);
+    var current = await _cache.TryGetAsync(session.SessionId, tenantId: null, TestContext.Current.CancellationToken);
     Assert.Equal(AssistSessionStatus.PendingConsent, current?.Status);
     _viewerClientProxy.Verify(
       c => c.AssistConsentResponded(It.IsAny<AssistConsentRespondedDto>()),
@@ -96,12 +97,12 @@ public class AssistSessionCleanupServiceTests
   [Fact]
   public async Task HandleElapsed_WaitingExpired_NotifiesAssistEnded()
   {
-    var session = await _cache.CreateAsync("assist-conn-1", TestContext.Current.CancellationToken);
+    var session = await _cache.CreateAsync(_tenantId, "assist-conn-1", TestContext.Current.CancellationToken);
     _timeProvider.Advance(TimeSpan.FromMinutes(31));
 
     await RunCleanup();
 
-    Assert.Null(await _cache.TryGetAsync(session.SessionId, TestContext.Current.CancellationToken));
+    Assert.Null(await _cache.TryGetAsync(session.SessionId, tenantId: null, TestContext.Current.CancellationToken));
     _assistClientProxy.Verify(
       c => c.AssistSessionEnded(It.Is<AssistSessionEndedDto>(dto =>
         dto.SessionId == session.SessionId && dto.Reason == AssistSessionEndedReason.AccessCodeExpired)),
@@ -113,6 +114,7 @@ public class AssistSessionCleanupServiceTests
   {
     var stale = new AssistSession(
       Guid.NewGuid(),
+      _tenantId,
       "123456789",
       "token",
       "assist-conn-1",

@@ -20,6 +20,20 @@ public enum AssistSessionState
 }
 
 /// <summary>
+/// One tenant the server offered for the connect in progress.
+/// </summary>
+/// <param name="TenantId">The tenant a session is created in when this entry is chosen.</param>
+/// <param name="Name">The display name the server publishes, which it may omit.</param>
+public sealed record AssistTenantOption(Guid TenantId, string? Name)
+{
+  /// <summary>
+  /// What the tenant picker shows for this entry. The server is not required to name a tenant, so
+  /// the id stands in when the name is missing.
+  /// </summary>
+  public string DisplayText => string.IsNullOrWhiteSpace(Name) ? TenantId.ToString() : Name;
+}
+
+/// <summary>
 /// Drives the assist lifecycle: hub connection, one-time code, consent, and the per-session
 /// capture host. All state mutations run serially on a single background work queue, and hub
 /// event handlers only post to that queue. The SignalR receive loop is never blocked waiting on
@@ -36,11 +50,14 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   private readonly Task _queueLoop;
   private readonly IAssistSessionHostFactory _sessionHostFactory;
   private readonly IAssistSettingsService _settingsService;
+  private readonly IAssistTenantListService _tenantListService;
   private readonly Channel<Func<Task>> _workQueue = Channel.CreateUnbounded<Func<Task>>();
 
   private Guid? _activeSessionId;
   private Uri? _connectedServerUri;
   private Guid? _consentRespondedSessionId;
+  private IReadOnlyList<AssistTenantOption> _offeredTenants = [];
+  private Uri? _pendingServerUri;
   private IHost? _sessionHost;
   private bool _suppressConnectionLost;
 
@@ -48,11 +65,13 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     IHubConnection<IAssistHub> hubConnection,
     IAssistSessionHostFactory sessionHostFactory,
     IAssistSettingsService settingsService,
+    IAssistTenantListService tenantListService,
     ILogger<AssistSessionCoordinator> logger)
   {
     _hubConnection = hubConnection;
     _sessionHostFactory = sessionHostFactory;
     _settingsService = settingsService;
+    _tenantListService = tenantListService;
     _logger = logger;
     _queueLoop = Task.Run(ProcessQueueAsync);
   }
@@ -65,8 +84,23 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   public Guid? PendingConsentNonce { get; private set; }
   public string? PendingConsentViewerName { get; private set; }
   public Guid? PendingSessionId { get; private set; }
+
+  /// <summary>
+  /// True when the server offered more than one tenant and none of them was already chosen, so the
+  /// connect is parked until <see cref="ChooseTenantAsync(Guid, CancellationToken)"/> supplies one.
+  /// Only that state raises the flag, which is what keeps a single-tenant server from ever prompting.
+  /// </summary>
+  public bool RequiresTenantChoice { get; private set; }
+  public Guid? SelectedTenantId { get; private set; }
   public AssistSessionState State { get; private set; } = AssistSessionState.Disconnected;
   public string? StatusMessage { get; private set; }
+
+  /// <summary>
+  /// The tenants the server offered for the connect in progress, empty before a connect reaches the
+  /// offer. Feeds the picker the user chooses from when
+  /// <see cref="RequiresTenantChoice"/> is set.
+  /// </summary>
+  public IReadOnlyList<AssistTenantOption> TenantOptions => _offeredTenants;
 
   /// <summary>
   /// Normalizes user-entered server input to scheme://host[:port]. Bare hostnames get an https://
@@ -113,6 +147,17 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     serverUri = new UriBuilder(parsed.Scheme, host, parsed.Port).Uri;
     return true;
   }
+
+  /// <summary>
+  /// Chooses one of the offered tenants for the connect that is parked on
+  /// <see cref="RequiresTenantChoice"/>, saves it beside the server, and creates the session.
+  /// </summary>
+  /// <returns>
+  /// False when no connect is waiting on a choice, or when <paramref name="tenantId"/> is not one of
+  /// the tenants the server offered. In both cases the picker stays up and no session exists.
+  /// </returns>
+  public Task<bool> ChooseTenantAsync(Guid tenantId, CancellationToken cancellationToken) =>
+    EnqueueAsync(() => ChooseTenantCoreAsync(tenantId, cancellationToken));
 
   public Task<bool> ConnectAsync(string serverUrl, CancellationToken cancellationToken) =>
     EnqueueAsync(() => ConnectCoreAsync(serverUrl, cancellationToken));
@@ -225,15 +270,41 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     return dotIndex > 0 && dotIndex < host.Length - 1;
   }
 
-  private async Task<bool> ConnectCoreAsync(string serverUrl, CancellationToken cancellationToken)
+  private async Task<bool> ChooseTenantCoreAsync(Guid tenantId, CancellationToken cancellationToken)
   {
-    if (!TryNormalizeServerUri(serverUrl, out var serverUri) || serverUri is null)
+    if (!RequiresTenantChoice || _pendingServerUri is not { } serverUri)
     {
-      StatusMessage = Localization.StatusInvalidUrl;
-      RaiseStateChanged();
       return false;
     }
 
+    if (!_offeredTenants.Any(x => x.TenantId == tenantId))
+    {
+      // Only a tenant the server named may start a session. A pick that is not on the offer list
+      // leaves the picker up rather than asking the server to create a session in a tenant nobody
+      // chose.
+      _logger.LogWarning(
+        "Ignored the selection of tenant {TenantId}, which {ServerUri} did not offer.",
+        tenantId,
+        serverUri);
+      return false;
+    }
+
+    return await ConnectAndCreateSessionAsync(serverUri, tenantId, cancellationToken).ConfigureAwait(false);
+  }
+
+  private void ClearTenantChoice()
+  {
+    RequiresTenantChoice = false;
+    SelectedTenantId = null;
+    _offeredTenants = [];
+    _pendingServerUri = null;
+  }
+
+  private async Task<bool> ConnectAndCreateSessionAsync(
+    Uri serverUri,
+    Guid tenantId,
+    CancellationToken cancellationToken)
+  {
     SetState(AssistSessionState.Connecting, Localization.StatusConnecting);
 
     // Connect replaces any previous connection, and that raises Closed. Suppress the loss report
@@ -265,6 +336,9 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
     if (!connected)
     {
+      // The picker is retired with the connection attempt, so the next connect re-reads the offer
+      // instead of reusing a list that may have changed while the server was unreachable.
+      ClearTenantChoice();
       StatusMessage = cancelled ? Localization.StatusConnectCancelled : Localization.StatusUnreachable;
       SetState(AssistSessionState.Disconnected);
       RaiseStateChanged();
@@ -273,11 +347,15 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
     var savedSettings = _settingsService.GetSettings();
     savedSettings.ServerUrl = serverUri.ToString();
+    savedSettings.TenantId = tenantId;
 
     // The connect already succeeded, so the server is worth recording even if the caller gave up
     // on the rest of the handshake. A cancellable save is another way to strand the Connecting state.
     await _settingsService.SaveAsync(savedSettings, CancellationToken.None).ConfigureAwait(false);
 
+    RequiresTenantChoice = false;
+    SelectedTenantId = tenantId;
+    _pendingServerUri = null;
     _connectedServerUri = serverUri;
     var created = await CreateSessionAsync(cancellationToken).ConfigureAwait(false);
     if (!created)
@@ -285,12 +363,86 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       _suppressConnectionLost = true;
       await _hubConnection.DisposeAsync().ConfigureAwait(false);
       _connectedServerUri = null;
+      SelectedTenantId = null;
       SetState(AssistSessionState.Disconnected);
       RaiseStateChanged();
       return false;
     }
 
     return true;
+  }
+
+  private async Task<bool> ConnectCoreAsync(string serverUrl, CancellationToken cancellationToken)
+  {
+    if (!TryNormalizeServerUri(serverUrl, out var serverUri) || serverUri is null)
+    {
+      StatusMessage = Localization.StatusInvalidUrl;
+      RaiseStateChanged();
+      return false;
+    }
+
+    // A previous attempt can be parked on a pick for a different server, so every connect starts
+    // from an unoffered slate.
+    ClearTenantChoice();
+    SetState(AssistSessionState.Connecting, Localization.StatusConnecting);
+
+    IReadOnlyList<AssistTenantOption>? offered;
+    try
+    {
+      offered = await FetchTenantOptionsAsync(serverUri, cancellationToken).ConfigureAwait(false);
+    }
+    catch (OperationCanceledException)
+    {
+      // The hub connect swallows cancellation for the same reason. Letting it escape here strands
+      // the app in the Connecting state with nothing left to cancel.
+      StatusMessage = Localization.StatusConnectCancelled;
+      SetState(AssistSessionState.Disconnected);
+      RaiseStateChanged();
+      return false;
+    }
+
+    if (offered is null || offered.Count == 0)
+    {
+      // The offer names the tenant a session is created in, so a server that will not answer for it,
+      // or answers with nothing to pick, has nothing to connect to.
+      StatusMessage = offered is null
+        ? Localization.StatusTenantListUnavailable
+        : Localization.StatusNoTenantsOffered;
+      SetState(AssistSessionState.Disconnected);
+      RaiseStateChanged();
+      return false;
+    }
+
+    _offeredTenants = offered;
+
+    if (offered.Count == 1)
+    {
+      // One tenant to pick is not a question worth asking.
+      return await ConnectAndCreateSessionAsync(
+        serverUri,
+        offered[0].TenantId,
+        cancellationToken).ConfigureAwait(false);
+    }
+
+    if (GetSavedTenantId(serverUri) is { } savedTenantId &&
+        offered.Any(x => x.TenantId == savedTenantId))
+    {
+      // Reconnecting to a server that still offers the saved tenant stays prompt-free.
+      return await ConnectAndCreateSessionAsync(
+        serverUri,
+        savedTenantId,
+        cancellationToken).ConfigureAwait(false);
+    }
+
+    // A saved tenant the server stopped offering is dropped rather than sent, and the picker is what
+    // names the tenant from here. Nothing has connected yet, so there is no session to tear down.
+    RequiresTenantChoice = true;
+    SelectedTenantId = null;
+    _pendingServerUri = serverUri;
+    StatusMessage = null;
+    SetState(AssistSessionState.Disconnected);
+    RaiseStateChanged();
+    return false;
   }
 
   private async Task<bool> CreateSessionAsync(CancellationToken cancellationToken)
@@ -304,8 +456,19 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     CancellationToken cancellationToken,
     string? statusMessage = null)
   {
+    if (SelectedTenantId is not { } tenantId)
+    {
+      // Every session belongs to a tenant the connect settled on. Reaching this means a path opened
+      // a session without one, which the server would reject as an unknown tenant regardless.
+      Code = null;
+      _activeSessionId = null;
+      StatusMessage = Localization.StatusSessionCreateFailed;
+      SetState(AssistSessionState.Disconnected);
+      return false;
+    }
+
     var result = await InvokeHubAsync(
-      ct => _hubConnection.Server.CreateAssistSession(),
+      ct => _hubConnection.Server.CreateAssistSession(new CreateAssistSessionRequestDto(tenantId)),
       () => HubResult.Fail<CreateAssistSessionResponseDto>(Localization.StatusUnreachable));
     if (!result.IsSuccess || result.Value is null)
     {
@@ -331,6 +494,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     await _hubConnection.DisposeAsync().ConfigureAwait(false);
     _connectedServerUri = null;
     Code = null;
+    ClearTenantChoice();
     SetConsentPending(null, null, null, null);
     StatusMessage = null;
     SetState(AssistSessionState.Disconnected);
@@ -395,6 +559,25 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     return tcs.Task;
   }
 
+  /// <summary>
+  /// Reads the tenants <paramref name="serverUri"/> offers for an unauthenticated caller. Null means
+  /// the server could not be asked, which is a different thing to tell the user than a server that
+  /// answers with an empty offer.
+  /// </summary>
+  private async Task<IReadOnlyList<AssistTenantOption>?> FetchTenantOptionsAsync(
+    Uri serverUri,
+    CancellationToken cancellationToken)
+  {
+    var result = await _tenantListService.GetTenantsAsync(serverUri, cancellationToken).ConfigureAwait(false);
+    if (!result.IsSuccess || result.Value is not { } offered)
+    {
+      _logger.LogWarning("Failed to read the tenant list from {ServerUri}.", serverUri);
+      return null;
+    }
+
+    return offered.Select(x => new AssistTenantOption(x.TenantId, x.Name)).ToList();
+  }
+
   private async Task GenerateNewCodeCoreAsync()
   {
     if (State is not AssistSessionState.Ready and not AssistSessionState.PendingConsent)
@@ -405,6 +588,19 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     SetConsentPending(null, null, null, null);
     await EndCurrentSessionAsync().ConfigureAwait(false);
     await CreateSessionAsync(CancellationToken.None).ConfigureAwait(false);
+  }
+
+  /// <summary>
+  /// The tenant saved for <paramref name="serverUri"/>, or null when the saved choice belongs to a
+  /// different server. Settings hold one server and one tenant, so a saved id is only trustworthy
+  /// beside the server it was saved with.
+  /// </summary>
+  private Guid? GetSavedTenantId(Uri serverUri)
+  {
+    var settings = _settingsService.GetSettings();
+    return string.Equals(settings.ServerUrl, serverUri.ToString(), StringComparison.OrdinalIgnoreCase)
+      ? settings.TenantId
+      : null;
   }
 
   private async Task HandleConnectionLostCoreAsync()
@@ -419,6 +615,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     _activeSessionId = null;
     Code = null;
     _connectedServerUri = null;
+    ClearTenantChoice();
     SetConsentPending(null, null, null, null);
     StatusMessage = Localization.StatusConnectionLost;
     SetState(AssistSessionState.Disconnected);

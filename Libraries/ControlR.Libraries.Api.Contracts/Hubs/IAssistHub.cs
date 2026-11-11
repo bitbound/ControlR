@@ -11,7 +11,7 @@ namespace ControlR.Libraries.Api.Contracts.Hubs;
 public interface IAssistHub
 {
   Task<HubResult> CancelAssistConsent(CancelAssistConsentRequestDto request);
-  Task<HubResult<CreateAssistSessionResponseDto>> CreateAssistSession();
+  Task<HubResult<CreateAssistSessionResponseDto>> CreateAssistSession(CreateAssistSessionRequestDto request);
   Task<HubResult> EndAssistSession(EndAssistSessionRequestDto request);
   Task<HubResult<JoinAssistSessionResponseDto>> JoinAssistSession(JoinAssistSessionRequestDto request);
   Task<HubResult> RespondToAssistConsent(RespondToAssistConsentRequestDto request);
