@@ -9,6 +9,7 @@ using ControlR.Libraries.Shared.Services.Locks;
 using ControlR.Libraries.WebSocketRelay.Client;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Serilog;
 
 namespace ControlR.Assist.Services;
 
@@ -43,6 +44,11 @@ public sealed class AssistSessionHostFactory(
   public IHost CreateSessionHost(AssistSessionRequest request)
   {
     var builder = Host.CreateApplicationBuilder();
+
+    // Route the session host into the logger the app already owns. Building a second sink here
+    // would put two writers on the same log file, and without this every ILogger<T> resolved
+    // inside the session host, ViewerCommandGate's drops among them, goes only to the console.
+    builder.Logging.AddSerilog(Log.Logger);
 
     builder.AddCommonRemoteControlServices(
       new RemoteControlHostDependencies
