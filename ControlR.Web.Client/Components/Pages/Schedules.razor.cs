@@ -6,6 +6,7 @@ namespace ControlR.Web.Client.Components.Pages;
 
 public partial class Schedules
 {
+  private IDisposable? _deviceChangeRegistration;
   private List<DeviceGroupDto> _deviceGroups = [];
   private int _editingIntervalMinutes = 60;
   private bool _editingIsEnabled = true;
@@ -23,6 +24,7 @@ public partial class Schedules
   private ScriptRunDto? _selectedRun;
   private ScriptScheduleDto? _selectedSchedule;
   private IDisposable? _scriptChangeRegistration;
+  private IDisposable? _tagChangeRegistration;
 
   [Inject]
   public required AuthenticationStateProvider AuthState { get; init; }
@@ -77,7 +79,9 @@ public partial class Schedules
 
   public void Dispose()
   {
+    _deviceChangeRegistration?.Dispose();
     _scriptChangeRegistration?.Dispose();
+    _tagChangeRegistration?.Dispose();
   }
 
   private bool CanSave =>
@@ -110,8 +114,15 @@ public partial class Schedules
     StateHasChanged();
   }
 
-  private void CreateScheduleAsync()
+  private void CreateSchedule()
   {
+    // One unsaved draft at a time. Two of them look identical in the list and saving either clears
+    // both, so a second click adds nothing a reader can act on.
+    if (_scheduleItems.Any(x => x.Id == Guid.Empty))
+    {
+      return;
+    }
+
     var draft = new ScriptScheduleDto(
       Guid.Empty,
       "New schedule",
@@ -313,6 +324,10 @@ public partial class Schedules
 
     var drafts = _scheduleItems.Where(x => x.Id == Guid.Empty).ToList();
     _scheduleItems = [.. result.Value.Items, .. drafts];
+
+    // The target picker reads groups from this list rather than from a store, so a refresh that does
+    // not re-fetch them leaves a group created elsewhere permanently unselectable.
+    await LoadDeviceGroupsAsync();
     StateHasChanged();
   }
 
@@ -432,6 +447,14 @@ public partial class Schedules
     return Task.CompletedTask;
   }
 
+  // Target chips and the picker's option list read device and tag names out of the stores at render
+  // time, so a change in either store only reaches the page through a re-render.
+  private Task OnTargetNamesChanged()
+  {
+    StateHasChanged();
+    return Task.CompletedTask;
+  }
+
   private Task OnTimeoutChanged(int value)
   {
     _editingTimeoutSeconds = value;
@@ -440,7 +463,9 @@ public partial class Schedules
 
   protected override async Task OnInitializedAsync()
   {
+    _deviceChangeRegistration = DeviceStore.RegisterChangeHandler(this, OnTargetNamesChanged);
     _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnScriptsChanged);
+    _tagChangeRegistration = TagStore.RegisterChangeHandler(this, OnTargetNamesChanged);
     IsLoading = true;
 
     try
@@ -448,7 +473,6 @@ public partial class Schedules
       await ScriptStore.Refresh();
       await DeviceStore.Refresh();
       await TagStore.Refresh();
-      await LoadDeviceGroupsAsync();
       await LoadSchedulesAsync();
     }
     finally

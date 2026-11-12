@@ -50,12 +50,9 @@ public class ScriptSchedulesController : ControllerBase
       return scriptProblem;
     }
 
-    if (request.Targets is null || request.Targets.Count == 0)
+    if (ValidateTargets(request.Targets) is { } targetsProblem)
     {
-      return Problem(
-        detail: "A schedule needs at least one device, device group, or tag to run against.",
-        title: "Invalid targets",
-        statusCode: StatusCodes.Status400BadRequest);
+      return targetsProblem;
     }
 
     if (await IsNameTakenAsync(appDb, resolvedTenantId, request.Name, null, cancellationToken))
@@ -117,8 +114,8 @@ public class ScriptSchedulesController : ControllerBase
       return NotFound();
     }
 
-    // Runs are the record of what a schedule did. Removing the schedule leaves them addressable by
-    // their own ids, so they are kept and the schedule row is what goes away.
+    // Targets and runs belong to the schedule and go with it, which is configured in AppDb. A schedule
+    // row without its targets or history has no reader, so there is nothing to keep addressable.
     appDb.ScriptSchedules.Remove(schedule);
     await appDb.SaveChangesAsync(cancellationToken);
 
@@ -208,12 +205,9 @@ public class ScriptSchedulesController : ControllerBase
       return scriptProblem;
     }
 
-    if (request.Targets is null || request.Targets.Count == 0)
+    if (ValidateTargets(request.Targets) is { } targetsProblem)
     {
-      return Problem(
-        detail: "A schedule needs at least one device, device group, or tag to run against.",
-        title: "Invalid targets",
-        statusCode: StatusCodes.Status400BadRequest);
+      return targetsProblem;
     }
 
     var schedule = await appDb.ScriptSchedules
@@ -230,14 +224,19 @@ public class ScriptSchedulesController : ControllerBase
       return NameConflict(request.Name);
     }
 
+    var intervalChanged = schedule.IntervalMinutes != request.IntervalMinutes;
+    var justEnabled = !schedule.IsEnabled && request.IsEnabled;
+
     schedule.Name = request.Name;
     schedule.ScriptId = request.ScriptId;
     schedule.IntervalMinutes = request.IntervalMinutes;
     schedule.TimeoutSeconds = request.TimeoutSeconds;
     schedule.UpdatedAt = DateTimeOffset.UtcNow;
 
-    // Turning a schedule back on without a window would leave it waiting for a time that never comes.
-    if (request.IsEnabled && schedule.NextRunAt is null)
+    // The window is derived from the interval, so an edit that changes the interval has to move it.
+    // Otherwise a schedule shortened from weekly to five minutes waits out the weekly window it no
+    // longer has. A schedule turned back on needs a window to wait for at all.
+    if (request.IsEnabled && (justEnabled || intervalChanged || schedule.NextRunAt is null))
     {
       schedule.NextRunAt = DateTimeOffset.UtcNow.AddMinutes(request.IntervalMinutes);
     }
@@ -325,6 +324,7 @@ public class ScriptSchedulesController : ControllerBase
       .AsNoTracking()
       .Where(x => x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId)
       .OrderByDescending(x => x.StartedAt)
+      .Take(ScriptRun.MaxReturnedRuns)
       .ToListAsync(cancellationToken);
 
     return Ok(new ScriptRunsResponseDto
@@ -364,9 +364,8 @@ public class ScriptSchedulesController : ControllerBase
 
     var results = await appDb.ScriptRunResults
       .AsNoTracking()
-      .Include(x => x.Device)
       .Where(x => x.RunId == runId && x.TenantId == resolvedTenantId)
-      .OrderBy(x => x.Device!.Name)
+      .OrderBy(x => x.DeviceName)
       .ToListAsync(cancellationToken);
 
     return Ok(new ScriptRunResultsResponseDto
@@ -446,6 +445,39 @@ public class ScriptSchedulesController : ControllerBase
           $"The command timeout must be between {ScriptSchedule.MinTimeoutSeconds} and " +
           $"{ScriptSchedule.MaxTimeoutSeconds} seconds.",
         title: "Invalid timeout",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    return null;
+  }
+
+  /// <summary>
+  /// Checks the target list. A target whose matching id is missing expands to nothing when the schedule
+  /// fires, so a schedule would run against no device forever without ever saying so.
+  /// </summary>
+  private ObjectResult? ValidateTargets(IReadOnlyList<ScriptScheduleTargetDto>? targets)
+  {
+    if (targets is null || targets.Count == 0)
+    {
+      return Problem(
+        detail: "A schedule needs at least one device, device group, or tag to run against.",
+        title: "Invalid targets",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    var incomplete = targets.Any(target => target.Kind switch
+    {
+      ScriptScheduleTargetKind.Device => target.DeviceId is null,
+      ScriptScheduleTargetKind.DeviceGroup => target.DeviceGroupId is null,
+      ScriptScheduleTargetKind.Tag => target.TagId is null,
+      _ => true,
+    });
+
+    if (incomplete)
+    {
+      return Problem(
+        detail: "Each target must name the device, device group, or tag that its kind asks for.",
+        title: "Invalid targets",
         statusCode: StatusCodes.Status400BadRequest);
     }
 

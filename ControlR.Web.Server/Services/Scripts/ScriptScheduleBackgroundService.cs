@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using ControlR.Libraries.Hosting;
 
 namespace ControlR.Web.Server.Services.Scripts;
@@ -14,12 +15,6 @@ public class ScriptScheduleBackgroundService(
   ILogger<PeriodicBackgroundService> logger)
   : PeriodicBackgroundService(TimeSpan.FromSeconds(30), true, timeProvider, logger)
 {
-  /// <summary>
-  /// Outlives the longest command the schedule model allows (300 seconds) plus the transport grace the
-  /// dispatcher adds, so a healthy run is never mistaken for an abandoned one.
-  /// </summary>
-  private static readonly TimeSpan _leaseDuration = TimeSpan.FromMinutes(10);
-
   private const int MaxSchedulesPerTick = 20;
 
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
@@ -32,14 +27,17 @@ public class ScriptScheduleBackgroundService(
     var now = _timeProvider.GetUtcNow();
     var claimed = new List<(Guid ScheduleId, long ClaimToken)>();
 
+    // The candidate scan and the claim have to agree on when a schedule is due, so both use this.
+    Expression<Func<ScriptSchedule, bool>> isDue = x =>
+      (x.ClaimExpiresAt == null || x.ClaimExpiresAt <= now) &&
+      (x.RunOnDemand ||
+       (x.IsEnabled && x.NextRunAt != null && x.NextRunAt <= now));
+
     await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
     {
       var due = await db.ScriptSchedules
         .IgnoreQueryFilters()
-        .Where(x =>
-          (x.ClaimExpiresAt == null || x.ClaimExpiresAt <= now) &&
-          (x.RunOnDemand ||
-           (x.IsEnabled && x.NextRunAt != null && x.NextRunAt <= now)))
+        .Where(isDue)
         .OrderBy(x => x.NextRunAt)
         .Take(MaxSchedulesPerTick)
         .Select(x => new { x.Id, x.NextRunAt, x.IntervalMinutes, x.ClaimToken })
@@ -60,16 +58,12 @@ public class ScriptScheduleBackgroundService(
         // the token it read, so the second of two instances racing for the same schedule writes nothing.
         var rows = await db.ScriptSchedules
           .IgnoreQueryFilters()
-          .Where(x =>
-            x.Id == schedule.Id &&
-            x.ClaimToken == schedule.ClaimToken &&
-            (x.ClaimExpiresAt == null || x.ClaimExpiresAt <= now) &&
-            (x.RunOnDemand ||
-             (x.IsEnabled && x.NextRunAt != null && x.NextRunAt <= now)))
+          .Where(x => x.Id == schedule.Id && x.ClaimToken == schedule.ClaimToken)
+          .Where(isDue)
           .ExecuteUpdateAsync(
             setters => setters
               .SetProperty(x => x.ClaimedBy, _instanceId)
-              .SetProperty(x => x.ClaimExpiresAt, now + _leaseDuration)
+              .SetProperty(x => x.ClaimExpiresAt, now.Add(ScriptSchedule.LeaseDuration))
               .SetProperty(x => x.ClaimToken, claimToken)
               .SetProperty(x => x.RunOnDemand, false)
               .SetProperty(x => x.LastRunAt, now)

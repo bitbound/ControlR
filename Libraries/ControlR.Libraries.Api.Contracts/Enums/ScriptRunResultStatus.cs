@@ -9,6 +9,5 @@ public enum ScriptRunResultStatus
   DeviceNotFound = 4,
   Unauthorized = 5,
   NoResponse = 6,
-  Canceled = 7,
   Unexpected = 8
 }

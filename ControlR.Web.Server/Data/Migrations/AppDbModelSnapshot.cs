@@ -815,8 +815,11 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-                    b.Property<Guid>("DeviceId")
+                    b.Property<Guid?>("DeviceId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("DeviceName")
+                        .HasColumnType("text");
 
                     b.Property<int?>("ExitCode")
                         .HasColumnType("integer");
@@ -1729,8 +1732,7 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.HasOne("ControlR.Web.Server.Data.Entities.Device", "Device")
                         .WithMany()
                         .HasForeignKey("DeviceId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("ControlR.Web.Server.Data.Entities.ScriptRun", "Run")
                         .WithMany("Results")
@@ -1774,11 +1776,13 @@ namespace ControlR.Web.Server.Data.Migrations
                 {
                     b.HasOne("ControlR.Web.Server.Data.Entities.DeviceGroup", "DeviceGroup")
                         .WithMany()
-                        .HasForeignKey("DeviceGroupId");
+                        .HasForeignKey("DeviceGroupId")
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("ControlR.Web.Server.Data.Entities.Device", "Device")
                         .WithMany()
-                        .HasForeignKey("DeviceId");
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("ControlR.Web.Server.Data.Entities.ScriptSchedule", "Schedule")
                         .WithMany("Targets")
@@ -1788,7 +1792,8 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.HasOne("ControlR.Web.Server.Data.Entities.Tag", "Tag")
                         .WithMany()
-                        .HasForeignKey("TagId");
+                        .HasForeignKey("TagId")
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("ControlR.Web.Server.Data.Entities.Tenant", "Tenant")
                         .WithMany()

@@ -9,7 +9,7 @@ namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 public record ScriptRunResultDto(
   Guid Id,
   Guid RunId,
-  Guid DeviceId,
+  Guid? DeviceId,
   string DeviceName,
   ScriptRunResultStatus Status,
   DateTimeOffset StartedAt,

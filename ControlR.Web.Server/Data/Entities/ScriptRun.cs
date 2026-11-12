@@ -9,14 +9,21 @@ namespace ControlR.Web.Server.Data.Entities;
 /// </summary>
 public class ScriptRun : TenantEntityBase
 {
+  /// <summary>
+  /// How many of a schedule's most recent runs the runs endpoint returns. The runs panel shows recent
+  /// history rather than a paged archive, and a schedule kept on a short interval otherwise accumulates
+  /// rows faster than anyone can read them.
+  /// </summary>
+  public const int MaxReturnedRuns = 200;
+
   public int CompletedCount { get; set; }
   public int FailedCount { get; set; }
   public DateTimeOffset? FinishedAt { get; set; }
   public int SkippedCount { get; set; }
 
   /// <summary>
-  /// The schedule's claim token when this run was dispatched. A result write that arrives carrying a
-  /// different token belongs to a run another instance already owns and is discarded.
+  /// The claim token that was held when this run was created. Nothing branches on it. It is recorded so
+  /// two runs of one schedule can be traced back to the claim attempt that produced each of them.
   /// </summary>
   public long ScheduleClaimToken { get; set; }
 

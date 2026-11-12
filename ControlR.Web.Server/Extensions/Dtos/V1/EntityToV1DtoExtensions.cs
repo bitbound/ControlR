@@ -132,7 +132,7 @@ public static class EntityToV1DtoExtensions
       result.Id,
       result.RunId,
       result.DeviceId,
-      result.Device?.Name ?? string.Empty,
+      result.DeviceName ?? result.Device?.Name ?? string.Empty,
       result.Status,
       result.StartedAt,
       result.FinishedAt,

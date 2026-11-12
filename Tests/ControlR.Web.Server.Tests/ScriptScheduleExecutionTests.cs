@@ -132,6 +132,16 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     Assert.Equal(ScriptRunResultStatus.DeviceOffline, result.Status);
     Assert.NotNull(result.FinishedAt);
+
+    // The run reached nothing, so it must not read as a completed run next to the row saying the device
+    // was never reached. The name is the row's own copy, which is what keeps it readable after the
+    // device is unenrolled.
+    var device = await db.Devices
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriptRunStatus.Failed, run.Status);
+    Assert.Equal(device.Name, result.DeviceName);
   }
 
   [Fact]

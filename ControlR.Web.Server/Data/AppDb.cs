@@ -241,6 +241,30 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasForeignKey(x => x.ScheduleId)
       .OnDelete(DeleteBehavior.Cascade);
 
+    // A target that names a device, group, or tag nobody has anymore means nothing, so the row goes
+    // with the principal. Left to convention these would be NO ACTION, which makes a tag that any
+    // schedule targets impossible to delete.
+    builder
+      .Entity<ScriptScheduleTarget>()
+      .HasOne(x => x.Device)
+      .WithMany()
+      .HasForeignKey(x => x.DeviceId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptScheduleTarget>()
+      .HasOne(x => x.DeviceGroup)
+      .WithMany()
+      .HasForeignKey(x => x.DeviceGroupId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptScheduleTarget>()
+      .HasOne(x => x.Tag)
+      .WithMany()
+      .HasForeignKey(x => x.TagId)
+      .OnDelete(DeleteBehavior.Cascade);
+
     builder
       .Entity<ScriptSchedule>()
       .HasIndex(x => new { x.TenantId, x.Name })
@@ -266,6 +290,15 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .WithMany(x => x.Results)
       .HasForeignKey(x => x.RunId)
       .OnDelete(DeleteBehavior.Cascade);
+
+    // A result row is history, so unenrolling the device it describes has to leave it standing. The
+    // name was copied onto the row when it was written, so the row stays readable without the device.
+    builder
+      .Entity<ScriptRunResult>()
+      .HasOne(x => x.Device)
+      .WithMany()
+      .HasForeignKey(x => x.DeviceId)
+      .OnDelete(DeleteBehavior.SetNull);
 
     // Dispatch is at-least-once, so a redelivered result has to land on the row it belongs to rather
     // than adding a second one for the same device.

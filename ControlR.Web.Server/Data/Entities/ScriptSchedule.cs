@@ -11,6 +11,14 @@ namespace ControlR.Web.Server.Data.Entities;
 /// </summary>
 public class ScriptSchedule : TenantEntityBase
 {
+  /// <summary>
+  /// How long a claim is held before another instance may take the schedule. The holder renews it while
+  /// it is still working, so this only has to outlive the gap between renewals, not the whole run. It
+  /// stays well above the longest single command the model allows (300 seconds) plus the transport and
+  /// cancel grace the dispatcher adds.
+  /// </summary>
+  public static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(10);
+
   public const int MaxNameLength = 200;
 
   /// <summary>

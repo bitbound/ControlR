@@ -20273,7 +20273,10 @@
             "format": "uuid"
           },
           "deviceId": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
           },
           "deviceName": {

@@ -22,6 +22,8 @@ public sealed class ScriptScheduleTargetResolver : IScriptScheduleTargetResolver
     CancellationToken cancellationToken)
   {
     var deviceIds = new HashSet<Guid>();
+    var groupIds = new List<Guid>();
+    var tagIds = new List<Guid>();
 
     foreach (var target in schedule.Targets ?? [])
     {
@@ -32,32 +34,45 @@ public sealed class ScriptScheduleTargetResolver : IScriptScheduleTargetResolver
           break;
 
         case ScriptScheduleTargetKind.DeviceGroup when target.DeviceGroupId is { } groupId:
-          var groupMembers = await appDb.DeviceGroupMembers
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(x => x.DeviceGroupId == groupId)
-            .Select(x => x.DeviceId)
-            .ToListAsync(cancellationToken);
-
-          foreach (var deviceId in groupMembers)
-          {
-            deviceIds.Add(deviceId);
-          }
+          groupIds.Add(groupId);
           break;
 
         case ScriptScheduleTargetKind.Tag when target.TagId is { } tagId:
-          var tagged = await appDb.Devices
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(x => x.TenantId == schedule.TenantId && x.Tags!.Any(t => t.Id == tagId))
-            .Select(x => x.Id)
-            .ToListAsync(cancellationToken);
-
-          foreach (var deviceId in tagged)
-          {
-            deviceIds.Add(deviceId);
-          }
+          tagIds.Add(tagId);
           break;
+      }
+    }
+
+    // One query per kind rather than one per target, so a schedule that names many groups or tags does
+    // not pay a round trip for each. Membership rows carry no tenant of their own, so each kind has to
+    // reach its tenant by its own predicate instead of relying on the existence check below.
+    if (groupIds.Count > 0)
+    {
+      var groupMembers = await appDb.DeviceGroupMembers
+        .IgnoreQueryFilters()
+        .AsNoTracking()
+        .Where(x => groupIds.Contains(x.DeviceGroupId) && x.DeviceGroup!.TenantId == schedule.TenantId)
+        .Select(x => x.DeviceId)
+        .ToListAsync(cancellationToken);
+
+      foreach (var deviceId in groupMembers)
+      {
+        deviceIds.Add(deviceId);
+      }
+    }
+
+    if (tagIds.Count > 0)
+    {
+      var tagged = await appDb.Devices
+        .IgnoreQueryFilters()
+        .AsNoTracking()
+        .Where(x => x.TenantId == schedule.TenantId && x.Tags!.Any(t => tagIds.Contains(t.Id)))
+        .Select(x => x.Id)
+        .ToListAsync(cancellationToken);
+
+      foreach (var deviceId in tagged)
+      {
+        deviceIds.Add(deviceId);
       }
     }
 
