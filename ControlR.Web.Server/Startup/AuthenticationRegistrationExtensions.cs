@@ -96,6 +96,10 @@ public static class AuthenticationRegistrationExtensions
       });
     }
 
+    // Single sign-on through any standards-compliant authority. The provider registers nothing at all
+    // until all three OIDC options are present, so an instance without an IdP is unchanged.
+    authBuilder.AddControlrOpenIdConnect(appOptions);
+
     // Add personal access token authentication.
     authBuilder.AddScheme<PersonalAccessTokenAuthenticationSchemeOptions, PersonalAccessTokenAuthenticationHandler>(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultScheme,

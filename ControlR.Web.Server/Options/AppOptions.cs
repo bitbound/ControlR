@@ -234,6 +234,30 @@ public class AppOptions
   public string? MicrosoftClientSecret { get; init; }
 
   /// <summary>
+  /// The OIDC authority to sign in against, such as https://keycloak.example.com/realms/controlr.
+  /// Its well-known configuration must be reachable by the server. Set together with
+  /// <see cref="OidcClientId"/> and <see cref="OidcClientSecret"/> to enable single sign-on.
+  /// </summary>
+  public string? OidcAuthority { get; init; }
+
+  /// <summary>
+  /// The client ID registered for this server at the OIDC authority.
+  /// </summary>
+  public string? OidcClientId { get; init; }
+
+  /// <summary>
+  /// The client secret registered for this server at the OIDC authority.
+  /// This value is protected and should be stored securely.
+  /// </summary>
+  [ProtectedDataClassification]
+  public string? OidcClientSecret { get; init; }
+
+  /// <summary>
+  /// The label the login page shows for the OIDC provider.
+  /// </summary>
+  public string? OidcDisplayName { get; init; } = "Single Sign-On";
+
+  /// <summary>
   /// If enabled, signing in with a passkey will effectively add the "remember me" option.
   /// This provides a more seamless authentication experience for passkey users.
   /// </summary>
