@@ -3,6 +3,7 @@ const LIGHT_THEME_NAME = 'controlr-light';
 
 let _currentTheme = DARK_THEME_NAME;
 let _themesDefined = false;
+let _suppressChange = false;
 
 /**
  * Initializes a Monaco Editor instance in the given container element.
@@ -11,8 +12,9 @@ let _themesDefined = false;
  * @param {string} language - Language identifier (csharp, powershell, log)
  * @param {boolean} isEditable - Whether the editor should be editable
  * @param {string} themeMode - 'Auto', 'Light', or 'Dark'
+ * @param {object|null} changeCallback - DotNetObjectReference to receive OnMonacoContentChanged
  */
-export function initMonacoEditor(container, content, language, isEditable, themeMode) {
+export function initMonacoEditor(container, content, language, isEditable, themeMode, changeCallback) {
   if (!container) {
     console.warn('initMonacoEditor called with null container reference.');
     return;
@@ -72,9 +74,23 @@ export function initMonacoEditor(container, content, language, isEditable, theme
 
     container._monacoEditor = editor;
 
+    if (isEditable && changeCallback) {
+      let debounce;
+      editor.onDidChangeModelContent(() => {
+        if (_suppressChange) {
+          return;
+        }
+        clearTimeout(debounce);
+        debounce = setTimeout(() => {
+          changeCallback.invokeMethodAsync('OnMonacoContentChanged', editor.getValue());
+        }, 200);
+      });
+    }
+
     editor.layout();
 
-    if (content && content.length > 0) {
+    // Only read-only viewers open at the tail; an editor must open at the top.
+    if (!isEditable && content && content.length > 0) {
       scrollMonacoToBottom(container);
     }
   }, function (err) {
@@ -94,7 +110,9 @@ export function updateMonacoContent(container, newContent) {
 
   const model = container._monacoEditor.getModel();
   if (model) {
+    _suppressChange = true;
     model.setValue(newContent);
+    _suppressChange = false;
   }
 }
 

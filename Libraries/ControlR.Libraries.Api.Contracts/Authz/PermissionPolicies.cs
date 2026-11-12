@@ -72,6 +72,8 @@ public static class PermissionPolicies
       [PolicyNames.RequireServerServiceAccountsRotateCredentials] = new(PermissionNames.ServerServiceAccountsRotateCredentials, PermissionScopeKind.Server),
       [PolicyNames.RequireServerServiceAccountsWrite] = new(PermissionNames.ServerServiceAccountsWrite, PermissionScopeKind.Server),
       [PolicyNames.RequireServerTelemetryRead] = new(PermissionNames.ServerTelemetryRead, PermissionScopeKind.Server),
+      [PolicyNames.RequireScriptsRead] = new(PermissionNames.TenantScriptsRead, PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsWrite] = new(PermissionNames.TenantScriptsWrite, PermissionScopeKind.Tenant),
       [PolicyNames.RequireServiceAccountRead] = new(PermissionNames.ServiceAccountRead, PermissionScopeKind.Tenant),
       [PolicyNames.RequireServiceAccountRotateCredentials] = new(PermissionNames.ServiceAccountRotateCredentials, PermissionScopeKind.Tenant),
       [PolicyNames.RequireServiceAccountWrite] = new(PermissionNames.ServiceAccountWrite, PermissionScopeKind.Tenant),

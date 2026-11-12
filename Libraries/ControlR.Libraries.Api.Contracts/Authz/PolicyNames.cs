@@ -34,6 +34,8 @@ public static class PolicyNames
   public const string RequireServerTenantsDelete = "RequireServerTenantsDelete";
   public const string RequireServerTenantsRead = "RequireServerTenantsRead";
   public const string RequireServerTenantsWrite = "RequireServerTenantsWrite";
+  public const string RequireScriptsRead = "RequireScriptsRead";
+  public const string RequireScriptsWrite = "RequireScriptsWrite";
   public const string RequireServiceAccountRead = "RequireServiceAccountRead";
   public const string RequireServiceAccountRotateCredentials = "RequireServiceAccountRotateCredentials";
   public const string RequireServiceAccountWrite = "RequireServiceAccountWrite";

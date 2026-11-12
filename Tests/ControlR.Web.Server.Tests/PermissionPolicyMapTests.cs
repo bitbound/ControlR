@@ -38,6 +38,8 @@ public class PermissionPolicyMapTests
       PolicyNames.RequireInstallerKeySelfWrite,
       PolicyNames.RequirePermissionAssignmentsRead,
       PolicyNames.RequirePermissionAssignmentsWrite,
+      PolicyNames.RequireScriptsRead,
+      PolicyNames.RequireScriptsWrite,
       PolicyNames.RequireServerAuthorizationLogsRead,
       PolicyNames.RequireServerPermissionsWrite,
       PolicyNames.RequireServerServiceAccountsRead,

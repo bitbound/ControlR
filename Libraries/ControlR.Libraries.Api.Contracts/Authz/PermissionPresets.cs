@@ -60,6 +60,8 @@ public static class PermissionPresets
         PermissionNames.TenantCustomersRead,
         PermissionNames.TenantCustomersWrite,
         PermissionNames.TenantTagsWrite,
+        PermissionNames.TenantScriptsRead,
+        PermissionNames.TenantScriptsWrite,
         PermissionNames.TenantPermissionsRead,
         PermissionNames.TenantAuthorizationLogsRead,
         PermissionNames.TenantPermissionsWrite,

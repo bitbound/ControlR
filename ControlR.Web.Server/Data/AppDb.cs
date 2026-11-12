@@ -42,6 +42,8 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
   public DbSet<ServerAlert> ServerAlerts { get; init; }
   public DbSet<ServiceAccountCredential> ServiceAccountCredentials { get; init; }
   public DbSet<ServiceAccount> ServiceAccounts { get; init; }
+  public DbSet<ScriptDefinition> ScriptDefinitions { get; init; }
+  public DbSet<ScriptFolder> ScriptFolders { get; init; }
   public DbSet<Tag> Tags { get; init; }
   public DbSet<TenantInvite> TenantInvites { get; init; }
   public DbSet<Tenant> Tenants { get; init; }
@@ -72,6 +74,7 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
     ConfigureTenant(builder);
     ConfigureDevices(builder);
     ConfigureTags(builder);
+    ConfigureScripts(builder);
     ConfigureTenantSettings(builder);
     ConfigureUsers(builder);
     ConfigureUserPreferences(builder);
@@ -180,6 +183,46 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasCheckConstraint(
         "CA_PermissionAssignments_ScopeKind_ScopeId",
         "\"ScopeKind\" NOT IN ('Tenant', 'Device', 'DeviceGroup', 'CustomerTenant', 'UserGroup') OR \"ScopeId\" IS NOT NULL");
+  }
+
+  private void ConfigureScripts(ModelBuilder builder)
+  {
+    builder
+      .Entity<ScriptFolder>()
+      .HasIndex(x => new { x.TenantId, x.ParentId, x.Name })
+      .IsUnique()
+      .AreNullsDistinct(false);
+
+    builder
+      .Entity<ScriptFolder>()
+      .HasOne(x => x.Parent)
+      .WithMany(x => x.Children)
+      .HasForeignKey(x => x.ParentId)
+      .OnDelete(DeleteBehavior.Restrict);
+
+    builder
+      .Entity<ScriptFolder>()
+      .HasMany(x => x.Scripts)
+      .WithOne(x => x.Folder)
+      .HasForeignKey(x => x.FolderId)
+      .OnDelete(DeleteBehavior.Restrict);
+
+    builder
+      .Entity<ScriptDefinition>()
+      .HasIndex(x => new { x.TenantId, x.FolderId, x.Name })
+      .IsUnique()
+      .AreNullsDistinct(false);
+
+    if (_tenantId is not null)
+    {
+      builder
+        .Entity<ScriptFolder>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+
+      builder
+        .Entity<ScriptDefinition>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+    }
   }
 
   private static void ConfigureServerAlert(ModelBuilder builder)
