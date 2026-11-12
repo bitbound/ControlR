@@ -18,6 +18,19 @@ public interface IDevicePwshDispatcher
     int timeoutSeconds,
     CancellationToken cancellationToken,
     Guid? expectedTenantId = null);
+
+  /// <summary>
+  /// Runs a command without consulting the authorization service. A background job holds no
+  /// claims principal for the identity it acts on behalf of, so the caller has to evaluate the device
+  /// terminal-use permission itself and call this only for the devices that evaluation allowed. Calling
+  /// it without that check dispatches arbitrary PowerShell with nothing behind it.
+  /// </summary>
+  Task<DeviceOperationOutcome<PwshExecuteResponseDto>> ExecuteWithoutAuthorization(
+    Guid deviceId,
+    string command,
+    int timeoutSeconds,
+    CancellationToken cancellationToken,
+    Guid? expectedTenantId = null);
 }
 
 public class DevicePwshDispatcher(
@@ -61,10 +74,37 @@ public class DevicePwshDispatcher(
       return new(DeviceOperationFailure.Forbidden, null, null);
     }
 
+    return await Dispatch(device, command, timeoutSeconds, cancellationToken);
+  }
+
+  public async Task<DeviceOperationOutcome<PwshExecuteResponseDto>> ExecuteWithoutAuthorization(
+    Guid deviceId,
+    string command,
+    int timeoutSeconds,
+    CancellationToken cancellationToken,
+    Guid? expectedTenantId = null)
+  {
+    var device = await LoadDevice(deviceId, expectedTenantId, cancellationToken);
+
+    if (device is null)
+    {
+      _logger.LogWarning("Device {DeviceId} not found.", deviceId);
+      return new(DeviceOperationFailure.DeviceNotFound, null, null);
+    }
+
+    return await Dispatch(device, command, timeoutSeconds, cancellationToken);
+  }
+
+  private async Task<DeviceOperationOutcome<PwshExecuteResponseDto>> Dispatch(
+    Device device,
+    string command,
+    int timeoutSeconds,
+    CancellationToken cancellationToken)
+  {
     // Checked alongside IsOnline because Clients.Client("") is a no-op that never returns a result.
     if (!device.IsOnline || string.IsNullOrWhiteSpace(device.ConnectionId))
     {
-      _logger.LogWarning("Device {DeviceId} is not online.", deviceId);
+      _logger.LogWarning("Device {DeviceId} is not online.", device.Id);
       return new(DeviceOperationFailure.DeviceOffline, null, null);
     }
 
@@ -85,13 +125,18 @@ public class DevicePwshDispatcher(
 
       if (result is null)
       {
-        _logger.LogWarning("No response received from agent for PowerShell execution on device {DeviceId}", deviceId);
+        _logger.LogWarning(
+          "No response received from agent for PowerShell execution on device {DeviceId}",
+          device.Id);
         return new(DeviceOperationFailure.NoResponse, null, null);
       }
 
       if (!result.IsSuccess)
       {
-        _logger.LogWarning("PowerShell execution failed on device {DeviceId}: {Reason}", deviceId, result.Reason);
+        _logger.LogWarning(
+          "PowerShell execution failed on device {DeviceId}: {Reason}",
+          device.Id,
+          result.Reason);
         return new(DeviceOperationFailure.RemoteFailure, result.Reason, null) { Code = result.FailureCode };
       }
 
@@ -99,13 +144,15 @@ public class DevicePwshDispatcher(
     }
     catch (OperationCanceledException)
     {
-      _logger.LogWarning("PowerShell execution on device {DeviceId} was canceled or timed out.", deviceId);
+      _logger.LogWarning(
+        "PowerShell execution on device {DeviceId} was canceled or timed out.",
+        device.Id);
       await TryCancelAgent(device.ConnectionId, executionId);
       return new(DeviceOperationFailure.Cancelled, null, null);
     }
     catch (Exception ex)
     {
-      _logger.LogError(ex, "Error executing PowerShell command on device {DeviceId}", deviceId);
+      _logger.LogError(ex, "Error executing PowerShell command on device {DeviceId}", device.Id);
       return new(DeviceOperationFailure.Unexpected, ex.Message, null);
     }
   }

@@ -23,6 +23,7 @@ internal partial class V1Api(ControlrApi client) :
   IPublicServerSettingsApi,
   IPublicTenantsApi,
   IScriptFoldersApi,
+  IScriptSchedulesApi,
   IScriptsApi,
   IServerAlertApi,
   IServerLogsApi,
@@ -61,6 +62,7 @@ internal partial class V1Api(ControlrApi client) :
   public IPublicServerSettingsApi PublicServerSettings => this;
   public IPublicTenantsApi PublicTenants => this;
   public IScriptFoldersApi ScriptFolders => this;
+  public IScriptSchedulesApi ScriptSchedules => this;
   public IScriptsApi Scripts => this;
   public IServerAlertApi ServerAlert => this;
   public IServerLogsApi ServerLogs => this;

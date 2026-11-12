@@ -51,6 +51,17 @@ public interface IDeviceAuthorizationService
   /// Determines whether the specified service account is authorized to install an agent on the given device.
   /// </summary>
   Task<bool> CanInstallAgentOnDevice(ServiceAccount serviceAccount, Device device);
+
+  /// <summary>
+  /// Evaluates <see cref="PermissionNames.DeviceTerminalUse"/> against the device for a caller that
+  /// holds no claims principal, such as a background job acting as the user it stores. The decision is
+  /// returned rather than a bool so the caller can record why a device was not reached.
+  /// </summary>
+  Task<PermissionEvaluationResult> EvaluateTerminalUse(
+    AppUser user,
+    Device device,
+    string authMethod,
+    CancellationToken cancellationToken);
 }
 
 /// <inheritdoc cref="IDeviceAuthorizationService"/>
@@ -137,6 +148,27 @@ public sealed class DeviceAuthorizationService(
   {
     var principal = CreateServiceAccountPrincipal(serviceAccount);
     return await CanInstallAgentOnDevice(principal, device);
+  }
+
+  public async Task<PermissionEvaluationResult> EvaluateTerminalUse(
+    AppUser user,
+    Device device,
+    string authMethod,
+    CancellationToken cancellationToken)
+  {
+    var principal = new PrincipalDescriptor(
+      PrincipalType.User,
+      user.Id,
+      user.TenantId,
+      AuthMethod: authMethod);
+
+    var resource = await _resourceFactory.CreateDevice(device, cancellationToken);
+
+    return await _permissionEvaluator.Evaluate(
+      principal,
+      PermissionNames.DeviceTerminalUse,
+      resource,
+      cancellationToken);
   }
 
   private static PrincipalDescriptor CreateServiceAccountPrincipal(ServiceAccount serviceAccount)

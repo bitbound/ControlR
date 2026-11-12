@@ -94,6 +94,11 @@
           Scripts
         </MudNavLink>
       </AuthorizeView>
+      <AuthorizeView Policy="@(PolicyNames.RequireScriptSchedulesRead)">
+        <MudNavLink Href="@(ClientRoutes.Schedules)" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.EventRepeat">
+          Schedules
+        </MudNavLink>
+      </AuthorizeView>
       <AuthorizeView Policy="@(PolicyNames.RequireServiceAccountRead)">
         <MudNavLink Href="@(ClientRoutes.TenantServiceAccounts)" Match="NavLinkMatch.Prefix"
                     Icon="@Icons.Material.Filled.Badge">
@@ -209,6 +214,7 @@
     PolicyNames.RequireCustomersRead,
     PolicyNames.RequireTagsWrite,
     PolicyNames.RequireScriptsRead,
+    PolicyNames.RequireScriptSchedulesRead,
     PolicyNames.RequireServiceAccountRead,
     PolicyNames.RequireTenantSettingsRead,
     PolicyNames.RequireAuthorizationLogsRead,

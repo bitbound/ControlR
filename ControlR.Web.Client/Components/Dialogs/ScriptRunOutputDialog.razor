@@ -1,0 +1,36 @@
+<MudDialog>
+  <TitleContent>
+    <MudText Typo="Typo.h6">@Title</MudText>
+  </TitleContent>
+  <DialogContent>
+    @if (!string.IsNullOrWhiteSpace(Body))
+    {
+      <pre class="mud-codeblock" style="white-space: pre-wrap; max-height: 60vh; overflow: auto;">@Body</pre>
+    }
+    else
+    {
+      <MudText Typo="Typo.body2" Class="mud-text-secondary">This device produced no output.</MudText>
+    }
+  </DialogContent>
+  <DialogActions>
+    <MudButton OnClick="Close">Close</MudButton>
+  </DialogActions>
+</MudDialog>
+
+@code {
+  [CascadingParameter]
+  public required IMudDialogInstance MudDialog { get; set; }
+
+  [EditorRequired]
+  [Parameter]
+  public string? Body { get; set; }
+
+  [EditorRequired]
+  [Parameter]
+  public string? Title { get; set; }
+
+  private void Close()
+  {
+    MudDialog.Close();
+  }
+}

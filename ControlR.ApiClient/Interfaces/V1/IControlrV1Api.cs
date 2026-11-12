@@ -21,6 +21,7 @@ public interface IControlrV1Api
   IPublicServerSettingsApi PublicServerSettings { get; }
   IPublicTenantsApi PublicTenants { get; }
   IScriptFoldersApi ScriptFolders { get; }
+  IScriptSchedulesApi ScriptSchedules { get; }
   IScriptsApi Scripts { get; }
   IServerAlertApi ServerAlert { get; }
   IServerLogsApi ServerLogs { get; }

@@ -1,0 +1,219 @@
+@using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts
+@attribute [Route(ClientRoutes.Schedules)]
+@attribute [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+@implements IDisposable
+
+<PageTitle>Schedules</PageTitle>
+
+<PrimaryTitle>
+  Script Schedules
+</PrimaryTitle>
+
+<GridSplitter InitialLeftPanelWidth="320" MinLeftPanelWidth="240" MinRightPanelWidth="400">
+  <LeftPanel>
+    <div class="d-flex align-center justify-space-between mb-2">
+      <MudText Typo="Typo.h6">Schedules</MudText>
+      <MudTooltip Text="New schedule">
+        <MudIconButton Icon="@Icons.Material.Filled.AddAlarm" Color="Color.Secondary" Size="Size.Small"
+          OnClick="CreateSchedule" Disabled="@IsBusy" />
+      </MudTooltip>
+    </div>
+
+    @if (IsLoading)
+    {
+      <div class="d-flex justify-center align-center" style="height: 160px;">
+        <MudProgressCircular Indeterminate="true" Color="Color.Info" />
+      </div>
+    }
+    else if (_scheduleItems.Count == 0)
+    {
+      <MudText Typo="Typo.body2" Class="mud-text-secondary">No schedules yet.</MudText>
+    }
+    else
+    {
+      <MudList T="ScriptScheduleDto" Dense="true" SelectedValue="@SelectedSchedule"
+        SelectedValueChanged="OnScheduleSelected" Class="py-0">
+        @foreach (var schedule in _scheduleItems)
+        {
+          <MudListItem T="ScriptScheduleDto" Value="@schedule" Class="ps-1">
+            <div class="d-flex align-center gap-2">
+              <MudIcon Icon="@Icons.Material.Filled.EventRepeat" Size="Size.Small"
+                Color="@(!schedule.IsEnabled ? Color.Default : Color.Primary)" />
+              <MudText Typo="Typo.body2">@schedule.Name</MudText>
+              @if (!schedule.IsEnabled)
+              {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">off</MudText>
+              }
+            </div>
+          </MudListItem>
+        }
+      </MudList>
+    }
+  </LeftPanel>
+  <RightPanel>
+    @if (SelectedSchedule is null)
+    {
+      <MudAlert Severity="Severity.Info" Class="mt-4">
+        Select a schedule, or create one to run a stored script across devices on an interval.
+      </MudAlert>
+    }
+    else
+    {
+      <div class="d-flex flex-wrap align-center gap-2 mb-3">
+        <MudTextField T="string" Value="@_editingName" ValueChanged="OnNameChanged" Label="Name"
+          Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400"
+          Class="flex-grow-1" Style="max-width: 340px;" />
+
+        <div class="d-flex align-center gap-1 ms-auto">
+          <MudTooltip Text="Run now">
+            <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Color="Color.Info"
+              OnClick="RunNowAsync" Disabled="@IsBusy" />
+          </MudTooltip>
+          <MudTooltip Text="Save">
+            <MudIconButton Icon="@Icons.Material.Filled.Save" Color="Color.Primary"
+              OnClick="SaveScheduleAsync" Disabled="@(!CanSave)" />
+          </MudTooltip>
+          <MudTooltip Text="Delete">
+            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
+              OnClick="DeleteScheduleAsync" Disabled="@IsBusy" />
+          </MudTooltip>
+        </div>
+      </div>
+
+      <MudGrid Spacing="3">
+        <MudItem xs="12" sm="6">
+          <MudSelect T="Guid" Value="@_editingScriptId" ValueChanged="OnScriptChanged" Label="Script"
+            Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+            @foreach (var script in ScriptStore.Items)
+            {
+              <MudSelectItem T="Guid" Value="@script.Id">@script.Name</MudSelectItem>
+            }
+          </MudSelect>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+          <MudNumericField T="int" Value="@_editingIntervalMinutes" ValueChanged="OnIntervalChanged"
+            Label="Every (minutes)" Min="1" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="6" sm="3">
+          <MudNumericField T="int" Value="@_editingTimeoutSeconds" ValueChanged="OnTimeoutChanged"
+            Label="Command timeout (s)" Min="1" Max="300" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="12">
+          <MudSwitch T="bool" Value="@_editingIsEnabled" ValueChanged="OnEnabledChanged" Color="Color.Primary"
+            Label="Run on its interval" />
+        </MudItem>
+      </MudGrid>
+
+      <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">Targets</MudText>
+
+      @if (_editingTargets.Count == 0)
+      {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+          Nothing selected. A schedule with no targets runs nowhere.
+        </MudText>
+      }
+      else
+      {
+        <div class="d-flex flex-wrap gap-2 mb-2">
+          @foreach (var target in _editingTargets)
+          {
+            <MudChip T="string" Color="Color.Primary" OnClose="() => RemoveTarget(target)">
+              @DescribeTarget(target)
+            </MudChip>
+          }
+        </div>
+      }
+
+      <div class="d-flex flex-wrap align-center gap-2">
+        <MudSelect T="ScriptScheduleTargetKind" Value="@_newTargetKind" ValueChanged="OnNewTargetKindChanged"
+          Label="Kind" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 160px;"
+          AnchorOrigin="Origin.BottomCenter">
+          <MudSelectItem T="ScriptScheduleTargetKind" Value="ScriptScheduleTargetKind.Device">Device</MudSelectItem>
+          <MudSelectItem T="ScriptScheduleTargetKind" Value="ScriptScheduleTargetKind.DeviceGroup">Device group</MudSelectItem>
+          <MudSelectItem T="ScriptScheduleTargetKind" Value="ScriptScheduleTargetKind.Tag">Tag</MudSelectItem>
+        </MudSelect>
+
+        <MudSelect T="Guid" Value="@_newTargetId" ValueChanged="OnNewTargetIdChanged" Label="What"
+          Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 240px;"
+          AnchorOrigin="Origin.BottomCenter">
+          @foreach (var option in TargetOptions())
+          {
+            <MudSelectItem T="Guid" Value="@option.Id">@option.Name</MudSelectItem>
+          }
+        </MudSelect>
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+          StartIcon="@Icons.Material.Filled.Add" OnClick="AddTarget" Disabled="@(_newTargetId == Guid.Empty)">
+          Add target
+        </MudButton>
+      </div>
+
+      <div class="d-flex align-center justify-space-between mt-5 mb-1">
+        <MudText Typo="Typo.subtitle2">Runs</MudText>
+        <MudTooltip Text="Refresh runs">
+          <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small"
+            OnClick="LoadRunsAsync" Disabled="@IsBusy" />
+        </MudTooltip>
+      </div>
+
+      @if (_runs.Count == 0)
+      {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">This schedule has not run yet.</MudText>
+      }
+      else
+      {
+        <MudTable T="ScriptRunDto" Items="@_runs" Dense="true" Hover="true" Class="mb-3"
+          OnRowClick="OnRunRowClick">
+          <HeaderContent>
+            <MudTh>Started</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Reached</MudTh>
+            <MudTh>Failed</MudTh>
+            <MudTh>Skipped</MudTh>
+          </HeaderContent>
+          <RowTemplate>
+            <MudTd>@context.StartedAt.ToLocalTime()</MudTd>
+            <MudTd>
+              <MudChip T="string" Size="Size.Small" Color="@RunColor(context.Status)">@context.Status</MudChip>
+            </MudTd>
+            <MudTd>@context.CompletedCount of @context.TotalTargets</MudTd>
+            <MudTd>@context.FailedCount</MudTd>
+            <MudTd>@context.SkippedCount</MudTd>
+          </RowTemplate>
+        </MudTable>
+      }
+
+      @if (_selectedRun is not null)
+      {
+        <MudText Typo="Typo.subtitle2" Class="mb-1">
+          Results for the run at @_selectedRun.StartedAt.ToLocalTime()
+        </MudText>
+
+        @if (_results.Count == 0)
+        {
+          <MudText Typo="Typo.body2" Class="mud-text-secondary">No device results yet.</MudText>
+        }
+        else
+        {
+          <MudTable T="ScriptRunResultDto" Items="@_results" Dense="true" Hover="true"
+            OnRowClick="OnResultRowClick">
+            <HeaderContent>
+              <MudTh>Device</MudTh>
+              <MudTh>Status</MudTh>
+              <MudTh>Exit</MudTh>
+              <MudTh>Notes</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+              <MudTd>@context.DeviceName</MudTd>
+              <MudTd>
+                <MudChip T="string" Size="Size.Small" Color="@ResultColor(context.Status)">@context.Status</MudChip>
+              </MudTd>
+              <MudTd>@(context.ExitCode?.ToString() ?? "-")</MudTd>
+              <MudTd>@(context.Reason ?? (context.TimedOut ? "Timed out" : string.Empty))</MudTd>
+            </RowTemplate>
+          </MudTable>
+        }
+      }
+    }
+  </RightPanel>
+</GridSplitter>

@@ -1,0 +1,486 @@
+using Asp.Versioning;
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
+using ControlR.Web.Server.Extensions.Dtos.V1;
+using Microsoft.AspNetCore.Mvc;
+
+namespace ControlR.Web.Server.Api.V1;
+
+/// <summary>
+/// A tenant's script schedules. A schedule runs one stored script across a set of devices on an
+/// interval, as whoever created it, and every run keeps a row per device so a device that was
+/// unreachable is reported instead of missing.
+/// </summary>
+[Route(HttpConstants.V1.ScriptSchedulesEndpoint)]
+[ApiController]
+[Authorize]
+[ApiVersion(ApiVersions.V1)]
+public class ScriptSchedulesController : ControllerBase
+{
+  [HttpPost]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
+  [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status201Created)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
+  public async Task<ActionResult<ScriptScheduleDto>> Create(
+    [FromServices] AppDb appDb,
+    [FromQuery] Guid tenantId,
+    [FromBody] ScriptScheduleCreateRequestDto request,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    if (!User.TryGetUserId(out var createdById))
+    {
+      return Forbid();
+    }
+
+    if (Validate(request.Name, request.IntervalMinutes, request.TimeoutSeconds) is { } validationProblem)
+    {
+      return validationProblem;
+    }
+
+    if (await ScriptExistsAsync(appDb, resolvedTenantId, request.ScriptId, cancellationToken) is { } scriptProblem)
+    {
+      return scriptProblem;
+    }
+
+    if (ValidateTargets(request.Targets) is { } targetsProblem)
+    {
+      return targetsProblem;
+    }
+
+    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.Name, null, cancellationToken))
+    {
+      return NameConflict(request.Name);
+    }
+
+    var schedule = new ScriptSchedule
+    {
+      TenantId = resolvedTenantId,
+      Name = request.Name,
+      ScriptId = request.ScriptId,
+      IntervalMinutes = request.IntervalMinutes,
+      TimeoutSeconds = request.TimeoutSeconds,
+      IsEnabled = request.IsEnabled,
+      CreatedById = createdById,
+      NextRunAt = request.IsEnabled ? DateTimeOffset.UtcNow.AddMinutes(request.IntervalMinutes) : null,
+      Targets = [.. request.Targets.Select(target => new ScriptScheduleTarget
+      {
+        TenantId = resolvedTenantId,
+        Kind = target.Kind,
+        DeviceId = target.DeviceId,
+        DeviceGroupId = target.DeviceGroupId,
+        TagId = target.TagId,
+      })],
+    };
+
+    appDb.ScriptSchedules.Add(schedule);
+    await appDb.SaveChangesAsync(cancellationToken);
+
+    return CreatedAtAction(
+      nameof(Get),
+      new { scheduleId = schedule.Id, tenantId = resolvedTenantId },
+      schedule.ToV1ScheduleDto());
+  }
+
+  [HttpDelete("{scheduleId:guid}")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
+  [ProducesResponseType(StatusCodes.Status204NoContent)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<IActionResult> Delete(
+    [FromServices] AppDb appDb,
+    [FromRoute] Guid scheduleId,
+    [FromQuery] Guid tenantId,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var schedule = await appDb.ScriptSchedules
+      .FirstOrDefaultAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    if (schedule is null)
+    {
+      return NotFound();
+    }
+
+    // Targets and runs belong to the schedule and go with it, which is configured in AppDb. A schedule
+    // row without its targets or history has no reader, so there is nothing to keep addressable.
+    appDb.ScriptSchedules.Remove(schedule);
+    await appDb.SaveChangesAsync(cancellationToken);
+
+    return NoContent();
+  }
+
+  [HttpGet("{scheduleId:guid}")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+  [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptScheduleDto>> Get(
+    [FromServices] AppDb appDb,
+    [FromRoute] Guid scheduleId,
+    [FromQuery] Guid tenantId,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var schedule = await appDb.ScriptSchedules
+      .AsNoTracking()
+      .Include(x => x.Targets)
+      .FirstOrDefaultAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    return schedule is null ? NotFound() : Ok(schedule.ToV1ScheduleDto());
+  }
+
+  [HttpGet]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+  [ProducesResponseType<ScriptSchedulesResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  public async Task<ActionResult<ScriptSchedulesResponseDto>> GetAll(
+    [FromServices] AppDb appDb,
+    [FromQuery] Guid tenantId,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var schedules = await appDb.ScriptSchedules
+      .AsNoTracking()
+      .Include(x => x.Targets)
+      .Where(x => x.TenantId == resolvedTenantId)
+      .OrderBy(x => x.Name)
+      .ToListAsync(cancellationToken);
+
+    return Ok(new ScriptSchedulesResponseDto
+    {
+      Items = schedules.Select(schedule => schedule.ToV1ScheduleDto()).ToList(),
+    });
+  }
+
+  [HttpPut("{scheduleId:guid}")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
+  [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
+  public async Task<ActionResult<ScriptScheduleDto>> Update(
+    [FromServices] AppDb appDb,
+    [FromRoute] Guid scheduleId,
+    [FromQuery] Guid tenantId,
+    [FromBody] ScriptScheduleUpdateRequestDto request,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    if (Validate(request.Name, request.IntervalMinutes, request.TimeoutSeconds) is { } validationProblem)
+    {
+      return validationProblem;
+    }
+
+    if (await ScriptExistsAsync(appDb, resolvedTenantId, request.ScriptId, cancellationToken) is { } scriptProblem)
+    {
+      return scriptProblem;
+    }
+
+    if (ValidateTargets(request.Targets) is { } targetsProblem)
+    {
+      return targetsProblem;
+    }
+
+    var schedule = await appDb.ScriptSchedules
+      .Include(x => x.Targets)
+      .FirstOrDefaultAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    if (schedule is null)
+    {
+      return NotFound();
+    }
+
+    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.Name, scheduleId, cancellationToken))
+    {
+      return NameConflict(request.Name);
+    }
+
+    var intervalChanged = schedule.IntervalMinutes != request.IntervalMinutes;
+    var justEnabled = !schedule.IsEnabled && request.IsEnabled;
+
+    schedule.Name = request.Name;
+    schedule.ScriptId = request.ScriptId;
+    schedule.IntervalMinutes = request.IntervalMinutes;
+    schedule.TimeoutSeconds = request.TimeoutSeconds;
+    schedule.UpdatedAt = DateTimeOffset.UtcNow;
+
+    // The window is derived from the interval, so an edit that changes the interval has to move it.
+    // Otherwise a schedule shortened from weekly to five minutes waits out the weekly window it no
+    // longer has. A schedule turned back on needs a window to wait for at all.
+    if (request.IsEnabled && (justEnabled || intervalChanged || schedule.NextRunAt is null))
+    {
+      schedule.NextRunAt = DateTimeOffset.UtcNow.AddMinutes(request.IntervalMinutes);
+    }
+
+    schedule.IsEnabled = request.IsEnabled;
+
+    appDb.ScriptScheduleTargets.RemoveRange(schedule.Targets);
+
+    schedule.Targets = [.. request.Targets.Select(target => new ScriptScheduleTarget
+    {
+      TenantId = resolvedTenantId,
+      Kind = target.Kind,
+      DeviceId = target.DeviceId,
+      DeviceGroupId = target.DeviceGroupId,
+      TagId = target.TagId,
+    })];
+
+    await appDb.SaveChangesAsync(cancellationToken);
+
+    return Ok(schedule.ToV1ScheduleDto());
+  }
+
+  [HttpPost("{scheduleId:guid}/run")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
+  [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status202Accepted)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptScheduleDto>> RunNow(
+    [FromServices] AppDb appDb,
+    [FromRoute] Guid scheduleId,
+    [FromQuery] Guid tenantId,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var schedule = await appDb.ScriptSchedules
+      .FirstOrDefaultAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    if (schedule is null)
+    {
+      return NotFound();
+    }
+
+    // The request only asks for a run. Whichever instance claims the schedule performs it, which is
+    // what keeps two instances from both acting on the same request.
+    schedule.RunOnDemand = true;
+    await appDb.SaveChangesAsync(cancellationToken);
+
+    return AcceptedAtAction(
+      nameof(Get),
+      new { scheduleId = schedule.Id, tenantId = resolvedTenantId },
+      schedule.ToV1ScheduleDto());
+  }
+
+  [HttpGet("{scheduleId:guid}/runs")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+  [ProducesResponseType<ScriptRunsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptRunsResponseDto>> GetRuns(
+    [FromServices] AppDb appDb,
+    [FromRoute] Guid scheduleId,
+    [FromQuery] Guid tenantId,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var scheduleExists = await appDb.ScriptSchedules
+      .AnyAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    if (!scheduleExists)
+    {
+      return NotFound();
+    }
+
+    var runs = await appDb.ScriptRuns
+      .AsNoTracking()
+      .Where(x => x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId)
+      .OrderByDescending(x => x.StartedAt)
+      .Take(ScriptRun.MaxReturnedRuns)
+      .ToListAsync(cancellationToken);
+
+    return Ok(new ScriptRunsResponseDto
+    {
+      Items = runs.Select(run => run.ToV1RunDto()).ToList(),
+    });
+  }
+
+  [HttpGet("{scheduleId:guid}/runs/{runId:guid}/results")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+  [ProducesResponseType<ScriptRunResultsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptRunResultsResponseDto>> GetResults(
+    [FromServices] AppDb appDb,
+    [FromRoute] Guid scheduleId,
+    [FromRoute] Guid runId,
+    [FromQuery] Guid tenantId,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var run = await appDb.ScriptRuns
+      .AsNoTracking()
+      .FirstOrDefaultAsync(
+        x => x.Id == runId && x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId,
+        cancellationToken);
+
+    if (run is null)
+    {
+      return NotFound();
+    }
+
+    var results = await appDb.ScriptRunResults
+      .AsNoTracking()
+      .Where(x => x.RunId == runId && x.TenantId == resolvedTenantId)
+      .OrderBy(x => x.DeviceName)
+      .ToListAsync(cancellationToken);
+
+    return Ok(new ScriptRunResultsResponseDto
+    {
+      Items = results.Select(result => result.ToV1RunResultDto()).ToList(),
+    });
+  }
+
+  private ObjectResult NameConflict(string name) =>
+    Problem(
+      detail: $"A schedule named '{name}' already exists in this tenant.",
+      title: "Name in use",
+      statusCode: StatusCodes.Status409Conflict);
+
+  private static Task<bool> IsNameTakenAsync(
+    AppDb appDb,
+    Guid tenantId,
+    string name,
+    Guid? excludeScheduleId,
+    CancellationToken cancellationToken) =>
+    appDb.ScriptSchedules.AnyAsync(
+      x =>
+        x.TenantId == tenantId &&
+        x.Name == name &&
+        (excludeScheduleId == null || x.Id != excludeScheduleId),
+      cancellationToken);
+
+  private async Task<ObjectResult?> ScriptExistsAsync(
+    AppDb appDb,
+    Guid tenantId,
+    Guid scriptId,
+    CancellationToken cancellationToken)
+  {
+    // An explicit tenant predicate rather than the query filter alone: the script belongs to the
+    // caller's tenant or the request is forged, and the filter would not say which.
+    var exists = await appDb.ScriptDefinitions
+      .AnyAsync(x => x.Id == scriptId && x.TenantId == tenantId, cancellationToken);
+
+    return exists
+      ? null
+      : Problem(
+        detail: $"Script {scriptId} was not found for this tenant.",
+        title: "Unknown script",
+        statusCode: StatusCodes.Status404NotFound);
+  }
+
+  private ObjectResult? Validate(string name, int intervalMinutes, int timeoutSeconds)
+  {
+    if (string.IsNullOrWhiteSpace(name))
+    {
+      return Problem(
+        detail: "A schedule needs a name.",
+        title: "Invalid name",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (name.Length > ScriptSchedule.MaxNameLength)
+    {
+      return Problem(
+        detail: $"A schedule name may be at most {ScriptSchedule.MaxNameLength} characters.",
+        title: "Invalid name",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (intervalMinutes < ScriptSchedule.MinIntervalMinutes)
+    {
+      return Problem(
+        detail: $"The interval must be at least {ScriptSchedule.MinIntervalMinutes} minute.",
+        title: "Invalid interval",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (timeoutSeconds < ScriptSchedule.MinTimeoutSeconds || timeoutSeconds > ScriptSchedule.MaxTimeoutSeconds)
+    {
+      return Problem(
+        detail:
+          $"The command timeout must be between {ScriptSchedule.MinTimeoutSeconds} and " +
+          $"{ScriptSchedule.MaxTimeoutSeconds} seconds.",
+        title: "Invalid timeout",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    return null;
+  }
+
+  /// <summary>
+  /// Checks the target list. A target whose matching id is missing expands to nothing when the schedule
+  /// fires, so a schedule would run against no device forever without ever saying so.
+  /// </summary>
+  private ObjectResult? ValidateTargets(IReadOnlyList<ScriptScheduleTargetDto>? targets)
+  {
+    if (targets is null || targets.Count == 0)
+    {
+      return Problem(
+        detail: "A schedule needs at least one device, device group, or tag to run against.",
+        title: "Invalid targets",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    var incomplete = targets.Any(target => target.Kind switch
+    {
+      ScriptScheduleTargetKind.Device => target.DeviceId is null,
+      ScriptScheduleTargetKind.DeviceGroup => target.DeviceGroupId is null,
+      ScriptScheduleTargetKind.Tag => target.TagId is null,
+      _ => true,
+    });
+
+    if (incomplete)
+    {
+      return Problem(
+        detail: "Each target must name the device, device group, or tag that its kind asks for.",
+        title: "Invalid targets",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    return null;
+  }
+}
