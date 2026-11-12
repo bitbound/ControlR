@@ -138,6 +138,7 @@ public partial class Schedules
       []);
 
     _scheduleItems.Add(draft);
+    SelectedSchedule = draft;
     LoadEditor(draft);
   }
 
