@@ -44,6 +44,10 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
   public DbSet<ServiceAccount> ServiceAccounts { get; init; }
   public DbSet<ScriptDefinition> ScriptDefinitions { get; init; }
   public DbSet<ScriptFolder> ScriptFolders { get; init; }
+  public DbSet<ScriptRun> ScriptRuns { get; init; }
+  public DbSet<ScriptRunResult> ScriptRunResults { get; init; }
+  public DbSet<ScriptSchedule> ScriptSchedules { get; init; }
+  public DbSet<ScriptScheduleTarget> ScriptScheduleTargets { get; init; }
   public DbSet<Tag> Tags { get; init; }
   public DbSet<TenantInvite> TenantInvites { get; init; }
   public DbSet<Tenant> Tenants { get; init; }
@@ -213,6 +217,63 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .IsUnique()
       .AreNullsDistinct(false);
 
+    // Deleting the script out from under a schedule would leave a schedule that fires and fails on
+    // every run, so the script has to go first. Targets and runs are worthless without their
+    // schedule, so those follow it.
+    builder
+      .Entity<ScriptSchedule>()
+      .HasOne(x => x.Script)
+      .WithMany()
+      .HasForeignKey(x => x.ScriptId)
+      .OnDelete(DeleteBehavior.Restrict);
+
+    builder
+      .Entity<ScriptSchedule>()
+      .HasMany(x => x.Targets)
+      .WithOne(x => x.Schedule)
+      .HasForeignKey(x => x.ScheduleId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptSchedule>()
+      .HasMany(x => x.Runs)
+      .WithOne(x => x.Schedule)
+      .HasForeignKey(x => x.ScheduleId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptSchedule>()
+      .HasIndex(x => new { x.TenantId, x.Name })
+      .IsUnique();
+
+    // The due scan asks for enabled schedules whose window has arrived. Without this the scan reads
+    // every schedule row in the tenant on every tick of every instance.
+    builder
+      .Entity<ScriptSchedule>()
+      .HasIndex(x => new { x.IsEnabled, x.NextRunAt });
+
+    builder
+      .Entity<ScriptScheduleTarget>()
+      .HasIndex(x => new { x.ScheduleId, x.Kind });
+
+    builder
+      .Entity<ScriptRun>()
+      .HasIndex(x => new { x.ScheduleId, x.StartedAt });
+
+    builder
+      .Entity<ScriptRunResult>()
+      .HasOne(x => x.Run)
+      .WithMany(x => x.Results)
+      .HasForeignKey(x => x.RunId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    // Dispatch is at-least-once, so a redelivered result has to land on the row it belongs to rather
+    // than adding a second one for the same device.
+    builder
+      .Entity<ScriptRunResult>()
+      .HasIndex(x => new { x.RunId, x.DeviceId })
+      .IsUnique();
+
     if (_tenantId is not null)
     {
       builder
@@ -221,6 +282,22 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
 
       builder
         .Entity<ScriptDefinition>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+
+      builder
+        .Entity<ScriptSchedule>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+
+      builder
+        .Entity<ScriptScheduleTarget>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+
+      builder
+        .Entity<ScriptRun>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+
+      builder
+        .Entity<ScriptRunResult>()
         .HasQueryFilter(x => x.TenantId == _tenantId);
     }
   }

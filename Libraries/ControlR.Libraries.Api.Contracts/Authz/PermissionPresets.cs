@@ -62,6 +62,8 @@ public static class PermissionPresets
         PermissionNames.TenantTagsWrite,
         PermissionNames.TenantScriptsRead,
         PermissionNames.TenantScriptsWrite,
+        PermissionNames.TenantScriptSchedulesRead,
+        PermissionNames.TenantScriptSchedulesWrite,
         PermissionNames.TenantPermissionsRead,
         PermissionNames.TenantAuthorizationLogsRead,
         PermissionNames.TenantPermissionsWrite,

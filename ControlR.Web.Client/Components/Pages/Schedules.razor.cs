@@ -1,0 +1,568 @@
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.DeviceGroups;
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
+using Microsoft.AspNetCore.Components.Authorization;
+
+namespace ControlR.Web.Client.Components.Pages;
+
+public partial class Schedules
+{
+  private List<DeviceGroupDto> _deviceGroups = [];
+  private int _editingIntervalMinutes = 60;
+  private bool _editingIsEnabled = true;
+  private string? _editingName;
+  private Guid _editingScriptId;
+  private List<ScriptScheduleTargetDto> _editingTargets = [];
+  private int _editingTimeoutSeconds = 120;
+  private bool _isBusy;
+  private bool _isLoading = true;
+  private Guid _newTargetId;
+  private ScriptScheduleTargetKind _newTargetKind = ScriptScheduleTargetKind.Device;
+  private List<ScriptRunResultDto> _results = [];
+  private List<ScriptRunDto> _runs = [];
+  private List<ScriptScheduleDto> _scheduleItems = [];
+  private ScriptRunDto? _selectedRun;
+  private ScriptScheduleDto? _selectedSchedule;
+  private IDisposable? _scriptChangeRegistration;
+
+  [Inject]
+  public required AuthenticationStateProvider AuthState { get; init; }
+
+  [Inject]
+  public required IControlrApi ControlrApi { get; init; }
+
+  [Inject]
+  public required IDialogService DialogService { get; init; }
+
+  [Inject]
+  public required ISnackbar Snackbar { get; init; }
+
+  [Inject]
+  public required IDeviceStore DeviceStore { get; init; }
+
+  [Inject]
+  public required IScriptStore ScriptStore { get; init; }
+
+  [Inject]
+  public required ITagStore TagStore { get; init; }
+
+  public bool IsBusy
+  {
+    get => _isBusy;
+    set
+    {
+      _isBusy = value;
+      StateHasChanged();
+    }
+  }
+
+  public bool IsLoading
+  {
+    get => _isLoading;
+    set
+    {
+      _isLoading = value;
+      StateHasChanged();
+    }
+  }
+
+  public ScriptScheduleDto? SelectedSchedule
+  {
+    get => _selectedSchedule;
+    set
+    {
+      _selectedSchedule = value;
+      StateHasChanged();
+    }
+  }
+
+  public void Dispose()
+  {
+    _scriptChangeRegistration?.Dispose();
+  }
+
+  private bool CanSave =>
+    !IsBusy &&
+    SelectedSchedule is not null &&
+    !string.IsNullOrWhiteSpace(_editingName) &&
+    _editingScriptId != Guid.Empty &&
+    _editingTargets.Count > 0;
+
+  private void AddTarget()
+  {
+    if (_newTargetId == Guid.Empty)
+    {
+      return;
+    }
+
+    var target = _newTargetKind switch
+    {
+      ScriptScheduleTargetKind.Device => new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, _newTargetId, null, null),
+      ScriptScheduleTargetKind.DeviceGroup => new ScriptScheduleTargetDto(ScriptScheduleTargetKind.DeviceGroup, null, _newTargetId, null),
+      _ => new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Tag, null, null, _newTargetId)
+    };
+
+    if (!_editingTargets.Any(x => x == target))
+    {
+      _editingTargets.Add(target);
+    }
+
+    _newTargetId = Guid.Empty;
+    StateHasChanged();
+  }
+
+  private void CreateScheduleAsync()
+  {
+    var draft = new ScriptScheduleDto(
+      Guid.Empty,
+      "New schedule",
+      ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty,
+      60,
+      120,
+      true,
+      null,
+      null,
+      Guid.Empty,
+      DateTimeOffset.UtcNow,
+      null,
+      []);
+
+    _scheduleItems.Add(draft);
+    LoadEditor(draft);
+  }
+
+  private string DescribeTarget(ScriptScheduleTargetDto target)
+  {
+    return target.Kind switch
+    {
+      ScriptScheduleTargetKind.Device => NameFor(DeviceStore.Items.Where(d => d.Id == target.DeviceId).Select(d => d.Name)),
+      ScriptScheduleTargetKind.DeviceGroup => NameFor(_deviceGroups.Where(g => g.Id == target.DeviceGroupId).Select(g => g.Name)),
+      _ => NameFor(TagStore.Items.Where(t => t.Id == target.TagId).Select(t => t.Name))
+    };
+  }
+
+  private List<(Guid Id, string Name)> TargetOptions()
+  {
+    return _newTargetKind switch
+    {
+      ScriptScheduleTargetKind.Device =>
+        DeviceStore.Items.Select(d => (d.Id, d.Name)).ToList(),
+      ScriptScheduleTargetKind.DeviceGroup =>
+        _deviceGroups.Select(g => (g.Id, g.Name)).ToList(),
+      _ => TagStore.Items.Select(t => (t.Id, t.Name)).ToList()
+    };
+  }
+
+  private Color RunColor(ScriptRunStatus status)
+  {
+    return status switch
+    {
+      ScriptRunStatus.Completed => Color.Success,
+      ScriptRunStatus.PartiallyCompleted => Color.Warning,
+      ScriptRunStatus.Failed => Color.Error,
+      ScriptRunStatus.Canceled => Color.Default,
+      _ => Color.Info
+    };
+  }
+
+  private Color ResultColor(ScriptRunResultStatus status)
+  {
+    return status switch
+    {
+      ScriptRunResultStatus.Succeeded => Color.Success,
+      ScriptRunResultStatus.TimedOut => Color.Warning,
+      ScriptRunResultStatus.DeviceOffline or ScriptRunResultStatus.NoResponse => Color.Warning,
+      ScriptRunResultStatus.Unauthorized or ScriptRunResultStatus.DeviceNotFound => Color.Error,
+      _ => Color.Error
+    };
+  }
+
+  private async Task DeleteScheduleAsync()
+  {
+    if (SelectedSchedule is not { } schedule)
+    {
+      return;
+    }
+
+    var confirmed = await DialogService.ShowMessageBoxAsync(
+      "Delete Schedule",
+      $"Are you sure you want to delete \"{schedule.Name}\"? Its run history goes with it.",
+      "Delete", "Cancel");
+
+    if (!confirmed.GetValueOrDefault())
+    {
+      return;
+    }
+
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    IsBusy = true;
+    try
+    {
+      if (schedule.Id != Guid.Empty)
+      {
+        var result = await ControlrApi.V1.ScriptSchedules.DeleteSchedule(schedule.Id, tenantId);
+        if (!result.IsSuccess)
+        {
+          Snackbar.Add(result.Reason, Severity.Error);
+          return;
+        }
+      }
+
+      _scheduleItems.RemoveAll(x => x == schedule);
+      SelectedSchedule = null;
+      _runs = [];
+      _results = [];
+      _selectedRun = null;
+    }
+    finally
+    {
+      IsBusy = false;
+    }
+  }
+
+  private void LoadEditor(ScriptScheduleDto schedule)
+  {
+    _editingName = schedule.Name;
+    _editingScriptId = schedule.ScriptId;
+    _editingIntervalMinutes = schedule.IntervalMinutes;
+    _editingTimeoutSeconds = schedule.TimeoutSeconds;
+    _editingIsEnabled = schedule.IsEnabled;
+    _editingTargets = [.. schedule.Targets];
+    _runs = [];
+    _results = [];
+    _selectedRun = null;
+    StateHasChanged();
+  }
+
+  private async Task LoadDeviceGroupsAsync()
+  {
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    var result = await ControlrApi.V1.DeviceGroups.GetAllDeviceGroups(tenantId);
+    if (result.IsSuccess)
+    {
+      _deviceGroups = result.Value.Items.ToList();
+    }
+  }
+
+  private async Task LoadResultsAsync(ScriptRunDto run)
+  {
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    var result = await ControlrApi.V1.ScriptSchedules.GetScheduleRunResults(run.ScheduleId, run.Id, tenantId);
+    if (!result.IsSuccess)
+    {
+      Snackbar.Add(result.Reason, Severity.Error);
+      return;
+    }
+
+    _results = result.Value.Items.ToList();
+    StateHasChanged();
+  }
+
+  private async Task LoadRunsAsync()
+  {
+    _runs = [];
+    _results = [];
+    _selectedRun = null;
+
+    if (SelectedSchedule is not { } schedule || schedule.Id == Guid.Empty)
+    {
+      StateHasChanged();
+      return;
+    }
+
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    var result = await ControlrApi.V1.ScriptSchedules.GetScheduleRuns(schedule.Id, tenantId);
+    if (!result.IsSuccess)
+    {
+      Snackbar.Add(result.Reason, Severity.Error);
+      return;
+    }
+
+    _runs = result.Value.Items.ToList();
+    StateHasChanged();
+  }
+
+  private async Task LoadSchedulesAsync()
+  {
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    var result = await ControlrApi.V1.ScriptSchedules.GetAllSchedules(tenantId);
+    if (!result.IsSuccess)
+    {
+      Snackbar.Add(result.Reason, Severity.Error);
+      return;
+    }
+
+    var drafts = _scheduleItems.Where(x => x.Id == Guid.Empty).ToList();
+    _scheduleItems = [.. result.Value.Items, .. drafts];
+    StateHasChanged();
+  }
+
+  private static string NameFor(IEnumerable<string> names)
+  {
+    return names.FirstOrDefault() ?? "Unknown";
+  }
+
+  private Task OnEnabledChanged(bool value)
+  {
+    _editingIsEnabled = value;
+    return Task.CompletedTask;
+  }
+
+  private Task OnIntervalChanged(int value)
+  {
+    _editingIntervalMinutes = value;
+    return Task.CompletedTask;
+  }
+
+  private Task OnNameChanged(string? value)
+  {
+    _editingName = value;
+    return Task.CompletedTask;
+  }
+
+  private Task OnNewTargetIdChanged(Guid value)
+  {
+    _newTargetId = value;
+    return Task.CompletedTask;
+  }
+
+  private Task OnNewTargetKindChanged(ScriptScheduleTargetKind value)
+  {
+    _newTargetKind = value;
+    _newTargetId = Guid.Empty;
+    return Task.CompletedTask;
+  }
+
+  private async Task OnResultRowClick(TableRowClickEventArgs<ScriptRunResultDto> args)
+  {
+    if (args.Item is not { } result)
+    {
+      return;
+    }
+
+    var sections = new List<string>();
+    var stdout = result.Stdout;
+    var stderr = result.Stderr;
+
+    if (!string.IsNullOrWhiteSpace(stdout))
+    {
+      sections.Add(result.StdoutTruncated ? stdout + "\n\n(stdout truncated)" : stdout);
+    }
+
+    if (!string.IsNullOrWhiteSpace(stderr))
+    {
+      sections.Add(result.StderrTruncated ? stderr + "\n\n(stderr truncated)" : stderr);
+    }
+
+    var options = new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.ExtraLarge };
+    var parameters = new DialogParameters<ScriptRunOutputDialog>
+    {
+      { x => x.Title, $"{result.DeviceName} - {result.Status}" },
+      { x => x.Body, string.Join("\n\n", sections) }
+    };
+
+    await DialogService.ShowAsync<ScriptRunOutputDialog>(
+      $"{result.DeviceName} - {result.Status}",
+      parameters,
+      options);
+  }
+
+  private async Task OnRunRowClick(TableRowClickEventArgs<ScriptRunDto> args)
+  {
+    await OnRunSelected(args.Item);
+  }
+
+  private async Task OnRunSelected(ScriptRunDto? run)
+  {
+    if (run is null)
+    {
+      return;
+    }
+
+    _selectedRun = run;
+    StateHasChanged();
+    await LoadResultsAsync(run);
+  }
+
+  private async Task OnScheduleSelected(ScriptScheduleDto? schedule)
+  {
+    if (schedule is null)
+    {
+      return;
+    }
+
+    SelectedSchedule = schedule;
+    LoadEditor(schedule);
+    await LoadRunsAsync();
+  }
+
+  private Task OnScriptsChanged()
+  {
+    if (_editingScriptId == Guid.Empty)
+    {
+      _editingScriptId = ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty;
+      StateHasChanged();
+    }
+
+    return Task.CompletedTask;
+  }
+
+  private Task OnScriptChanged(Guid value)
+  {
+    _editingScriptId = value;
+    return Task.CompletedTask;
+  }
+
+  private Task OnTimeoutChanged(int value)
+  {
+    _editingTimeoutSeconds = value;
+    return Task.CompletedTask;
+  }
+
+  protected override async Task OnInitializedAsync()
+  {
+    _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnScriptsChanged);
+    IsLoading = true;
+
+    try
+    {
+      await ScriptStore.Refresh();
+      await DeviceStore.Refresh();
+      await TagStore.Refresh();
+      await LoadDeviceGroupsAsync();
+      await LoadSchedulesAsync();
+    }
+    finally
+    {
+      IsLoading = false;
+    }
+  }
+
+  private Task RemoveTarget(ScriptScheduleTargetDto target)
+  {
+    _editingTargets.Remove(target);
+    StateHasChanged();
+    return Task.CompletedTask;
+  }
+
+  private async Task RunNowAsync()
+  {
+    if (SelectedSchedule is not { } schedule || schedule.Id == Guid.Empty)
+    {
+      Snackbar.Add("Save the schedule before running it.", Severity.Warning);
+      return;
+    }
+
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    IsBusy = true;
+    try
+    {
+      var result = await ControlrApi.V1.ScriptSchedules.RunSchedule(schedule.Id, tenantId);
+      if (!result.IsSuccess)
+      {
+        Snackbar.Add(result.Reason, Severity.Error);
+        return;
+      }
+
+      Snackbar.Add("Run requested. It starts within about thirty seconds.", Severity.Info);
+      await LoadRunsAsync();
+    }
+    finally
+    {
+      IsBusy = false;
+    }
+  }
+
+  private async Task SaveScheduleAsync()
+  {
+    if (SelectedSchedule is not { } schedule || !CanSave)
+    {
+      return;
+    }
+
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    IsBusy = true;
+    try
+    {
+      var targets = _editingTargets.ToList();
+
+      if (schedule.Id == Guid.Empty)
+      {
+        var created = await ControlrApi.V1.ScriptSchedules.CreateSchedule(
+          tenantId,
+          new ScriptScheduleCreateRequestDto(
+            _editingName!.Trim(),
+            _editingScriptId,
+            _editingIntervalMinutes,
+            _editingTimeoutSeconds,
+            _editingIsEnabled,
+            targets));
+
+        if (!created.IsSuccess)
+        {
+          Snackbar.Add(created.Reason, Severity.Error);
+          return;
+        }
+
+        _scheduleItems.RemoveAll(x => x.Id == Guid.Empty);
+        SelectedSchedule = created.Value;
+      }
+      else
+      {
+        var updated = await ControlrApi.V1.ScriptSchedules.UpdateSchedule(
+          schedule.Id,
+          tenantId,
+          new ScriptScheduleUpdateRequestDto(
+            _editingName!.Trim(),
+            _editingScriptId,
+            _editingIntervalMinutes,
+            _editingTimeoutSeconds,
+            _editingIsEnabled,
+            targets));
+
+        if (!updated.IsSuccess)
+        {
+          Snackbar.Add(updated.Reason, Severity.Error);
+          return;
+        }
+
+        SelectedSchedule = updated.Value;
+      }
+
+      await LoadSchedulesAsync();
+      LoadEditor(SelectedSchedule);
+      Snackbar.Add("Schedule saved.", Severity.Success);
+    }
+    finally
+    {
+      IsBusy = false;
+    }
+  }
+}

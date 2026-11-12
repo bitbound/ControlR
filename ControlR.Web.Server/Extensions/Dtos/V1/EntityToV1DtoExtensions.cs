@@ -86,6 +86,65 @@ public static class EntityToV1DtoExtensions
       script.UpdatedAt);
   }
 
+  public static V1Dtos.Scripts.ScriptScheduleDto ToV1ScheduleDto(this ScriptSchedule schedule)
+  {
+    var targets = schedule
+      .Targets?
+      .Select(target => new V1Dtos.Scripts.ScriptScheduleTargetDto(
+        target.Kind,
+        target.DeviceId,
+        target.DeviceGroupId,
+        target.TagId))
+      .ToList() ?? [];
+
+    return new V1Dtos.Scripts.ScriptScheduleDto(
+      schedule.Id,
+      schedule.Name,
+      schedule.ScriptId,
+      schedule.IntervalMinutes,
+      schedule.TimeoutSeconds,
+      schedule.IsEnabled,
+      schedule.NextRunAt,
+      schedule.LastRunAt,
+      schedule.CreatedById,
+      schedule.CreatedAt,
+      schedule.UpdatedAt,
+      targets);
+  }
+
+  public static V1Dtos.Scripts.ScriptRunDto ToV1RunDto(this ScriptRun run)
+  {
+    return new V1Dtos.Scripts.ScriptRunDto(
+      run.Id,
+      run.ScheduleId,
+      run.StartedAt,
+      run.FinishedAt,
+      run.Status,
+      run.TotalTargets,
+      run.CompletedCount,
+      run.FailedCount,
+      run.SkippedCount);
+  }
+
+  public static V1Dtos.Scripts.ScriptRunResultDto ToV1RunResultDto(this ScriptRunResult result)
+  {
+    return new V1Dtos.Scripts.ScriptRunResultDto(
+      result.Id,
+      result.RunId,
+      result.DeviceId,
+      result.Device?.Name ?? string.Empty,
+      result.Status,
+      result.StartedAt,
+      result.FinishedAt,
+      result.ExitCode,
+      result.Stdout,
+      result.StdoutTruncated,
+      result.Stderr,
+      result.StderrTruncated,
+      result.TimedOut,
+      result.Reason);
+  }
+
   public static V1Dtos.Tags.TagResponseDto ToV1ResponseDto(this Tag tag)
   {
     var deviceIds = tag

@@ -59,6 +59,7 @@ public static class HttpConstants
     public const string ServerServiceAccountsEndpoint = "/api/v1/server-service-accounts";
     public const string ServerStatsEndpoint = "/api/v1/server-stats";
     public const string ScriptFoldersEndpoint = "/api/v1/script-folders";
+    public const string ScriptSchedulesEndpoint = "/api/v1/script-schedules";
     public const string ScriptsEndpoint = "/api/v1/scripts";
     public const string TagsEndpoint = "/api/v1/tags";
     public const string TenantsEndpoint = "/api/v1/tenants";

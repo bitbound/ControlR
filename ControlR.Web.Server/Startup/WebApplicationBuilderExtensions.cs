@@ -24,6 +24,7 @@ using System.Globalization;
 using System.Threading.RateLimiting;
 using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Services.Settings;
+using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.ExceptionHandlers;
 using Microsoft.AspNetCore.SignalR;
 
@@ -298,6 +299,8 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddHostedService(sp => sp.GetRequiredService<PatScopeTrimBackgroundService>());
     builder.Services.AddSingleton<ServiceAccountCredentialCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ServiceAccountCredentialCleanupBackgroundService>());
+    builder.Services.AddSingleton<ScriptScheduleBackgroundService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<ScriptScheduleBackgroundService>());
     builder.Services.AddSingleton<IAssistSessionCache, AssistSessionCache>();
     builder.Services.AddSingleton<IAssistJoinAttemptTracker, AssistJoinAttemptTracker>();
     builder.Services.AddSingleton<AssistSessionCleanupBackgroundService>();
@@ -312,6 +315,8 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddScoped<IDeviceManager, DeviceManager>();
     builder.Services.AddScoped<IDeviceFileSystemService, DeviceFileSystemService>();
     builder.Services.AddScoped<IDevicePwshDispatcher, DevicePwshDispatcher>();
+    builder.Services.AddSingleton<IScriptScheduleTargetResolver, ScriptScheduleTargetResolver>();
+    builder.Services.AddSingleton<IScriptScheduleRunner, ScriptScheduleRunner>();
     builder.Services.AddScoped<IEffectiveUserPreferencesResolver, EffectiveUserPreferencesResolver>();
     builder.Services.AddScoped<IUserPreferencesManager, UserPreferencesManager>();
     builder.Services.AddScoped<ITenantSettingsManager, TenantSettingsManager>();

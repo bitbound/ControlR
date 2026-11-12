@@ -1,0 +1,85 @@
+using System.Net.Http.Json;
+using ControlR.ApiClient.Interfaces.V1;
+using ControlR.Libraries.Api.Contracts.Constants;
+using ControlR.Libraries.Api.Contracts.Dtos;
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
+
+namespace ControlR.ApiClient;
+
+internal partial class V1Api
+{
+  async Task<ApiResult<ScriptScheduleDto>> IScriptSchedulesApi.CreateSchedule(Guid tenantId, ScriptScheduleCreateRequestDto request, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+    {
+      using var response = await _client.HttpClient.PostAsJsonAsync(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}?tenantId={tenantId}", request, cancellationToken);
+      await response.EnsureSuccessStatusCodeWithDetails();
+      return await response.Content.ReadFromJsonAsync<ScriptScheduleDto>(cancellationToken);
+    });
+  }
+
+  async Task<ApiResult> IScriptSchedulesApi.DeleteSchedule(Guid scheduleId, Guid tenantId, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+    {
+      using var response = await _client.HttpClient.DeleteAsync(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}?tenantId={tenantId}", cancellationToken);
+      await response.EnsureSuccessStatusCodeWithDetails();
+    });
+  }
+
+  async Task<ApiResult<ScriptSchedulesResponseDto>> IScriptSchedulesApi.GetAllSchedules(Guid tenantId, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+      await _client.HttpClient.GetFromJsonAsync<ScriptSchedulesResponseDto>(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}?tenantId={tenantId}",
+        cancellationToken));
+  }
+
+  async Task<ApiResult<ScriptScheduleDto>> IScriptSchedulesApi.GetSchedule(Guid scheduleId, Guid tenantId, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+      await _client.HttpClient.GetFromJsonAsync<ScriptScheduleDto>(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}?tenantId={tenantId}",
+        cancellationToken));
+  }
+
+  async Task<ApiResult<ScriptRunResultsResponseDto>> IScriptSchedulesApi.GetScheduleRunResults(Guid scheduleId, Guid runId, Guid tenantId, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+      await _client.HttpClient.GetFromJsonAsync<ScriptRunResultsResponseDto>(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}/runs/{runId}/results?tenantId={tenantId}",
+        cancellationToken));
+  }
+
+  async Task<ApiResult<ScriptRunsResponseDto>> IScriptSchedulesApi.GetScheduleRuns(Guid scheduleId, Guid tenantId, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+      await _client.HttpClient.GetFromJsonAsync<ScriptRunsResponseDto>(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}/runs?tenantId={tenantId}",
+        cancellationToken));
+  }
+
+  async Task<ApiResult<ScriptScheduleDto>> IScriptSchedulesApi.RunSchedule(Guid scheduleId, Guid tenantId, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+    {
+      using var response = await _client.HttpClient.PostAsync(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}/run?tenantId={tenantId}", null, cancellationToken);
+      await response.EnsureSuccessStatusCodeWithDetails();
+      return await response.Content.ReadFromJsonAsync<ScriptScheduleDto>(cancellationToken);
+    });
+  }
+
+  async Task<ApiResult<ScriptScheduleDto>> IScriptSchedulesApi.UpdateSchedule(Guid scheduleId, Guid tenantId, ScriptScheduleUpdateRequestDto request, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+    {
+      using var response = await _client.HttpClient.PutAsJsonAsync(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}?tenantId={tenantId}", request, cancellationToken);
+      await response.EnsureSuccessStatusCodeWithDetails();
+      return await response.Content.ReadFromJsonAsync<ScriptScheduleDto>(cancellationToken);
+    });
+  }
+}
