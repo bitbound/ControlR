@@ -54,6 +54,38 @@ public static class EntityToV1DtoExtensions
     };
   }
 
+  public static V1Dtos.Scripts.ScriptResponseDto ToV1ResponseDto(this ScriptDefinition script)
+  {
+    return new V1Dtos.Scripts.ScriptResponseDto(
+      script.Id,
+      script.Name,
+      script.Description,
+      script.Content,
+      script.FolderId,
+      script.CreatedAt,
+      script.UpdatedAt);
+  }
+
+  public static V1Dtos.Scripts.ScriptFolderResponseDto ToV1ResponseDto(this ScriptFolder folder)
+  {
+    return new V1Dtos.Scripts.ScriptFolderResponseDto(
+      folder.Id,
+      folder.Name,
+      folder.ParentId,
+      folder.CreatedAt);
+  }
+
+  public static V1Dtos.Scripts.ScriptSummaryDto ToV1SummaryDto(this ScriptDefinition script)
+  {
+    return new V1Dtos.Scripts.ScriptSummaryDto(
+      script.Id,
+      script.Name,
+      script.Description,
+      script.FolderId,
+      script.CreatedAt,
+      script.UpdatedAt);
+  }
+
   public static V1Dtos.Tags.TagResponseDto ToV1ResponseDto(this Tag tag)
   {
     var deviceIds = tag

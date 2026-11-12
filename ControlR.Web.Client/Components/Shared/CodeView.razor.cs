@@ -33,6 +33,17 @@ public partial class CodeView : JsInteropableComponent
     };
   }
 
+  /// <summary>
+  /// Called from the editor's model-change listener. The bound content is recorded first so the
+  /// round trip back through the parent does not re-push it into Monaco and move the caret.
+  /// </summary>
+  [JSInvokable]
+  public async Task OnMonacoContentChanged(string content)
+  {
+    _lastCodeContent = content;
+    await CodeContentChanged.InvokeAsync(content);
+  }
+
   protected override async ValueTask DisposeAsync(bool disposing)
   {
     if (disposing)
@@ -66,7 +77,8 @@ public partial class CodeView : JsInteropableComponent
         CodeContent ?? string.Empty,
         LanguageString,
         IsEditable,
-        ThemeState.CurrentThemeMode);
+        ThemeState.CurrentThemeMode,
+        IsEditable && CodeContentChanged.HasDelegate ? DotNetObjectReference.Create(this) : null);
 
 
       if (ScrollToBottomOnLoad && !string.IsNullOrEmpty(CodeContent))

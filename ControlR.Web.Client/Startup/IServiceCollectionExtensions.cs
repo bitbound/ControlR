@@ -66,6 +66,8 @@ public static class ServiceCollectionExtensions
     services.AddScoped<IStreamMetrics, StreamMetrics>();
     services.AddScoped<IDeviceStore, DeviceStore>();
     services.AddScoped<ITagStore, TagStore>();
+    services.AddScoped<IScriptStore, ScriptStore>();
+    services.AddScoped<IScriptFolderStore, ScriptFolderStore>();
     services.AddScoped<IUserStore, UserStore>();
     services.AddScoped<IInviteStore, InviteStore>();
     services.AddScoped<IPermissionCatalogStore, PermissionCatalogStore>();

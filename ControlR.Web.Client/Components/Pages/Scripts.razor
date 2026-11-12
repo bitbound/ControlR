@@ -1,0 +1,106 @@
+@using ControlR.Web.Client.Components.Shared
+@attribute [Route(ClientRoutes.Scripts)]
+@attribute [Authorize(Policy = PolicyNames.RequireScriptsRead)]
+@implements IDisposable
+
+<PageTitle>Scripts</PageTitle>
+
+<PrimaryTitle>
+  Scripts
+</PrimaryTitle>
+
+<GridSplitter InitialLeftPanelWidth="320" MinLeftPanelWidth="240" MinRightPanelWidth="400">
+  <LeftPanel>
+    <div class="d-flex align-center justify-space-between mb-2">
+      <MudText Typo="Typo.h6">Library</MudText>
+      <div>
+        <MudTooltip Text="New folder">
+          <MudIconButton Icon="@Icons.Material.Filled.CreateNewFolder" Color="Color.Secondary" Size="Size.Small"
+            OnClick="CreateFolderAsync" Disabled="@IsBusy" />
+        </MudTooltip>
+        <MudTooltip Text="New script">
+          <MudIconButton Icon="@Icons.Material.Filled.NoteAdd" Color="Color.Secondary" Size="Size.Small"
+            OnClick="CreateScriptAsync" Disabled="@IsBusy" />
+        </MudTooltip>
+      </div>
+    </div>
+
+    @if (IsLoadingTree)
+    {
+      <div class="d-flex justify-center align-center" style="height: 160px;">
+        <MudProgressCircular Indeterminate="true" Color="Color.Info" />
+      </div>
+    }
+    else
+    {
+      <MudTreeView T="ScriptFolderNode" Items="@FolderItems" @bind-SelectedValue="SelectedFolderNode"
+        @bind-SelectedValue:after="LoadScriptsAsync" Dense="true">
+        <ItemTemplate>
+          <MudTreeViewItem Value="@context.Value" Text="@context.Text" Items="@context.Children" Icon="@context.Icon"
+            CanExpand="@context.Expandable" @bind-Expanded="@context.Expanded" />
+        </ItemTemplate>
+      </MudTreeView>
+
+      <MudDivider Class="my-3" />
+
+      @if (ScriptItems.Count == 0)
+      {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">No scripts here yet.</MudText>
+      }
+      else
+      {
+        <MudList T="ScriptViewModel" Dense="true" SelectedValue="@SelectedScript"
+          SelectedValueChanged="OnScriptSelectedAsync" Class="py-0">
+          @foreach (var script in ScriptItems)
+          {
+            <MudListItem T="ScriptViewModel" Value="@script" Class="ps-1">
+              <div class="d-flex align-center gap-2">
+                <MudIcon Icon="@Icons.Material.Filled.Terminal" Size="Size.Small" />
+                <MudText Typo="Typo.body2">@script.Name</MudText>
+                @if (script.HasUnsavedChanges)
+                {
+                  <MudIcon Icon="@Icons.Material.Filled.Circle" Size="Size.Small" Color="Color.Warning" />
+                }
+              </div>
+            </MudListItem>
+          }
+        </MudList>
+      }
+    }
+  </LeftPanel>
+  <RightPanel>
+    @if (SelectedScript is null)
+    {
+      <MudAlert Severity="Severity.Info" Class="mt-4">
+        Select a script, or create one to start writing PowerShell.
+      </MudAlert>
+    }
+    else
+    {
+      <div class="d-flex flex-wrap align-center gap-2 mb-3">
+        <MudTextField T="string" Value="@EditingName" ValueChanged="OnNameChanged" Label="Name"
+          Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400"
+          Class="flex-grow-1" Style="max-width: 340px;" />
+
+        <div class="d-flex align-center gap-1 ms-auto">
+          <MudTooltip Text="Save">
+            <MudIconButton Icon="@Icons.Material.Filled.Save" Color="Color.Primary"
+              OnClick="SaveScriptAsync" Disabled="@(!CanSave)" />
+          </MudTooltip>
+          <MudTooltip Text="Delete">
+            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
+              OnClick="DeleteScriptAsync" Disabled="@IsBusy" />
+          </MudTooltip>
+        </div>
+      </div>
+
+      <MudTextField T="string" Value="@EditingDescription" ValueChanged="OnDescriptionChanged" Label="Description"
+        Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400" FullWidth="true"
+        Class="mb-3" />
+
+      <div style="height: calc(100vh - 300px); min-height: 320px;">
+        <CodeView @bind-CodeContent="EditingContent" IsEditable="true" Language="CodeViewLanguage.PowerShell" />
+      </div>
+    }
+  </RightPanel>
+</GridSplitter>
