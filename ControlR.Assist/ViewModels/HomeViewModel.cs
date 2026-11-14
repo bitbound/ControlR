@@ -48,6 +48,9 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   public partial string? ConsentEmail { get; set; }
 
   [ObservableProperty]
+  public partial Guid? ConsentViewerId { get; set; }
+
+  [ObservableProperty]
   public partial string? ConsentViewerName { get; set; }
 
   [ObservableProperty]
@@ -80,6 +83,13 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   [ObservableProperty]
   public partial AssistTenantOption? SelectedTenantOption { get; set; }
 
+  // Which server the customer is serving. The technician's identity stays to their display name, so
+  // this is what the secondary-color parenthesis carries.
+  public string? ServerHost =>
+    AssistSessionCoordinator.TryNormalizeServerUri(ServerUrl, out var uri) && uri is not null
+      ? uri.Host
+      : null;
+
   [ObservableProperty]
   public partial string? ServerUrl { get; set; }
   public bool ShowCode =>
@@ -97,13 +107,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     IsSessionActive
     && Viewers.Count == 1
     && !string.IsNullOrWhiteSpace(ServerHost);
-
-  // Which server the customer is serving. The technician's identity stays to their display name, so
-  // this is what the secondary-color parenthesis carries.
-  public string? ServerHost =>
-    Uri.TryCreate(ServerUrl, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host)
-      ? uri.Host
-      : null;
   public bool ShowIdleStatus =>
     State is not (AssistSessionState.Disconnected or AssistSessionState.Connecting)
       && !string.IsNullOrWhiteSpace(StatusMessage)
@@ -318,6 +321,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     Code = FormatCode(_controller.Code);
     StatusMessage = _controller.StatusMessage;
     ConsentViewerName = _controller.PendingConsentViewerName;
+    ConsentViewerId = _controller.PendingConsentViewerId;
     ConsentEmail = _controller.PendingConsentEmail;
     SyncViewerRows();
 
@@ -332,8 +336,9 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     }
 
     // The roster is the record of who is actually connected, so the status line reads from it rather
-    // than from a copy of the consent prompt that outlives the viewer it described.
-    var firstViewer = Viewers.FirstOrDefault();
+    // than from a copy of the consent prompt that outlives the viewer it described. The name stays
+    // raw so the status line can apply its own mid-sentence placeholder when it is missing.
+    var firstViewer = _controller.ActiveViewers.FirstOrDefault();
     _activeViewerName = State == AssistSessionState.Active ? firstViewer?.DisplayName : null;
 
     OnPropertyChanged(nameof(IsBusy));

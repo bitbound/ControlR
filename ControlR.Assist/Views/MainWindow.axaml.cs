@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
 using Avalonia.Threading;
+using ControlR.Assist.Services;
 using ControlR.Assist.ViewModels;
 
 namespace ControlR.Assist.Views;
@@ -65,6 +66,7 @@ public partial class MainWindow : Window
         Dispatcher.UIThread.Post(UpdateConsentModal);
         break;
       case nameof(HomeViewModel.ConsentViewerName):
+      case nameof(HomeViewModel.ConsentViewerId):
       case nameof(HomeViewModel.ConsentEmail):
       case nameof(HomeViewModel.PendingConsentCount):
         Dispatcher.UIThread.Post(() =>
@@ -87,7 +89,7 @@ public partial class MainWindow : Window
     var suffix = tokenIndex >= 0 ? format[(tokenIndex + token.Length)..] : string.Empty;
 
     var name = string.IsNullOrWhiteSpace(Home.ConsentViewerName)
-      ? Localization.UnknownViewerLabel
+      ? $"{Localization.UnknownViewerLabel} ({AssistSessionCoordinator.ShortViewerId(Home.ConsentViewerId ?? Guid.Empty)})"
       : Home.ConsentViewerName;
 
     var inlines = new InlineCollection();

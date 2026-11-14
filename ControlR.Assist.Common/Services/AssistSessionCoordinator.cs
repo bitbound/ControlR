@@ -149,6 +149,12 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   public IReadOnlyList<AssistTenantOption> TenantOptions => _offeredTenants;
 
   /// <summary>
+  /// A short, non-personal tag for telling viewers apart when their display name is missing. The full
+  /// id still keys every action, so this is only a label for the customer to read.
+  /// </summary>
+  public static string ShortViewerId(Guid viewerId) => viewerId.ToString()[..8];
+
+  /// <summary>
   /// Normalizes user-entered server input to scheme://host[:port]. Bare hostnames get an https://
   /// prefix. The host must be a plausible hostname (dotted), localhost, or an IP address, and any
   /// path, query, or fragment is dropped.
@@ -889,7 +895,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
     TryRemoveConsentPrompt(dto.ViewerId, out _);
     var name = string.IsNullOrWhiteSpace(dto.ViewerDisplayName) ?
-      Localization.UnknownViewerLabel :
+      Localization.UnknownViewerLabelLower :
       dto.ViewerDisplayName;
     StatusMessage = string.Format(Localization.StatusConnectedToViewer, name);
 
