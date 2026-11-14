@@ -91,6 +91,15 @@ public partial class Schedules
     _editingScriptId != Guid.Empty &&
     _editingTargets.Count > 0;
 
+  private bool HasUnsavedChanges =>
+    SelectedSchedule is { } schedule &&
+    (_editingName != schedule.Name ||
+     _editingScriptId != schedule.ScriptId ||
+     _editingIntervalMinutes != schedule.IntervalMinutes ||
+     _editingTimeoutSeconds != schedule.TimeoutSeconds ||
+     _editingIsEnabled != schedule.IsEnabled ||
+     !_editingTargets.SequenceEqual(schedule.Targets));
+
   private void AddTarget()
   {
     if (_newTargetId == Guid.Empty)
@@ -114,12 +123,23 @@ public partial class Schedules
     StateHasChanged();
   }
 
-  private void CreateSchedule()
+  private async Task<bool> ConfirmDiscardAsync()
+  {
+    var confirmed = await DialogService.ShowMessageBoxAsync(
+      "Unsaved changes",
+      "The editor has unsaved changes. Discard them and switch schedules?",
+      "Discard", "Cancel");
+
+    return confirmed.GetValueOrDefault();
+  }
+
+  private async Task CreateSchedule()
   {
     // One unsaved draft at a time. Two of them look identical in the list and saving either clears
-    // both, so a second click adds nothing a reader can act on.
-    if (_scheduleItems.Any(x => x.Id == Guid.Empty))
+    // both, so a second click opens the draft that is already there instead of adding another.
+    if (_scheduleItems.FirstOrDefault(x => x.Id == Guid.Empty) is { } existing)
     {
+      await OnScheduleSelected(existing);
       return;
     }
 
@@ -138,8 +158,7 @@ public partial class Schedules
       []);
 
     _scheduleItems.Add(draft);
-    SelectedSchedule = draft;
-    LoadEditor(draft);
+    await OnScheduleSelected(draft);
   }
 
   private string DescribeTarget(ScriptScheduleTargetDto target)
@@ -183,6 +202,7 @@ public partial class Schedules
       ScriptRunResultStatus.Succeeded => Color.Success,
       ScriptRunResultStatus.TimedOut => Color.Warning,
       ScriptRunResultStatus.DeviceOffline or ScriptRunResultStatus.NoResponse => Color.Warning,
+      ScriptRunResultStatus.Canceled => Color.Default,
       ScriptRunResultStatus.Unauthorized or ScriptRunResultStatus.DeviceNotFound => Color.Error,
       _ => Color.Error
     };
@@ -243,6 +263,11 @@ public partial class Schedules
     _editingTimeoutSeconds = schedule.TimeoutSeconds;
     _editingIsEnabled = schedule.IsEnabled;
     _editingTargets = [.. schedule.Targets];
+
+    // A target staged in the picker belongs to the schedule being left, not the one being opened.
+    _newTargetId = Guid.Empty;
+    _newTargetKind = ScriptScheduleTargetKind.Device;
+
     _runs = [];
     _results = [];
     _selectedRun = null;
@@ -421,7 +446,12 @@ public partial class Schedules
 
   private async Task OnScheduleSelected(ScriptScheduleDto? schedule)
   {
-    if (schedule is null)
+    if (schedule is null || schedule.Id == SelectedSchedule?.Id)
+    {
+      return;
+    }
+
+    if (HasUnsavedChanges && !await ConfirmDiscardAsync())
     {
       return;
     }
@@ -431,15 +461,13 @@ public partial class Schedules
     await LoadRunsAsync();
   }
 
-  private Task OnScriptsChanged()
+  private async Task OnScriptsChanged()
   {
     if (_editingScriptId == Guid.Empty)
     {
       _editingScriptId = ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty;
-      StateHasChanged();
+      await InvokeAsync(StateHasChanged);
     }
-
-    return Task.CompletedTask;
   }
 
   private Task OnScriptChanged(Guid value)
@@ -449,11 +477,12 @@ public partial class Schedules
   }
 
   // Target chips and the picker's option list read device and tag names out of the stores at render
-  // time, so a change in either store only reaches the page through a re-render.
-  private Task OnTargetNamesChanged()
+  // time, so a change in either store only reaches the page through a re-render. The stores raise
+  // their handlers on whatever thread refreshed them, which a hub reconnect does off the renderer's
+  // dispatcher, so the render has to be marshaled onto it.
+  private async Task OnTargetNamesChanged()
   {
-    StateHasChanged();
-    return Task.CompletedTask;
+    await InvokeAsync(StateHasChanged);
   }
 
   private Task OnTimeoutChanged(int value)
@@ -537,6 +566,7 @@ public partial class Schedules
     try
     {
       var targets = _editingTargets.ToList();
+      ScriptScheduleDto saved;
 
       if (schedule.Id == Guid.Empty)
       {
@@ -557,7 +587,7 @@ public partial class Schedules
         }
 
         _scheduleItems.RemoveAll(x => x.Id == Guid.Empty);
-        SelectedSchedule = created.Value;
+        saved = created.Value;
       }
       else
       {
@@ -578,11 +608,18 @@ public partial class Schedules
           return;
         }
 
-        SelectedSchedule = updated.Value;
+        saved = updated.Value;
       }
 
       await LoadSchedulesAsync();
-      LoadEditor(SelectedSchedule);
+
+      // The reloaded list holds fresh instances, so the selection has to be re-resolved from it by
+      // id or the list loses the highlight for the schedule still open in the editor. Runs are
+      // reloaded because the editor refresh clears them.
+      var selected = _scheduleItems.FirstOrDefault(x => x.Id == saved.Id) ?? saved;
+      SelectedSchedule = selected;
+      LoadEditor(selected);
+      await LoadRunsAsync();
       Snackbar.Add("Schedule saved.", Severity.Success);
     }
     finally
