@@ -27,6 +27,12 @@ public class ScriptSchedule : TenantEntityBase
   /// </summary>
   public const int MaxTimeoutSeconds = 300;
 
+  /// <summary>
+  /// A year in minutes. The interval is an int, and without a ceiling a schedule can be pushed out
+  /// past any window a reader would recognize as a schedule.
+  /// </summary>
+  public const int MaxIntervalMinutes = 525600;
+
   public const int MinIntervalMinutes = 1;
   public const int MinTimeoutSeconds = 1;
 

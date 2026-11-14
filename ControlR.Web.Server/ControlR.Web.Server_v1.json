@@ -10342,6 +10342,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Bad Request",
             "content": {
@@ -20351,7 +20361,7 @@
           "finishedAt",
           "status",
           "totalTargets",
-          "completedCount",
+          "succeededCount",
           "failedCount",
           "skippedCount"
         ],
@@ -20384,7 +20394,7 @@
             "type": "integer",
             "format": "int32"
           },
-          "completedCount": {
+          "succeededCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
             "format": "int32"
@@ -20399,7 +20409,8 @@
             "type": "integer",
             "format": "int32"
           }
-        }
+        },
+        "description": "One firing of a schedule. The counters partition the devices that produced a result:\n`SucceededCount + FailedCount + SkippedCount` never exceeds int ScriptRunDto.TotalTargets, and a\nrun is still in progress while the sum is below it. `SucceededCount` counts devices whose\nresult is ScriptRunResultStatus.Succeeded, which is distinct from the run-level\nScriptRunStatus.Completed meaning the run finished with nothing failed or skipped."
       },
       "ScriptRunResultDto": {
         "required": [

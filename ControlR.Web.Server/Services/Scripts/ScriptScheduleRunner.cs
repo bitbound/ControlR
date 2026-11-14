@@ -47,11 +47,12 @@ public sealed class ScriptScheduleRunner(
     CancellationToken cancellationToken)
   {
     ScriptRun run;
-    ScriptScheduleContext context;
+    ScriptSchedule? schedule;
+    List<Guid> deviceIds;
 
     await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
     {
-      var schedule = await db.ScriptSchedules
+      schedule = await db.ScriptSchedules
         .IgnoreQueryFilters()
         .Include(x => x.Targets)
         .FirstOrDefaultAsync(
@@ -63,7 +64,7 @@ public sealed class ScriptScheduleRunner(
         return null;
       }
 
-      var deviceIds = await _targetResolver.ResolveDeviceIds(db, schedule, cancellationToken);
+      deviceIds = await _targetResolver.ResolveDeviceIds(db, schedule, cancellationToken);
 
       run = new ScriptRun
       {
@@ -77,60 +78,85 @@ public sealed class ScriptScheduleRunner(
 
       db.ScriptRuns.Add(run);
 
-      // Persisted before anything is dispatched. If this process dies mid-run the row is left in
-      // progress, which is a reportable gap rather than a run that never happened.
+      // Persisted before anything is dispatched. A process that dies mid-run leaves the row in
+      // progress, which the sweep reconciles once the claim is gone.
       await db.SaveChangesAsync(cancellationToken);
-
-      context = await LoadContext(db, schedule, deviceIds, cancellationToken);
     }
 
-    if (run.TotalTargets == 0)
+    try
     {
-      return await FinalizeAsync(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Completed, cancellationToken);
-    }
+      ScriptScheduleContext context;
 
-    if (context.ScriptContent is null)
+      await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
+      {
+        context = await LoadContext(db, schedule, deviceIds, cancellationToken);
+      }
+
+      if (run.TotalTargets == 0)
+      {
+        // Every target was lost since the schedule was saved. A green Completed run here would hide
+        // that the schedule stopped reaching anything.
+        _logger.LogWarning(
+          "Schedule {ScheduleId} resolved to no devices. Marking the run failed.",
+          scheduleId);
+
+        return await FinalizeAsync(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Failed, cancellationToken);
+      }
+
+      if (context.ScriptContent is null)
+      {
+        _logger.LogWarning(
+          "Schedule {ScheduleId} points at script {ScriptId}, which no longer exists. Marking the run failed.",
+          scheduleId,
+          run.ScheduleId);
+
+        return await FinalizeAsync(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Failed, cancellationToken);
+      }
+
+      var lostClaim = false;
+
+      await Parallel.ForEachAsync(
+        context.Devices,
+        new ParallelOptions
+        {
+          MaxDegreeOfParallelism = DispatchParallelism,
+          CancellationToken = cancellationToken,
+        },
+        async (device, deviceToken) =>
+        {
+          if (Volatile.Read(ref lostClaim))
+          {
+            return;
+          }
+
+          if (!await RenewClaimAsync(scheduleId, claimedBy, claimToken, deviceToken))
+          {
+            // Another instance took the schedule over. Writing more results would describe a run nobody
+            // is tracking anymore.
+            Volatile.Write(ref lostClaim, true);
+            return;
+          }
+
+          await RecordResultAsync(run, context, device, deviceToken);
+        });
+
+      var status = Volatile.Read(ref lostClaim) ?
+        ScriptRunStatus.Canceled :
+        await DecideStatusAsync(run.Id, cancellationToken);
+
+      return await FinalizeAsync(scheduleId, run.Id, claimedBy, claimToken, status, cancellationToken);
+    }
+    catch (Exception ex)
     {
-      _logger.LogWarning(
-        "Schedule {ScheduleId} points at script {ScriptId}, which no longer exists. Marking the run failed.",
-        scheduleId,
-        run.ScheduleId);
+      // A run that was created has to reach a terminal status even when dispatch is cut short by
+      // shutdown or an unexpected failure, or it reports InProgress forever and holds the lease.
+      var status = ex is OperationCanceledException && cancellationToken.IsCancellationRequested ?
+        ScriptRunStatus.Canceled :
+        ScriptRunStatus.Failed;
 
-      return await FinalizeAsync(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Failed, cancellationToken);
+      await TryFinalizeAsync(scheduleId, run.Id, claimedBy, claimToken, status);
+      throw;
     }
-
-    var lostClaim = false;
-
-    await Parallel.ForEachAsync(
-      context.Devices,
-      new ParallelOptions
-      {
-        MaxDegreeOfParallelism = DispatchParallelism,
-        CancellationToken = cancellationToken,
-      },
-      async (device, deviceToken) =>
-      {
-        if (Volatile.Read(ref lostClaim))
-        {
-          return;
-        }
-
-        if (!await RenewClaimAsync(scheduleId, claimedBy, claimToken, deviceToken))
-        {
-          // Another instance took the schedule over. Writing more results would describe a run nobody
-          // is tracking anymore.
-          Volatile.Write(ref lostClaim, true);
-          return;
-        }
-
-        await RecordResultAsync(run, context, device, deviceToken);
-      });
-
-    var status = Volatile.Read(ref lostClaim) ?
-      ScriptRunStatus.Canceled :
-      await DecideStatusAsync(run.Id, cancellationToken);
-
-    return await FinalizeAsync(scheduleId, run.Id, claimedBy, claimToken, status, cancellationToken);
   }
 
   private static ScriptRunResultStatus MapFailure(DeviceOperationFailure failure) =>
@@ -139,7 +165,7 @@ public sealed class ScriptScheduleRunner(
       DeviceOperationFailure.DeviceNotFound => ScriptRunResultStatus.DeviceNotFound,
       DeviceOperationFailure.Forbidden => ScriptRunResultStatus.Unauthorized,
       DeviceOperationFailure.DeviceOffline => ScriptRunResultStatus.DeviceOffline,
-      DeviceOperationFailure.Cancelled => ScriptRunResultStatus.TimedOut,
+      DeviceOperationFailure.Cancelled => ScriptRunResultStatus.Canceled,
       DeviceOperationFailure.RemoteFailure => ScriptRunResultStatus.Failed,
       DeviceOperationFailure.NoResponse => ScriptRunResultStatus.NoResponse,
       _ => ScriptRunResultStatus.Unexpected,
@@ -189,6 +215,7 @@ public sealed class ScriptScheduleRunner(
         "Schedule {ScheduleId} was created by {UserId}, who no longer exists. No device is reached.",
         schedule.Id,
         schedule.CreatedById);
+      await DisableOrphanedScheduleAsync(db, schedule, cancellationToken);
       return null;
     }
 
@@ -203,6 +230,7 @@ public sealed class ScriptScheduleRunner(
         schedule.TenantId,
         creator.Id,
         creator.TenantId);
+      await DisableOrphanedScheduleAsync(db, schedule, cancellationToken);
       return null;
     }
 
@@ -221,6 +249,26 @@ public sealed class ScriptScheduleRunner(
     }
 
     return creator;
+  }
+
+  /// <summary>
+  /// Turns off a schedule whose creator is gone for good. Otherwise it keeps firing every interval
+  /// only to record one Unauthorized row per device, with nothing in the tenant's list saying why.
+  /// A lockout is deliberately not treated this way, since it can end.
+  /// </summary>
+  private async Task DisableOrphanedScheduleAsync(
+    AppDb db,
+    ScriptSchedule schedule,
+    CancellationToken cancellationToken)
+  {
+    await db.ScriptSchedules
+      .IgnoreQueryFilters()
+      .Where(x => x.Id == schedule.Id && x.ClaimToken == schedule.ClaimToken)
+      .ExecuteUpdateAsync(
+        setters => setters
+          .SetProperty(x => x.IsEnabled, false)
+          .SetProperty(x => x.NextRunAt, (DateTimeOffset?)null),
+        cancellationToken);
   }
 
   private async Task<ScriptRun?> FinalizeAsync(
@@ -258,6 +306,29 @@ public sealed class ScriptScheduleRunner(
       .IgnoreQueryFilters()
       .AsNoTracking()
       .FirstOrDefaultAsync(x => x.Id == runId, cancellationToken);
+  }
+
+  private async Task TryFinalizeAsync(
+    Guid scheduleId,
+    Guid runId,
+    string claimedBy,
+    long claimToken,
+    ScriptRunStatus status)
+  {
+    try
+    {
+      // The caller's token may already be cancelled, and the cleanup still has to land. If it
+      // cannot, the sweep reconciles the run once the claim is gone.
+      await FinalizeAsync(scheduleId, runId, claimedBy, claimToken, status, CancellationToken.None);
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(
+        ex,
+        "Unable to finalize run {RunId} for schedule {ScheduleId} after dispatch failed.",
+        runId,
+        scheduleId);
+    }
   }
 
   /// <summary>
@@ -305,11 +376,6 @@ public sealed class ScriptScheduleRunner(
       return ScriptRunStatus.Failed;
     }
 
-    if (counters.TotalTargets == 0)
-    {
-      return ScriptRunStatus.Completed;
-    }
-
     // A run whose every device was offline, gone, or unreachable accomplished nothing. Calling that
     // Completed would put a green chip next to the per-device rows that say otherwise.
     if (counters.CompletedCount == 0)
@@ -345,6 +411,8 @@ public sealed class ScriptScheduleRunner(
       .IgnoreQueryFilters()
       .FirstOrDefaultAsync(x => x.RunId == run.Id && x.DeviceId == device.Id, cancellationToken);
 
+    var isNewResult = result is null;
+
     if (result is null)
     {
       result = new ScriptRunResult
@@ -370,6 +438,13 @@ public sealed class ScriptScheduleRunner(
     result.TimedOut = payload?.TimedOut ?? status == ScriptRunResultStatus.TimedOut;
 
     await db.SaveChangesAsync(cancellationToken);
+
+    // Only a newly inserted row moves the counters, so a redelivered dispatch cannot count the same
+    // device twice and push the totals past TotalTargets.
+    if (!isNewResult)
+    {
+      return;
+    }
 
     var (completedDelta, failedDelta, skippedDelta) = status switch
     {
@@ -416,7 +491,17 @@ public sealed class ScriptScheduleRunner(
 
     if (!decision.Allowed)
     {
-      return (ScriptRunResultStatus.Unauthorized, decision.DenialReason, null);
+      // The evaluation's denial reason names permission sources and scopes, which belong in the
+      // server log rather than in a result row that schedule-read alone can display.
+      _logger.LogInformation(
+        "Schedule run on device {DeviceId} was denied: {Reason}",
+        device.Id,
+        decision.DenialReason);
+
+      return (
+        ScriptRunResultStatus.Unauthorized,
+        "The schedule's creator does not have permission to run commands on this device.",
+        null);
     }
 
     // Checked here as well as before dispatch so no dispatch path can reach a schedule whose script

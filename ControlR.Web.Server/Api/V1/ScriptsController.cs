@@ -84,6 +84,7 @@ public class ScriptsController : ControllerBase
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
   public async Task<IActionResult> Delete(
     [FromServices] AppDb appDb,
     [FromRoute] Guid scriptId,
@@ -103,8 +104,31 @@ public class ScriptsController : ControllerBase
       return NotFound();
     }
 
+    // The Restrict foreign key from schedules refuses the delete once one points at the script.
+    // Say so as a conflict instead of letting the database turn it into a 500.
+    if (await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken))
+    {
+      return Problem(
+        detail: $"Delete or repoint the schedule(s) using '{script.Name}' first.",
+        title: "Script in use",
+        statusCode: StatusCodes.Status409Conflict);
+    }
+
     appDb.ScriptDefinitions.Remove(script);
-    await appDb.SaveChangesAsync(cancellationToken);
+
+    // The pre-check and the delete are not atomic; a schedule created in between makes the Restrict
+    // foreign key refuse the delete. Confirm that as a conflict, not a 500.
+    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptSchedule>(
+      x => x.ScriptId == scriptId,
+      cancellationToken);
+
+    if (saveResult == SaveChangesResult.ConflictDetected)
+    {
+      return Problem(
+        detail: $"A schedule now uses '{script.Name}'. Delete or repoint it first.",
+        title: "Script in use",
+        statusCode: StatusCodes.Status409Conflict);
+    }
 
     return NoContent();
   }

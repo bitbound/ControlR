@@ -23,14 +23,15 @@ public interface IDevicePwshDispatcher
   /// Runs a command without consulting the authorization service. A background job holds no
   /// claims principal for the identity it acts on behalf of, so the caller has to evaluate the device
   /// terminal-use permission itself and call this only for the devices that evaluation allowed. Calling
-  /// it without that check dispatches arbitrary PowerShell with nothing behind it.
+  /// it without that check dispatches arbitrary PowerShell with nothing behind it. The tenant is
+  /// required rather than optional so a caller cannot skip the tenant predicate by forgetting it.
   /// </summary>
   Task<DeviceOperationOutcome<PwshExecuteResponseDto>> ExecuteWithoutAuthorization(
     Guid deviceId,
     string command,
     int timeoutSeconds,
     CancellationToken cancellationToken,
-    Guid? expectedTenantId = null);
+    Guid expectedTenantId);
 }
 
 public class DevicePwshDispatcher(
@@ -82,7 +83,7 @@ public class DevicePwshDispatcher(
     string command,
     int timeoutSeconds,
     CancellationToken cancellationToken,
-    Guid? expectedTenantId = null)
+    Guid expectedTenantId)
   {
     var device = await LoadDevice(deviceId, expectedTenantId, cancellationToken);
 

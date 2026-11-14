@@ -22,8 +22,9 @@ public class ScriptRun : TenantEntityBase
   public int SkippedCount { get; set; }
 
   /// <summary>
-  /// The claim token that was held when this run was created. Nothing branches on it. It is recorded so
-  /// two runs of one schedule can be traced back to the claim attempt that produced each of them.
+  /// The claim token that was held when this run was created. The sweep compares it against the
+  /// schedule's current claim to tell a run whose holder is still working from one stranded by a
+  /// holder that died, and it traces each run back to the claim attempt that produced it.
   /// </summary>
   public long ScheduleClaimToken { get; set; }
 
