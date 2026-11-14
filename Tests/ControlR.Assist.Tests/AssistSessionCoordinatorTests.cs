@@ -422,6 +422,24 @@ public class AssistSessionCoordinatorTests
   }
 
   [Fact]
+  public async Task HandleSessionStarted_ViewerWithoutADisplayName_UsesTheMidSentenceLabel()
+  {
+    var hub = new FakeHubClient();
+    var controller = CreateController(hub);
+
+    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+
+    await RunWithinTimeout(controller.HandleSessionStarted(
+      new(hub.LastSessionId, Guid.NewGuid(), "token", string.Empty, "tech@example.com")));
+    await WaitForStateAsync(controller, AssistSessionState.Active);
+
+    // The label sits mid-sentence here, so it must be the lowercase variant rather than the
+    // sentence-initial one the consent prompt and the roster use.
+    Assert.Equal("Connected to a technician.", controller.StatusMessage);
+    await RunWithinTimeout(controller.DisposeAsync());
+  }
+
+  [Fact]
   public async Task HandleSessionStarted_WithAJoinerStillQueued_KeepsTheConsentModalForTheNext()
   {
     var hub = new FakeHubClient();

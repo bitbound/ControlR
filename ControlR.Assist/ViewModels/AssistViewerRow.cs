@@ -17,7 +17,7 @@ public sealed class AssistViewerRow : ObservableObject
     _controller = controller;
     ViewerId = info.ViewerId;
     DisplayName = string.IsNullOrWhiteSpace(info.DisplayName)
-      ? Localization.UnknownViewerLabel
+      ? $"{Localization.UnknownViewerLabel} ({AssistSessionCoordinator.ShortViewerId(info.ViewerId)})"
       : info.DisplayName;
     RemoveCommand = new AsyncRelayCommand(RemoveAsync);
   }
