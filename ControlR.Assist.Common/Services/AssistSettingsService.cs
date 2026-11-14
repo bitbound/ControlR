@@ -4,6 +4,8 @@ using ControlR.DesktopClient.Common.Startup;
 using ControlR.Libraries.Avalonia.Theming;
 using ControlR.Libraries.Branding;
 using ControlR.Libraries.Shared.Constants;
+using ControlR.Libraries.Shared.DataValidation;
+using ControlR.Libraries.Shared.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace ControlR.Assist.Services;
@@ -53,33 +55,28 @@ public sealed class AssistSettingsService(ILogger<AssistSettingsService> logger)
   public static string AppDataDirectoryPath => _settingsDirectory;
 
   /// <summary>
-  /// The log lives under a per-instance directory, so two Assist installs on one machine cannot
-  /// write the same file. Only the log is instance-scoped; settings stay in
-  /// <see cref="AppDataDirectoryPath"/>.
+  /// The directory holding this process's log files. The file name carries the process id, so two
+  /// running copies never write the same file. An explicit instance id gives the log its own
+  /// directory. Settings stay in <see cref="AppDataDirectoryPath"/>.
   /// </summary>
-  public static string GetLogFilePath(string? instanceId, string? installDirectoryName) =>
-    Path.Combine(
-      _settingsDirectory,
-      GetEffectiveInstanceId(instanceId, installDirectoryName),
-      "assist.log");
+  public static string LogDirectoryPath =>
+    GetLogDirectoryPath(ArgsParser.GetArgValue<string?>("instance-id", defaultValue: string.Empty));
 
   public static string LogFilePath =>
-    GetLogFilePath(
-      ArgsParser.GetArgValue<string?>("instance-id", defaultValue: string.Empty),
-      Path.GetFileName(Path.GetDirectoryName(Environment.ProcessPath)));
+    Path.Combine(LogDirectoryPath, $"assist-{Environment.ProcessId}-.log");
 
-  // The app has no launcher to hand it an instance id the way the agent hands one to the desktop
-  // client, so the install directory is the fallback that still separates two same-brand installs.
-  private static string GetEffectiveInstanceId(string? instanceId, string? installDirectoryName)
+  public static string GetLogDirectoryPath(string? instanceId) =>
+    Path.Combine(_settingsDirectory, GetEffectiveInstanceId(instanceId));
+
+  // A command-line id that fails validation falls back to the default, so it cannot move the log
+  // outside the settings directory or crash the sink's directory creation.
+  private static string GetEffectiveInstanceId(string? instanceId)
   {
-    if (!string.IsNullOrWhiteSpace(instanceId))
-    {
-      return instanceId;
-    }
+    var candidate = instanceId?.Trim();
 
-    return string.IsNullOrWhiteSpace(installDirectoryName)
-      ? AppConstants.DefaultInstanceId
-      : installDirectoryName;
+    return !string.IsNullOrWhiteSpace(candidate) && Validators.ValidateInstanceId(candidate) is null
+      ? candidate.SanitizeForFileSystem()
+      : AppConstants.DefaultInstanceId;
   }
 
   /// <summary>

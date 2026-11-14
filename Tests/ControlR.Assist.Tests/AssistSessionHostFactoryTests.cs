@@ -41,7 +41,7 @@ public class AssistSessionHostFactoryTests
       "Viewer"));
 
     // Without this the session host carries only the default console and debug providers, so
-    // ViewerCommandGate's dropped-request lines never reach assist.log.
+    // ViewerCommandGate's dropped-request lines never reach the log file.
     Assert.Contains(host.Services.GetServices<ILoggerProvider>(), p => p is SerilogLoggerProvider);
   }
 
