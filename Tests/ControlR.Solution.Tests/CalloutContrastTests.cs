@@ -5,19 +5,21 @@ namespace ControlR.Solution.Tests;
 
 /// <summary>
 /// A callout tints its container with the severity color at low alpha and used to draw its message text
-/// in that same color, so the pair slid together and light Warning landed at 1.47:1. These assertions hold
-/// each pair at the WCAG body-text floor. They survive branding, which rewrites the severity colors but
-/// neither the tint nor the text brush.
+/// and icon in that same color, so they slid together and light Warning landed at 1.47:1. These assertions
+/// hold the text at the WCAG body-text floor and the icon at the non-text floor. They survive branding,
+/// which rewrites the severity colors but neither the tint nor the text brush.
 /// </summary>
 public sealed class CalloutContrastTests
 {
   private const double BodyTextContrastFloor = 4.5;
+  private const double NonTextContrastFloor = 3.0;
 
   private static readonly string[] _severities =
   [
     "Primary", "Secondary", "Tertiary", "Info", "Success", "Warning", "Error"
   ];
 
+  private readonly string _stylesPath;
   private readonly string _themePath;
 
   public CalloutContrastTests()
@@ -30,6 +32,30 @@ public sealed class CalloutContrastTests
       "ControlR.Libraries.Avalonia",
       "Resources",
       "Theme.axaml");
+    _stylesPath = Path.Combine(Path.GetDirectoryName(_themePath)!, "Styles.axaml");
+  }
+
+  [Theory]
+  [InlineData("Dark")]
+  [InlineData("Light")]
+  public void CalloutIcon_ClearsTheNonTextContrastFloorOnItsTintedContainer(string theme)
+  {
+    var section = ReadThemeSection(theme);
+    var styles = ReadStyles();
+    var surface = ParseColor(ReadColor(section, "SurfaceBrush"), "SurfaceBrush");
+
+    foreach (var severity in _severities)
+    {
+      var iconKey = ReadIconBrushKey(styles, severity);
+      var tintKey = $"{severity}BackgroundBrush";
+      var icon = ParseColor(ReadColor(section, iconKey), iconKey);
+      var tint = ParseColor(ReadColor(section, tintKey), tintKey);
+      var contrast = ContrastRatio((icon.R, icon.G, icon.B), ComposeOver(tint, surface));
+
+      Assert.True(
+        contrast >= NonTextContrastFloor,
+        $"{theme} {severity} callout icon ({iconKey}) is {contrast:F2}:1 against its tinted container, under the {NonTextContrastFloor}:1 floor.");
+    }
   }
 
   [Theory]
@@ -98,15 +124,14 @@ public sealed class CalloutContrastTests
     return match.Groups[1].Value;
   }
 
-  private string ReadThemeSection(string theme)
+  private static string ReadIconBrushKey(string styles, string severity)
   {
-    Assert.True(File.Exists(_themePath), $"Theme not found at {_themePath}.");
     var match = Regex.Match(
-      File.ReadAllText(_themePath),
-      $"<ResourceDictionary x:Key=\"{theme}\">(.*?)</ResourceDictionary>",
+      styles,
+      $@"PathIcon\.Callout{severity}"">\s*<Setter Property=""Foreground"" Value=""\{{DynamicResource (?<key>[A-Za-z]+)\}}""",
       RegexOptions.Singleline);
-    Assert.True(match.Success, $"Theme has no {theme} dictionary.");
-    return match.Groups[1].Value;
+    Assert.True(match.Success, $"Styles have no foreground setter for the {severity} callout icon.");
+    return match.Groups["key"].Value;
   }
 
   private static double RelativeLuminance((byte R, byte G, byte B) color)
@@ -120,5 +145,22 @@ public sealed class CalloutContrastTests
     return 0.2126 * Channel(color.R) +
       0.7152 * Channel(color.G) +
       0.0722 * Channel(color.B);
+  }
+
+  private string ReadStyles()
+  {
+    Assert.True(File.Exists(_stylesPath), $"Styles not found at {_stylesPath}.");
+    return File.ReadAllText(_stylesPath);
+  }
+
+  private string ReadThemeSection(string theme)
+  {
+    Assert.True(File.Exists(_themePath), $"Theme not found at {_themePath}.");
+    var match = Regex.Match(
+      File.ReadAllText(_themePath),
+      $"<ResourceDictionary x:Key=\"{theme}\">(.*?)</ResourceDictionary>",
+      RegexOptions.Singleline);
+    Assert.True(match.Success, $"Theme has no {theme} dictionary.");
+    return match.Groups[1].Value;
   }
 }

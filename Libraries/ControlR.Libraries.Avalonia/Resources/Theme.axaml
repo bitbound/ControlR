@@ -36,7 +36,7 @@
       <!--
         Text drawn on the tinted alert backgrounds above. The severity color itself is too close
         to its own tint to read as body text, so each of these is picked to clear 4.5:1 against the
-        tint composited over the surface. Icons keep the severity color.
+        tint composited over the surface. The callout icons use these brushes too.
       -->
       <SolidColorBrush x:Key="PrimaryTextBrush" Color="#7ec4ff"/>
 
