@@ -41,6 +41,33 @@ public sealed class OpenIdConnectRegistrationTests
   }
 
   [Fact]
+  public async Task AddControlrOpenIdConnect_WithHttpAuthority_RespectsRequireHttpsMetadata()
+  {
+    var httpsRequired = await GetRegisteredSchemesAsync(
+      CreateOptions(authority: "http://keycloak.lan/realms/controlr"));
+    Assert.DoesNotContain(httpsRequired, x => x.Name == OpenIdConnectRegistration.Scheme);
+
+    var relaxed = await GetRegisteredSchemesAsync(
+      CreateOptions(authority: "http://keycloak.lan/realms/controlr", requireHttpsMetadata: false));
+    Assert.Contains(relaxed, x => x.Name == OpenIdConnectRegistration.Scheme);
+  }
+
+  [Fact]
+  public async Task AddControlrOpenIdConnect_WithMalformedAuthority_RegistersNoProvider()
+  {
+    // A scheme-less or relative authority passes a presence-only check but cannot be used to fetch
+    // metadata, so the gate rejects it instead of rendering a button that fails on first click.
+    var schemeless = CreateOptions(authority: "keycloak.example.com/realms/controlr");
+    var relative = CreateOptions(authority: "/realms/controlr");
+
+    foreach (var appOptions in new[] { schemeless, relative })
+    {
+      var schemes = await GetRegisteredSchemesAsync(appOptions);
+      Assert.DoesNotContain(schemes, x => x.Name == OpenIdConnectRegistration.Scheme);
+    }
+  }
+
+  [Fact]
   public void Configure_HandsTheExternalCookieToIdentityAndAsksTheAuthorityForEmail()
   {
     var options = ConfigureFromOptions();
@@ -52,28 +79,37 @@ public sealed class OpenIdConnectRegistrationTests
     // never looks, and the callback page reports a generic external-login error.
     Assert.Equal(IdentityConstants.ExternalScheme, options.SignInScheme);
     Assert.Equal("code", options.ResponseType);
-    Assert.True(options.SaveTokens);
+    Assert.True(options.UsePkce);
+    Assert.True(options.RequireHttpsMetadata);
+    // Identity reads the principal from the external cookie, not saved tokens, so persisting them
+    // only leaks IdP tokens into the browser and risks blowing the header size budget.
+    Assert.False(options.SaveTokens);
     Assert.True(options.GetClaimsFromUserInfoEndpoint);
     Assert.Contains("openid", options.Scope);
     Assert.Contains("email", options.Scope);
+
+    var relaxed = ConfigureFromOptions(CreateOptions(requireHttpsMetadata: false));
+    Assert.False(relaxed.RequireHttpsMetadata);
   }
 
   private static AppOptions CreateOptions(
     string? authority = "https://idp.example.com/realms/controlr",
     string? clientId = "controlr-client",
-    string? clientSecret = "s3cret") =>
+    string? clientSecret = "s3cret",
+    bool requireHttpsMetadata = true) =>
     new()
     {
       OidcAuthority = authority,
       OidcClientId = clientId,
       OidcClientSecret = clientSecret,
       OidcDisplayName = ExpectedDisplayName,
+      OidcRequireHttpsMetadata = requireHttpsMetadata,
     };
 
-  private static OpenIdConnectOptions ConfigureFromOptions()
+  private static OpenIdConnectOptions ConfigureFromOptions(AppOptions? appOptions = null)
   {
     var options = new OpenIdConnectOptions();
-    OpenIdConnectRegistration.Configure(options, CreateOptions());
+    OpenIdConnectRegistration.Configure(options, appOptions ?? CreateOptions());
     return options;
   }
 

@@ -138,4 +138,6 @@ else
 await app.BootstrapAdminUser();
 await app.BootstrapServerServiceAccount();
 
+app.LogOidcConfigurationWarnings();
+
 await app.RunAsync();

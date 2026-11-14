@@ -308,6 +308,9 @@ services:
       # To enable single sign-on, point these at any OpenID Connect authority
       # (Entra, Okta, Authentik, Keycloak) and register ControlR as a client there.
       # The sign-in button appears only once all three are set.
+      # A first sign-in from an unknown account is a registration, so set
+      # EnablePublicRegistration above to true for ongoing SSO account creation.
+      # The authority must use HTTPS unless OidcRequireHttpsMetadata is false.
       #ControlR_AppOptions__OidcAuthority: "https://idp.example.com/realms/controlr"
       #ControlR_AppOptions__OidcClientId: ""
       #ControlR_AppOptions__OidcClientSecret: ""

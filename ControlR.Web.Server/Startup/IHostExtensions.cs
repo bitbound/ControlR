@@ -189,6 +189,50 @@ public static class HostExtensions
     await context.Database.EnsureCreatedAsync();
   }
 
+  /// <summary>
+  /// Surfaces OIDC misconfiguration at startup instead of at first sign-in. Warns when the three
+  /// OIDC options are only partially set, when the authority is not a usable absolute URI, and when
+  /// SSO is configured but public registration is off, so new accounts cannot be created through
+  /// the provider on an ongoing basis.
+  /// </summary>
+  public static void LogOidcConfigurationWarnings(this IHost host)
+  {
+    var appOptions = host.Services.GetRequiredService<IOptions<AppOptions>>().Value;
+    var logger = host.Services.GetRequiredService<ILogger<Program>>();
+
+    var hasAuthority = !string.IsNullOrWhiteSpace(appOptions.OidcAuthority);
+    var hasClientId = !string.IsNullOrWhiteSpace(appOptions.OidcClientId);
+    var hasClientSecret = !string.IsNullOrWhiteSpace(appOptions.OidcClientSecret);
+    var setCount = (hasAuthority ? 1 : 0) + (hasClientId ? 1 : 0) + (hasClientSecret ? 1 : 0);
+
+    if (setCount == 0)
+    {
+      return;
+    }
+
+    if (setCount < 3)
+    {
+      logger.LogWarning(
+        "OIDC single sign-on is disabled because the configuration is incomplete. OidcAuthority set: {AuthoritySet}, OidcClientId set: {ClientIdSet}, OidcClientSecret set: {ClientSecretSet}. All three are required.",
+        hasAuthority, hasClientId, hasClientSecret);
+      return;
+    }
+
+    if (!OpenIdConnectRegistration.IsConfigured(appOptions))
+    {
+      logger.LogWarning(
+        "OIDC single sign-on is disabled because OidcAuthority '{Authority}' is not an absolute https URI (or http when OidcRequireHttpsMetadata is false).",
+        appOptions.OidcAuthority);
+      return;
+    }
+
+    if (!appOptions.EnablePublicRegistration)
+    {
+      logger.LogWarning(
+        "OIDC single sign-on is configured but EnablePublicRegistration is false. New accounts cannot be created through the provider on an ongoing basis. Enable EnablePublicRegistration to allow new SSO users to create accounts.");
+    }
+  }
+
   public static async Task SetAllDevicesOffline(this IHost host)
   {
     await using var scope = host.Services.CreateAsyncScope();

@@ -20,7 +20,8 @@ internal static class OpenIdConnectRegistration
   internal static bool IsConfigured(AppOptions appOptions) =>
     !string.IsNullOrWhiteSpace(appOptions.OidcAuthority) &&
     !string.IsNullOrWhiteSpace(appOptions.OidcClientId) &&
-    !string.IsNullOrWhiteSpace(appOptions.OidcClientSecret);
+    !string.IsNullOrWhiteSpace(appOptions.OidcClientSecret) &&
+    IsAuthorityValid(appOptions);
 
   internal static AuthenticationBuilder AddControlrOpenIdConnect(
     this AuthenticationBuilder builder,
@@ -44,9 +45,9 @@ internal static class OpenIdConnectRegistration
     options.ClientSecret = appOptions.OidcClientSecret;
     options.SignInScheme = IdentityConstants.ExternalScheme;
     options.ResponseType = "code";
-    // The external-login cookie is what carries the token through to Identity's
-    // GetExternalLoginInfoAsync, and the framework leaves this off to keep that cookie small.
-    options.SaveTokens = true;
+    // Pinned explicitly so a future framework default change cannot silently drop the code challenge.
+    options.UsePkce = true;
+    options.RequireHttpsMetadata = appOptions.OidcRequireHttpsMetadata;
     options.GetClaimsFromUserInfoEndpoint = true;
     options.Scope.Clear();
     options.Scope.Add("openid");
@@ -54,10 +55,17 @@ internal static class OpenIdConnectRegistration
     // Requested explicitly rather than left to an IdP default, because the account pages need the
     // email claim and an authority that omits it leaves the sign-up form blank.
     options.Scope.Add("email");
+    // Issuer and audience validation come from the authority metadata, so only the claim-type
+    // mappings are set here. Mutate this object rather than replacing it wholesale.
     options.TokenValidationParameters.NameClaimType = "name";
     options.TokenValidationParameters.RoleClaimType = "role";
     options.ClaimActions.MapJsonKey(ClaimTypes.Email, "email");
     options.ClaimActions.MapJsonKey(ClaimTypes.Name, "name");
     options.ClaimActions.MapJsonKey(ClaimTypes.NameIdentifier, "sub");
   }
+
+  private static bool IsAuthorityValid(AppOptions appOptions) =>
+    Uri.TryCreate(appOptions.OidcAuthority, UriKind.Absolute, out var uri) &&
+    (uri.Scheme == Uri.UriSchemeHttps ||
+      (!appOptions.OidcRequireHttpsMetadata && uri.Scheme == Uri.UriSchemeHttp));
 }

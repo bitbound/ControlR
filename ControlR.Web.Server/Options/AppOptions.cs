@@ -237,6 +237,8 @@ public class AppOptions
   /// The OIDC authority to sign in against, such as https://keycloak.example.com/realms/controlr.
   /// Its well-known configuration must be reachable by the server. Set together with
   /// <see cref="OidcClientId"/> and <see cref="OidcClientSecret"/> to enable single sign-on.
+  /// A first sign-in from an account the server has never seen is a registration, and is refused
+  /// unless <see cref="EnablePublicRegistration"/> is enabled.
   /// </summary>
   public string? OidcAuthority { get; init; }
 
@@ -256,6 +258,12 @@ public class AppOptions
   /// The label the login page shows for the OIDC provider.
   /// </summary>
   public string? OidcDisplayName { get; init; } = "Single Sign-On";
+
+  /// <summary>
+  /// Whether the OIDC authority's metadata endpoint must use HTTPS. Defaults to true.
+  /// Set to false only for a LAN-only authority served over plain HTTP.
+  /// </summary>
+  public bool OidcRequireHttpsMetadata { get; init; } = true;
 
   /// <summary>
   /// If enabled, signing in with a passkey will effectively add the "remember me" option.
