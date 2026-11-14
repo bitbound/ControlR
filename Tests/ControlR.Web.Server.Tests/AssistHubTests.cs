@@ -556,6 +556,40 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     Assert.Contains("Too many invalid codes", (await hub.JoinAssistSession(new("123456789"))).Reason);
   }
 
+  /// <summary>
+  /// A live code that will not take this caller spends nothing and refunds nothing. The rejection
+  /// looks identical to an unknown code, so the budget is the only thing telling the two apart, and
+  /// this pins that it stays exactly where the typos left it.
+  /// </summary>
+  [Fact]
+  public async Task JoinAssistSession_ValidCodeRejectedWhileAlreadyInSession_LeavesTheAttemptBudgetUnchanged()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+    var cache = GetCache(testApp);
+    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    await GrantAssistConnectAsync(testApp, user, tenant.Id);
+    var (hub, _) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-1");
+
+    Assert.True((await hub.JoinAssistSession(new(session.Code))).IsSuccess);
+    for (var i = 0; i < 9; i++)
+    {
+      Assert.False((await hub.JoinAssistSession(new("123456789"))).IsSuccess);
+    }
+
+    // The code is live, but this technician already holds a viewer row, so the join is refused
+    // without touching the budget.
+    Assert.Equal(JoinRejectedMessage, (await hub.JoinAssistSession(new(session.Code))).Reason);
+
+    // The tenth typo still answers "invalid code" and only the eleventh is refused outright. A
+    // reset on the refused join would push that refusal past the eleventh, and a spent attempt
+    // would pull it ahead of the tenth.
+    Assert.Equal(JoinRejectedMessage, (await hub.JoinAssistSession(new("123456789"))).Reason);
+    Assert.Contains("Too many invalid codes", (await hub.JoinAssistSession(new("123456789"))).Reason);
+  }
+
   [Fact]
   public async Task JoinAssistSession_ValidCode_HoldsTheViewerPendingAndNotifiesAssist()
   {
