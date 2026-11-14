@@ -98,8 +98,11 @@ public partial class MainWindow : Window
       inlines.Add(new Run($" ({serverHost})") { Foreground = SecondaryBrush });
     }
 
+    inlines.Add(new Run(suffix));
+
     // Joiners behind this one are a count rather than a list. The customer answers one at a time, and
-    // the row list under the code names everyone already approved.
+    // the row list under the code names everyone already approved. The count goes after the sentence
+    // so the prompt reads whole, not a verb fragment stranded after a period.
     if (Home.PendingConsentCount > 1)
     {
       inlines.Add(new Run($" {string.Format(Localization.PendingConsentQueueFormat, Home.PendingConsentCount - 1)}")
@@ -108,7 +111,6 @@ public partial class MainWindow : Window
       });
     }
 
-    inlines.Add(new Run(suffix));
     ConsentText.Inlines = inlines;
   }
 

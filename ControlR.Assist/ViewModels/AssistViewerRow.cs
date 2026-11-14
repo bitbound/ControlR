@@ -19,19 +19,16 @@ public sealed class AssistViewerRow : ObservableObject
     DisplayName = string.IsNullOrWhiteSpace(info.DisplayName)
       ? Localization.UnknownViewerLabel
       : info.DisplayName;
-    RemoveCommand = new AsyncRelayCommand(() => _controller.RemoveViewerAsync(ViewerId));
+    RemoveCommand = new AsyncRelayCommand(RemoveAsync);
   }
 
   public string DisplayName { get; }
-
   public bool IsViewOnly
   {
     get => _controller.IsViewOnly(ViewerId);
     set => _controller.SetViewOnly(ViewerId, value);
   }
-
   public IAsyncRelayCommand RemoveCommand { get; }
-
   public Guid ViewerId { get; }
 
   /// <summary>
@@ -39,4 +36,18 @@ public sealed class AssistViewerRow : ObservableObject
   /// a viewer who already left cannot stick on screen.
   /// </summary>
   public void Refresh() => OnPropertyChanged(nameof(IsViewOnly));
+
+  private async Task RemoveAsync()
+  {
+    try
+    {
+      await _controller.RemoveViewerAsync(ViewerId);
+    }
+    catch (Exception)
+    {
+      // The coordinator logs the failure on its work queue and reports it through StatusMessage.
+      // Swallow it here so a faulted task does not rethrow onto the UI thread and crash the app. The
+      // command disallows concurrent execution by default, so a double-click sends one removal.
+    }
+  }
 }

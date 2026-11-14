@@ -197,8 +197,9 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
 
   private async Task HandleCancelClicked()
   {
-    // During consent-wait there is no remote control session yet, so CleanupSession would not
-    // reach the hub. Tell the server directly so the customer's consent prompt closes.
+    // Tell the server directly so the customer's consent prompt closes as a cancel. The ids stay set
+    // so CleanupSession below still removes the row, which covers a cancel that raced an approval or
+    // failed outright. Clearing them here would strand an Active viewer with live relay credentials.
     if (RemoteControlState.CurrentSession is null &&
         _linkedSessionId is Guid pendingSessionId &&
         _linkedViewerId is Guid pendingViewerId)
@@ -213,10 +214,6 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
       {
         Logger.LogWarning(ex, "Failed to cancel consent for assist session {SessionId}.", pendingSessionId);
       }
-
-      _linkedSessionId = null;
-      _linkedConsentNonce = null;
-      _linkedViewerId = null;
     }
 
     await CleanupSession(sendCloseStreamingSession: false, removeViewerFromHub: true);

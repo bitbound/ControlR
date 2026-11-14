@@ -170,18 +170,24 @@ public class AssistHub(
         return HubResult.Fail("Unauthorized.");
       }
 
-      _ = await _sessionCache.RemoveAsync(request.SessionId, Context.ConnectionAborted);
+      // Notify from the removed session, not the earlier fetch. A viewer that joined between the two
+      // is in this list and would otherwise never learn the session ended, leaving its relay pair up.
+      var removed = await _sessionCache.RemoveAsync(request.SessionId, Context.ConnectionAborted);
+      if (removed is null)
+      {
+        return HubResult.Ok();
+      }
 
-      foreach (var viewer in session.Viewers)
+      foreach (var viewer in removed.Viewers)
       {
         await Clients
           .Client(viewer.ConnectionId)
-          .AssistSessionEnded(new(session.SessionId, AssistSessionEndedReason.EndedByPeer));
+          .AssistSessionEnded(new(removed.SessionId, AssistSessionEndedReason.EndedByPeer));
       }
 
       await Clients
-        .Client(session.AssistConnectionId)
-        .AssistSessionEnded(new(session.SessionId, AssistSessionEndedReason.EndedByPeer));
+        .Client(removed.AssistConnectionId)
+        .AssistSessionEnded(new(removed.SessionId, AssistSessionEndedReason.EndedByPeer));
 
       return HubResult.Ok();
     }
@@ -425,6 +431,14 @@ public class AssistHub(
         return HubResult.Fail("Unauthorized.");
       }
 
+      // ViewerId is server-issued at join. An assist app that predates it sends no such key, which
+      // MessagePack decodes as Guid.Empty. Reject that distinctly rather than as a stale prompt, so
+      // the version skew is diagnosable instead of looking like a consent that timed out.
+      if (request.ViewerId == Guid.Empty)
+      {
+        return HubResult.Fail("This assist app is out of date. Update it to answer consent requests.");
+      }
+
       var viewer = session.Viewers.FirstOrDefault(x => x.ViewerId == request.ViewerId);
       if (viewer is null)
       {
@@ -590,7 +604,19 @@ public class AssistHub(
 
         if (removed is null)
         {
-          continue;
+          // The row may have been approved between the snapshot and here, so the pending-only removal
+          // refused it. A connection that is gone must never leave an Active viewer behind, so fall
+          // back to the removal that carries no status guard.
+          removed = pending
+            ? await _sessionCache.TryRemoveViewerAsync(session.SessionId, tenantId, viewer.ViewerId, cleanupToken)
+            : null;
+
+          if (removed is null)
+          {
+            continue;
+          }
+
+          pending = false;
         }
 
         if (pending)

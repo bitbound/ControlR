@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace ControlR.Web.Server.Tests;
@@ -316,6 +317,36 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     clients.Assist.Verify(
       c => c.AssistSessionEnded(It.IsAny<AssistSessionEndedDto>()),
       Times.Never);
+  }
+
+  [Fact]
+  public async Task EndAssistSession_ViewerJoinedAfterFetch_NotifiesTheLateJoiner()
+  {
+    var sessionId = Guid.NewGuid();
+    var fetched = new AssistSession(
+      sessionId,
+      _assistTenantId,
+      "123456789",
+      "assist-conn-1",
+      AssistSessionStatus.Active,
+      DateTimeOffset.UtcNow,
+      DateTimeOffset.UtcNow,
+      [MakeViewer("viewer-conn-1")]);
+    var removed = fetched with { Viewers = [.. fetched.Viewers, MakeViewer("viewer-conn-2")] };
+
+    var cache = new Mock<IAssistSessionCache>();
+    _ = cache.Setup(c => c.TryGetAsync(sessionId, null, It.IsAny<CancellationToken>())).ReturnsAsync(fetched);
+    _ = cache.Setup(c => c.RemoveAsync(sessionId, It.IsAny<CancellationToken>())).ReturnsAsync(removed);
+    var (hub, clients) = CreateHubWithCache(cache.Object, "assist-conn-1");
+
+    var result = await hub.EndAssistSession(new(sessionId));
+
+    Assert.True(result.IsSuccess);
+    // The joiner that arrived between the fetch and the removal is only in the removed session, and
+    // this notice is the only thing that closes its relay pair.
+    clients.Viewer2.Verify(
+      c => c.AssistSessionEnded(It.Is<AssistSessionEndedDto>(dto => dto.SessionId == sessionId)),
+      Times.Once);
   }
 
   /// <summary>
@@ -701,6 +732,46 @@ public class AssistHubTests(ITestOutputHelper testOutput)
       Times.Never);
   }
 
+  [Fact]
+  public async Task OnDisconnected_ViewerApprovedAfterSnapshot_DropsTheActiveRowAndNotifies()
+  {
+    var sessionId = Guid.NewGuid();
+    var viewer = MakeViewer("viewer-conn-1", AssistViewerStatus.PendingConsent);
+    var session = new AssistSession(
+      sessionId,
+      _assistTenantId,
+      "123456789",
+      "assist-conn-1",
+      AssistSessionStatus.Active,
+      DateTimeOffset.UtcNow,
+      DateTimeOffset.UtcNow,
+      [viewer]);
+
+    var cache = new Mock<IAssistSessionCache>();
+    _ = cache.Setup(c => c.RemoveByAssistConnectionIdAsync("viewer-conn-1", It.IsAny<CancellationToken>()))
+      .ReturnsAsync([]);
+    _ = cache.Setup(c => c.SnapshotAsync(It.IsAny<CancellationToken>())).ReturnsAsync([session]);
+    // The customer approved between the snapshot and the pending-only removal, so that removal refuses.
+    _ = cache.Setup(c => c.TryReturnViewerToWaitingAsync(
+        sessionId, null, viewer.ViewerId, viewer.ConsentNonce ?? Guid.Empty, It.IsAny<CancellationToken>()))
+      .ReturnsAsync((AssistViewer?)null);
+    _ = cache.Setup(c => c.TryRemoveViewerAsync(sessionId, null, viewer.ViewerId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(viewer with { Status = AssistViewerStatus.Active });
+    var (hub, clients) = CreateHubWithCache(cache.Object, "viewer-conn-1");
+
+    await hub.OnDisconnectedAsync(exception: null);
+
+    // A connection that is gone must never leave an Active viewer with live relay credentials behind.
+    cache.Verify(
+      c => c.TryRemoveViewerAsync(sessionId, null, viewer.ViewerId, It.IsAny<CancellationToken>()),
+      Times.Once);
+    clients.Assist.Verify(
+      c => c.AssistViewerEnded(It.Is<AssistViewerEndedDto>(dto =>
+        dto.SessionId == sessionId && dto.ViewerId == viewer.ViewerId)),
+      Times.Once);
+    clients.Assist.Verify(c => c.AssistConsentCancelled(It.IsAny<AssistConsentCancelledDto>()), Times.Never);
+  }
+
   /// <summary>
   /// A technician walking away mid-consent is a cancel for that prompt only. The technician already
   /// working keeps the session, which is what a support call with two vendors on one machine needs.
@@ -1040,6 +1111,23 @@ public class AssistHubTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task RespondToAssistConsent_EmptyViewerId_RejectsAsAnOutOfDateApp()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    var cache = GetCache(testApp);
+    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var (hub, _) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
+
+    // A pre-ViewerId assist app sends no viewer id, which MessagePack decodes as Guid.Empty. The hub
+    // names the version skew rather than reporting a stale prompt.
+    var result = await hub.RespondToAssistConsent(new(session.SessionId, Guid.Empty, true, Guid.NewGuid()));
+
+    Assert.False(result.IsSuccess);
+    Assert.Contains("out of date", result.Reason);
+  }
+
+  [Fact]
   public async Task RespondToAssistConsent_FromWrongConnection_ReturnsUnauthorized()
   {
     var ct = TestContext.Current.CancellationToken;
@@ -1092,6 +1180,26 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     Assert.Equal(tenantA.Id, stored.TenantId);
     clients.Viewer.Verify(c => c.AssistConsentResponded(It.IsAny<AssistConsentRespondedDto>()), Times.Never);
     clients.Assist.Verify(c => c.AssistSessionStarted(It.IsAny<AssistSessionStartedDto>()), Times.Never);
+  }
+
+  /// <summary>
+  /// Proxies keyed by connection id, so a test can tell which side was notified. An unmatched id
+  /// resolves to a loose mock, so an assertion on the wrong side fails loudly.
+  /// </summary>
+  private static HubClients AttachClientProxies(AssistHub hub)
+  {
+    var assistClientProxy = new Mock<IAssistHubClient>();
+    var viewerClientProxy = new Mock<IAssistHubClient>();
+    var secondViewerClientProxy = new Mock<IAssistHubClient>();
+    var clients = new Mock<IHubCallerClients<IAssistHubClient>>();
+    clients.Setup(c => c.Client("assist-conn-1")).Returns(assistClientProxy.Object);
+    clients.Setup(c => c.Client("viewer-conn-1")).Returns(viewerClientProxy.Object);
+    clients.Setup(c => c.Client("viewer-conn-2")).Returns(secondViewerClientProxy.Object);
+    clients.Setup(c => c.Client(It.Is<string>(id =>
+        id != "assist-conn-1" && id != "viewer-conn-1" && id != "viewer-conn-2")))
+      .Returns(Mock.Of<IAssistHubClient>());
+    AttachClients(hub, clients.Object);
+    return new HubClients(assistClientProxy, viewerClientProxy, secondViewerClientProxy);
   }
 
   /// <summary>
@@ -1161,23 +1269,28 @@ public class AssistHubTests(ITestOutputHelper testOutput)
       ? CreateAnonymousPrincipal()
       : CreatePrincipal(user, tenantId ?? Guid.NewGuid(), withTenantClaim);
     hub.Context = new TestHubCallerContext(principal, connectionId);
-
-    // Proxies keyed by connection id, so a test can tell which side was notified. An unmatched id
-    // resolves to null and the assertion fails loudly.
-    var assistClientProxy = new Mock<IAssistHubClient>();
-    var viewerClientProxy = new Mock<IAssistHubClient>();
-    var secondViewerClientProxy = new Mock<IAssistHubClient>();
-    var clients = new Mock<IHubCallerClients<IAssistHubClient>>();
-    clients.Setup(c => c.Client("assist-conn-1")).Returns(assistClientProxy.Object);
-    clients.Setup(c => c.Client("viewer-conn-1")).Returns(viewerClientProxy.Object);
-    clients.Setup(c => c.Client("viewer-conn-2")).Returns(secondViewerClientProxy.Object);
-    clients.Setup(c => c.Client(It.Is<string>(id =>
-        id != "assist-conn-1" && id != "viewer-conn-1" && id != "viewer-conn-2")))
-      .Returns(Mock.Of<IAssistHubClient>());
-    AttachClients(hub, clients.Object);
+    var clients = AttachClientProxies(hub);
 
     await Task.CompletedTask;
-    return (hub, new HubClients(assistClientProxy, viewerClientProxy, secondViewerClientProxy));
+    return (hub, clients);
+  }
+
+  /// <summary>
+  /// Builds a hub over a supplied cache so a test can simulate a transition between two cache reads.
+  /// The end and disconnect paths under test use only the cache, the logger, and the caller context.
+  /// </summary>
+  private static (AssistHub Hub, HubClients Clients) CreateHubWithCache(IAssistSessionCache cache, string connectionId)
+  {
+    var hub = new AssistHub(
+      null!,
+      cache,
+      Mock.Of<IAssistJoinAttemptTracker>(),
+      Mock.Of<PartitionedRateLimiter<HubCallerContext>>(),
+      Mock.Of<IPermissionEvaluator>(),
+      Mock.Of<IResourceDescriptorFactory>(),
+      NullLogger<AssistHub>.Instance);
+    hub.Context = new TestHubCallerContext(CreateAnonymousPrincipal(), connectionId);
+    return (hub, AttachClientProxies(hub));
   }
 
   private static ClaimsPrincipal CreatePrincipal(AppUser user, Guid tenantId, bool withTenantClaim = true)
@@ -1223,6 +1336,19 @@ public class AssistHubTests(ITestOutputHelper testOutput)
       createdBy: null));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
+
+  private static AssistViewer MakeViewer(string connectionId, AssistViewerStatus status = AssistViewerStatus.Active) =>
+    new(
+      Guid.NewGuid(),
+      connectionId,
+      Guid.NewGuid().ToString(),
+      "Jane",
+      null,
+      "token",
+      status,
+      DateTimeOffset.UtcNow,
+      DateTimeOffset.UtcNow,
+      Guid.NewGuid());
 
   /// <summary>
   /// The mock proxies the hub notifies, one per known connection id, so an assertion can tell which
