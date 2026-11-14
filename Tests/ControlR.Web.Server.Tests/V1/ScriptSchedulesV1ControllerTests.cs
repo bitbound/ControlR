@@ -155,6 +155,156 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       TestContext.Current.CancellationToken));
   }
 
+  [Fact]
+  public async Task CreateSchedule_WhenTargetDeviceBelongsToAnotherTenant_ReturnsNotFound()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Target Tenant",
+      "target-owner@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Local.ps1");
+
+    var otherTenant = await scope.ServiceProvider.CreateTestTenant("Other Target Tenant");
+    var foreignDevice = await scope.ServiceProvider.CreateTestDevice(otherTenant.Id);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptScheduleCreateRequestDto(
+        "Nightly",
+        scriptId,
+        60,
+        120,
+        true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, foreignDevice.Id, null, null)]),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
+
+    Assert.False(await db.ScriptSchedules.AnyAsync(
+      x => x.TenantId == tenant.Id,
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task UpdateSchedule_WhenTargetGroupDoesNotExist_ReturnsNotFound()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Missing Group Tenant",
+      "missing-group@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Group targets");
+
+    var result = await controller.Update(
+      db,
+      scheduleId,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Group targets",
+        scriptId,
+        60,
+        120,
+        true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.DeviceGroup, null, Guid.NewGuid(), null)]),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
+  }
+
+  [Fact]
+  public async Task WriteEndpoints_WhenCallerIsNotTheCreator_ReturnForbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Ownership Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Owned.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Owned schedule");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    // A second writer in the same tenant. A run executes as the creator, so letting this caller
+    // repoint or trigger the schedule would spend the creator's device access, not their own.
+    var otherUser = await scope.ServiceProvider.CreateTestUser(tenant.Id, "other@test.local", PermissionPresets.TenantAdministrator);
+    var otherController = await scope.CreateControllerWithUser<ScriptSchedulesController>(otherUser);
+
+    var updateResult = await otherController.Update(
+      db,
+      scheduleId,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Repointed",
+        scriptId,
+        60,
+        120,
+        true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
+      TestContext.Current.CancellationToken);
+    Assert.IsType<ForbidResult>(updateResult.Result);
+
+    var runResult = await otherController.RunNow(db, scheduleId, tenant.Id, TestContext.Current.CancellationToken);
+    Assert.IsType<ForbidResult>(runResult.Result);
+
+    var deleteResult = await otherController.Delete(db, scheduleId, tenant.Id, TestContext.Current.CancellationToken);
+    Assert.IsType<ForbidResult>(deleteResult);
+
+    var schedule = await db.ScriptSchedules
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+    Assert.Equal("Owned schedule", schedule.Name);
+  }
+
+  [Fact]
+  public async Task RunNow_ReturnsTheSchedulesTargets()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Run Targets Tenant",
+      "run-targets@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Now.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "With targets");
+
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    db.ScriptScheduleTargets.Add(new ScriptScheduleTarget
+    {
+      TenantId = tenant.Id,
+      ScheduleId = scheduleId,
+      Kind = ScriptScheduleTargetKind.Device,
+      DeviceId = device.Id,
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    // A fresh context, like a real request gets. The seeding context still tracks the target row and
+    // would fix it onto the schedule's navigation even if the query never loaded it.
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
+    await using var requestDb = await dbFactory.CreateDbContextAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.RunNow(requestDb, scheduleId, tenant.Id, TestContext.Current.CancellationToken);
+
+    var accepted = Assert.IsType<AcceptedAtActionResult>(result.Result);
+    var dto = Assert.IsType<ScriptScheduleDto>(accepted.Value);
+    var target = Assert.Single(dto.Targets);
+    Assert.Equal(device.Id, target.DeviceId);
+  }
+
   private static async Task<Guid> CreateScheduleAsync(
     AppDb db,
     Guid tenantId,

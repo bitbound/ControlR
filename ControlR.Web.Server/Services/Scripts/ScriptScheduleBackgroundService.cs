@@ -6,7 +6,7 @@ namespace ControlR.Web.Server.Services.Scripts;
 /// <summary>
 /// Sweeps for script schedules whose window has arrived and runs them. Several server instances can
 /// run this at once; a schedule is claimed with a single guarded update, so only one of them executes
-/// it and the others move on.
+/// it and the others move on. The sweep also reconciles runs whose holder died before finishing them.
 /// </summary>
 public class ScriptScheduleBackgroundService(
   IDbContextFactory<AppDb> dbContextFactory,
@@ -15,6 +15,7 @@ public class ScriptScheduleBackgroundService(
   ILogger<PeriodicBackgroundService> logger)
   : PeriodicBackgroundService(TimeSpan.FromSeconds(30), true, timeProvider, logger)
 {
+  private const int MaxConcurrentRuns = 4;
   private const int MaxSchedulesPerTick = 20;
 
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
@@ -25,7 +26,59 @@ public class ScriptScheduleBackgroundService(
   public async Task Sweep(CancellationToken cancellationToken)
   {
     var now = _timeProvider.GetUtcNow();
-    var claimed = new List<(Guid ScheduleId, long ClaimToken)>();
+    List<ClaimedSchedule> claimed;
+
+    await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
+    {
+      await ReconcileStrandedRunsAsync(db, now, cancellationToken);
+      claimed = await ClaimDueSchedulesAsync(db, now, cancellationToken);
+    }
+
+    // Claimed schedules run concurrently rather than one after another. A serial loop lets one slow
+    // device stall every schedule behind it, and the leases of the schedules still waiting lapse.
+    await Parallel.ForEachAsync(
+      claimed,
+      new ParallelOptions
+      {
+        MaxDegreeOfParallelism = MaxConcurrentRuns,
+        CancellationToken = cancellationToken,
+      },
+      async (claim, ct) =>
+      {
+        // A claim may have waited behind other runs long enough for its lease to lapse. Renew it
+        // before dispatching. A failed renewal means another instance took the schedule and runs it.
+        if (!await RenewClaimAsync(claim, ct))
+        {
+          return;
+        }
+
+        try
+        {
+          await _runner.RunAsync(claim.ScheduleId, _instanceId, claim.ClaimToken, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+          throw;
+        }
+        catch (Exception ex)
+        {
+          Logger.LogError(ex, "Error running script schedule {ScheduleId}.", claim.ScheduleId);
+          await UndoClaimAsync(claim, ct);
+        }
+      });
+  }
+
+  protected override async Task HandleElapsed(CancellationToken stoppingToken)
+  {
+    await Sweep(stoppingToken);
+  }
+
+  private async Task<List<ClaimedSchedule>> ClaimDueSchedulesAsync(
+    AppDb db,
+    DateTimeOffset now,
+    CancellationToken cancellationToken)
+  {
+    var claimed = new List<ClaimedSchedule>();
 
     // The candidate scan and the claim have to agree on when a schedule is due, so both use this.
     Expression<Func<ScriptSchedule, bool>> isDue = x =>
@@ -33,69 +86,139 @@ public class ScriptScheduleBackgroundService(
       (x.RunOnDemand ||
        (x.IsEnabled && x.NextRunAt != null && x.NextRunAt <= now));
 
-    await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
+    var due = await db.ScriptSchedules
+      .IgnoreQueryFilters()
+      .Where(isDue)
+      .OrderBy(x => x.NextRunAt)
+      .Take(MaxSchedulesPerTick)
+      .Select(x => new { x.Id, x.NextRunAt, x.IntervalMinutes, x.ClaimToken, x.RunOnDemand, x.LastRunAt })
+      .ToListAsync(cancellationToken);
+
+    foreach (var schedule in due)
     {
-      var due = await db.ScriptSchedules
+      var claimToken = schedule.ClaimToken + 1;
+
+      // A run-now on a schedule whose window has not arrived leaves the cadence alone. A window that
+      // has arrived is advanced from now, so a server that was down for a day runs once instead of
+      // once per missed window.
+      var nextRunAt = schedule.NextRunAt is { } scheduledAt && scheduledAt <= now ?
+        now.AddMinutes(schedule.IntervalMinutes) :
+        schedule.NextRunAt;
+
+      // The read above is only a candidate list. This update is the claim: it re-checks the lease and
+      // the token it read, so the second of two instances racing for the same schedule writes nothing.
+      var rows = await db.ScriptSchedules
         .IgnoreQueryFilters()
+        .Where(x => x.Id == schedule.Id && x.ClaimToken == schedule.ClaimToken)
         .Where(isDue)
-        .OrderBy(x => x.NextRunAt)
-        .Take(MaxSchedulesPerTick)
-        .Select(x => new { x.Id, x.NextRunAt, x.IntervalMinutes, x.ClaimToken })
-        .ToListAsync(cancellationToken);
+        .ExecuteUpdateAsync(
+          setters => setters
+            .SetProperty(x => x.ClaimedBy, _instanceId)
+            .SetProperty(x => x.ClaimExpiresAt, now.Add(ScriptSchedule.LeaseDuration))
+            .SetProperty(x => x.ClaimToken, claimToken)
+            .SetProperty(x => x.RunOnDemand, false)
+            .SetProperty(x => x.LastRunAt, now)
+            .SetProperty(x => x.NextRunAt, nextRunAt),
+          cancellationToken);
 
-      foreach (var schedule in due)
+      if (rows == 1)
       {
-        var claimToken = schedule.ClaimToken + 1;
-
-        // A run-now on a schedule whose window has not arrived leaves the cadence alone. A window that
-        // has arrived is advanced from now, so a server that was down for a day runs once instead of
-        // once per missed window.
-        var nextRunAt = schedule.NextRunAt is { } scheduledAt && scheduledAt <= now ?
-          now.AddMinutes(schedule.IntervalMinutes) :
-          schedule.NextRunAt;
-
-        // The read above is only a candidate list. This update is the claim: it re-checks the lease and
-        // the token it read, so the second of two instances racing for the same schedule writes nothing.
-        var rows = await db.ScriptSchedules
-          .IgnoreQueryFilters()
-          .Where(x => x.Id == schedule.Id && x.ClaimToken == schedule.ClaimToken)
-          .Where(isDue)
-          .ExecuteUpdateAsync(
-            setters => setters
-              .SetProperty(x => x.ClaimedBy, _instanceId)
-              .SetProperty(x => x.ClaimExpiresAt, now.Add(ScriptSchedule.LeaseDuration))
-              .SetProperty(x => x.ClaimToken, claimToken)
-              .SetProperty(x => x.RunOnDemand, false)
-              .SetProperty(x => x.LastRunAt, now)
-              .SetProperty(x => x.NextRunAt, nextRunAt),
-            cancellationToken);
-
-        if (rows == 1)
-        {
-          claimed.Add((schedule.Id, claimToken));
-        }
+        claimed.Add(new ClaimedSchedule(
+          schedule.Id,
+          claimToken,
+          schedule.RunOnDemand,
+          schedule.NextRunAt,
+          schedule.LastRunAt));
       }
     }
 
-    foreach (var (scheduleId, claimToken) in claimed)
-    {
-      try
-      {
-        await _runner.RunAsync(scheduleId, _instanceId, claimToken, cancellationToken);
-      }
-      catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-      {
-        throw;
-      }
-      catch (Exception ex)
-      {
-        Logger.LogError(ex, "Error running script schedule {ScheduleId}.", scheduleId);
-      }
-    }
+    return claimed;
   }
 
-  protected override async Task HandleElapsed(CancellationToken stoppingToken)
+  /// <summary>
+  /// A holder that died or lost its claim leaves its run InProgress with nothing left to finalize it.
+  /// Once no live claim matches the run's token, the sweep gives the run a terminal status.
+  /// </summary>
+  private async Task ReconcileStrandedRunsAsync(
+    AppDb db,
+    DateTimeOffset now,
+    CancellationToken cancellationToken)
   {
-    await Sweep(stoppingToken);
+    var reconciled = await db.ScriptRuns
+      .IgnoreQueryFilters()
+      .Where(r => r.Status == ScriptRunStatus.InProgress)
+      .Where(r => !db.ScriptSchedules
+        .IgnoreQueryFilters()
+        .Any(s =>
+          s.Id == r.ScheduleId &&
+          s.ClaimToken == r.ScheduleClaimToken &&
+          s.ClaimExpiresAt > now))
+      .ExecuteUpdateAsync(
+        setters => setters
+          .SetProperty(r => r.Status, ScriptRunStatus.Canceled)
+          .SetProperty(r => r.FinishedAt, now),
+        cancellationToken);
+
+    if (reconciled > 0)
+    {
+      Logger.LogWarning(
+        "Reconciled {Count} script run(s) left in progress by a lost claim.",
+        reconciled);
+    }
   }
+
+  private async Task<bool> RenewClaimAsync(ClaimedSchedule claim, CancellationToken cancellationToken)
+  {
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+    var rows = await db.ScriptSchedules
+      .IgnoreQueryFilters()
+      .Where(x => x.Id == claim.ScheduleId && x.ClaimedBy == _instanceId && x.ClaimToken == claim.ClaimToken)
+      .ExecuteUpdateAsync(
+        setters => setters.SetProperty(
+          x => x.ClaimExpiresAt,
+          _timeProvider.GetUtcNow().Add(ScriptSchedule.LeaseDuration)),
+        cancellationToken);
+
+    return rows == 1;
+  }
+
+  /// <summary>
+  /// Puts a failed claim back the way it was found so the next tick retries the window instead of
+  /// hiding it behind an advanced LastRunAt and a lease nobody releases. A run-now that arrived
+  /// while the run was failing is kept, since it is a fresh request.
+  /// </summary>
+  private async Task UndoClaimAsync(ClaimedSchedule claim, CancellationToken cancellationToken)
+  {
+    try
+    {
+      await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+      await db.ScriptSchedules
+        .IgnoreQueryFilters()
+        .Where(x => x.Id == claim.ScheduleId && x.ClaimedBy == _instanceId && x.ClaimToken == claim.ClaimToken)
+        .ExecuteUpdateAsync(
+          setters => setters
+            .SetProperty(x => x.ClaimedBy, (string?)null)
+            .SetProperty(x => x.ClaimExpiresAt, (DateTimeOffset?)null)
+            .SetProperty(x => x.RunOnDemand, x => x.RunOnDemand || claim.RunOnDemand)
+            .SetProperty(x => x.NextRunAt, claim.NextRunAt)
+            .SetProperty(x => x.LastRunAt, claim.LastRunAt),
+          cancellationToken);
+    }
+    catch (Exception ex)
+    {
+      Logger.LogError(
+        ex,
+        "Unable to release the claim on script schedule {ScheduleId} after a failed run.",
+        claim.ScheduleId);
+    }
+  }
+
+  private sealed record ClaimedSchedule(
+    Guid ScheduleId,
+    long ClaimToken,
+    bool RunOnDemand,
+    DateTimeOffset? NextRunAt,
+    DateTimeOffset? LastRunAt);
 }

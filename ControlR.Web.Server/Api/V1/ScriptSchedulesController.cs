@@ -1,5 +1,6 @@
 using Asp.Versioning;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
+using ControlR.Web.Server.Data.Entities.Bases;
 using ControlR.Web.Server.Extensions.Dtos.V1;
 using Microsoft.AspNetCore.Mvc;
 
@@ -50,7 +51,7 @@ public class ScriptSchedulesController : ControllerBase
       return scriptProblem;
     }
 
-    if (ValidateTargets(request.Targets) is { } targetsProblem)
+    if (await ValidateTargetsAsync(appDb, resolvedTenantId, request.Targets, cancellationToken) is { } targetsProblem)
     {
       return targetsProblem;
     }
@@ -112,6 +113,11 @@ public class ScriptSchedulesController : ControllerBase
     if (schedule is null)
     {
       return NotFound();
+    }
+
+    if (!IsCreator(schedule))
+    {
+      return Forbid();
     }
 
     // Targets and runs belong to the schedule and go with it, which is configured in AppDb. A schedule
@@ -205,7 +211,7 @@ public class ScriptSchedulesController : ControllerBase
       return scriptProblem;
     }
 
-    if (ValidateTargets(request.Targets) is { } targetsProblem)
+    if (await ValidateTargetsAsync(appDb, resolvedTenantId, request.Targets, cancellationToken) is { } targetsProblem)
     {
       return targetsProblem;
     }
@@ -217,6 +223,11 @@ public class ScriptSchedulesController : ControllerBase
     if (schedule is null)
     {
       return NotFound();
+    }
+
+    if (!IsCreator(schedule))
+    {
+      return Forbid();
     }
 
     if (await IsNameTakenAsync(appDb, resolvedTenantId, request.Name, scheduleId, cancellationToken))
@@ -277,11 +288,17 @@ public class ScriptSchedulesController : ControllerBase
     }
 
     var schedule = await appDb.ScriptSchedules
+      .Include(x => x.Targets)
       .FirstOrDefaultAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
 
     if (schedule is null)
     {
       return NotFound();
+    }
+
+    if (!IsCreator(schedule))
+    {
+      return Forbid();
     }
 
     // The request only asks for a run. Whichever instance claims the schedule performs it, which is
@@ -374,6 +391,13 @@ public class ScriptSchedulesController : ControllerBase
     });
   }
 
+  /// <summary>
+  /// A run executes as the schedule's creator, so only the creator may repoint it, remove it, or
+  /// trigger it. Otherwise a holder of the write permission could spend another user's device access.
+  /// </summary>
+  private bool IsCreator(ScriptSchedule schedule) =>
+    User.TryGetUserId(out var userId) && schedule.CreatedById == userId;
+
   private ObjectResult NameConflict(string name) =>
     Problem(
       detail: $"A schedule named '{name}' already exists in this tenant.",
@@ -430,10 +454,10 @@ public class ScriptSchedulesController : ControllerBase
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (intervalMinutes < ScriptSchedule.MinIntervalMinutes)
+    if (intervalMinutes < ScriptSchedule.MinIntervalMinutes || intervalMinutes > ScriptSchedule.MaxIntervalMinutes)
     {
       return Problem(
-        detail: $"The interval must be at least {ScriptSchedule.MinIntervalMinutes} minute.",
+        detail: $"The interval must be between {ScriptSchedule.MinIntervalMinutes} and {ScriptSchedule.MaxIntervalMinutes} minutes.",
         title: "Invalid interval",
         statusCode: StatusCodes.Status400BadRequest);
     }
@@ -453,9 +477,15 @@ public class ScriptSchedulesController : ControllerBase
 
   /// <summary>
   /// Checks the target list. A target whose matching id is missing expands to nothing when the schedule
-  /// fires, so a schedule would run against no device forever without ever saying so.
+  /// fires, so a schedule would run against no device forever without ever saying so. The ids also have
+  /// to exist in the caller's tenant: a foreign id satisfies the foreign key but expands to nothing,
+  /// and an id that does not exist at all fails the insert as a 500 instead of a validation error.
   /// </summary>
-  private ObjectResult? ValidateTargets(IReadOnlyList<ScriptScheduleTargetDto>? targets)
+  private async Task<ObjectResult?> ValidateTargetsAsync(
+    AppDb appDb,
+    Guid tenantId,
+    IReadOnlyList<ScriptScheduleTargetDto>? targets,
+    CancellationToken cancellationToken)
   {
     if (targets is null || targets.Count == 0)
     {
@@ -481,6 +511,47 @@ public class ScriptSchedulesController : ControllerBase
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    return null;
+    var deviceIds = targets
+      .Where(x => x.Kind == ScriptScheduleTargetKind.Device)
+      .Select(x => x.DeviceId!.Value)
+      .Distinct()
+      .ToList();
+
+    var groupIds = targets
+      .Where(x => x.Kind == ScriptScheduleTargetKind.DeviceGroup)
+      .Select(x => x.DeviceGroupId!.Value)
+      .Distinct()
+      .ToList();
+
+    var tagIds = targets
+      .Where(x => x.Kind == ScriptScheduleTargetKind.Tag)
+      .Select(x => x.TagId!.Value)
+      .Distinct()
+      .ToList();
+
+    return await CheckTargetsAsync(appDb.Devices, deviceIds, "device")
+      ?? await CheckTargetsAsync(appDb.DeviceGroups, groupIds, "device group")
+      ?? await CheckTargetsAsync(appDb.Tags, tagIds, "tag");
+
+    async Task<ObjectResult?> CheckTargetsAsync<TEntity>(DbSet<TEntity> set, List<Guid> ids, string kind)
+      where TEntity : TenantEntityBase
+    {
+      if (ids.Count == 0)
+      {
+        return null;
+      }
+
+      var known = await set
+        .Where(x => x.TenantId == tenantId && ids.Contains(x.Id))
+        .CountAsync(cancellationToken);
+
+      return known == ids.Count ? null : UnknownTarget(kind);
+    }
   }
+
+  private ObjectResult UnknownTarget(string kind) =>
+    Problem(
+      detail: $"A target {kind} was not found for this tenant.",
+      title: "Unknown target",
+      statusCode: StatusCodes.Status404NotFound);
 }

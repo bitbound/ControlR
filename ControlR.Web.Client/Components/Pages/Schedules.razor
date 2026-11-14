@@ -92,7 +92,7 @@
         </MudItem>
         <MudItem xs="6" sm="3">
           <MudNumericField T="int" Value="@_editingIntervalMinutes" ValueChanged="OnIntervalChanged"
-            Label="Every (minutes)" Min="1" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            Label="Every (minutes)" Min="1" Max="525600" Variant="Variant.Outlined" Margin="Margin.Dense" />
         </MudItem>
         <MudItem xs="6" sm="3">
           <MudNumericField T="int" Value="@_editingTimeoutSeconds" ValueChanged="OnTimeoutChanged"
@@ -167,7 +167,7 @@
           <HeaderContent>
             <MudTh>Started</MudTh>
             <MudTh>Status</MudTh>
-            <MudTh>Reached</MudTh>
+            <MudTh>Succeeded</MudTh>
             <MudTh>Failed</MudTh>
             <MudTh>Skipped</MudTh>
           </HeaderContent>
@@ -176,7 +176,7 @@
             <MudTd>
               <MudChip T="string" Size="Size.Small" Color="@RunColor(context.Status)">@context.Status</MudChip>
             </MudTd>
-            <MudTd>@context.CompletedCount of @context.TotalTargets</MudTd>
+            <MudTd>@context.SucceededCount of @context.TotalTargets</MudTd>
             <MudTd>@context.FailedCount</MudTd>
             <MudTd>@context.SkippedCount</MudTd>
           </RowTemplate>

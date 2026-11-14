@@ -103,8 +103,8 @@ public static class PermissionCatalog
     Add(PermissionNames.TenantTagsWrite, PermissionCategories.Tenants, "Manage Tags", "Create, update, and delete tag definitions within the tenant.", tenant);
     Add(PermissionNames.TenantScriptsRead, PermissionCategories.Tenants, "Read Scripts", "View the tenant's script library, including script bodies.", tenant);
     Add(PermissionNames.TenantScriptsWrite, PermissionCategories.Tenants, "Manage Scripts", "Create, update, and delete scripts and script folders within the tenant.", tenant);
-    Add(PermissionNames.TenantScriptSchedulesRead, PermissionCategories.Tenants, "Read Script Schedules", "View the tenant's script schedules and the results each run produced.", tenant);
-    Add(PermissionNames.TenantScriptSchedulesWrite, PermissionCategories.Tenants, "Manage Script Schedules", "Create, update, delete, and start script schedules. A run executes the script on devices as whoever created the schedule.", tenant);
+    Add(PermissionNames.TenantScriptSchedulesRead, PermissionCategories.Tenants, "Read Script Schedules", "View the tenant's script schedules and the device output each run captured, including command stdout and stderr.", tenant);
+    Add(PermissionNames.TenantScriptSchedulesWrite, PermissionCategories.Tenants, "Manage Script Schedules", "Create, update, delete, and start your own script schedules. A run executes the script on devices as its creator, re-checked before each dispatch.", tenant);
     Add(PermissionNames.TenantPermissionsRead, PermissionCategories.Tenants, "Read Permissions", "View permission assignments within the tenant.", tenant);
     Add(PermissionNames.TenantAuthorizationLogsRead, PermissionCategories.Tenants, "Read Authorization Logs", "View the tenant's authorization change log.", tenant);
     Add(PermissionNames.TenantPermissionsWrite, PermissionCategories.Tenants, "Manage Permissions", "Create and update allow permission assignments within the tenant.", tenant, selfRemovable: false);
