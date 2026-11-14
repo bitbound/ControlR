@@ -273,23 +273,26 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   private void SyncViewerRows()
   {
     var active = _controller.ActiveViewers;
-    if (!Viewers.Select(x => x.ViewerId).SequenceEqual(active.Select(x => x.ViewerId)))
+    var activeIds = active.Select(x => x.ViewerId).ToHashSet();
+
+    // Diff in place so surviving rows keep their positions. The roster projects a concurrent
+    // dictionary whose enumeration order is unspecified, so a clear-and-readd would reshuffle the
+    // rows under the customer's pointer on every join or leave and repaint the whole list.
+    for (var i = Viewers.Count - 1; i >= 0; i--)
     {
-      var stillConnected = active.Select(x => x.ViewerId).ToHashSet();
-      foreach (var departedId in _viewerRows.Keys.Except(stillConnected).ToList())
+      if (!activeIds.Contains(Viewers[i].ViewerId))
       {
-        _viewerRows.Remove(departedId);
+        _viewerRows.Remove(Viewers[i].ViewerId);
+        Viewers.RemoveAt(i);
       }
+    }
 
-      Viewers.Clear();
-      foreach (var info in active)
+    foreach (var info in active)
+    {
+      if (!_viewerRows.ContainsKey(info.ViewerId))
       {
-        if (!_viewerRows.TryGetValue(info.ViewerId, out var row))
-        {
-          row = new AssistViewerRow(_controller, info);
-          _viewerRows[info.ViewerId] = row;
-        }
-
+        var row = new AssistViewerRow(_controller, info);
+        _viewerRows[info.ViewerId] = row;
         Viewers.Add(row);
       }
     }

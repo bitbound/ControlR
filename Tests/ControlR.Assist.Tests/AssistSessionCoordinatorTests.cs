@@ -8,6 +8,7 @@ using ControlR.Libraries.Shared.Primitives;
 using ControlR.Libraries.Signalr.Client;
 using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -391,6 +392,112 @@ public class AssistSessionCoordinatorTests
   }
 
   [Fact]
+  public async Task HandleSessionStarted_HostFailsForOneJoiner_KeepsTheOtherViewerAndTheCode()
+  {
+    var hub = new FakeHubClient();
+    var failingId = Guid.NewGuid();
+    var controller = CreateController(hub, new SelectiveFailingHostFactory(failingId));
+
+    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    var sessionId = hub.LastSessionId;
+    var stayingId = Guid.NewGuid();
+
+    await ActivateSessionAsync(controller, hub, stayingId);
+    await WaitForAsync(() => controller.ActiveViewers.Count == 1);
+
+    // A second joiner is approved, but its responder host fails to start. That must retire only this
+    // joiner, not take the working viewer down or mint a fresh code.
+    await RunWithinTimeout(controller.HandleSessionStarted(
+      new(sessionId, failingId, "token", "Raj", "raj@example.com")));
+
+    // The start push only posts to the work queue, and it sets Active before the host start fails.
+    // Drain the queue with a benign removal so the assertions see the settled state, not that transient.
+    await RunWithinTimeout(controller.RemoveViewerAsync(Guid.NewGuid()));
+
+    Assert.Equal([stayingId], controller.ActiveViewers.Select(x => x.ViewerId).ToList());
+    Assert.Equal(AssistSessionState.Active, controller.State);
+    Assert.Equal(sessionId, hub.LastSessionId);
+    Assert.Equal(1, hub.CreateSessionCallCount);
+    await RunWithinTimeout(controller.DisposeAsync());
+  }
+
+  [Fact]
+  public async Task HandleSessionStarted_WithAJoinerStillQueued_KeepsTheConsentModalForTheNext()
+  {
+    var hub = new FakeHubClient();
+    var controller = CreateController(hub);
+
+    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    var sessionId = hub.LastSessionId;
+    var firstId = Guid.NewGuid();
+    var secondId = Guid.NewGuid();
+
+    await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, firstId, "Jane")));
+    await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, secondId, "Raj")));
+    await RunWithinTimeout(controller.RespondToConsentAsync(approved: true));
+
+    // The approved joiner's start push arrives while the second is still queued. Dropping to Active
+    // here would hide the promoted prompt and leave the second joiner invisible until it times out.
+    await RunWithinTimeout(controller.HandleSessionStarted(
+      new(sessionId, firstId, "token", "Jane", "jane@example.com")));
+    await WaitForAsync(() => controller.ActiveViewers.Count == 1);
+
+    Assert.Equal(AssistSessionState.PendingConsent, controller.State);
+    Assert.Equal(secondId, controller.PendingConsentViewerId);
+    Assert.Equal(1, controller.PendingConsentCount);
+    await RunWithinTimeout(controller.DisposeAsync());
+  }
+
+  [Fact]
+  public async Task HandleViewerEnded_ApprovedJoinerRetiredBeforeItsStart_SettlesActiveForTheRemainingViewer()
+  {
+    var hub = new FakeHubClient();
+    var controller = CreateController(hub);
+
+    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    var sessionId = hub.LastSessionId;
+    var workingId = Guid.NewGuid();
+    var retiredId = Guid.NewGuid();
+
+    await ActivateSessionAsync(controller, hub, workingId);
+    await WaitForAsync(() => controller.ActiveViewers.Count == 1);
+
+    // A second joiner is approved, then drops before its start push is processed. The server retires
+    // it as viewer-ended because it was already active, while the first viewer keeps its responder.
+    await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, retiredId, "Raj")));
+    await RunWithinTimeout(controller.RespondToConsentAsync(approved: true));
+    await RunWithinTimeout(controller.HandleViewerEndedAsync(
+      new(sessionId, retiredId, AssistSessionEndedReason.PeerDisconnected)));
+    await WaitForAsync(() => controller.PendingConsentCount == 0);
+
+    // The modal must not strand over a live session with no joiner behind it.
+    Assert.Equal(AssistSessionState.Active, controller.State);
+    Assert.Null(controller.PendingConsentViewerId);
+    Assert.Equal([workingId], controller.ActiveViewers.Select(x => x.ViewerId).ToList());
+    await RunWithinTimeout(controller.DisposeAsync());
+  }
+
+  [Fact]
+  public async Task HandleViewerEnded_LastViewer_ReportsTheEndReasonOnTheIdleScreen()
+  {
+    var hub = new FakeHubClient();
+    var controller = CreateController(hub);
+
+    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    var viewerId = Guid.NewGuid();
+    await ActivateSessionAsync(controller, hub, viewerId);
+    await WaitForStateAsync(controller, AssistSessionState.Active);
+
+    await RunWithinTimeout(controller.HandleViewerEndedAsync(
+      new(hub.LastSessionId, viewerId, AssistSessionEndedReason.PeerDisconnected)));
+    await WaitForStateAsync(controller, AssistSessionState.Ready);
+
+    // The idle screen must acknowledge the removal rather than still read "Connected to Jane."
+    Assert.Equal("The technician disconnected.", controller.StatusMessage);
+    await RunWithinTimeout(controller.DisposeAsync());
+  }
+
+  [Fact]
   public async Task HandleViewerEnded_LeavesTheOtherViewersSessionRunning()
   {
     var hub = new FakeHubClient();
@@ -514,7 +621,6 @@ public class AssistSessionCoordinatorTests
     await RunWithinTimeout(controller.DisposeAsync());
   }
 
-
   private static async Task ActivateSessionAsync(
     AssistSessionCoordinator controller,
     FakeHubClient hub,
@@ -537,6 +643,14 @@ public class AssistSessionCoordinatorTests
 
   private static AssistSessionCoordinator CreateController(FakeHubClient hub) =>
     CreateController(hub, new FakeTenantListService(), new FakeSettingsService());
+
+  private static AssistSessionCoordinator CreateController(FakeHubClient hub, IAssistSessionHostFactory hostFactory) =>
+    new(
+      hub,
+      hostFactory,
+      new FakeSettingsService(),
+      new FakeTenantListService(),
+      NullLogger<AssistSessionCoordinator>.Instance);
 
   private static AssistSessionCoordinator CreateController(
     FakeHubClient hub,
@@ -596,6 +710,13 @@ public class AssistSessionCoordinatorTests
     Assert.Equal(expected, controller.State);
   }
 
+  private sealed class FailingHostedService : IHostedService
+  {
+    public Task StartAsync(CancellationToken cancellationToken) =>
+      throw new InvalidOperationException("The relay could not be reached.");
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+  }
   private sealed class FakeHostFactory : IAssistSessionHostFactory
   {
     public IHost CreateSessionHost(AssistSessionRequest request) => Host.CreateApplicationBuilder().Build();
@@ -763,5 +884,17 @@ public class AssistSessionCoordinatorTests
       Task.FromResult(IsUnavailable
         ? Result.Fail<IReadOnlyList<PublicTenantDto>>("The server could not be reached.")
         : Result.Ok(OfferedTenants));
+  }
+
+  /// <summary>
+  /// Faults one named viewer's responder while everyone else gets a normal host, so a test can fail
+  /// one joiner's start while another keeps running.
+  /// </summary>
+  private sealed class SelectiveFailingHostFactory(Guid failForViewerId) : IAssistSessionHostFactory
+  {
+    public IHost CreateSessionHost(AssistSessionRequest request) =>
+      request.ViewerId == failForViewerId
+        ? new HostBuilder().ConfigureServices(services => services.AddHostedService<FailingHostedService>()).Build()
+        : Host.CreateApplicationBuilder().Build();
   }
 }

@@ -827,11 +827,18 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
     TryRemoveConsentPrompt(dto.ViewerId, out _);
     await StopSessionHostAsync(dto.ViewerId).ConfigureAwait(false);
+
+    // The last viewer leaving acknowledges the removal instead of leaving "Connected to {name}." on
+    // the idle screen. With others still up, their connected message stays.
     if (_sessionHosts.IsEmpty)
     {
-      SetState(_consentPrompts.Count > 0 ? AssistSessionState.PendingConsent : AssistSessionState.Ready);
+      StatusMessage = GetEndReasonMessage(dto.Reason);
     }
 
+    // Settles like every other prompt-removal path. A responder still running keeps the session
+    // Active even when the retired viewer was the front prompt, so the modal does not strand over a
+    // live session with no joiner behind it.
+    SettleStateAfterPromptRemoved();
     RaiseStateChanged();
   }
 
@@ -885,7 +892,11 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       Localization.UnknownViewerLabel :
       dto.ViewerDisplayName;
     StatusMessage = string.Format(Localization.StatusConnectedToViewer, name);
-    SetState(AssistSessionState.Active);
+
+    // A joiner still queued keeps the consent modal up. Dropping straight to Active would hide the
+    // next prompt that TryRemoveConsentPrompt just promoted, leaving that joiner invisible until it
+    // silently times out.
+    SetState(_consentPrompts.Count > 0 ? AssistSessionState.PendingConsent : AssistSessionState.Active);
     RaiseStateChanged();
 
     await StartSessionHostAsync(
@@ -1103,7 +1114,20 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     {
       _logger.LogError(ex, "Failed to start the assist session host for viewer {ViewerId}.", viewerId);
       await StopSessionHostAsync(viewerId).ConfigureAwait(false);
+
+      // One joiner's host failing must not take the other responders down or cost the customer the
+      // code. The fresh-code path is reserved for when nothing is left, matching the host-stopped
+      // path. The caller already removed this viewer's prompt before starting its host.
+      if (!_sessionHosts.IsEmpty || _consentPrompts.Count > 0)
+      {
+        StatusMessage = Localization.StatusSessionStartFailed;
+        SettleStateAfterPromptRemoved();
+        RaiseStateChanged();
+        return;
+      }
+
       await EndCurrentSessionAsync().ConfigureAwait(false);
+      ClearConsentPrompts();
       await CreateSessionCoreAsync(CancellationToken.None, Localization.StatusSessionStartFailed).ConfigureAwait(false);
       RaiseStateChanged();
     }
