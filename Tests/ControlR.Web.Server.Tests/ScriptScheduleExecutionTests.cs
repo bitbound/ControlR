@@ -98,6 +98,12 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     Assert.Equal(ScriptRunResultStatus.Unauthorized, result.Status);
     Assert.Equal(1, await CountSkipped(db, run.Id));
+
+    // The row is readable with schedule-read alone, so it carries a caller-safe message rather than
+    // the evaluation's denial reason, which names permission sources and scopes.
+    Assert.Equal(
+      "The schedule's creator does not have permission to run commands on this device.",
+      result.Reason);
   }
 
   [Fact]
@@ -239,6 +245,221 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     Assert.Empty(runner.Calls);
   }
 
+  [Fact]
+  public async Task Sweep_RunsClaimedSchedulesConcurrently()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
+
+    var (_, _, _, firstId, _) = await CreateScheduleAsync(
+      scope,
+      "Concurrent Tenant A",
+      "concurrent-a@test.local",
+      PermissionPresets.TenantAdministrator);
+    var (_, _, _, secondId, _) = await CreateScheduleAsync(
+      scope,
+      "Concurrent Tenant B",
+      "concurrent-b@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    foreach (var scheduleId in new[] { firstId, secondId })
+    {
+      var schedule = await db.ScriptSchedules.FirstAsync(
+        x => x.Id == scheduleId,
+        TestContext.Current.CancellationToken);
+      schedule.NextRunAt = testApp.TimeProvider.GetUtcNow();
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    // A serial loop never starts the second run until the first is released, so BothStarted would
+    // time out. Concurrent dispatch starts both while neither has finished.
+    var runner = new GatedScheduleRunner();
+    var sweep = CreateService(dbFactory, runner, testApp).Sweep(TestContext.Current.CancellationToken);
+
+    await runner.BothStarted.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    runner.Release();
+    await sweep;
+
+    Assert.Contains(firstId, runner.Calls);
+    Assert.Contains(secondId, runner.Calls);
+  }
+
+  [Fact]
+  public async Task Sweep_WhenTheRunnerThrows_RestoresTheScheduleForTheNextTick()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
+
+    var (_, _, _, scheduleId, _) = await CreateScheduleAsync(
+      scope,
+      "Failed Run Tenant",
+      "failed-run@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    // Postgres keeps microseconds, so the fixture is truncated to what round-trips exactly.
+    var dueAt = testApp.TimeProvider.GetUtcNow();
+    dueAt = dueAt.AddTicks(-(dueAt.Ticks % TimeSpan.TicksPerMicrosecond));
+
+    var schedule = await db.ScriptSchedules.FirstAsync(
+      x => x.Id == scheduleId,
+      TestContext.Current.CancellationToken);
+    schedule.NextRunAt = dueAt;
+    schedule.RunOnDemand = true;
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    await CreateService(dbFactory, new ThrowingScheduleRunner(), testApp)
+      .Sweep(TestContext.Current.CancellationToken);
+
+    // The failed claim is put back the way it was found, so the next tick retries the window and
+    // the run-now request instead of hiding both behind an advanced LastRunAt and a held lease.
+    var restored = await db.ScriptSchedules
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.Null(restored.ClaimedBy);
+    Assert.Null(restored.ClaimExpiresAt);
+    Assert.Equal(dueAt, restored.NextRunAt);
+    Assert.Null(restored.LastRunAt);
+    Assert.True(restored.RunOnDemand);
+  }
+
+  [Fact]
+  public async Task Sweep_FinalizesRunsStrandedByALostClaim()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
+
+    var (_, _, _, scheduleId, _) = await CreateScheduleAsync(
+      scope,
+      "Stranded Tenant",
+      "stranded@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var now = testApp.TimeProvider.GetUtcNow();
+    var schedule = await db.ScriptSchedules.FirstAsync(
+      x => x.Id == scheduleId,
+      TestContext.Current.CancellationToken);
+
+    // The schedule moved on to a newer claim with a live lease. The run written under the old token
+    // has no holder left to finalize it, while the run under the current token is still being worked.
+    schedule.ClaimedBy = "new-instance";
+    schedule.ClaimToken = 2;
+    schedule.ClaimExpiresAt = now.AddMinutes(5);
+    schedule.NextRunAt = now.AddHours(1);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    db.ScriptRuns.Add(new ScriptRun
+    {
+      TenantId = schedule.TenantId,
+      ScheduleId = scheduleId,
+      StartedAt = now.AddMinutes(-15),
+      Status = ScriptRunStatus.InProgress,
+      TotalTargets = 1,
+      ScheduleClaimToken = 1,
+    });
+    db.ScriptRuns.Add(new ScriptRun
+    {
+      TenantId = schedule.TenantId,
+      ScheduleId = scheduleId,
+      StartedAt = now.AddMinutes(-1),
+      Status = ScriptRunStatus.InProgress,
+      TotalTargets = 1,
+      ScheduleClaimToken = 2,
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    await CreateService(dbFactory, new RecordingScheduleRunner(), testApp)
+      .Sweep(TestContext.Current.CancellationToken);
+
+    var runs = await db.ScriptRuns
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Where(x => x.ScheduleId == scheduleId)
+      .OrderBy(x => x.ScheduleClaimToken)
+      .ToListAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriptRunStatus.Canceled, runs[0].Status);
+    Assert.NotNull(runs[0].FinishedAt);
+    Assert.Equal(ScriptRunStatus.InProgress, runs[1].Status);
+    Assert.Null(runs[1].FinishedAt);
+  }
+
+  [Fact]
+  public async Task RunAsync_WhenNoTargetsResolve_FailsTheRun()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (_, _, _, scheduleId, deviceId) = await CreateScheduleAsync(
+      scope,
+      "Empty Tenant",
+      "empty@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    // Unenrolling the only target leaves the schedule with nothing to reach. A green Completed run
+    // would hide that it stopped reaching anything.
+    var device = await db.Devices.FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+    db.Devices.Remove(device);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
+    var run = await runner.RunAsync(
+      scheduleId,
+      "test-instance",
+      await ClaimAsync(db, scheduleId, "test-instance"),
+      TestContext.Current.CancellationToken);
+
+    Assert.NotNull(run);
+    Assert.Equal(0, run!.TotalTargets);
+    Assert.Equal(ScriptRunStatus.Failed, run.Status);
+    Assert.NotNull(run.FinishedAt);
+  }
+
+  [Fact]
+  public async Task RunAsync_WhenTheCreatorNoLongerExists_DisablesTheSchedule()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (_, _, _, scheduleId, _) = await CreateScheduleAsync(
+      scope,
+      "Orphan Tenant",
+      "orphan@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var schedule = await db.ScriptSchedules.FirstAsync(
+      x => x.Id == scheduleId,
+      TestContext.Current.CancellationToken);
+    schedule.CreatedById = Guid.NewGuid();
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
+    var run = await runner.RunAsync(
+      scheduleId,
+      "test-instance",
+      await ClaimAsync(db, scheduleId, "test-instance"),
+      TestContext.Current.CancellationToken);
+
+    Assert.NotNull(run);
+
+    // A creator that is gone for good would otherwise keep the schedule firing every interval only
+    // to record Unauthorized rows, with nothing in the list saying why.
+    var orphaned = await db.ScriptSchedules
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.False(orphaned.IsEnabled);
+    Assert.Null(orphaned.NextRunAt);
+  }
+
   private static ScriptScheduleBackgroundService CreateService(
     IDbContextFactory<AppDb> dbFactory,
     IScriptScheduleRunner runner,
@@ -346,6 +567,54 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     {
       Calls.Add((scheduleId, claimedBy, claimToken));
       return Task.FromResult<ScriptRun?>(null);
+    }
+  }
+
+  /// <summary>
+  /// Fails every run so a sweep test observes what happens to the claim when the runner throws.
+  /// </summary>
+  private sealed class ThrowingScheduleRunner : IScriptScheduleRunner
+  {
+    public Task<ScriptRun?> RunAsync(
+      Guid scheduleId,
+      string claimedBy,
+      long claimToken,
+      CancellationToken cancellationToken) =>
+      throw new InvalidOperationException("The runner failed.");
+  }
+
+  /// <summary>
+  /// Holds every run open until released, so a sweep test can observe that two claimed schedules are
+  /// executing at the same time rather than one after the other.
+  /// </summary>
+  private sealed class GatedScheduleRunner : IScriptScheduleRunner
+  {
+    private readonly TaskCompletionSource _bothStarted = new();
+    private readonly TaskCompletionSource _release = new();
+
+    public List<Guid> Calls { get; } = [];
+
+    public Task BothStarted => _bothStarted.Task;
+
+    public void Release() => _release.TrySetResult();
+
+    public async Task<ScriptRun?> RunAsync(
+      Guid scheduleId,
+      string claimedBy,
+      long claimToken,
+      CancellationToken cancellationToken)
+    {
+      lock (Calls)
+      {
+        Calls.Add(scheduleId);
+        if (Calls.Count == 2)
+        {
+          _bothStarted.TrySetResult();
+        }
+      }
+
+      await _release.Task;
+      return null;
     }
   }
 }

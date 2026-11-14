@@ -1,9 +1,11 @@
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 using ControlR.Web.Server.Api.V1;
 using ControlR.Web.Server.Data;
+using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ControlR.Web.Server.Tests.V1;
@@ -421,6 +423,38 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     Assert.Single(response.Items);
     Assert.Equal("Report100%.ps1", response.Items[0].Name);
+  }
+
+  [Fact]
+  public async Task DeleteScript_WhenAScheduleReferencesIt_ReturnsConflict()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Script In Use Tenant",
+      "script-in-use@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Scheduled.ps1", null);
+
+    db.ScriptSchedules.Add(new ScriptSchedule
+    {
+      TenantId = tenant.Id,
+      CreatedById = user.Id,
+      ScriptId = scriptId,
+      Name = "Uses the script",
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.Delete(db, scriptId, tenant.Id, TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result);
+    Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
+
+    Assert.True(await db.ScriptDefinitions.AnyAsync(
+      x => x.Id == scriptId,
+      TestContext.Current.CancellationToken));
   }
 
   private static async Task<Guid> CreateFolderAsync(
