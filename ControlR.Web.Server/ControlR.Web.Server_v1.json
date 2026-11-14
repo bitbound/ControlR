@@ -20172,9 +20172,13 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 200,
+            "minLength": 1,
             "type": "string"
           },
           "description": {
+            "maxLength": 1000,
+            "minLength": 0,
             "type": [
               "null",
               "string"
@@ -20798,9 +20802,13 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 200,
+            "minLength": 1,
             "type": "string"
           },
           "description": {
+            "maxLength": 1000,
+            "minLength": 0,
             "type": [
               "null",
               "string"

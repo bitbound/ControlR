@@ -355,6 +355,74 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
   }
 
+  [Fact]
+  public async Task CreateScript_WhenDescriptionTooLong_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Description Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    // The description column is varchar(1000); one character past it must be a 400, not a save.
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptCreateRequestDto("Run.ps1", new string('x', 1001), "Write-Host 'hi'", null),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+  }
+
+  [Fact]
+  public async Task CreateScript_WhenContentIsNull_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Null Content Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    // An explicit JSON null binds to the non-nullable parameter; the handler must refuse it.
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptCreateRequestDto("Run.ps1", null, null!, null),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+  }
+
+  [Fact]
+  public async Task GetAllScripts_WhenSearchContainsWildcard_MatchesLiterally()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Search Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+    await CreateScriptAsync(controller, db, tenant.Id, "Report100%.ps1", null);
+    await CreateScriptAsync(controller, db, tenant.Id, "Report100.ps1", null);
+
+    // '%' is user text, not a wildcard: only the name literally containing "100%" matches.
+    var result = await controller.GetAll(db, tenant.Id, null, "100%", TestContext.Current.CancellationToken);
+    var response = Assert.IsType<ScriptsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+
+    Assert.Single(response.Items);
+    Assert.Equal("Report100%.ps1", response.Items[0].Name);
+  }
+
   private static async Task<Guid> CreateFolderAsync(
     ScriptFoldersController controller,
     AppDb db,

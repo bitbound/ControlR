@@ -8,6 +8,7 @@ public partial class Scripts
 {
   private const string AllScriptsLabel = "All scripts";
 
+  private bool _canWrite;
   private string? _editingContent;
   private string? _editingDescription;
   private string? _editingName;
@@ -122,7 +123,11 @@ public partial class Scripts
     _folderChangeRegistration?.Dispose();
   }
 
-  private bool CanSave => !IsBusy && SelectedScript is not null && !string.IsNullOrWhiteSpace(EditingName);
+  // A null body means the fetch has not landed (or failed); saving then would overwrite the stored
+  // script with an empty buffer. An empty string is a real, saved body and stays savable.
+  private bool CanSave =>
+    !IsBusy && _canWrite && SelectedScript is not null &&
+    !string.IsNullOrWhiteSpace(EditingName) && EditingContent is not null;
 
   private List<TreeItemData<ScriptFolderNode>> FolderItems
   {
@@ -155,6 +160,9 @@ public partial class Scripts
 
   protected override async Task OnInitializedAsync()
   {
+    var state = await AuthState.GetAuthenticationStateAsync();
+    _canWrite = state.User.HasClientPolicy(PolicyNames.RequireScriptsWrite);
+
     _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnStoresChangedAsync);
     _folderChangeRegistration = ScriptFolderStore.RegisterChangeHandler(this, OnStoresChangedAsync);
 
@@ -217,9 +225,11 @@ public partial class Scripts
     IsBusy = true;
     try
     {
+      var parentId = SelectedFolderNode?.FolderId;
+      var name = UniqueName("New folder", ScriptFolderStore.Items.Where(f => f.ParentId == parentId).Select(f => f.Name));
       var result = await ControlrApi.V1.ScriptFolders.CreateFolder(
         tenantId,
-        new ScriptFolderCreateRequestDto("New folder", SelectedFolderNode?.FolderId));
+        new ScriptFolderCreateRequestDto(name, parentId));
 
       if (!result.IsSuccess)
       {
@@ -246,9 +256,11 @@ public partial class Scripts
     IsBusy = true;
     try
     {
+      var folderId = SelectedFolderNode?.FolderId;
+      var name = UniqueName("Untitled script", ScriptStore.Items.Where(s => s.FolderId == folderId).Select(s => s.Name));
       var result = await ControlrApi.V1.Scripts.CreateScript(
         tenantId,
-        new ScriptCreateRequestDto("Untitled script", null, string.Empty, SelectedFolderNode?.FolderId));
+        new ScriptCreateRequestDto(name, null, string.Empty, folderId));
 
       if (!result.IsSuccess)
       {
@@ -644,20 +656,51 @@ public partial class Scripts
       return;
     }
 
-    var result = await ControlrApi.V1.Scripts.GetScript(script.Id, tenantId);
-    if (!result.IsSuccess)
+    // Block Save and Delete while the body loads. Without this, CanSave accepts the empty buffer
+    // mid-fetch and a click overwrites the stored script.
+    IsBusy = true;
+    try
     {
-      Snackbar.Add(result.Reason, Severity.Error);
-      return;
+      var result = await ControlrApi.V1.Scripts.GetScript(script.Id, tenantId);
+      if (!result.IsSuccess)
+      {
+        Snackbar.Add(result.Reason, Severity.Error);
+        return;
+      }
+
+      script.Content = result.Value.Content;
+
+      // Only push the fetched body in if this script is still the one on screen.
+      if (SelectedScript == script)
+      {
+        _editingContent = result.Value.Content;
+        StateHasChanged();
+      }
+    }
+    finally
+    {
+      IsBusy = false;
+    }
+  }
+
+  // The server's unique index is case-sensitive, so match it here. A stale local list can still
+  // lose a race to another editor; the server then answers 409 and the page shows it.
+  private static string UniqueName(string baseName, IEnumerable<string> existingNames)
+  {
+    var taken = existingNames.ToHashSet(StringComparer.Ordinal);
+
+    if (!taken.Contains(baseName))
+    {
+      return baseName;
     }
 
-    script.Content = result.Value.Content;
-
-    // Only push the fetched body in if this script is still the one on screen.
-    if (SelectedScript == script)
+    for (var suffix = 2; ; suffix++)
     {
-      _editingContent = result.Value.Content;
-      StateHasChanged();
+      var candidate = $"{baseName} {suffix}";
+      if (!taken.Contains(candidate))
+      {
+        return candidate;
+      }
     }
   }
 

@@ -3,7 +3,6 @@ const LIGHT_THEME_NAME = 'controlr-light';
 
 let _currentTheme = DARK_THEME_NAME;
 let _themesDefined = false;
-let _suppressChange = false;
 
 /**
  * Initializes a Monaco Editor instance in the given container element.
@@ -81,13 +80,15 @@ export function initMonacoEditor(container, content, language, isEditable, theme
     container._monacoPendingLanguage = null;
 
     if (isEditable && changeCallback) {
-      let debounce;
+      // The timer lives on the container so updateMonacoContent and disposeMonacoEditor can cancel
+      // a pending change. A closure-scoped timer would survive both and fire late.
       editor.onDidChangeModelContent(() => {
-        if (_suppressChange) {
+        if (container._monacoSuppressChange) {
           return;
         }
-        clearTimeout(debounce);
-        debounce = setTimeout(() => {
+        clearTimeout(container._monacoPendingChange);
+        container._monacoPendingChange = setTimeout(() => {
+          container._monacoPendingChange = null;
           changeCallback.invokeMethodAsync('OnMonacoContentChanged', editor.getValue());
         }, 200);
       });
@@ -128,6 +129,11 @@ export function updateMonacoContent(container, newContent, newLanguage) {
     return;
   }
 
+  // A pending debounce reads getValue() at fire time. Drop it so this programmatic update is not
+  // echoed back as a user edit, which would flag the freshly loaded script as unsaved.
+  clearTimeout(container._monacoPendingChange);
+  container._monacoPendingChange = null;
+
   const model = container._monacoEditor.getModel();
   if (!model) {
     return;
@@ -138,9 +144,14 @@ export function updateMonacoContent(container, newContent, newLanguage) {
   }
 
   if (newContent !== null) {
-    _suppressChange = true;
-    model.setValue(newContent);
-    _suppressChange = false;
+    // Per-container so one editor's programmatic update cannot swallow another editor's changes,
+    // and try/finally so a throw from setValue cannot leave the flag stuck on.
+    container._monacoSuppressChange = true;
+    try {
+      model.setValue(newContent);
+    } finally {
+      container._monacoSuppressChange = false;
+    }
   }
 }
 
@@ -186,6 +197,11 @@ export function disposeMonacoEditor(container) {
   if (!container || !container._monacoEditor) {
     return;
   }
+
+  // Cancel any pending change so it cannot invoke the component after disposal. The .NET side owns
+  // the DotNetObjectReference and disposes it; here we only drop the timer.
+  clearTimeout(container._monacoPendingChange);
+  container._monacoPendingChange = null;
 
   container._monacoEditor.dispose();
   container._monacoEditor = null;

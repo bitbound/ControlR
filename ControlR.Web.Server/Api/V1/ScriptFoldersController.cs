@@ -57,7 +57,17 @@ public class ScriptFoldersController : ControllerBase
     };
 
     await appDb.ScriptFolders.AddAsync(folder, cancellationToken);
-    await appDb.SaveChangesAsync(cancellationToken);
+
+    // The name pre-check and the save are not atomic; the unique index turns a lost race into a
+    // DbUpdateException. Confirm it as a conflict rather than leaking a 500.
+    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptFolder>(
+      x => x.TenantId == resolvedTenantId && x.ParentId == request.ParentId && x.Name == request.Name,
+      cancellationToken);
+
+    if (saveResult == SaveChangesResult.ConflictDetected)
+    {
+      return NameConflict(request.Name);
+    }
 
     return CreatedAtAction(
       nameof(GetAll),
@@ -106,7 +116,20 @@ public class ScriptFoldersController : ControllerBase
     }
 
     appDb.ScriptFolders.Remove(folder);
-    await appDb.SaveChangesAsync(cancellationToken);
+
+    // The emptiness pre-check and the delete are not atomic; a script or child added in between
+    // makes the Restrict foreign keys refuse the delete. Confirm that as a conflict, not a 500.
+    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptFolder>(
+      x => x.Id == folderId && (x.Scripts.Any() || x.Children.Any()),
+      cancellationToken);
+
+    if (saveResult == SaveChangesResult.ConflictDetected)
+    {
+      return Problem(
+        detail: $"'{folder.Name}' is no longer empty.",
+        title: "Folder not empty",
+        statusCode: StatusCodes.Status409Conflict);
+    }
 
     return NoContent();
   }
@@ -182,7 +205,14 @@ public class ScriptFoldersController : ControllerBase
     folder.Name = request.Name;
     folder.ParentId = request.ParentId;
 
-    await appDb.SaveChangesAsync(cancellationToken);
+    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptFolder>(
+      x => x.TenantId == resolvedTenantId && x.ParentId == request.ParentId && x.Name == request.Name && x.Id != folderId,
+      cancellationToken);
+
+    if (saveResult == SaveChangesResult.ConflictDetected)
+    {
+      return NameConflict(request.Name);
+    }
 
     return Ok(folder.ToV1ResponseDto());
   }
@@ -230,10 +260,20 @@ public class ScriptFoldersController : ControllerBase
         statusCode: StatusCodes.Status404NotFound);
     }
 
+    var visited = new HashSet<Guid>();
     var cursor = parentIds[parent];
     while (cursor is { } ancestor)
     {
+      cancellationToken.ThrowIfCancellationRequested();
+
       if (movingFolderId == ancestor)
+      {
+        return CycleProblem();
+      }
+
+      // Nothing in the schema stops a cycle, so a malformed tree must terminate the walk rather
+      // than spin on a request thread forever.
+      if (!visited.Add(ancestor))
       {
         return CycleProblem();
       }

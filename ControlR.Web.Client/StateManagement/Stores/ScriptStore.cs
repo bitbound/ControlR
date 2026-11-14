@@ -33,6 +33,27 @@ public class ScriptStore(
       return;
     }
 
-    SetItems(getResult.Value.Items.Select(i => new ScriptViewModel(i)));
+    // Merge into the cached instances so the reference the page's selection tracks survives a
+    // refresh. An unsaved edit is kept intact; a clean script drops its cached body so the next
+    // open refetches, rather than showing a stale copy that could overwrite a newer save.
+    var items = getResult.Value.Items.Select(i =>
+    {
+      if (TryGet(i.Id, out var existing))
+      {
+        if (!existing.HasUnsavedChanges)
+        {
+          existing.Name = i.Name;
+          existing.Description = i.Description;
+          existing.FolderId = i.FolderId;
+          existing.Content = null;
+        }
+
+        return existing;
+      }
+
+      return new ScriptViewModel(i);
+    }).ToList();
+
+    SetItems(items);
   }
 }
