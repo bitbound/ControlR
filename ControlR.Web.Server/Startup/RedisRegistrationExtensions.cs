@@ -10,7 +10,8 @@ public static class RedisRegistrationExtensions
   internal const string ReadyTag = "ready";
 
   private const int ConnectRetryCount = 1;
-  private const int ConnectTimeoutMilliseconds = 2000;
+  private const int ConnectTimeoutMilliseconds = 1000;
+  private const int AsyncTimeoutMilliseconds = 1000;
 
   /// <summary>
   /// Registers this node's single connection multiplexer and the health check that reports on it,
@@ -53,13 +54,39 @@ public static class RedisRegistrationExtensions
         "string, or set RedisOptions:Enabled to false.");
     }
 
-    var configurationOptions = ConfigurationOptions.Parse(redisOptions.ConnectionString);
+    ConfigurationOptions configurationOptions;
+    try
+    {
+      configurationOptions = ConfigurationOptions.Parse(redisOptions.ConnectionString);
+    }
+    catch (ArgumentException ex)
+    {
+      // The parse failure can name a keyword value, so it stays in the inner exception rather
+      // than the message, where a misplaced password would land in the startup log.
+      throw new InvalidOperationException(
+        "RedisOptions:ConnectionString is not a valid StackExchange.Redis connection string. " +
+        "Check it for unsupported keywords or malformed values, or set RedisOptions:Enabled to " +
+        "false.",
+        ex);
+    }
+
+    if (configurationOptions.EndPoints.Count == 0)
+    {
+      throw new InvalidOperationException(
+        "RedisOptions:ConnectionString does not contain a Redis endpoint. Add host:port to the " +
+        "connection string, or set RedisOptions:Enabled to false.");
+    }
 
     // A Redis that is down, or that comes up after this server, is a degraded deployment rather
     // than one that refuses to boot. The client retries the connection on its own.
     configurationOptions.AbortOnConnectFail = false;
+
+    // These keywords are forced rather than defaulted. The health probe below owns a 1 second
+    // budget and its first call pays the initial connect, so the library's budgets are held at
+    // or under the probe's.
     configurationOptions.ConnectTimeout = ConnectTimeoutMilliseconds;
     configurationOptions.ConnectRetry = ConnectRetryCount;
+    configurationOptions.AsyncTimeout = AsyncTimeoutMilliseconds;
 
     if (GetInsecureConfigurationWarning(configurationOptions) is string warning)
     {
@@ -77,10 +104,11 @@ public static class RedisRegistrationExtensions
         HealthCheckName,
         failureStatus: HealthStatus.Degraded,
         tags: [ReadyTag],
-        // /health maps every registered check under a 5 second request timeout. Without a bound of
-        // its own, a Redis that is unreachable can spend that whole budget, and the readiness probe
-        // then drops a node that is otherwise serving fine. The framework turns a timeout here into
-        // the failure status above rather than an unhealthy one.
+        // /health maps every registered check under a 5 second request timeout. The check observes
+        // this token and the library budgets above stay within it, so a Redis that is down or slow
+        // reports Degraded on time instead of spending the request budget and dropping a node that
+        // is otherwise serving fine. The framework turns a timeout here into the failure status
+        // above rather than an unhealthy one.
         timeout: TimeSpan.FromSeconds(1));
 
     return builder;
@@ -120,11 +148,12 @@ public static class RedisRegistrationExtensions
   {
     foreach (var endpoint in endpoints)
     {
-      // A path to a unix socket is local by construction, so it is left alone rather than
-      // guessed at as an address that needs TLS.
+      // A unix socket is local by construction. The "!path" form falls through below as a
+      // UnixDomainSocketEndPoint, and a bare path parses to a DnsEndPoint whose host starts
+      // with "/", so neither is warned about as a network host that needs TLS.
       var host = endpoint switch
       {
-        DnsEndPoint dns => dns.Host,
+        DnsEndPoint dns when !dns.Host.StartsWith('/') => dns.Host,
         IPEndPoint ip => ip.Address.ToString(),
         _ => null
       };
@@ -157,7 +186,10 @@ internal sealed class RedisHealthCheck(IConnectionMultiplexer multiplexer) : IHe
   {
     try
     {
-      var roundTrip = await multiplexer.GetDatabase().PingAsync();
+      // PingAsync takes no token, so the probe's budget is enforced here rather than by the
+      // library. A canceled wait surfaces as OperationCanceledException, which the health check
+      // framework reports as the registration's failure status.
+      var roundTrip = await multiplexer.GetDatabase().PingAsync().WaitAsync(cancellationToken);
 
       return HealthCheckResult.Healthy($"PONG in {roundTrip.TotalMilliseconds:F1} ms.");
     }

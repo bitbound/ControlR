@@ -16,6 +16,12 @@ namespace ControlR.Web.Server.Options;
 /// supply one cannot produce a key that reads another tenant's data.
 /// </para>
 /// <para>
+/// The server forces the <c>abortConnect</c>, <c>connectTimeout</c>, <c>connectRetry</c>, and
+/// <c>asyncTimeout</c> keywords, so values for them in the connection string are replaced. The
+/// timeouts are held at or under the one second budget of the <c>redis</c> health probe, which
+/// keeps a down or slow Redis from spending the whole /health request timeout.
+/// </para>
+/// <para>
 /// Enabling this does not make the server safe to run behind two nodes. The per-process hub stream
 /// store, assist session cache, and device connection registry still have to move (#428, #429,
 /// #432), and startup marks every device and user offline through <c>SetAllDevicesOffline</c> and

@@ -79,6 +79,36 @@ public class RedisRegistrationTests
   }
 
   [Fact]
+  public void AddControlrRedis_WhenTheConnectionStringHasNoEndpoint_ThrowsNamingTheSetting()
+  {
+    var builder = CreateBuilder(
+      Pair("RedisOptions:Enabled", "true"),
+      Pair("RedisOptions:ConnectionString", "password=secret"));
+
+    var exception = Assert.Throws<InvalidOperationException>(() => builder.AddControlrRedis());
+
+    Assert.Contains("RedisOptions:ConnectionString", exception.Message);
+  }
+
+  [Fact]
+  public void AddControlrRedis_WhenTheConnectionStringIsMalformed_ThrowsNamingTheSetting()
+  {
+    // instanceName is the keyword the RedisOptions remarks document as dropped, so a connection
+    // string migrated from an older deployment is the realistic way to hit a parse failure.
+    const string connectionString = "127.0.0.1:6379,instanceName=legacy";
+    var builder = CreateBuilder(
+      Pair("RedisOptions:Enabled", "true"),
+      Pair("RedisOptions:ConnectionString", connectionString));
+
+    var exception = Assert.Throws<InvalidOperationException>(() => builder.AddControlrRedis());
+
+    Assert.Contains("RedisOptions:ConnectionString", exception.Message);
+    Assert.IsAssignableFrom<ArgumentException>(exception.InnerException);
+    // The raw string can carry a password, so the message must not echo it.
+    Assert.DoesNotContain(connectionString, exception.Message);
+  }
+
+  [Fact]
   public void AddControlrRedis_WhenTheSectionIsAbsent_RegistersNeitherMultiplexerNorRedisCheck()
   {
     var builder = CreateBuilder();
@@ -93,6 +123,37 @@ public class RedisRegistrationTests
   {
     var warning = RedisRegistrationExtensions.GetInsecureConfigurationWarning(
       ConfigurationOptions.Parse("127.0.0.1:6379,password=secret,ssl=false"));
+
+    Assert.Null(warning);
+  }
+
+  [Fact]
+  public void GetInsecureConfigurationWarning_StaysSilentForARemoteHostWithTls()
+  {
+    var warning = RedisRegistrationExtensions.GetInsecureConfigurationWarning(
+      ConfigurationOptions.Parse("redis.example.com:6379,password=secret,ssl=true"));
+
+    Assert.Null(warning);
+  }
+
+  [Fact]
+  public void GetInsecureConfigurationWarning_StaysSilentForAUnixSocketPath()
+  {
+    // A bare socket path parses to a DnsEndPoint whose host is the path, so it must not be
+    // warned about as a network host that needs TLS.
+    var warning = RedisRegistrationExtensions.GetInsecureConfigurationWarning(
+      ConfigurationOptions.Parse("/tmp/redis.sock,password=secret,ssl=false"));
+
+    Assert.Null(warning);
+  }
+
+  [Fact]
+  public void GetInsecureConfigurationWarning_StaysSilentForTheSocketEndpointSyntax()
+  {
+    // The "!path" form is the library's unix socket syntax and parses to a
+    // UnixDomainSocketEndPoint rather than a DnsEndPoint.
+    var warning = RedisRegistrationExtensions.GetInsecureConfigurationWarning(
+      ConfigurationOptions.Parse("!/tmp/redis.sock,password=secret,ssl=false"));
 
     Assert.Null(warning);
   }
@@ -146,6 +207,29 @@ public class RedisRegistrationTests
 
     Assert.Equal(HealthStatus.Degraded, result.Status);
     Assert.Same(failure, result.Exception);
+  }
+
+  [Fact]
+  public async Task RedisHealthCheck_WhenTheBudgetTokenFires_StopsWaitingForRedis()
+  {
+    var multiplexer = new Mock<IConnectionMultiplexer>();
+    var database = new Mock<IDatabase>();
+    // PingAsync takes no cancellation token, so a slow Redis keeps this task running past the
+    // probe's budget. The check must stop waiting on its own token instead of hanging on it.
+    database.Setup(database => database.PingAsync(It.IsAny<CommandFlags>()))
+      .Returns(async () =>
+      {
+        await Task.Delay(2000);
+        return TimeSpan.FromMilliseconds(1);
+      });
+    multiplexer.Setup(multiplexer => multiplexer.GetDatabase(It.IsAny<int>(), It.IsAny<object>()))
+      .Returns(database.Object);
+
+    var check = new RedisHealthCheck(multiplexer.Object);
+    using var budget = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(
+      () => check.CheckHealthAsync(new HealthCheckContext(), budget.Token));
   }
 
   [Fact]
