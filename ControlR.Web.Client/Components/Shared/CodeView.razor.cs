@@ -4,6 +4,7 @@ namespace ControlR.Web.Client.Components.Shared;
 
 public partial class CodeView : JsInteropableComponent
 {
+  private DotNetObjectReference<CodeView>? _componentRef;
   private ElementReference _containerElementRef;
   private string? _lastCodeContent;
   private string? _lastLanguage;
@@ -60,6 +61,8 @@ public partial class CodeView : JsInteropableComponent
       {
         await JsModule.InvokeVoidAsync("disposeMonacoEditor", _containerElementRef);
       }
+
+      _componentRef?.Dispose();
     }
     await base.DisposeAsync(disposing);
   }
@@ -77,6 +80,11 @@ public partial class CodeView : JsInteropableComponent
     {
       await WaitForJsModule();
 
+      if (IsEditable && CodeContentChanged.HasDelegate)
+      {
+        _componentRef = DotNetObjectReference.Create(this);
+      }
+
       await JsModule.InvokeVoidAsync(
         "initMonacoEditor",
         _containerElementRef,
@@ -84,7 +92,7 @@ public partial class CodeView : JsInteropableComponent
         LanguageString,
         IsEditable,
         ThemeState.CurrentThemeMode,
-        IsEditable && CodeContentChanged.HasDelegate ? DotNetObjectReference.Create(this) : null);
+        _componentRef);
 
 
       if (ScrollToBottomOnLoad && !string.IsNullOrEmpty(CodeContent))
