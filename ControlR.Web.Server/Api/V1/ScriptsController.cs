@@ -35,7 +35,7 @@ public class ScriptsController : ControllerBase
       return Forbid();
     }
 
-    if (Validate(request.Name, request.Content) is { } validationProblem)
+    if (Validate(request.Name, request.Description, request.Content) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -60,7 +60,17 @@ public class ScriptsController : ControllerBase
     };
 
     await appDb.ScriptDefinitions.AddAsync(script, cancellationToken);
-    await appDb.SaveChangesAsync(cancellationToken);
+
+    // The name pre-check and the save are not atomic; the unique index turns a lost race into a
+    // DbUpdateException. Confirm it as a conflict rather than leaking a 500.
+    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
+      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.Name == request.Name,
+      cancellationToken);
+
+    if (saveResult == SaveChangesResult.ConflictDetected)
+    {
+      return NameConflict(request.Name);
+    }
 
     return CreatedAtAction(
       nameof(Get),
@@ -157,9 +167,23 @@ public class ScriptsController : ControllerBase
     if (!string.IsNullOrWhiteSpace(search))
     {
       var term = search.Trim();
-      query = query.Where(x =>
-        EF.Functions.ILike(x.Name, $"%{term}%") ||
-        (x.Description != null && EF.Functions.ILike(x.Description, $"%{term}%")));
+
+      if (appDb.Database.IsRelational())
+      {
+        // Escape LIKE wildcards so a term such as "100%" matches literally, and pass the escape
+        // character to ILIKE or PostgreSQL treats the backslashes as inert.
+        var escaped = term.EscapeLikePattern();
+        query = query.Where(x =>
+          EF.Functions.ILike(x.Name, $"%{escaped}%", PostgresQueryHelper.LikeEscapeCharacter) ||
+          (x.Description != null && EF.Functions.ILike(x.Description, $"%{escaped}%", PostgresQueryHelper.LikeEscapeCharacter)));
+      }
+      else
+      {
+        // The in-memory provider has no ILIKE translation. Compare literal text instead.
+        query = query.Where(x =>
+          x.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
+          (x.Description != null && x.Description.Contains(term, StringComparison.CurrentCultureIgnoreCase)));
+      }
     }
 
     var items = await query
@@ -217,7 +241,14 @@ public class ScriptsController : ControllerBase
     script.FolderId = request.FolderId;
     script.UpdatedAt = DateTimeOffset.UtcNow;
 
-    await appDb.SaveChangesAsync(cancellationToken);
+    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
+      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.Name == script.Name && x.Id != scriptId,
+      cancellationToken);
+
+    if (saveResult == SaveChangesResult.ConflictDetected)
+    {
+      return NameConflict(script.Name);
+    }
 
     return NoContent();
   }
@@ -242,7 +273,7 @@ public class ScriptsController : ControllerBase
       return Forbid();
     }
 
-    if (Validate(request.Name, request.Content) is { } validationProblem)
+    if (Validate(request.Name, request.Description, request.Content) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -271,7 +302,14 @@ public class ScriptsController : ControllerBase
     script.FolderId = request.FolderId;
     script.UpdatedAt = DateTimeOffset.UtcNow;
 
-    await appDb.SaveChangesAsync(cancellationToken);
+    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
+      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.Name == request.Name && x.Id != scriptId,
+      cancellationToken);
+
+    if (saveResult == SaveChangesResult.ConflictDetected)
+    {
+      return NameConflict(request.Name);
+    }
 
     return Ok(script.ToV1ResponseDto());
   }
@@ -321,7 +359,7 @@ public class ScriptsController : ControllerBase
         (excludeScriptId == null || x.Id != excludeScriptId),
       cancellationToken);
 
-  private ObjectResult? Validate(string name, string content)
+  private ObjectResult? Validate(string name, string? description, string content)
   {
     if (string.IsNullOrWhiteSpace(name))
     {
@@ -336,6 +374,23 @@ public class ScriptsController : ControllerBase
       return Problem(
         detail: $"A script name may be at most {ScriptDefinition.MaxNameLength} characters.",
         title: "Invalid name",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (description?.Length > ScriptDefinition.MaxDescriptionLength)
+    {
+      return Problem(
+        detail: $"A script description may be at most {ScriptDefinition.MaxDescriptionLength} characters.",
+        title: "Invalid description",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    // A non-nullable annotation is not a runtime guarantee: an explicit JSON null binds here.
+    if (content is null)
+    {
+      return Problem(
+        detail: "A script needs a body.",
+        title: "Invalid content",
         statusCode: StatusCodes.Status400BadRequest);
     }
 
