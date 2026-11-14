@@ -34,10 +34,28 @@
     else
     {
       <MudTreeView T="ScriptFolderNode" Items="@FolderItems" @bind-SelectedValue="SelectedFolderNode"
-        @bind-SelectedValue:after="LoadScriptsAsync" Dense="true">
+        @bind-SelectedValue:after="OnFolderSelectionChangedAsync" Dense="true">
         <ItemTemplate>
-          <MudTreeViewItem Value="@context.Value" Text="@context.Text" Items="@context.Children" Icon="@context.Icon"
-            CanExpand="@context.Expandable" @bind-Expanded="@context.Expanded" />
+          <MudTreeViewItem Value="@context.Value" Items="@context.Children" Icon="@context.Icon"
+            CanExpand="@context.Expandable" @bind-Expanded="@context.Expanded">
+            <BodyContent Context="item">
+              <div class="d-flex align-center gap-1 flex-grow-1">
+                <MudText Typo="Typo.body2" Class="text-truncate">@item.Value?.Name</MudText>
+                @if (item.Value?.FolderId is { } folderId)
+                {
+                  <div class="ms-auto d-flex align-center" @onclick:stopPropagation="true">
+                    <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Color="Color.Inherit"
+                      AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                      <MudMenuItem Icon="@Icons.Material.Filled.DriveFileRenameOutline" Disabled="@IsBusy"
+                        OnClick="@(() => RenameFolderAsync(folderId))">Rename</MudMenuItem>
+                      <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" Disabled="@IsBusy"
+                        OnClick="@(() => DeleteFolderAsync(folderId))">Delete</MudMenuItem>
+                    </MudMenu>
+                  </div>
+                }
+              </div>
+            </BodyContent>
+          </MudTreeViewItem>
         </ItemTemplate>
       </MudTreeView>
 
@@ -61,6 +79,15 @@
                 {
                   <MudIcon Icon="@Icons.Material.Filled.Circle" Size="Size.Small" Color="Color.Warning" />
                 }
+                <div class="ms-auto d-flex align-center" @onclick:stopPropagation="true">
+                  <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Color="Color.Inherit"
+                    AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <MudMenuItem Icon="@Icons.Material.Filled.DriveFileMove" Disabled="@IsBusy"
+                      OnClick="@(() => MoveScriptAsync(script))">Move to folder</MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" Disabled="@IsBusy"
+                      OnClick="@(() => DeleteScriptAsync(script))">Delete</MudMenuItem>
+                  </MudMenu>
+                </div>
               </div>
             </MudListItem>
           }
@@ -72,7 +99,7 @@
     @if (SelectedScript is null)
     {
       <MudAlert Severity="Severity.Info" Class="mt-4">
-        Select a script, or create one to start writing PowerShell.
+        Select a script to edit, or create one. Scripts run as PowerShell on the device.
       </MudAlert>
     }
     else
@@ -89,7 +116,7 @@
           </MudTooltip>
           <MudTooltip Text="Delete">
             <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
-              OnClick="DeleteScriptAsync" Disabled="@IsBusy" />
+              OnClick="DeleteSelectedScriptAsync" Disabled="@IsBusy" />
           </MudTooltip>
         </div>
       </div>
@@ -99,7 +126,7 @@
         Class="mb-3" />
 
       <div style="height: calc(100vh - 300px); min-height: 320px;">
-        <CodeView @bind-CodeContent="EditingContent" IsEditable="true" Language="CodeViewLanguage.PowerShell" />
+        <CodeView @bind-CodeContent="EditingContent" IsEditable="true" Language="@EditorLanguage" />
       </div>
     }
   </RightPanel>

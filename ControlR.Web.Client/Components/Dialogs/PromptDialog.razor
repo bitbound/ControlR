@@ -64,17 +64,34 @@
     [Parameter]
     public string InputLabel { get; set; } = "Response";
 
+    /// <summary>
+    /// Seeds the input so a rename-style prompt opens with the current value instead of blank.
+    /// </summary>
+    [Parameter]
+    public string? InitialValue { get; set; }
+
     [Parameter]
     public string? Subtitle { get; set; }
 
     [Parameter]
     public required string Title { get; set; }
 
+    protected override void OnInitialized()
+    {
+      _input = InitialValue;
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
       await base.OnAfterRenderAsync(firstRender);
       if (firstRender)
       {
+        // A seeded value never fires ValueChanged, so validate once to light up Submit.
+        if (InitialValue is not null && _form is { } form)
+        {
+          await form.ValidateAsync();
+        }
+
         // AutoFocus property causes it to blur and show red, for some reason.
         await Task.Delay(100);
         await _inputRef.FocusAsync();

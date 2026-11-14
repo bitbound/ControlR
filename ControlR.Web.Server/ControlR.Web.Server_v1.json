@@ -10642,6 +10642,142 @@
         ]
       }
     },
+    "/api/v1/scripts/{scriptId}/folder": {
+      "put": {
+        "tags": [
+          "Scripts"
+        ],
+        "summary": "Moves a script between folders without rewriting its body. The list endpoints omit script\ncontent, so a move through the full update would first fetch the body and then write it back,\noverwriting any edit saved in between. The response is empty on purpose: this endpoint is\ngated on scripts write alone, and returning the full script DTO would hand the body to a\ncaller who was never granted scripts read.",
+        "parameters": [
+          {
+            "name": "scriptId",
+            "in": "path",
+            "description": "Moves a script between folders without rewriting its body. The list endpoints omit script\ncontent, so a move through the full update would first fetch the body and then write it back,\noverwriting any edit saved in between. The response is empty on purpose: this endpoint is\ngated on scripts write alone, and returning the full script DTO would hand the body to a\ncaller who was never granted scripts read.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "description": "Moves a script between folders without rewriting its body. The list endpoints omit script\ncontent, so a move through the full update would first fetch the body and then write it back,\noverwriting any edit saved in between. The response is empty on purpose: this endpoint is\ngated on scripts write alone, and returning the full script DTO would hand the body to a\ncaller who was never granted scripts read.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "api-version",
+            "in": "query",
+            "description": "The requested API version",
+            "schema": {
+              "enum": [
+                "1.0"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptMoveRequestDto"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptMoveRequestDto"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptMoveRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ServiceAccountCredential": [ ]
+          },
+          {
+            "Cookie": [ ]
+          },
+          {
+            "PersonalAccessToken": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/server-alert": {
       "get": {
         "tags": [
@@ -20138,6 +20274,22 @@
           }
         },
         "description": "Renames a folder, moves it, or both. A null ParentId moves it to the root."
+      },
+      "ScriptMoveRequestDto": {
+        "required": [
+          "folderId"
+        ],
+        "type": "object",
+        "properties": {
+          "folderId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        },
+        "description": "Moves a script into another folder. A null FolderId moves it to the tree root."
       },
       "ScriptResponseDto": {
         "required": [

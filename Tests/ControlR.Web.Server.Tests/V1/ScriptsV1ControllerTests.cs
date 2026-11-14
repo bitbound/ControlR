@@ -97,6 +97,214 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task MoveScript_Succeeds()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (folderController, tenant, user) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Move Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+    var folderId = await CreateFolderAsync(folderController, db, tenant.Id, "Ops");
+
+    var scriptController = await scope.CreateControllerWithUser<ScriptsController>(user);
+    var scriptId = await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", null);
+
+    var result = await scriptController.Move(
+      db,
+      scriptId,
+      tenant.Id,
+      new ScriptMoveRequestDto(folderId),
+      TestContext.Current.CancellationToken);
+
+    // 204 with no body: the move is gated on scripts write alone, and the script body is
+    // read-gated, so the response must not carry it.
+    Assert.IsType<NoContentResult>(result);
+
+    var stored = await db.ScriptDefinitions.FindAsync([scriptId], TestContext.Current.CancellationToken);
+    Assert.Equal(folderId, stored?.FolderId);
+    Assert.Equal("Write-Host 'hi'", stored?.Content);
+  }
+
+  [Fact]
+  public async Task MoveScript_WhenNameTakenInTargetFolder_ReturnsConflict()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (folderController, tenant, user) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Move Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+    var folderId = await CreateFolderAsync(folderController, db, tenant.Id, "Ops");
+
+    var scriptController = await scope.CreateControllerWithUser<ScriptsController>(user);
+    var rootScriptId = await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", null);
+    await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", folderId);
+
+    var result = await scriptController.Move(
+      db,
+      rootScriptId,
+      tenant.Id,
+      new ScriptMoveRequestDto(folderId),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result);
+    Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
+
+    var script = await db.ScriptDefinitions.FindAsync([rootScriptId], TestContext.Current.CancellationToken);
+    Assert.Null(script?.FolderId);
+  }
+
+  [Fact]
+  public async Task MoveScript_ToRoot_ClearsFolder()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (folderController, tenant, user) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Root Move Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+    var folderId = await CreateFolderAsync(folderController, db, tenant.Id, "Ops");
+
+    var scriptController = await scope.CreateControllerWithUser<ScriptsController>(user);
+    var scriptId = await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", folderId);
+
+    var result = await scriptController.Move(
+      db,
+      scriptId,
+      tenant.Id,
+      new ScriptMoveRequestDto(null),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<NoContentResult>(result);
+
+    var stored = await db.ScriptDefinitions.FindAsync([scriptId], TestContext.Current.CancellationToken);
+    Assert.Null(stored?.FolderId);
+  }
+
+  [Fact]
+  public async Task MoveScript_ToRoot_WhenNameTakenAtRoot_ReturnsConflict()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (folderController, tenant, user) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Root Move Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+    var folderId = await CreateFolderAsync(folderController, db, tenant.Id, "Ops");
+
+    var scriptController = await scope.CreateControllerWithUser<ScriptsController>(user);
+    var folderScriptId = await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", folderId);
+    await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", null);
+
+    var result = await scriptController.Move(
+      db,
+      folderScriptId,
+      tenant.Id,
+      new ScriptMoveRequestDto(null),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result);
+    Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
+
+    var script = await db.ScriptDefinitions.FindAsync([folderScriptId], TestContext.Current.CancellationToken);
+    Assert.Equal(folderId, script?.FolderId);
+  }
+
+  [Fact]
+  public async Task MoveScript_WhenAlreadyInTargetFolder_ReturnsNoContent()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (folderController, tenant, user) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Idempotent Move Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+    var folderId = await CreateFolderAsync(folderController, db, tenant.Id, "Ops");
+
+    var scriptController = await scope.CreateControllerWithUser<ScriptsController>(user);
+    var scriptId = await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", folderId);
+
+    // The self-exclusion in the name check is what makes a retry of an already-applied move
+    // succeed rather than answer 409 against the script's own name.
+    var result = await scriptController.Move(
+      db,
+      scriptId,
+      tenant.Id,
+      new ScriptMoveRequestDto(folderId),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<NoContentResult>(result);
+  }
+
+  [Fact]
+  public async Task MoveScript_WhenScriptBelongsToAnotherTenant_ReturnsNotFound()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (folderController, tenantA, _) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Tenant A",
+      "owner-a@test.local",
+      PermissionPresets.TenantAdministrator);
+    var folderId = await CreateFolderAsync(folderController, db, tenantA.Id, "Ops");
+
+    var tenantB = await scope.ServiceProvider.CreateTestTenant("Tenant B");
+    var serverController = await scope.CreateControllerWithServerPrincipal<ScriptsController>();
+    var scriptBId = await CreateScriptAsync(serverController, db, tenantB.Id, "Run.ps1", null);
+
+    // A server principal resolves unfiltered, so only the explicit tenant predicate on the script
+    // keeps Tenant A's request from filing Tenant B's script into A's folder.
+    var result = await serverController.Move(
+      db,
+      scriptBId,
+      tenantA.Id,
+      new ScriptMoveRequestDto(folderId),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<NotFoundResult>(result);
+  }
+
+  [Fact]
+  public async Task MoveScript_WhenTargetFolderBelongsToAnotherTenant_ReturnsNotFound()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (folderController, tenantA, _) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Tenant A",
+      "owner-a@test.local",
+      PermissionPresets.TenantAdministrator);
+    var folderId = await CreateFolderAsync(folderController, db, tenantA.Id, "Ops");
+
+    var otherTenant = await scope.ServiceProvider.CreateTestTenant("Tenant B");
+    var scriptController = await scope.CreateControllerWithServerPrincipal<ScriptsController>();
+    var scriptId = await CreateScriptAsync(scriptController, db, otherTenant.Id, "Run.ps1", null);
+
+    var result = await scriptController.Move(
+      db,
+      scriptId,
+      otherTenant.Id,
+      new ScriptMoveRequestDto(folderId),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result);
+    Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
+  }
+
+  [Fact]
   public async Task UpdateFolder_WhenNewParentIsItsOwnDescendant_ReturnsConflict()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -123,6 +331,28 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var parent = await db.ScriptFolders.FindAsync([parentId], TestContext.Current.CancellationToken);
     Assert.Null(parent?.ParentId);
+  }
+
+  [Fact]
+  public async Task CreateFolder_WhenNameContainsSlash_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Slash Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptFolderCreateRequestDto("Ops / Nightly", null),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
   }
 
   private static async Task<Guid> CreateFolderAsync(

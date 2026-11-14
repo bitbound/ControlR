@@ -26,7 +26,11 @@ export function initMonacoEditor(container, content, language, isEditable, theme
     console.error('Monaco loader error:', err);
   };
 
-  require(['vs/editor/editor.main'], function () {
+  // editor.main is only a facade over the editor core plus the json/css/html/typescript language
+  // services. The tokenizers for languages like powershell and shell live in a separate module
+  // that registers each id with a lazy chunk loader; without it, an unknown language silently
+  // renders as plain text.
+  require(['vs/editor/editor.main', 'vs/basic-languages/monaco.contribution'], function () {
     if (!container) return;
 
     if (container._monacoEditor) {
@@ -47,8 +51,8 @@ export function initMonacoEditor(container, content, language, isEditable, theme
     monaco.editor.setTheme(_currentTheme);
 
     const editor = monaco.editor.create(container, {
-      value: content,
-      language: language,
+      value: container._monacoPendingContent ?? content,
+      language: container._monacoPendingLanguage ?? language,
       readOnly: !isEditable,
       minimap: { enabled: true },
       scrollBeyondLastLine: false,
@@ -73,6 +77,8 @@ export function initMonacoEditor(container, content, language, isEditable, theme
     });
 
     container._monacoEditor = editor;
+    container._monacoPendingContent = null;
+    container._monacoPendingLanguage = null;
 
     if (isEditable && changeCallback) {
       let debounce;
@@ -99,17 +105,39 @@ export function initMonacoEditor(container, content, language, isEditable, theme
 }
 
 /**
- * Updates the content of a Monaco Editor instance.
+ * Updates the Monaco editor in one interop call. Either argument may be null to leave that part
+ * alone. Language is applied before the value so the document is tokenized once, in its final
+ * language. If the editor is still loading, both are parked for the pending init, because
+ * otherwise a quick script switch would be dropped on the floor.
  * @param {HTMLElement} container - The container element for the editor
- * @param {string} newContent - New content to set
+ * @param {string|null} newContent - New content to set, or null to keep it
+ * @param {string|null} newLanguage - Monaco language identifier, or null to keep it
  */
-export function updateMonacoContent(container, newContent) {
-  if (!container || !container._monacoEditor) {
+export function updateMonacoContent(container, newContent, newLanguage) {
+  if (!container) {
+    return;
+  }
+
+  if (!container._monacoEditor) {
+    if (newContent !== null) {
+      container._monacoPendingContent = newContent;
+    }
+    if (newLanguage) {
+      container._monacoPendingLanguage = newLanguage;
+    }
     return;
   }
 
   const model = container._monacoEditor.getModel();
-  if (model) {
+  if (!model) {
+    return;
+  }
+
+  if (newLanguage) {
+    monaco.editor.setModelLanguage(model, newLanguage);
+  }
+
+  if (newContent !== null) {
     _suppressChange = true;
     model.setValue(newContent);
     _suppressChange = false;

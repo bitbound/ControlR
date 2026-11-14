@@ -283,6 +283,16 @@ public class ScriptFoldersController : ControllerBase
         statusCode: StatusCodes.Status400BadRequest);
     }
 
+    // The move picker shows folders as "Parent / Child" paths. A name carrying the separator
+    // makes two different folders print identically, and the picker then moves to the wrong one.
+    if (name.Contains('/', StringComparison.Ordinal))
+    {
+      return Problem(
+        detail: "A folder name may not contain '/'.",
+        title: "Invalid name",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
     return null;
   }
 }

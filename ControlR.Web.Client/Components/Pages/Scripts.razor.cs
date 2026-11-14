@@ -1,10 +1,13 @@
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
+using ControlR.Web.Client.Components.Shared;
 using Microsoft.AspNetCore.Components.Authorization;
 
 namespace ControlR.Web.Client.Components.Pages;
 
 public partial class Scripts
 {
+  private const string AllScriptsLabel = "All scripts";
+
   private string? _editingContent;
   private string? _editingDescription;
   private string? _editingName;
@@ -12,6 +15,7 @@ public partial class Scripts
   private List<TreeItemData<ScriptFolderNode>> _folderItems = [];
   private bool _isBusy;
   private bool _isLoadingTree = true;
+  private Guid? _loadedFolderId;
   private IDisposable? _scriptChangeRegistration;
   private readonly List<ScriptViewModel> _scriptItems = [];
   private ScriptFolderNode? _selectedFolderNode;
@@ -140,6 +144,15 @@ public partial class Scripts
     }
   }
 
+  /// <summary>
+  /// The editor language follows the script name's extension, so a ".sh" script highlights as
+  /// shell and everything else stays PowerShell.
+  /// </summary>
+  private CodeViewLanguage EditorLanguage =>
+    SelectedScript is { } script
+      ? ScriptEditorLanguage.ForScriptName(script.Name)
+      : CodeViewLanguage.PowerShell;
+
   protected override async Task OnInitializedAsync()
   {
     _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnStoresChangedAsync);
@@ -158,6 +171,40 @@ public partial class Scripts
     {
       IsLoadingTree = false;
     }
+  }
+
+  /// <summary>
+  /// Every folder as a root-to-folder path, the root itself first. Paths are assembled from the
+  /// flat store, the same way the tree is, so the move picker never needs its own hierarchy.
+  /// </summary>
+  private List<ScriptFolderOption> BuildFolderOptions()
+  {
+    var options = new List<ScriptFolderOption> { new(null, AllScriptsLabel) };
+
+    foreach (var folder in ScriptFolderStore.Items)
+    {
+      var segments = new List<string> { folder.Name };
+      var cursor = folder.ParentId;
+
+      while (cursor is { } parentId && ScriptFolderStore.TryGet(parentId, out var parent))
+      {
+        segments.Add(parent.Name);
+        cursor = parent.ParentId;
+      }
+
+      segments.Reverse();
+      options.Add(new ScriptFolderOption(folder.Id, string.Join(" / ", segments)));
+    }
+
+    return options;
+  }
+
+  private void ClearEditor()
+  {
+    SelectedScript = null;
+    _editingName = null;
+    _editingDescription = null;
+    _editingContent = null;
   }
 
   private async Task CreateFolderAsync()
@@ -231,13 +278,55 @@ public partial class Scripts
     }
   }
 
-  private async Task DeleteScriptAsync()
+  private async Task DeleteFolderAsync(Guid folderId)
   {
-    if (SelectedScript is not { } script)
+    if (!ScriptFolderStore.TryGet(folderId, out var folder))
     {
       return;
     }
 
+    var confirmed = await DialogService.ShowMessageBoxAsync(
+      "Delete Folder",
+      $"Are you sure you want to delete \"{folder.Name}\"? Only empty folders can be deleted.",
+      "Delete", "Cancel");
+
+    if (!confirmed.GetValueOrDefault())
+    {
+      return;
+    }
+
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    IsBusy = true;
+    try
+    {
+      var result = await ControlrApi.V1.ScriptFolders.DeleteFolder(folderId, tenantId);
+      if (!result.IsSuccess)
+      {
+        Snackbar.Add(result.Reason, Severity.Error);
+        return;
+      }
+
+      // Cleared before the store fires, so the change handler's rebuild sees the real selection.
+      if (SelectedFolderNode?.FolderId == folderId)
+      {
+        SelectedFolderNode = null;
+        _loadedFolderId = null;
+      }
+
+      await ScriptFolderStore.Remove(folderId);
+    }
+    finally
+    {
+      IsBusy = false;
+    }
+  }
+
+  private async Task DeleteScriptAsync(ScriptViewModel script)
+  {
     var confirmed = await DialogService.ShowMessageBoxAsync(
       "Delete Script",
       $"Are you sure you want to delete \"{script.Name}\"?",
@@ -267,16 +356,18 @@ public partial class Scripts
 
       if (SelectedScript == script)
       {
-        SelectedScript = null;
-        _editingName = null;
-        _editingDescription = null;
-        _editingContent = null;
+        ClearEditor();
       }
     }
     finally
     {
       IsBusy = false;
     }
+  }
+
+  private Task DeleteSelectedScriptAsync()
+  {
+    return SelectedScript is { } script ? DeleteScriptAsync(script) : Task.CompletedTask;
   }
 
   private Task LoadScriptsAsync()
@@ -291,10 +382,80 @@ public partial class Scripts
     return Task.CompletedTask;
   }
 
+  private async Task MoveScriptAsync(ScriptViewModel script)
+  {
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    var target = await DialogService.ShowMoveScriptDialogAsync(
+      script.Name,
+      BuildFolderOptions(),
+      script.FolderId);
+
+    if (target is null)
+    {
+      return;
+    }
+
+    IsBusy = true;
+    try
+    {
+      var result = await ControlrApi.V1.Scripts.MoveScript(
+        script.Id,
+        tenantId,
+        new ScriptMoveRequestDto(target.FolderId));
+
+      if (!result.IsSuccess)
+      {
+        Snackbar.Add(result.Reason, Severity.Error);
+        return;
+      }
+
+      // The move answers 204 with no body (a write-only caller must not learn the script's
+      // content), so the destination the dialog chose is the truth the page records.
+      script.FolderId = target.FolderId;
+      Snackbar.Add($"Moved \"{script.Name}\".", Severity.Success);
+
+      // The moved script must not stay open when it left the folder on screen, the same mismatch
+      // folder navigation closes the editor to prevent. The root node lists every folder, so a
+      // script moved while it is selected stays on screen and keeps its editor.
+      if (SelectedScript == script
+        && SelectedFolderNode?.FolderId is { } viewedFolder && viewedFolder != script.FolderId)
+      {
+        ClearEditor();
+      }
+
+      await LoadScriptsAsync();
+    }
+    finally
+    {
+      IsBusy = false;
+    }
+  }
+
   private Task OnDescriptionChanged(string? value)
   {
     EditingDescription = value;
     return Task.CompletedTask;
+  }
+
+  /// <summary>
+  /// Folder navigation closes the current script. Leaving it open would show a body that is not in
+  /// the folder on screen, and the editor has no breadcrumb to say where it belongs.
+  /// </summary>
+  private Task OnFolderSelectionChangedAsync()
+  {
+    var folderId = SelectedFolderNode?.FolderId;
+
+    if (folderId != _loadedFolderId)
+    {
+      _loadedFolderId = folderId;
+      ClearEditor();
+    }
+
+    return LoadScriptsAsync();
   }
 
   private Task OnNameChanged(string? value)
@@ -339,8 +500,8 @@ public partial class Scripts
     {
       new()
       {
-        Value = new ScriptFolderNode(null, "All scripts"),
-        Text = "All scripts",
+        Value = new ScriptFolderNode(null, AllScriptsLabel),
+        Text = AllScriptsLabel,
         Icon = Icons.Material.Filled.LibraryBooks,
         Expandable = false
       }
@@ -359,6 +520,69 @@ public partial class Scripts
     }
 
     FolderItems = roots;
+  }
+
+  private async Task RenameFolderAsync(Guid folderId)
+  {
+    if (!ScriptFolderStore.TryGet(folderId, out var folder))
+    {
+      return;
+    }
+
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    var newName = await DialogService.ShowPrompt(
+      "Rename Folder",
+      subtitle: $"Currently \"{folder.Name}\".",
+      inputLabel: "Name",
+      initialValue: folder.Name);
+
+    if (string.IsNullOrWhiteSpace(newName))
+    {
+      return;
+    }
+
+    // The rename is a full-folder write that carries the parent, so the parent must be the
+    // server's current one. A move landing while the prompt was open would otherwise be undone
+    // silently, and the store only refreshes at page load. The read-then-write window remains;
+    // closing it durably needs a rename-only request the server can apply without a parent.
+    await ScriptFolderStore.Refresh();
+
+    if (!ScriptFolderStore.TryGet(folderId, out var current) || current.Name == newName.Trim())
+    {
+      return;
+    }
+
+    IsBusy = true;
+    try
+    {
+      var result = await ControlrApi.V1.ScriptFolders.UpdateFolder(
+        folderId,
+        tenantId,
+        new ScriptFolderUpdateRequestDto(newName.Trim(), current.ParentId));
+
+      if (!result.IsSuccess)
+      {
+        Snackbar.Add(result.Reason, Severity.Error);
+        return;
+      }
+
+      await ScriptFolderStore.AddOrUpdate(result.Value);
+
+      // The rebuild from the store carries the new name; the selection must follow it or the
+      // highlight lands on nothing.
+      if (SelectedFolderNode?.FolderId == folderId)
+      {
+        SelectedFolderNode = new ScriptFolderNode(result.Value.Id, result.Value.Name);
+      }
+    }
+    finally
+    {
+      IsBusy = false;
+    }
   }
 
   private async Task SaveScriptAsync()

@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace ControlR.Web.Server.Api.V1;
 
 /// <summary>
-/// The tenant's PowerShell script library. Every operation is tenant-scoped by the required tenantId
+/// The tenant's script library. Every operation is tenant-scoped by the required tenantId
 /// query parameter, and the list omits script bodies so a tenant with hundreds of scripts still loads
 /// the tree in one small call.
 /// </summary>
@@ -168,6 +168,58 @@ public class ScriptsController : ControllerBase
       .ToListAsync(cancellationToken);
 
     return Ok(new ScriptsResponseDto { Items = items });
+  }
+
+  /// <summary>
+  /// Moves a script between folders without rewriting its body. The list endpoints omit script
+  /// content, so a move through the full update would first fetch the body and then write it back,
+  /// overwriting any edit saved in between. The response is empty on purpose: this endpoint is
+  /// gated on scripts write alone, and returning the full script DTO would hand the body to a
+  /// caller who was never granted scripts read.
+  /// </summary>
+  [HttpPut("{scriptId:guid}/folder")]
+  [Authorize(Policy = PolicyNames.RequireScriptsWrite)]
+  [ProducesResponseType(StatusCodes.Status204NoContent)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
+  public async Task<IActionResult> Move(
+    [FromServices] AppDb appDb,
+    [FromRoute] Guid scriptId,
+    [FromQuery] Guid tenantId,
+    [FromBody] ScriptMoveRequestDto request,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    if (await FolderExistsAsync(appDb, resolvedTenantId, request.FolderId, cancellationToken) is { } folderProblem)
+    {
+      return folderProblem;
+    }
+
+    var script = await appDb.ScriptDefinitions
+      .FirstOrDefaultAsync(x => x.Id == scriptId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    if (script is null)
+    {
+      return NotFound();
+    }
+
+    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.FolderId, script.Name, scriptId, cancellationToken))
+    {
+      return NameConflict(script.Name);
+    }
+
+    script.FolderId = request.FolderId;
+    script.UpdatedAt = DateTimeOffset.UtcNow;
+
+    await appDb.SaveChangesAsync(cancellationToken);
+
+    return NoContent();
   }
 
   [HttpPut("{scriptId:guid}")]

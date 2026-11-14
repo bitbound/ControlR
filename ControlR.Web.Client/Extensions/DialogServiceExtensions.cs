@@ -57,13 +57,45 @@ public static class DialogServiceExtensions
 
     return editResult;
   }
+  /// <summary>
+  /// Returns the destination folder, or null when the move was canceled. A null FolderId inside the
+  /// result means the tree root, which is a choice rather than a cancel.
+  /// </summary>
+  public static async Task<MoveScriptDialogResult?> ShowMoveScriptDialogAsync(
+    this IDialogService dialogService,
+    string scriptName,
+    IReadOnlyList<ScriptFolderOption> options,
+    Guid? currentFolderId)
+  {
+    var dialogOptions = new DialogOptions
+    {
+      FullWidth = true,
+      MaxWidth = MaxWidth.Small
+    };
+
+    var parameters = new DialogParameters<MoveScriptDialog>
+    {
+      { x => x.ScriptName, scriptName },
+      { x => x.Options, options },
+      { x => x.CurrentFolderId, currentFolderId }
+    };
+
+    var dialogRef = await dialogService.ShowAsync<MoveScriptDialog>("Move Script", parameters, dialogOptions);
+    var result = await dialogRef.Result;
+
+    return result is not null && !result.Canceled && result.Data is MoveScriptDialogResult moveResult
+      ? moveResult
+      : null;
+  }
+
   public static async Task<string?> ShowPrompt(
     this IDialogService dialogService,
     string title,
     string? subtitle = null,
     string? inputLabel = null,
     string? inputHintText = null,
-    MaxWidth maxWidth = MaxWidth.Small)
+    MaxWidth maxWidth = MaxWidth.Small,
+    string? initialValue = null)
   {
     inputHintText ??= "Enter your response here.";
 
@@ -79,7 +111,8 @@ public static class DialogServiceExtensions
       { nameof(PromptDialog.Title), title },
       { nameof(PromptDialog.Subtitle), subtitle },
       { nameof(PromptDialog.InputLabel), inputLabel },
-      { nameof(PromptDialog.InputHintText), inputHintText }
+      { nameof(PromptDialog.InputHintText), inputHintText },
+      { nameof(PromptDialog.InitialValue), initialValue }
     };
 
     var dialogRef = await dialogService.ShowAsync<PromptDialog>(title, parameters, dialogOptions);

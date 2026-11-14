@@ -6,6 +6,7 @@ public partial class CodeView : JsInteropableComponent
 {
   private ElementReference _containerElementRef;
   private string? _lastCodeContent;
+  private string? _lastLanguage;
 
   [Parameter]
   public string? CodeContent { get; set; }
@@ -22,16 +23,21 @@ public partial class CodeView : JsInteropableComponent
   [Inject]
   public required IThemeStateProvider ThemeState { get; init; }
 
-  private string LanguageString
-  {
-    get => Language switch
+  private string LanguageString => MonacoLanguageFor(Language);
+
+  /// <summary>
+  /// The Monaco language id for a view language. The ids must match those registered by the
+  /// basic-languages module the editor loads; an unregistered id renders silently as plain text.
+  /// </summary>
+  public static string MonacoLanguageFor(CodeViewLanguage language) =>
+    language switch
     {
       CodeViewLanguage.CSharp => "csharp",
       CodeViewLanguage.PowerShell => "powershell",
+      CodeViewLanguage.Bash => "shell",
       CodeViewLanguage.Log => "log",
       _ => "plaintext"
     };
-  }
 
   /// <summary>
   /// Called from the editor's model-change listener. The bound content is recorded first so the
@@ -87,14 +93,22 @@ public partial class CodeView : JsInteropableComponent
       }
 
       _lastCodeContent = CodeContent;
+      _lastLanguage = LanguageString;
       return;
     }
 
-    if (CodeContent != _lastCodeContent)
+    var languageChanged = LanguageString != _lastLanguage;
+
+    if (CodeContent != _lastCodeContent || languageChanged)
     {
       await WaitForJsModule();
-      await JsModule.InvokeVoidAsync("updateMonacoContent", _containerElementRef, CodeContent ?? string.Empty);
+      await JsModule.InvokeVoidAsync(
+        "updateMonacoContent",
+        _containerElementRef,
+        CodeContent != _lastCodeContent ? CodeContent ?? string.Empty : null,
+        languageChanged ? LanguageString : null);
       _lastCodeContent = CodeContent;
+      _lastLanguage = LanguageString;
     }
   }
 
@@ -120,5 +134,20 @@ public enum CodeViewLanguage
   None,
   CSharp,
   PowerShell,
+  Bash,
   Log
+}
+
+/// <summary>
+/// Chooses the editor language from the script name's extension. A ".sh" or ".bash" name highlights
+/// as shell; everything else stays PowerShell, which is what the library has always held. This
+/// drives colorization only; script execution still runs PowerShell regardless of name.
+/// </summary>
+public static class ScriptEditorLanguage
+{
+  public static CodeViewLanguage ForScriptName(string scriptName) =>
+    scriptName.EndsWith(".sh", StringComparison.OrdinalIgnoreCase) ||
+    scriptName.EndsWith(".bash", StringComparison.OrdinalIgnoreCase)
+      ? CodeViewLanguage.Bash
+      : CodeViewLanguage.PowerShell;
 }
