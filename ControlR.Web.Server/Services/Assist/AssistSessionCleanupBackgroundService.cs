@@ -32,15 +32,15 @@ public class AssistSessionCleanupBackgroundService(
   protected override async Task HandleElapsed(CancellationToken stoppingToken)
   {
     var now = _timeProvider.GetUtcNow();
-    var sessions = await _sessionCache.SnapshotAsync(stoppingToken);
+    var sessions = await _sessionCache.Snapshot(stoppingToken);
 
     foreach (var session in sessions)
     {
       stoppingToken.ThrowIfCancellationRequested();
 
-      await ExpireStaleConsentAsync(session, now, stoppingToken);
-      await ExpireStaleActiveViewersAsync(session, now, stoppingToken);
-      await ExpireStaleSessionAsync(session, now, stoppingToken);
+      await ExpireStaleConsent(session, now, stoppingToken);
+      await ExpireStaleActiveViewers(session, now, stoppingToken);
+      await ExpireStaleSession(session, now, stoppingToken);
     }
   }
 
@@ -49,7 +49,7 @@ public class AssistSessionCleanupBackgroundService(
   /// technician who joined late must not be severed because an earlier peer set the session's clock,
   /// and one peer's expiry must not take the others down with it.
   /// </summary>
-  private async Task ExpireStaleActiveViewersAsync(AssistSession session, DateTimeOffset now, CancellationToken stoppingToken)
+  private async Task ExpireStaleActiveViewers(AssistSession session, DateTimeOffset now, CancellationToken stoppingToken)
   {
     foreach (var viewer in session.Viewers.Where(
                x => x.Status == AssistViewerStatus.Active &&
@@ -57,7 +57,7 @@ public class AssistSessionCleanupBackgroundService(
              .ToList())
     {
       // The worker ages sessions out of every tenant, so it passes no tenant scope.
-      var removed = await _sessionCache.TryRemoveViewerAsync(
+      var removed = await _sessionCache.TryRemoveViewer(
         session.SessionId,
         tenantId: null,
         viewer.ViewerId,
@@ -83,7 +83,7 @@ public class AssistSessionCleanupBackgroundService(
   /// must not lose it because a later joiner never got an answer, and a joiner whose prompt nobody
   /// answered must not sit in the session until the session's own expiry.
   /// </summary>
-  private async Task ExpireStaleConsentAsync(AssistSession session, DateTimeOffset now, CancellationToken stoppingToken)
+  private async Task ExpireStaleConsent(AssistSession session, DateTimeOffset now, CancellationToken stoppingToken)
   {
     foreach (var viewer in session.Viewers.Where(
                x => x.Status == AssistViewerStatus.PendingConsent &&
@@ -91,7 +91,7 @@ public class AssistSessionCleanupBackgroundService(
              .ToList())
     {
       // The worker ages sessions out of every tenant, so it passes no tenant scope.
-      var returned = await _sessionCache.TryReturnViewerToWaitingAsync(
+      var returned = await _sessionCache.TryReturnViewerToWaiting(
         session.SessionId,
         tenantId: null,
         viewer.ViewerId,
@@ -118,7 +118,7 @@ public class AssistSessionCleanupBackgroundService(
     }
   }
 
-  private async Task ExpireStaleSessionAsync(AssistSession session, DateTimeOffset now, CancellationToken stoppingToken)
+  private async Task ExpireStaleSession(AssistSession session, DateTimeOffset now, CancellationToken stoppingToken)
   {
     var age = now - session.StatusChangedAt;
     var expiry = session.Status == AssistSessionStatus.Active ? _activeExpiry : _waitingExpiry;
@@ -131,7 +131,7 @@ public class AssistSessionCleanupBackgroundService(
     // state rather than the snapshot, so a viewer that joined or was approved after the snapshot keeps
     // its session, and a peer just retired above does not leave a stale clock behind. This backstop
     // only collects sessions nobody is using anymore.
-    var current = await _sessionCache.TryGetAsync(session.SessionId, tenantId: null, stoppingToken);
+    var current = await _sessionCache.TryGet(session.SessionId, tenantId: null, stoppingToken);
     if (current is null || current.Viewers.Count > 0)
     {
       return;
@@ -146,7 +146,7 @@ public class AssistSessionCleanupBackgroundService(
 
     // The returned session is the current one, so it is also the list that must be notified. Guards
     // against removing a session that transitioned between the read above and here.
-    var removedSession = await _sessionCache.TryRemoveAsync(
+    var removedSession = await _sessionCache.TryRemove(
       current.SessionId,
       current.Status,
       current.StatusChangedAt,
@@ -162,10 +162,10 @@ public class AssistSessionCleanupBackgroundService(
       ? AssistSessionEndedReason.SessionExpired
       : AssistSessionEndedReason.AccessCodeExpired;
 
-    await NotifyEndedAsync(removedSession, reason);
+    await NotifyEnded(removedSession, reason);
   }
 
-  private async Task NotifyEndedAsync(AssistSession session, AssistSessionEndedReason reason)
+  private async Task NotifyEnded(AssistSession session, AssistSessionEndedReason reason)
   {
     foreach (var viewer in session.Viewers)
     {

@@ -152,7 +152,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       : code;
 
   [RelayCommand]
-  private Task AcceptConsentAsync() => _controller.RespondToConsentAsync(approved: true);
+  private Task AcceptConsentAsync() => _controller.RespondToConsent(approved: true);
 
   [RelayCommand]
   private void CancelConnect()
@@ -179,13 +179,13 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
   [RelayCommand]
   private Task<bool> ConnectAsync() => RunHandshakeAsync(
-    ct => _controller.ConnectAsync(
+    ct => _controller.Connect(
       BrandingConstants.ControlrServerUrl?.ToString() ?? ServerUrl ?? string.Empty,
       ct),
     Localization.StatusFailedToConnect);
 
   [RelayCommand]
-  private Task DeclineConsentAsync() => _controller.RespondToConsentAsync(approved: false);
+  private Task DeclineConsentAsync() => _controller.RespondToConsent(approved: false);
 
   [RelayCommand]
   private async Task DisconnectAsync()
@@ -195,7 +195,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       return;
     }
 
-    await _controller.DisconnectAsync();
+    await _controller.Disconnect();
   }
 
   [RelayCommand]
@@ -206,7 +206,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       return;
     }
 
-    await _controller.EndSessionAsync();
+    await _controller.EndSession();
   }
 
   [RelayCommand(CanExecute = nameof(IsNewCodeEnabled))]
@@ -217,7 +217,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
     try
     {
-      await _controller.GenerateNewCodeAsync();
+      await _controller.GenerateNewCode();
 
       for (var remaining = NewCodeCooldownSeconds; remaining > 0; remaining--)
       {
@@ -415,7 +415,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     }
 
     return RunHandshakeAsync(
-      ct => _controller.ChooseTenantAsync(option.TenantId, ct),
+      ct => _controller.ChooseTenant(option.TenantId, ct),
       Localization.StatusSessionCreateFailed);
   }
 

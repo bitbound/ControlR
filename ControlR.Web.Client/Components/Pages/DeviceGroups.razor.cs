@@ -107,7 +107,7 @@ public partial class DeviceGroups : ComponentBase
 
   private async Task EditGroup(DeviceGroupDto group)
   {
-    var editResult = await DialogService.ShowEditGroupDialogAsync(
+    var editResult = await DialogService.ShowEditGroupDialog(
       "Edit Device Group",
       group.Name,
       group.Description);

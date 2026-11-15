@@ -417,7 +417,7 @@ public partial class RemoteControl : ViewportAwareComponent
       // The device dialing this half usually cannot reach the browser's address, so only the
       // Responder URL moves to the server's public origin. The Requester URL below stays on
       // serverUri because the browser opened that socket itself.
-      var deviceServerUri = (await ServerUriResolver.ResolveBaseUriAsync()).ToWebsocketUri();
+      var deviceServerUri = (await ServerUriResolver.ResolveBaseUri()).ToWebsocketUri();
       var desktopRelayUri = RelayUriBuilder.Build(
         deviceServerUri,
         AppConstants.WebSocketRelayPath,

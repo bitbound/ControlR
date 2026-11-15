@@ -83,7 +83,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await SetDeviceOffline(db, deviceId);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       scheduleId,
       "test-instance",
       await ClaimAsync(db, scheduleId, "test-instance"),
@@ -124,7 +124,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await SetDeviceOffline(db, deviceId);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       scheduleId,
       "test-instance",
       await ClaimAsync(db, scheduleId, "test-instance"),
@@ -167,7 +167,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await ClaimAsync(db, scheduleId, "other-instance");
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       scheduleId,
       "test-instance",
       claimToken: 1,
@@ -411,7 +411,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       scheduleId,
       "test-instance",
       await ClaimAsync(db, scheduleId, "test-instance"),
@@ -443,7 +443,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       scheduleId,
       "test-instance",
       await ClaimAsync(db, scheduleId, "test-instance"),
@@ -511,7 +511,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await SeedDeviceGrantAsync(scope, creator.Id, tenant.Id, allowedDevice.Id, PermissionNames.DeviceScriptExecute);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       schedule.Id,
       "test-instance",
       await ClaimAsync(db, schedule.Id, "test-instance"),
@@ -654,7 +654,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   {
     public List<(Guid ScheduleId, string ClaimedBy, long ClaimToken)> Calls { get; } = [];
 
-    public Task<ScriptRun?> RunAsync(
+    public Task<ScriptRun?> Run(
       Guid scheduleId,
       string claimedBy,
       long claimToken,
@@ -670,7 +670,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   /// </summary>
   private sealed class ThrowingScheduleRunner : IScriptScheduleRunner
   {
-    public Task<ScriptRun?> RunAsync(
+    public Task<ScriptRun?> Run(
       Guid scheduleId,
       string claimedBy,
       long claimToken,
@@ -693,7 +693,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     public void Release() => _release.TrySetResult();
 
-    public async Task<ScriptRun?> RunAsync(
+    public async Task<ScriptRun?> Run(
       Guid scheduleId,
       string claimedBy,
       long claimToken,

@@ -224,7 +224,7 @@ public class ViewerRemoteControlStream : ManagedRelayStream, IViewerRemoteContro
       return Task.CompletedTask;
     }
 
-    return PumpPointerMovesAsync(cancellationToken);
+    return PumpPointerMoves(cancellationToken);
   }
 
   public async Task<HubResult> SendToggleBlockInput(bool isEnabled, CancellationToken cancellationToken)
@@ -313,7 +313,7 @@ public class ViewerRemoteControlStream : ManagedRelayStream, IViewerRemoteContro
     }
   }
 
-  private async Task PumpPointerMovesAsync(CancellationToken cancellationToken)
+  private async Task PumpPointerMoves(CancellationToken cancellationToken)
   {
     try
     {
@@ -336,7 +336,7 @@ public class ViewerRemoteControlStream : ManagedRelayStream, IViewerRemoteContro
       if (Volatile.Read(ref _pendingPointerMove) is not null &&
         Interlocked.Exchange(ref _pointerMovePumpRunning, 1) == 0)
       {
-        _ = PumpPointerMovesAsync(cancellationToken);
+        _ = PumpPointerMoves(cancellationToken);
       }
     }
   }

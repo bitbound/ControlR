@@ -499,7 +499,7 @@ public class PermissionAssignmentManager(
     // prevents two replaces from interleaving (single instance); the transaction keeps the
     // batch all-or-nothing.
     var lockKey = $"{principalKind}:{principalId}";
-    await using (await _asyncLock.AcquireAsync(lockKey, cancellationToken))
+    await using (await _asyncLock.Acquire(lockKey, cancellationToken))
     {
       try
       {

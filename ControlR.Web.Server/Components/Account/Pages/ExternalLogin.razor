@@ -87,7 +87,7 @@
     {
       if (Action == LoginCallbackAction)
       {
-        await OnLoginCallbackAsync();
+        await OnLoginCallback();
         return;
       }
 
@@ -97,7 +97,7 @@
     }
   }
 
-  private async Task OnLoginCallbackAsync()
+  private async Task OnLoginCallback()
   {
     if (_externalLoginInfo is null)
     {

@@ -99,7 +99,7 @@ else
       return;
     }
 
-    await LoadSharedKeyAndQrCodeUriAsync(_user);
+    await LoadSharedKeyAndQrCodeUri(_user);
   }
 
   private async Task OnValidSubmitAsync()
@@ -137,7 +137,7 @@ else
     }
   }
 
-  private async ValueTask LoadSharedKeyAndQrCodeUriAsync(AppUser user)
+  private async ValueTask LoadSharedKeyAndQrCodeUri(AppUser user)
   {
     // Load the authenticator key & QR code URI to display on the form
     var unformattedKey = await UserManager.GetAuthenticatorKeyAsync(user);

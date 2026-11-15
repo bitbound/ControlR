@@ -16,7 +16,7 @@ public interface IScriptScheduleRunner
   /// when the claim no longer belongs to <paramref name="claimedBy"/>, which means another instance
   /// took the schedule over and nothing was dispatched.
   /// </summary>
-  Task<ScriptRun?> RunAsync(
+  Task<ScriptRun?> Run(
     Guid scheduleId,
     string claimedBy,
     long claimToken,
@@ -40,7 +40,7 @@ public sealed class ScriptScheduleRunner(
   private readonly IScriptScheduleTargetResolver _targetResolver = targetResolver;
 
   /// <inheritdoc/>
-  public async Task<ScriptRun?> RunAsync(
+  public async Task<ScriptRun?> Run(
     Guid scheduleId,
     string claimedBy,
     long claimToken,
@@ -100,7 +100,7 @@ public sealed class ScriptScheduleRunner(
           "Schedule {ScheduleId} resolved to no devices. Marking the run failed.",
           scheduleId);
 
-        return await FinalizeAsync(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Failed, cancellationToken);
+        return await FinalizeRun(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Failed, cancellationToken);
       }
 
       if (context.ScriptContent is null)
@@ -110,7 +110,7 @@ public sealed class ScriptScheduleRunner(
           scheduleId,
           run.ScheduleId);
 
-        return await FinalizeAsync(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Failed, cancellationToken);
+        return await FinalizeRun(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Failed, cancellationToken);
       }
 
       var lostClaim = false;
@@ -129,7 +129,7 @@ public sealed class ScriptScheduleRunner(
             return;
           }
 
-          if (!await RenewClaimAsync(scheduleId, claimedBy, claimToken, deviceToken))
+          if (!await RenewClaim(scheduleId, claimedBy, claimToken, deviceToken))
           {
             // Another instance took the schedule over. Writing more results would describe a run nobody
             // is tracking anymore.
@@ -137,14 +137,14 @@ public sealed class ScriptScheduleRunner(
             return;
           }
 
-          await RecordResultAsync(run, context, device, deviceToken);
+          await RecordResult(run, context, device, deviceToken);
         });
 
       var status = Volatile.Read(ref lostClaim) ?
         ScriptRunStatus.Canceled :
-        await DecideStatusAsync(run.Id, cancellationToken);
+        await DecideStatus(run.Id, cancellationToken);
 
-      return await FinalizeAsync(scheduleId, run.Id, claimedBy, claimToken, status, cancellationToken);
+      return await FinalizeRun(scheduleId, run.Id, claimedBy, claimToken, status, cancellationToken);
     }
     catch (Exception ex)
     {
@@ -154,7 +154,7 @@ public sealed class ScriptScheduleRunner(
         ScriptRunStatus.Canceled :
         ScriptRunStatus.Failed;
 
-      await TryFinalizeAsync(scheduleId, run.Id, claimedBy, claimToken, status);
+      await TryFinalize(scheduleId, run.Id, claimedBy, claimToken, status);
       throw;
     }
   }
@@ -215,7 +215,7 @@ public sealed class ScriptScheduleRunner(
         "Schedule {ScheduleId} was created by {UserId}, who no longer exists. No device is reached.",
         schedule.Id,
         schedule.CreatedById);
-      await DisableOrphanedScheduleAsync(db, schedule, cancellationToken);
+      await DisableOrphanedSchedule(db, schedule, cancellationToken);
       return null;
     }
 
@@ -230,7 +230,7 @@ public sealed class ScriptScheduleRunner(
         schedule.TenantId,
         creator.Id,
         creator.TenantId);
-      await DisableOrphanedScheduleAsync(db, schedule, cancellationToken);
+      await DisableOrphanedSchedule(db, schedule, cancellationToken);
       return null;
     }
 
@@ -256,7 +256,7 @@ public sealed class ScriptScheduleRunner(
   /// only to record one Unauthorized row per device, with nothing in the tenant's list saying why.
   /// A lockout is deliberately not treated this way, since it can end.
   /// </summary>
-  private async Task DisableOrphanedScheduleAsync(
+  private async Task DisableOrphanedSchedule(
     AppDb db,
     ScriptSchedule schedule,
     CancellationToken cancellationToken)
@@ -271,7 +271,7 @@ public sealed class ScriptScheduleRunner(
         cancellationToken);
   }
 
-  private async Task<ScriptRun?> FinalizeAsync(
+  private async Task<ScriptRun?> FinalizeRun(
     Guid scheduleId,
     Guid runId,
     string claimedBy,
@@ -308,7 +308,7 @@ public sealed class ScriptScheduleRunner(
       .FirstOrDefaultAsync(x => x.Id == runId, cancellationToken);
   }
 
-  private async Task TryFinalizeAsync(
+  private async Task TryFinalize(
     Guid scheduleId,
     Guid runId,
     string claimedBy,
@@ -319,7 +319,7 @@ public sealed class ScriptScheduleRunner(
     {
       // The caller's token may already be cancelled, and the cleanup still has to land. If it
       // cannot, the sweep reconciles the run once the claim is gone.
-      await FinalizeAsync(scheduleId, runId, claimedBy, claimToken, status, CancellationToken.None);
+      await FinalizeRun(scheduleId, runId, claimedBy, claimToken, status, CancellationToken.None);
     }
     catch (Exception ex)
     {
@@ -340,7 +340,7 @@ public sealed class ScriptScheduleRunner(
   /// can heal its own claim but can never extend one another instance already took. A competing claim
   /// and this renewal serialize on the row, and whichever lands first is the one that stands.
   /// </remarks>
-  private async Task<bool> RenewClaimAsync(
+  private async Task<bool> RenewClaim(
     Guid scheduleId,
     string claimedBy,
     long claimToken,
@@ -360,7 +360,7 @@ public sealed class ScriptScheduleRunner(
     return rows == 1;
   }
 
-  private async Task<ScriptRunStatus> DecideStatusAsync(Guid runId, CancellationToken cancellationToken)
+  private async Task<ScriptRunStatus> DecideStatus(Guid runId, CancellationToken cancellationToken)
   {
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
@@ -388,7 +388,7 @@ public sealed class ScriptScheduleRunner(
       ScriptRunStatus.Completed;
   }
 
-  private async Task RecordResultAsync(
+  private async Task RecordResult(
     ScriptRun run,
     ScriptScheduleContext context,
     Device device,

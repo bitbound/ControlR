@@ -106,7 +106,7 @@ public partial class UserGroups : ComponentBase
 
   private async Task EditGroup(UserGroupDto group)
   {
-    var editResult = await DialogService.ShowEditGroupDialogAsync(
+    var editResult = await DialogService.ShowEditGroupDialog(
       "Edit User Group",
       group.Name,
       group.Description);

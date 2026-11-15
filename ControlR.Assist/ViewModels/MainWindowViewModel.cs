@@ -27,7 +27,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
   public partial bool IsConfirmOpen { get; set; }
   public string WindowTitle => $"{BrandingConstants.BrandName}  |  {Localization.AssistWindowTitle}";
 
-  public Task<bool> ConfirmExitAsync() => ShowConfirmAsync(Localization.ConfirmExitMessage);
+  public Task<bool> ConfirmExit() => ShowConfirmAsync(Localization.ConfirmExitMessage);
 
   [RelayCommand]
   private void AcceptConfirm() => ResolveConfirm(approved: true);

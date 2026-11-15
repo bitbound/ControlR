@@ -42,7 +42,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var viewer = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "viewer-conn-1");
 
@@ -65,7 +65,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var viewer = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "someone-else");
 
@@ -94,7 +94,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenantB = await testApp.Services.CreateTestTenant("Tenant B");
     var techB = await testApp.Services.CreateTestUser(tenantB.Id, email: "tech-b@example.com");
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenantA.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenantA.Id, "assist-conn-1", ct);
     var viewer = await BeginConsentAsync(
       cache,
       session,
@@ -128,9 +128,9 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var viewer = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
-    _ = await cache.TryActivateAsync(session.SessionId, _assistTenantId, viewer.ViewerId, viewer.ConsentNonce!.Value, ct);
+    _ = await cache.TryActivate(session.SessionId, _assistTenantId, viewer.ViewerId, viewer.ConsentNonce!.Value, ct);
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "viewer-conn-1");
 
     var result = await hub.CancelAssistConsent(new(session.SessionId, viewer.ViewerId, Guid.Empty));
@@ -148,7 +148,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     _ = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "viewer-conn-1");
 
@@ -212,11 +212,11 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var first = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
-    _ = await cache.TryActivateAsync(session.SessionId, _assistTenantId, first.ViewerId, first.ConsentNonce!.Value, ct);
+    _ = await cache.TryActivate(session.SessionId, _assistTenantId, first.ViewerId, first.ConsentNonce!.Value, ct);
     var second = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-2");
-    _ = await cache.TryActivateAsync(session.SessionId, _assistTenantId, second.ViewerId, second.ConsentNonce!.Value, ct);
+    _ = await cache.TryActivate(session.SessionId, _assistTenantId, second.ViewerId, second.ConsentNonce!.Value, ct);
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
 
     var result = await hub.EndAssistSession(new(session.SessionId));
@@ -224,7 +224,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     // Ending is the anti-scam control, so it clears the whole session rather than the one pairing the
     // customer happened to look at.
     Assert.True(result.IsSuccess);
-    Assert.Null(await cache.TryGetAsync(session.SessionId, tenantId: null, ct));
+    Assert.Null(await cache.TryGet(session.SessionId, tenantId: null, ct));
     clients.Viewer.Verify(
       c => c.AssistSessionEnded(It.Is<AssistSessionEndedDto>(dto =>
         dto.SessionId == session.SessionId && dto.Reason == AssistSessionEndedReason.EndedByPeer)),
@@ -241,14 +241,14 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var (hub, _) = await CreateHubAsync(testApp, user: null, connectionId: "unrelated");
 
     var result = await hub.EndAssistSession(new(session.SessionId));
 
     Assert.False(result.IsSuccess);
     Assert.Equal("Unauthorized.", result.Reason);
-    Assert.NotNull(await cache.TryGetAsync(session.SessionId, tenantId: null, ct));
+    Assert.NotNull(await cache.TryGet(session.SessionId, tenantId: null, ct));
   }
 
   /// <summary>
@@ -262,11 +262,11 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var first = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
-    _ = await cache.TryActivateAsync(session.SessionId, _assistTenantId, first.ViewerId, first.ConsentNonce!.Value, ct);
+    _ = await cache.TryActivate(session.SessionId, _assistTenantId, first.ViewerId, first.ConsentNonce!.Value, ct);
     var second = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-2");
-    _ = await cache.TryActivateAsync(session.SessionId, _assistTenantId, second.ViewerId, second.ConsentNonce!.Value, ct);
+    _ = await cache.TryActivate(session.SessionId, _assistTenantId, second.ViewerId, second.ConsentNonce!.Value, ct);
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "viewer-conn-1");
 
     var result = await hub.EndAssistSession(new(session.SessionId));
@@ -294,7 +294,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenantB = await testApp.Services.CreateTestTenant("Tenant B");
     var techB = await testApp.Services.CreateTestUser(tenantB.Id, email: "tech-b@example.com");
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenantA.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenantA.Id, "assist-conn-1", ct);
     _ = await BeginConsentAsync(
       cache,
       session,
@@ -335,8 +335,8 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var removed = fetched with { Viewers = [.. fetched.Viewers, MakeViewer("viewer-conn-2")] };
 
     var cache = new Mock<IAssistSessionCache>();
-    _ = cache.Setup(c => c.TryGetAsync(sessionId, null, It.IsAny<CancellationToken>())).ReturnsAsync(fetched);
-    _ = cache.Setup(c => c.RemoveAsync(sessionId, It.IsAny<CancellationToken>())).ReturnsAsync(removed);
+    _ = cache.Setup(c => c.TryGet(sessionId, null, It.IsAny<CancellationToken>())).ReturnsAsync(fetched);
+    _ = cache.Setup(c => c.Remove(sessionId, It.IsAny<CancellationToken>())).ReturnsAsync(removed);
     var (hub, clients) = CreateHubWithCache(cache.Object, "assist-conn-1");
 
     var result = await hub.EndAssistSession(new(sessionId));
@@ -363,7 +363,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenantB = await testApp.Services.CreateTestTenant("Tenant B");
     var techB = await testApp.Services.CreateTestUser(tenantB.Id, email: "tech-b@example.com");
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenantA.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenantA.Id, "assist-conn-1", ct);
     var alreadyIn = await BeginConsentAsync(cache, session, tenantA.Id, "viewer-conn-1");
     await GrantAssistConnectAsync(testApp, techB, tenantB.Id);
     var (hub, clients) = await CreateHubAsync(testApp, techB, tenantB.Id, connectionId: "tech-b-conn");
@@ -387,7 +387,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var cache = GetCache(testApp);
-    _ = await cache.CreateAsync(tenant.Id, "assist-conn-1", TestContext.Current.CancellationToken);
+    _ = await cache.Create(tenant.Id, "assist-conn-1", TestContext.Current.CancellationToken);
     await GrantAssistConnectAsync(testApp, user, tenant.Id);
     var (hub, _) = await CreateHubAsync(testApp, user, tenant.Id);
 
@@ -410,7 +410,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenant.Id, "assist-conn-1", ct);
     await GrantAssistConnectAsync(testApp, user, tenant.Id);
     var (hub, clients) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-1");
 
@@ -438,7 +438,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var firstTech = await testApp.Services.CreateTestUser(tenant.Id, email: "first@example.com");
     var secondTech = await testApp.Services.CreateTestUser(tenant.Id, email: "second@example.com");
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenant.Id, "assist-conn-1", ct);
     await GrantAssistConnectAsync(testApp, firstTech, tenant.Id);
     await GrantAssistConnectAsync(testApp, secondTech, tenant.Id);
     var (firstHub, firstClients) = await CreateHubAsync(testApp, firstTech, tenant.Id, connectionId: "viewer-conn-1");
@@ -475,7 +475,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenant.Id, "assist-conn-1", ct);
     await GrantAssistConnectAsync(testApp, user, tenant.Id);
     var (hub, _) = await CreateHubAsync(testApp, user, tenant.Id, withTenantClaim: false);
 
@@ -492,7 +492,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", TestContext.Current.CancellationToken);
+    var session = await cache.Create(tenant.Id, "assist-conn-1", TestContext.Current.CancellationToken);
     await GrantAssistConnectAsync(testApp, user, tenant.Id);
     var (hub, _) = await CreateHubAsync(testApp, user, tenant.Id);
 
@@ -517,9 +517,9 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    _ = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    _ = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var (hub, _) = await CreateHubAsync(testApp, user: null);
-    var session = await cache.TryGetByAssistConnectionIdAsync("assist-conn-1", ct);
+    var session = await cache.TryGetByAssistConnectionId("assist-conn-1", ct);
 
     var result = await hub.JoinAssistSession(new(session!.Code));
 
@@ -540,7 +540,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenant.Id, "assist-conn-1", ct);
     await GrantAssistConnectAsync(testApp, user, tenant.Id);
 
     var (firstHub, _) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-1");
@@ -572,7 +572,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenant.Id, "assist-conn-1", ct);
     await GrantAssistConnectAsync(testApp, user, tenant.Id);
     var (hub, _) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-1");
 
@@ -600,7 +600,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenant.Id, "assist-conn-1", ct);
     await GrantAssistConnectAsync(testApp, user, tenant.Id);
     var (hub, _) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-1");
 
@@ -629,7 +629,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id, email: "tech@example.com");
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenant.Id, "assist-conn-1", ct);
     await GrantAssistConnectAsync(testApp, user, tenant.Id);
     var (hub, clients) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-1");
 
@@ -663,7 +663,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     _ = await testApp.Services.CreateTestUser(tenant.Id, email: "seed@t.local");
     var user = await testApp.Services.CreateTestUser(tenant.Id, email: "tech@example.com");
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenant.Id, "assist-conn-1", ct);
     await GrantAssistConnectAsync(testApp, user, tenant.Id);
     var (hub, clients) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-1");
 
@@ -691,7 +691,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     _ = await testApp.Services.CreateTestUser(tenant.Id, email: "seed@t.local");
     var user = await testApp.Services.CreateTestUser(tenant.Id, email: "tech@example.com");
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenant.Id, "assist-conn-1", ct);
     var (hub, clients) = await CreateHubAsync(testApp, user, tenant.Id);
 
     var result = await hub.JoinAssistSession(new(session.Code));
@@ -710,7 +710,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     _ = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
     _ = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-2");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
@@ -718,7 +718,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     await hub.OnDisconnectedAsync(exception: null);
 
     // The customer leaving ends it for everyone, since nobody is left to approve or keep unlocked.
-    Assert.Null(await cache.TryGetAsync(session.SessionId, tenantId: null, ct));
+    Assert.Null(await cache.TryGet(session.SessionId, tenantId: null, ct));
     clients.Viewer.Verify(
       c => c.AssistSessionEnded(It.Is<AssistSessionEndedDto>(dto =>
         dto.SessionId == session.SessionId && dto.Reason == AssistSessionEndedReason.PeerDisconnected)),
@@ -748,14 +748,14 @@ public class AssistHubTests(ITestOutputHelper testOutput)
       [viewer]);
 
     var cache = new Mock<IAssistSessionCache>();
-    _ = cache.Setup(c => c.RemoveByAssistConnectionIdAsync("viewer-conn-1", It.IsAny<CancellationToken>()))
+    _ = cache.Setup(c => c.RemoveByAssistConnectionId("viewer-conn-1", It.IsAny<CancellationToken>()))
       .ReturnsAsync([]);
-    _ = cache.Setup(c => c.SnapshotAsync(It.IsAny<CancellationToken>())).ReturnsAsync([session]);
+    _ = cache.Setup(c => c.Snapshot(It.IsAny<CancellationToken>())).ReturnsAsync([session]);
     // The customer approved between the snapshot and the pending-only removal, so that removal refuses.
-    _ = cache.Setup(c => c.TryReturnViewerToWaitingAsync(
+    _ = cache.Setup(c => c.TryReturnViewerToWaiting(
         sessionId, null, viewer.ViewerId, viewer.ConsentNonce ?? Guid.Empty, It.IsAny<CancellationToken>()))
       .ReturnsAsync((AssistViewer?)null);
-    _ = cache.Setup(c => c.TryRemoveViewerAsync(sessionId, null, viewer.ViewerId, It.IsAny<CancellationToken>()))
+    _ = cache.Setup(c => c.TryRemoveViewer(sessionId, null, viewer.ViewerId, It.IsAny<CancellationToken>()))
       .ReturnsAsync(viewer with { Status = AssistViewerStatus.Active });
     var (hub, clients) = CreateHubWithCache(cache.Object, "viewer-conn-1");
 
@@ -763,7 +763,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
 
     // A connection that is gone must never leave an Active viewer with live relay credentials behind.
     cache.Verify(
-      c => c.TryRemoveViewerAsync(sessionId, null, viewer.ViewerId, It.IsAny<CancellationToken>()),
+      c => c.TryRemoveViewer(sessionId, null, viewer.ViewerId, It.IsAny<CancellationToken>()),
       Times.Once);
     clients.Assist.Verify(
       c => c.AssistViewerEnded(It.Is<AssistViewerEndedDto>(dto =>
@@ -782,9 +782,9 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var working = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
-    _ = await cache.TryActivateAsync(session.SessionId, _assistTenantId, working.ViewerId, working.ConsentNonce!.Value, ct);
+    _ = await cache.TryActivate(session.SessionId, _assistTenantId, working.ViewerId, working.ConsentNonce!.Value, ct);
     _ = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-2");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "viewer-conn-2");
 
@@ -807,9 +807,9 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var viewer = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
-    _ = await cache.TryActivateAsync(session.SessionId, _assistTenantId, viewer.ViewerId, viewer.ConsentNonce!.Value, ct);
+    _ = await cache.TryActivate(session.SessionId, _assistTenantId, viewer.ViewerId, viewer.ConsentNonce!.Value, ct);
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "viewer-conn-1");
 
     await hub.OnDisconnectedAsync(exception: null);
@@ -833,9 +833,9 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var staying = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
-    _ = await cache.TryActivateAsync(session.SessionId, _assistTenantId, staying.ViewerId, staying.ConsentNonce!.Value, ct);
+    _ = await cache.TryActivate(session.SessionId, _assistTenantId, staying.ViewerId, staying.ConsentNonce!.Value, ct);
     var leaving = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-2");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
 
@@ -867,11 +867,11 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var staying = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
-    _ = await cache.TryActivateAsync(session.SessionId, _assistTenantId, staying.ViewerId, staying.ConsentNonce!.Value, ct);
+    _ = await cache.TryActivate(session.SessionId, _assistTenantId, staying.ViewerId, staying.ConsentNonce!.Value, ct);
     var leaving = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-2");
-    _ = await cache.TryActivateAsync(session.SessionId, _assistTenantId, leaving.ViewerId, leaving.ConsentNonce!.Value, ct);
+    _ = await cache.TryActivate(session.SessionId, _assistTenantId, leaving.ViewerId, leaving.ConsentNonce!.Value, ct);
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "viewer-conn-2");
 
     var result = await hub.RemoveAssistViewer(new(session.SessionId, leaving.ViewerId));
@@ -899,7 +899,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var first = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
     var second = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-2");
     var (hub, _) = await CreateHubAsync(testApp, user: null, connectionId: "viewer-conn-1");
@@ -917,7 +917,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     _ = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
 
@@ -936,7 +936,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     _ = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
 
@@ -953,7 +953,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var viewer = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1", email: "jane@example.com");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
 
@@ -989,7 +989,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var first = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
     var second = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-2");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
@@ -1011,7 +1011,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var viewer = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
 
@@ -1034,7 +1034,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenant.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenant.Id, "assist-conn-1", ct);
     await GrantAssistConnectAsync(testApp, user, tenant.Id);
     var (hub, _) = await CreateHubAsync(testApp, user, tenant.Id, connectionId: "viewer-conn-1");
     var (assistHub, _) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
@@ -1065,7 +1065,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var viewer = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
 
@@ -1087,9 +1087,9 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var working = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
-    _ = await cache.TryActivateAsync(session.SessionId, _assistTenantId, working.ViewerId, working.ConsentNonce!.Value, ct);
+    _ = await cache.TryActivate(session.SessionId, _assistTenantId, working.ViewerId, working.ConsentNonce!.Value, ct);
     var declined = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-2");
     var (hub, clients) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
 
@@ -1116,7 +1116,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var (hub, _) = await CreateHubAsync(testApp, user: null, connectionId: "assist-conn-1");
 
     // A pre-ViewerId assist app sends no viewer id, which MessagePack decodes as Guid.Empty. The hub
@@ -1133,7 +1133,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var ct = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(_assistTenantId, "assist-conn-1", ct);
+    var session = await cache.Create(_assistTenantId, "assist-conn-1", ct);
     var viewer = await BeginConsentAsync(cache, session, _assistTenantId, "viewer-conn-1");
     var (hub, _) = await CreateHubAsync(testApp, user: null, connectionId: "someone-else");
 
@@ -1160,7 +1160,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     var tenantB = await testApp.Services.CreateTestTenant("Tenant B");
     var techB = await testApp.Services.CreateTestUser(tenantB.Id, email: "tech-b@example.com");
     var cache = GetCache(testApp);
-    var session = await cache.CreateAsync(tenantA.Id, "assist-conn-1", ct);
+    var session = await cache.Create(tenantA.Id, "assist-conn-1", ct);
     var viewer = await BeginConsentAsync(
       cache,
       session,
@@ -1229,7 +1229,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     string displayName = "Jane",
     string? email = null)
   {
-    var viewer = await cache.TryBeginConsentAsync(
+    var viewer = await cache.TryBeginConsent(
       session.SessionId,
       tenantId,
       viewerConnectionId,
@@ -1317,7 +1317,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
 
   private static async Task<AssistSession> GetSessionAsync(IAssistSessionCache cache, Guid sessionId)
   {
-    var session = await cache.TryGetAsync(sessionId, tenantId: null, TestContext.Current.CancellationToken);
+    var session = await cache.TryGet(sessionId, tenantId: null, TestContext.Current.CancellationToken);
     Assert.NotNull(session);
     return session;
   }

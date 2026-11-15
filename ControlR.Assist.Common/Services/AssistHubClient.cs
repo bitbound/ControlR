@@ -21,5 +21,5 @@ public sealed class AssistHubClient(AssistSessionCoordinator coordinator) : IAss
 
   public Task AssistSessionStarted(AssistSessionStartedDto dto) => coordinator.HandleSessionStarted(dto);
 
-  public Task AssistViewerEnded(AssistViewerEndedDto dto) => coordinator.HandleViewerEndedAsync(dto);
+  public Task AssistViewerEnded(AssistViewerEndedDto dto) => coordinator.HandleViewerEnded(dto);
 }

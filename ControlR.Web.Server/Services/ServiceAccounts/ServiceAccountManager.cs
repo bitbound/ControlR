@@ -627,7 +627,7 @@ public class ServiceAccountManager(
              x.ServiceAccount!.Kind == ServiceAccountKind.Server,
         cancellationToken);
 
-    return await PurgeCredentialAsync(credential, serviceAccountId, owningTenantId: null, actor, cancellationToken);
+    return await PurgeCredential(credential, serviceAccountId, owningTenantId: null, actor, cancellationToken);
   }
 
   public async Task<HttpResult> PurgeCredentialForTenant(
@@ -645,7 +645,7 @@ public class ServiceAccountManager(
              x.ServiceAccount.TenantId == tenantId,
         cancellationToken);
 
-    return await PurgeCredentialAsync(credential, serviceAccountId, tenantId, actor, cancellationToken);
+    return await PurgeCredential(credential, serviceAccountId, tenantId, actor, cancellationToken);
   }
 
   public async Task<HttpResult> RevokeCredentialForServer(
@@ -1010,7 +1010,7 @@ public class ServiceAccountManager(
     await appDb.SaveChangesAsync(cancellationToken);
   }
 
-  private async Task<HttpResult> PurgeCredentialAsync(
+  private async Task<HttpResult> PurgeCredential(
     ServiceAccountCredential? credential,
     Guid serviceAccountId,
     Guid? owningTenantId,

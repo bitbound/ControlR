@@ -165,7 +165,7 @@ internal class DesktopClientWatcherLinux(
     }
   }
 
-  internal async Task StopClientsForShutdownAsync()
+  internal async Task StopClientsForShutdown()
   {
     await StopLoginScreenDesktopClient();
     await _serviceControl.StopDesktopClientService(throwOnFailure: false);
@@ -215,7 +215,7 @@ internal class DesktopClientWatcherLinux(
 
     // This agent owns the login screen client it spawned, so it takes it down on the way out. Leaving
     // it running orphans a process whose binary the next update is about to replace.
-    await StopClientsForShutdownAsync();
+    await StopClientsForShutdown();
   }
 
   private static string GetRepairKey(string uid)

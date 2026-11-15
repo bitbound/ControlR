@@ -28,9 +28,9 @@ public class AssistSessionCoordinatorTests
       new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(globex, "Globex")] },
       settings);
 
-    Assert.False(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.False(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
 
-    var chosen = await RunWithinTimeout(controller.ChooseTenantAsync(globex, CancellationToken.None));
+    var chosen = await RunWithinTimeout(controller.ChooseTenant(globex, CancellationToken.None));
 
     Assert.True(chosen);
     Assert.Equal(globex, hub.LastCreateTenantId);
@@ -50,9 +50,9 @@ public class AssistSessionCoordinatorTests
       hub,
       new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(Guid.NewGuid(), "Globex")] });
 
-    Assert.False(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.False(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
 
-    var chosen = await RunWithinTimeout(controller.ChooseTenantAsync(Guid.NewGuid(), CancellationToken.None));
+    var chosen = await RunWithinTimeout(controller.ChooseTenant(Guid.NewGuid(), CancellationToken.None));
 
     // Only a tenant the server named may open a session, and the pick stays up so the customer can
     // answer it correctly.
@@ -73,7 +73,7 @@ public class AssistSessionCoordinatorTests
     var controller = CreateController(hub);
 
     using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
-    var connected = await RunWithinTimeout(controller.ConnectAsync("server.example.com", cts.Token));
+    var connected = await RunWithinTimeout(controller.Connect("server.example.com", cts.Token));
 
     Assert.False(connected);
     Assert.Equal(AssistSessionState.Disconnected, controller.State);
@@ -88,7 +88,7 @@ public class AssistSessionCoordinatorTests
     var settings = new FakeSettingsService();
     var controller = CreateController(hub, new FakeTenantListService(), settings);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
 
     // One tenant to pick is not a question worth asking, so the connect never parks on a choice.
     Assert.False(controller.RequiresTenantChoice);
@@ -111,8 +111,8 @@ public class AssistSessionCoordinatorTests
       new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(globex, "Globex")] },
       settings);
 
-    Assert.False(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
-    Assert.True(await RunWithinTimeout(controller.ChooseTenantAsync(globex, CancellationToken.None)));
+    Assert.False(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.ChooseTenant(globex, CancellationToken.None)));
     await RunWithinTimeout(controller.DisposeAsync());
     Assert.Equal(globex, settings.SavedTenantId);
 
@@ -124,7 +124,7 @@ public class AssistSessionCoordinatorTests
       new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(initech, "Initech")] },
       settings);
 
-    var connected = await RunWithinTimeout(reconnect.ConnectAsync("server.example.com", CancellationToken.None));
+    var connected = await RunWithinTimeout(reconnect.Connect("server.example.com", CancellationToken.None));
 
     Assert.False(connected);
     Assert.True(reconnect.RequiresTenantChoice);
@@ -144,8 +144,8 @@ public class AssistSessionCoordinatorTests
       tenants: new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(globex, "Globex")] },
       settings: settings);
 
-    Assert.False(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
-    Assert.True(await RunWithinTimeout(controller.ChooseTenantAsync(globex, CancellationToken.None)));
+    Assert.False(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.ChooseTenant(globex, CancellationToken.None)));
     await RunWithinTimeout(controller.DisposeAsync());
 
     // A second controller over the same saved settings is the app restarting against the same
@@ -156,7 +156,7 @@ public class AssistSessionCoordinatorTests
       new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(globex, "Globex")] },
       settings);
 
-    Assert.True(await RunWithinTimeout(reconnect.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(reconnect.Connect("server.example.com", CancellationToken.None)));
 
     Assert.False(reconnect.RequiresTenantChoice);
     Assert.Equal(globex, reconnectHub.LastCreateTenantId);
@@ -169,7 +169,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
 
     // The typed client treats this Uri as the hub address as-is, so a missing path sends the
     // negotiation to the server root.
@@ -183,7 +183,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub, new FakeTenantListService { OfferedTenants = [] });
 
-    var connected = await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None));
+    var connected = await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None));
 
     Assert.False(connected);
     Assert.Equal(Localization.StatusNoTenantsOffered, controller.StatusMessage);
@@ -198,7 +198,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub, new FakeTenantListService { IsUnavailable = true });
 
-    var connected = await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None));
+    var connected = await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None));
 
     // The offer names the tenant a session is created in, so a server that will not answer for it
     // has nothing to connect to. The shape matches an unreachable server: a message, no session.
@@ -222,7 +222,7 @@ public class AssistSessionCoordinatorTests
       new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(globex, "Globex")] },
       settings);
 
-    var connected = await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None));
+    var connected = await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None));
 
     Assert.False(connected);
     Assert.True(controller.RequiresTenantChoice);
@@ -259,13 +259,13 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     hub.OnEndSession = sessionId =>
       controller.HandleSessionEnded(new(sessionId, AssistSessionEndedReason.EndedByPeer));
 
     await ActivateSessionAsync(controller, hub, Guid.NewGuid());
 
-    await RunWithinTimeout(controller.EndSessionAsync());
+    await RunWithinTimeout(controller.EndSession());
 
     Assert.Equal(AssistSessionState.Ready, controller.State);
     Assert.False(string.IsNullOrEmpty(controller.Code));
@@ -281,7 +281,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var sessionId = hub.LastSessionId;
     var viewerId = Guid.NewGuid();
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, viewerId)));
@@ -300,7 +300,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(hub.LastSessionId, Guid.NewGuid())));
     await WaitForStateAsync(controller, AssistSessionState.PendingConsent);
 
@@ -316,7 +316,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var sessionId = hub.LastSessionId;
     var firstId = Guid.NewGuid();
     var secondId = Guid.NewGuid();
@@ -339,7 +339,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var sessionId = hub.LastSessionId;
     var viewerId = Guid.NewGuid();
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, viewerId)));
@@ -358,7 +358,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(hub.LastSessionId, Guid.NewGuid())));
     await WaitForStateAsync(controller, AssistSessionState.PendingConsent);
 
@@ -380,7 +380,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     await ActivateSessionAsync(controller, hub, Guid.NewGuid());
     await WaitForStateAsync(controller, AssistSessionState.Active);
 
@@ -398,7 +398,7 @@ public class AssistSessionCoordinatorTests
     var failingId = Guid.NewGuid();
     var controller = CreateController(hub, new SelectiveFailingHostFactory(failingId));
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var sessionId = hub.LastSessionId;
     var stayingId = Guid.NewGuid();
 
@@ -412,7 +412,7 @@ public class AssistSessionCoordinatorTests
 
     // The start push only posts to the work queue, and it sets Active before the host start fails.
     // Drain the queue with a benign removal so the assertions see the settled state, not that transient.
-    await RunWithinTimeout(controller.RemoveViewerAsync(Guid.NewGuid()));
+    await RunWithinTimeout(controller.RemoveViewer(Guid.NewGuid()));
 
     Assert.Equal([stayingId], controller.ActiveViewers.Select(x => x.ViewerId).ToList());
     Assert.Equal(AssistSessionState.Active, controller.State);
@@ -427,7 +427,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
 
     await RunWithinTimeout(controller.HandleSessionStarted(
       new(hub.LastSessionId, Guid.NewGuid(), "token", string.Empty, "tech@example.com")));
@@ -445,14 +445,14 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var sessionId = hub.LastSessionId;
     var firstId = Guid.NewGuid();
     var secondId = Guid.NewGuid();
 
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, firstId, "Jane")));
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, secondId, "Raj")));
-    await RunWithinTimeout(controller.RespondToConsentAsync(approved: true));
+    await RunWithinTimeout(controller.RespondToConsent(approved: true));
 
     // The approved joiner's start push arrives while the second is still queued. Dropping to Active
     // here would hide the promoted prompt and leave the second joiner invisible until it times out.
@@ -472,7 +472,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var sessionId = hub.LastSessionId;
     var workingId = Guid.NewGuid();
     var retiredId = Guid.NewGuid();
@@ -483,8 +483,8 @@ public class AssistSessionCoordinatorTests
     // A second joiner is approved, then drops before its start push is processed. The server retires
     // it as viewer-ended because it was already active, while the first viewer keeps its responder.
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, retiredId, "Raj")));
-    await RunWithinTimeout(controller.RespondToConsentAsync(approved: true));
-    await RunWithinTimeout(controller.HandleViewerEndedAsync(
+    await RunWithinTimeout(controller.RespondToConsent(approved: true));
+    await RunWithinTimeout(controller.HandleViewerEnded(
       new(sessionId, retiredId, AssistSessionEndedReason.PeerDisconnected)));
     await WaitForAsync(() => controller.PendingConsentCount == 0);
 
@@ -501,12 +501,12 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var viewerId = Guid.NewGuid();
     await ActivateSessionAsync(controller, hub, viewerId);
     await WaitForStateAsync(controller, AssistSessionState.Active);
 
-    await RunWithinTimeout(controller.HandleViewerEndedAsync(
+    await RunWithinTimeout(controller.HandleViewerEnded(
       new(hub.LastSessionId, viewerId, AssistSessionEndedReason.PeerDisconnected)));
     await WaitForStateAsync(controller, AssistSessionState.Ready);
 
@@ -521,7 +521,7 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var sessionId = hub.LastSessionId;
     var firstId = Guid.NewGuid();
     var secondId = Guid.NewGuid();
@@ -529,7 +529,7 @@ public class AssistSessionCoordinatorTests
     await ActivateSessionAsync(controller, hub, secondId, email: "raj@example.com");
     await WaitForAsync(() => controller.ActiveViewers.Count == 2);
 
-    await RunWithinTimeout(controller.HandleViewerEndedAsync(
+    await RunWithinTimeout(controller.HandleViewerEnded(
       new(sessionId, firstId, AssistSessionEndedReason.EndedByPeer)));
     await WaitForAsync(() => controller.ActiveViewers.Count == 1);
 
@@ -549,7 +549,7 @@ public class AssistSessionCoordinatorTests
     };
     var controller = CreateController(hub);
 
-    var connected = await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None));
+    var connected = await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None));
 
     Assert.False(connected);
     Assert.Equal(AssistSessionState.Disconnected, controller.State);
@@ -562,13 +562,13 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     await ActivateSessionAsync(controller, hub, Guid.NewGuid());
     var removeMe = Guid.NewGuid();
     await ActivateSessionAsync(controller, hub, removeMe, email: "raj@example.com");
     await WaitForAsync(() => controller.ActiveViewers.Count == 2);
 
-    await RunWithinTimeout(controller.RemoveViewerAsync(removeMe));
+    await RunWithinTimeout(controller.RemoveViewer(removeMe));
 
     Assert.Equal(1, hub.RemoveViewerCallCount);
     Assert.Equal(removeMe, hub.LastRemovedViewerId);
@@ -581,14 +581,14 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var sessionId = hub.LastSessionId;
     var firstId = Guid.NewGuid();
     var secondId = Guid.NewGuid();
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, firstId, "Jane")));
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, secondId, "Raj")));
 
-    await RunWithinTimeout(controller.RespondToConsentAsync(approved: false));
+    await RunWithinTimeout(controller.RespondToConsent(approved: false));
 
     Assert.Equal(1, hub.ConsentResponseCallCount);
     Assert.Equal(secondId, controller.PendingConsentViewerId);
@@ -603,13 +603,13 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var nonce = Guid.NewGuid();
     await RunWithinTimeout(controller.HandleConsentRequested(
       ConsentRequest(hub.LastSessionId, Guid.NewGuid(), nonce: nonce)));
     await WaitForStateAsync(controller, AssistSessionState.PendingConsent);
 
-    await RunWithinTimeout(controller.RespondToConsentAsync(true));
+    await RunWithinTimeout(controller.RespondToConsent(true));
 
     Assert.Equal(nonce, hub.LastConsentNonce);
     await RunWithinTimeout(controller.DisposeAsync());
@@ -621,15 +621,15 @@ public class AssistSessionCoordinatorTests
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
 
-    Assert.True(await RunWithinTimeout(controller.ConnectAsync("server.example.com", CancellationToken.None)));
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(hub.LastSessionId, Guid.NewGuid())));
     await WaitForStateAsync(controller, AssistSessionState.PendingConsent);
 
     // Queue accept and decline back-to-back without awaiting, as double-clicking the consent
     // modal does. Only the first response may reach the server. A queued decline that lands
     // after the server already activated the session would tear the new session down.
-    var accept = controller.RespondToConsentAsync(true);
-    var decline = controller.RespondToConsentAsync(false);
+    var accept = controller.RespondToConsent(true);
+    var decline = controller.RespondToConsent(false);
     await RunWithinTimeout(accept);
     await RunWithinTimeout(decline);
 

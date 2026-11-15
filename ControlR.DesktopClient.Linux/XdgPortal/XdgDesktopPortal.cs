@@ -988,7 +988,7 @@ public sealed class XdgDesktopPortal(
     // the token path, which is the identity of the shared resource, and the same lock is
     // injected into every desktop client host and used by WaylandPermissionProvider.
     var tokenPath = PathConstants.GetWaylandRemoteDesktopRestoreTokenPath(_options.CurrentValue.InstanceId);
-    await using var tokenLock = await _asyncLock.AcquireAsync(tokenPath, cancellationToken);
+    await using var tokenLock = await _asyncLock.Acquire(tokenPath, cancellationToken);
 
     var restoreToken = GetRestoreTokenForSession(bypassRestoreToken);
 

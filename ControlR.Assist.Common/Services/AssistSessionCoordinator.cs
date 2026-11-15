@@ -133,7 +133,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
   /// <summary>
   /// True when the server offered more than one tenant and none of them was already chosen, so the
-  /// connect is parked until <see cref="ChooseTenantAsync(Guid, CancellationToken)"/> supplies one.
+  /// connect is parked until <see cref="ChooseTenant(Guid, CancellationToken)"/> supplies one.
   /// Only that state raises the flag, which is what keeps a single-tenant server from ever prompting.
   /// </summary>
   public bool RequiresTenantChoice { get; private set; }
@@ -208,13 +208,13 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   /// False when no connect is waiting on a choice, or when <paramref name="tenantId"/> is not one of
   /// the tenants the server offered. In both cases the picker stays up and no session exists.
   /// </returns>
-  public Task<bool> ChooseTenantAsync(Guid tenantId, CancellationToken cancellationToken) =>
+  public Task<bool> ChooseTenant(Guid tenantId, CancellationToken cancellationToken) =>
     EnqueueAsync(() => ChooseTenantCoreAsync(tenantId, cancellationToken));
 
-  public Task<bool> ConnectAsync(string serverUrl, CancellationToken cancellationToken) =>
+  public Task<bool> Connect(string serverUrl, CancellationToken cancellationToken) =>
     EnqueueAsync(() => ConnectCoreAsync(serverUrl, cancellationToken));
 
-  public Task DisconnectAsync() => EnqueueAsync(DisconnectCoreAsync);
+  public Task Disconnect() => EnqueueAsync(DisconnectCoreAsync);
 
   public async ValueTask DisposeAsync()
   {
@@ -234,9 +234,9 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     await _hubConnection.DisposeAsync().ConfigureAwait(false);
   }
 
-  public Task EndSessionAsync() => EnqueueAsync(EndSessionCoreAsync);
+  public Task EndSession() => EnqueueAsync(EndSessionCoreAsync);
 
-  public Task GenerateNewCodeAsync() => EnqueueAsync(GenerateNewCodeCoreAsync);
+  public Task GenerateNewCode() => EnqueueAsync(GenerateNewCodeCoreAsync);
 
   public Task HandleConnectionLost()
   {
@@ -284,7 +284,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   /// Retires one viewer the server removed, either because the customer ended that pairing or because
   /// that viewer's connection went away. Everyone else keeps their session and the code stays put.
   /// </summary>
-  public Task HandleViewerEndedAsync(AssistViewerEndedDto dto)
+  public Task HandleViewerEnded(AssistViewerEndedDto dto)
   {
     Post(() => HandleViewerEndedCoreAsync(dto));
     return Task.CompletedTask;
@@ -300,13 +300,13 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     responder.Host.Services.GetService<AssistInputGate>() is { } gate &&
     gate.IsViewOnly;
 
-  public Task RemoveViewerAsync(Guid viewerId) => EnqueueAsync(() => RemoveViewerCoreAsync(viewerId));
+  public Task RemoveViewer(Guid viewerId) => EnqueueAsync(() => RemoveViewerCoreAsync(viewerId));
 
   /// <summary>
   /// Answers the consent prompt the customer is looking at, which is the one at the front of the
   /// queue. Everyone else keeps waiting for their own round trip.
   /// </summary>
-  public Task RespondToConsentAsync(bool approved) => EnqueueAsync(() =>
+  public Task RespondToConsent(bool approved) => EnqueueAsync(() =>
   {
     if (_consentPrompts.FirstOrDefault() is not { } prompt)
     {

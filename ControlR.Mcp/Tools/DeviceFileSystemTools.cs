@@ -156,7 +156,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     CancellationToken cancellationToken = default)
   {
     var result = await _deviceFileSystem.DownloadDeviceFile(deviceId, _tenantId, filePath, cancellationToken);
-    return await SaveStreamAsync(result, localFilePath, cancellationToken);
+    return await SaveStream(result, localFilePath, cancellationToken);
   }
 
   [McpServerTool(Name = "upload_file", ReadOnly = false)]
@@ -224,7 +224,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
       new DownloadDeviceArchiveRequestDto(archiveFileName, targetPaths),
       cancellationToken);
 
-    return await SaveStreamAsync(result, localFilePath, cancellationToken);
+    return await SaveStream(result, localFilePath, cancellationToken);
   }
 
   [McpServerTool(Name = "list_device_logs", ReadOnly = true)]
@@ -276,7 +276,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
       cancellationToken);
   }
 
-  private async Task<string> SaveStreamAsync(
+  private async Task<string> SaveStream(
     ApiResult<ResponseStream> result,
     string localFilePath,
     CancellationToken cancellationToken)

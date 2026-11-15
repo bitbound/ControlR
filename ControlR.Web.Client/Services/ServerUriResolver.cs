@@ -13,7 +13,7 @@ public interface IServerUriResolver
   /// <summary>
   /// The server's public origin when it publishes one, otherwise the browser's own address.
   /// </summary>
-  Task<Uri> ResolveBaseUriAsync();
+  Task<Uri> ResolveBaseUri();
 }
 
 internal class ServerUriResolver(
@@ -23,7 +23,7 @@ internal class ServerUriResolver(
   private readonly NavigationManager _navManager = navManager;
   private readonly IPublicServerSettingsProvider _publicServerSettings = publicServerSettings;
 
-  public async Task<Uri> ResolveBaseUriAsync()
+  public async Task<Uri> ResolveBaseUri()
   {
     var settings = await _publicServerSettings.GetPublicServerSettings();
 

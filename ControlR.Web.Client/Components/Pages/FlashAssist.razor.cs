@@ -164,7 +164,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
     // The relay pairs a responder with a requester on the viewer id, not the assist session id, so
     // the id handed to the relay and stored as the current session has to be the viewer's own. Two
     // technicians on one code get two pairs and two independent input streams.
-    await StartRemoteControlAsync(linkedViewerId, dto.AccessToken);
+    await StartRemoteControl(linkedViewerId, dto.AccessToken);
   }
 
   private async Task HandleAssistSessionEnded(object subscriber, DtoReceivedMessage<AssistSessionEndedDto> message)
@@ -353,7 +353,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
     await RemoteControlStream.SendCaptureSettings(RemoteControlState.ToCaptureSettingsDto(), cts.Token);
   }
 
-  private async Task StartRemoteControlAsync(Guid viewerId, string accessToken)
+  private async Task StartRemoteControl(Guid viewerId, string accessToken)
   {
     try
     {

@@ -14,7 +14,7 @@ public class FileLoggerProvider(
   {
     // Accepted lines sit in the static queue until the periodic drain reaches them. Draining here
     // keeps lines logged shortly before shutdown from dying with the process.
-    FileLogger.FlushAsync(logPathFactory).GetAwaiter().GetResult();
+    FileLogger.Flush(logPathFactory).GetAwaiter().GetResult();
     GC.SuppressFinalize(this);
   }
 }

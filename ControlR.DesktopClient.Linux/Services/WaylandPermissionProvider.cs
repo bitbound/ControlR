@@ -75,7 +75,7 @@ internal class WaylandPermissionProvider(
       // same lock key, so a probe never sees a partially written token. The probe itself runs
       // outside this lock because the portal acquires the same key while starting a session.
       var tokenPath = PathConstants.GetWaylandRemoteDesktopRestoreTokenPath(_options.CurrentValue.InstanceId);
-      await using (var tokenLock = await _asyncLock.AcquireAsync(tokenPath, cancellationToken))
+      await using (var tokenLock = await _asyncLock.Acquire(tokenPath, cancellationToken))
       {
         restoreToken = LoadRestoreToken();
         if (string.IsNullOrEmpty(restoreToken))

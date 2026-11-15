@@ -28,7 +28,7 @@ public class FileLoggerTests
       var provider = new FileLoggerProvider("1.0.0-test", logPathFactory, TimeSpan.FromDays(7));
       var logger = provider.CreateLogger("test-category");
       logger.Log(LogLevel.Information, default, "hello", null, static (state, _) => state.ToString());
-      await FileLogger.FlushAsync(logPathFactory);
+      await FileLogger.Flush(logPathFactory);
     }
     finally
     {

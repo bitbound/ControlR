@@ -84,7 +84,7 @@ public partial class VncRelay
 
       var notifyUserPreference = await EffectiveUserPreferences.GetNotifyUserOnSessionStart();
 
-      var deviceServerUri = await ServerUriResolver.ResolveBaseUriAsync();
+      var deviceServerUri = await ServerUriResolver.ResolveBaseUri();
 
       var deviceRelayUri = RelayUriBuilder.Build(
           baseUri: deviceServerUri.ToWebsocketUri(),

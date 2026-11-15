@@ -13,7 +13,7 @@ public sealed class KeyedLock : IAsyncLock
   private readonly ConcurrentDictionary<string, Gate> _gates = [];
   private readonly Lock _sync = new();
 
-  public async Task<IAsyncDisposable> AcquireAsync(string key, CancellationToken cancellationToken)
+  public async Task<IAsyncDisposable> Acquire(string key, CancellationToken cancellationToken)
   {
     Gate gate;
     lock (_sync)

@@ -59,7 +59,7 @@ public class HybridCacheDeviceConnectionRegistry(
     Guid deviceId,
     CancellationToken cancellationToken = default)
   {
-    var connectionId = await ReadCachedAsync(deviceId, cancellationToken);
+    var connectionId = await ReadCached(deviceId, cancellationToken);
 
     return ToResult(connectionId);
   }
@@ -82,7 +82,7 @@ public class HybridCacheDeviceConnectionRegistry(
     // handshake holds the claim, and removing by key alone would evict that claim. Absence is not a
     // newer owner: MarkDeviceOffline clears the row before calling this, so a read-through that
     // returns nothing must still drop the entry and broadcast the invalidation, not skip it.
-    var current = await ReadCachedAsync(deviceId, cancellationToken);
+    var current = await ReadCached(deviceId, cancellationToken);
     if (!string.IsNullOrEmpty(current) && current != connectionId)
     {
       return;
@@ -113,7 +113,7 @@ public class HybridCacheDeviceConnectionRegistry(
 
   private static string Key(Guid deviceId) => $"device-connection:{deviceId}";
 
-  private async Task<string?> ReadCachedAsync(Guid deviceId, CancellationToken cancellationToken)
+  private async Task<string?> ReadCached(Guid deviceId, CancellationToken cancellationToken)
   {
     try
     {

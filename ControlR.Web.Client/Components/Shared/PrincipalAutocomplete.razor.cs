@@ -41,7 +41,7 @@ public partial class PrincipalAutocomplete
   {
     if (SelectedId is { } id && _selected?.Id != id)
     {
-      _selected = await ResolveSelectedAsync(id);
+      _selected = await ResolveSelected(id);
     }
     else if (SelectedId is null)
     {
@@ -98,7 +98,7 @@ public partial class PrincipalAutocomplete
     return match is null ? null : new PrincipalOption(match.Id, FormatPatDisplayName(match), PermissionPrincipalKind.PersonalAccessToken);
   }
 
-  private async Task<PrincipalOption?> ResolveSelectedAsync(Guid id)
+  private async Task<PrincipalOption?> ResolveSelected(Guid id)
   {
     return PrincipalKind switch
     {

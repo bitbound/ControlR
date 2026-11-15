@@ -18,7 +18,7 @@ public class SecureStorageCustomServiceNameTests : IAsyncDisposable
   {
     try
     {
-      await _secureStorage.RemoveAllAsync();
+      await _secureStorage.RemoveAll();
     }
     catch
     {
@@ -38,15 +38,15 @@ public class SecureStorageCustomServiceNameTests : IAsyncDisposable
     try
     {
       // Act
-      await _secureStorage.SetAsync(key, value);
-      var result = await _secureStorage.GetAsync(key);
+      await _secureStorage.Set(key, value);
+      var result = await _secureStorage.Get(key);
 
       // Assert
       Assert.Equal(value, result);
     }
     finally
     {
-      await _secureStorage.RemoveAsync(key);
+      await _secureStorage.Remove(key);
     }
   }
 }

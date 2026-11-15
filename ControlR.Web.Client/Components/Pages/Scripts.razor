@@ -16,11 +16,11 @@
       <div>
         <MudTooltip Text="New folder">
           <MudIconButton Icon="@Icons.Material.Filled.CreateNewFolder" Color="Color.Secondary" Size="Size.Small"
-            OnClick="CreateFolderAsync" Disabled="@(IsBusy || !CanWriteSelectedLibrary)" />
+            OnClick="CreateFolder" Disabled="@(IsBusy || !CanWriteSelectedLibrary)" />
         </MudTooltip>
         <MudTooltip Text="New script">
           <MudIconButton Icon="@Icons.Material.Filled.NoteAdd" Color="Color.Secondary" Size="Size.Small"
-            OnClick="CreateScriptAsync" Disabled="@(IsBusy || !CanWriteSelectedLibrary)" />
+            OnClick="CreateScript" Disabled="@(IsBusy || !CanWriteSelectedLibrary)" />
         </MudTooltip>
       </div>
     </div>
@@ -41,7 +41,7 @@
     else
     {
       <MudTreeView T="ScriptFolderNode" Items="@FolderItems" @bind-SelectedValue="SelectedFolderNode"
-        @bind-SelectedValue:after="OnFolderSelectionChangedAsync" Dense="true">
+        @bind-SelectedValue:after="OnFolderSelectionChanged" Dense="true">
         <ItemTemplate>
           <MudTreeViewItem Value="@context.Value" Items="@context.Children" Icon="@context.Icon"
             CanExpand="@context.Expandable" @bind-Expanded="@context.Expanded">
@@ -54,9 +54,9 @@
                     <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Color="Color.Inherit"
                       AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
                       <MudMenuItem Icon="@Icons.Material.Filled.DriveFileRenameOutline" Disabled="@(IsBusy || !CanWriteLibrary(item.Value!.LibraryOwnerId))"
-                        OnClick="@(() => RenameFolderAsync(folderId))">Rename</MudMenuItem>
+                        OnClick="@(() => RenameFolder(folderId))">Rename</MudMenuItem>
                       <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" Disabled="@(IsBusy || !CanDeleteLibrary(item.Value!.LibraryOwnerId))"
-                        OnClick="@(() => DeleteFolderAsync(folderId))">Delete</MudMenuItem>
+                        OnClick="@(() => DeleteFolder(folderId))">Delete</MudMenuItem>
                     </MudMenu>
                   </div>
                 }
@@ -75,7 +75,7 @@
       else
       {
         <MudList T="ScriptViewModel" Dense="true" SelectedValue="@SelectedScript"
-          SelectedValueChanged="OnScriptSelectedAsync" Class="py-0">
+          SelectedValueChanged="OnScriptSelected" Class="py-0">
           @foreach (var script in ScriptItems)
           {
             <MudListItem T="ScriptViewModel" Value="@script" Class="ps-1">
@@ -90,9 +90,9 @@
                   <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Color="Color.Inherit"
                     AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
                     <MudMenuItem Icon="@Icons.Material.Filled.DriveFileMove" Disabled="@(IsBusy || !CanWriteLibrary(script.OwnerUserId))"
-                      OnClick="@(() => MoveScriptAsync(script))">Move to folder</MudMenuItem>
+                      OnClick="@(() => MoveScript(script))">Move to folder</MudMenuItem>
                     <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" Disabled="@(IsBusy || !CanDeleteLibrary(script.OwnerUserId))"
-                      OnClick="@(() => DeleteScriptAsync(script))">Delete</MudMenuItem>
+                      OnClick="@(() => DeleteScript(script))">Delete</MudMenuItem>
                   </MudMenu>
                 </div>
               </div>
@@ -119,11 +119,11 @@
         <div class="d-flex align-center gap-1 ms-auto">
           <MudTooltip Text="Save">
             <MudIconButton Icon="@Icons.Material.Filled.Save" Color="Color.Primary"
-              OnClick="SaveScriptAsync" Disabled="@(!CanSave)" />
+              OnClick="SaveScript" Disabled="@(!CanSave)" />
           </MudTooltip>
           <MudTooltip Text="Delete">
             <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
-              OnClick="DeleteSelectedScriptAsync" Disabled="@(IsBusy || !CanDeleteSelectedScript)" />
+              OnClick="DeleteSelectedScript" Disabled="@(IsBusy || !CanDeleteSelectedScript)" />
           </MudTooltip>
         </div>
       </div>

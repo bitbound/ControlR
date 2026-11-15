@@ -129,7 +129,7 @@
 
     if (HttpMethods.IsGet(HttpContext.Request.Method) && Action == LinkLoginCallbackAction)
     {
-      await OnGetLinkLoginCallbackAsync();
+      await OnGetLinkLoginCallback();
     }
   }
 
@@ -151,7 +151,7 @@
     RedirectManager.RedirectToCurrentPageWithStatus("The external login was removed.", HttpContext);
   }
 
-  private async Task OnGetLinkLoginCallbackAsync()
+  private async Task OnGetLinkLoginCallback()
   {
     if (_user is null)
     {

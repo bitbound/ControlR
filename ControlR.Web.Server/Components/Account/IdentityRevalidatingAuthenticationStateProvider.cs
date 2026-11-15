@@ -60,7 +60,7 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
   {
     // Memoized for the provider's lifetime, which is one request. No interactive server render mode is
     // registered, so there is no circuit for a memoized grant set to go stale inside.
-    return _projectedStateTask ??= ProjectClientPoliciesAsync();
+    return _projectedStateTask ??= ProjectClientPolicies();
   }
 
   protected override void Dispose(bool disposing)
@@ -77,7 +77,7 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
     // Get the user manager from a new scope to ensure it fetches fresh data
     await using var scope = _scopeFactory.CreateAsyncScope();
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-    return await ValidateSecurityStampAsync(userManager, authenticationState.User);
+    return await ValidateSecurityStamp(userManager, authenticationState.User);
   }
 
   private void OnAuthenticationStateChanged(Task<AuthenticationState> task)
@@ -156,7 +156,7 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
     _state.PersistAsJson(PersistentStateKeys.ServerDecommissioned, _serverLifecycleOptions.CurrentValue.DecommissionServer);
   }
 
-  private async Task<AuthenticationState> ProjectClientPoliciesAsync()
+  private async Task<AuthenticationState> ProjectClientPolicies()
   {
     var state = await base.GetAuthenticationStateAsync();
 
@@ -193,7 +193,7 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
     }
   }
 
-  private async Task<bool> ValidateSecurityStampAsync(UserManager<AppUser> userManager, ClaimsPrincipal principal)
+  private async Task<bool> ValidateSecurityStamp(UserManager<AppUser> userManager, ClaimsPrincipal principal)
   {
     var user = await userManager.GetUserAsync(principal);
     if (user is null)
