@@ -58,4 +58,34 @@ public enum OperationFailureCode
   /// </summary>
   [JsonStringEnumMemberName("device-offline")]
   DeviceOffline = 60,
+
+  /// <summary>
+  /// The connection never completed the heartbeat handshake. A re-handshake clears it.
+  /// </summary>
+  [JsonStringEnumMemberName("heartbeat-not-authenticated")]
+  HeartbeatNotAuthenticated = 70,
+
+  /// <summary>
+  /// The beat names a device other than the one the connection authenticated as. A re-handshake clears it.
+  /// </summary>
+  [JsonStringEnumMemberName("heartbeat-device-mismatch")]
+  HeartbeatDeviceMismatch = 80,
+
+  /// <summary>
+  /// Another connection owns the device, so this one is a zombie. A re-handshake must not be attempted.
+  /// </summary>
+  [JsonStringEnumMemberName("heartbeat-connection-superseded")]
+  HeartbeatConnectionSuperseded = 90,
+
+  /// <summary>
+  /// The heartbeat payload cannot be persisted. A re-handshake does not help.
+  /// </summary>
+  [JsonStringEnumMemberName("heartbeat-malformed")]
+  HeartbeatMalformed = 100,
+
+  /// <summary>
+  /// The server's heartbeat queue is full. A re-handshake does not help.
+  /// </summary>
+  [JsonStringEnumMemberName("heartbeat-server-saturated")]
+  HeartbeatServerSaturated = 110,
 }

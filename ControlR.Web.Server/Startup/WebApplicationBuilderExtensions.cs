@@ -13,6 +13,7 @@ using ControlR.Web.Server.Services.Tenants;
 using ControlR.Web.Server.Services.LogonTokens;
 using ControlR.Web.Client.Services;
 using Microsoft.AspNetCore.Http.Features;
+using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Services.Assist;
 using ControlR.Web.Server.Services.Authorization;
@@ -311,8 +312,16 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddScoped<IPasswordManager, PasswordManager>();
     builder.Services.AddScoped<IPersonalAccessTokenManager, PersonalAccessTokenManager>();
     builder.Services.AddScoped<IPasswordHasher<string>, PasswordHasher<string>>();
-    builder.Services.AddSingleton<IDeviceConnectionRegistry, DeviceConnectionRegistry>();
+    builder.Services.AddHybridCache();
+    builder.Services.AddSingleton<IDeviceConnectionSource, DeviceRowConnectionSource>();
+    builder.Services.AddSingleton<IDeviceConnectionRegistry, HybridCacheDeviceConnectionRegistry>();
     builder.Services.AddScoped<IDeviceManager, DeviceManager>();
+
+    // Both the hub and the sink take the queue, so it cannot be transient.
+    builder.Services.AddSingleton<IAgentHeartbeatQueue, AgentHeartbeatQueue>();
+    builder.Services.AddSingleton<AgentHeartbeatSink>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentHeartbeatSink>());
+
     builder.Services.AddScoped<IDeviceFileSystemService, DeviceFileSystemService>();
     builder.Services.AddScoped<IDevicePwshDispatcher, DevicePwshDispatcher>();
     builder.Services.AddScoped<IScriptLibraryAccess, ScriptLibraryAccess>();

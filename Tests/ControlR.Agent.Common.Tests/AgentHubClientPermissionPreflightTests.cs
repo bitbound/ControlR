@@ -173,7 +173,7 @@ public class AgentHubClientPermissionPreflightTests
       Mock.Of<IDesktopClientRepairCoordinator>(),
       Mock.Of<IAgentMaintenanceService>(),
       Mock.Of<IWakeOnLanService>(),
-      Mock.Of<IAgentHeartbeatTimer>(),
+      Mock.Of<IAgentAuthenticator>(),
       Mock.Of<IRetryer>(),
       Mock.Of<ILogger<AgentHubClient>>());
   }

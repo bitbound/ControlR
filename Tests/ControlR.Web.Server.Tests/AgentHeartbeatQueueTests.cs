@@ -1,0 +1,97 @@
+using ControlR.Libraries.Api.Contracts.Dtos.Devices;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
+using ControlR.Web.Server.Services.AgentHeartbeat;
+using System.Runtime.InteropServices;
+
+namespace ControlR.Web.Server.Tests;
+
+/// <summary>
+///   Pins the two signals an operator has about beat loss. Both branches here are the only thing standing
+///   between a stuck drain and unbounded memory, and neither is reachable through the sink tests, which
+///   all use the default capacity.
+/// </summary>
+public class AgentHeartbeatQueueTests
+{
+  [Fact]
+  public void DequeueBatch_StopsAtTheRequestedCountAndLeavesTheRest()
+  {
+    var queue = new AgentHeartbeatQueue();
+    var ids = new[] { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
+
+    foreach (var id in ids)
+    {
+      Assert.True(queue.TryEnqueue(CreateItem(id)));
+    }
+
+    var batch = queue.DequeueBatch(2);
+    Assert.Equal(2, batch.Count);
+    Assert.Equal(1, queue.Count);
+    Assert.Single(queue.DequeueBatch(10));
+    Assert.Equal(0, queue.Count);
+  }
+
+  [Fact]
+  public void TryEnqueue_AtCapacity_DropsTheBeatAndCountsIt()
+  {
+    var queue = new AgentHeartbeatQueue(capacity: 2);
+    var kept = new[] { Guid.NewGuid(), Guid.NewGuid() };
+    var dropped = Guid.NewGuid();
+
+    Assert.True(queue.TryEnqueue(CreateItem(kept[0])));
+    Assert.True(queue.TryEnqueue(CreateItem(kept[1])));
+    Assert.False(queue.TryEnqueue(CreateItem(dropped)));
+
+    // The agent reads the hub's answer as an acknowledgement, so this counter is also the only record that
+    // the beat vanished. Off-by-one here either keeps beats the cap exists to shed or discards ones it holds.
+    Assert.Equal(2, queue.Count);
+    Assert.Equal(1, queue.DroppedCount);
+
+    // Enumeration order is the dictionary's, so membership is what can be asserted here, not sequence.
+    var pendingIds = queue.DequeueBatch(10).Select(x => x.Dto.Id).ToList();
+    Assert.DoesNotContain(dropped, pendingIds);
+    Assert.Contains(kept[0], pendingIds);
+    Assert.Contains(kept[1], pendingIds);
+  }
+
+  [Fact]
+  public void TryEnqueue_ReplacingAPendingBeatDoesNotConsumeAnotherSlot()
+  {
+    var queue = new AgentHeartbeatQueue(capacity: 1);
+    var deviceId = Guid.NewGuid();
+
+    Assert.True(queue.TryEnqueue(CreateItem(deviceId, name: "first")));
+    Assert.True(queue.TryEnqueue(CreateItem(deviceId, name: "second")));
+
+    // Crediting the replace as well as the insert would make this read 2 and the second beat above would
+    // have been dropped instead of folding into the slot this device already held.
+    Assert.Equal(1, queue.Count);
+    Assert.Equal(0, queue.DroppedCount);
+    Assert.Equal("second", Assert.Single(queue.DequeueBatch(10)).Dto.Name);
+  }
+
+  private static AgentHeartbeatBatchItem CreateItem(Guid deviceId, string name = "Test Device")
+  {
+    var dto = new AgentHeartbeatRequestDto(
+      Name: name,
+      AgentVersion: "1.0.0",
+      CpuUtilization: 10,
+      Id: deviceId,
+      Is64Bit: true,
+      OsArchitecture: Architecture.X64,
+      Platform: SystemPlatform.Windows,
+      ProcessorCount: 4,
+      OsDescription: "Windows 10",
+      TotalMemory: 8192,
+      TotalStorage: 256000,
+      UsedMemory: 4096,
+      UsedStorage: 128000,
+      CurrentUsers: ["TestUser"],
+      MacAddresses: ["00:11:22:33:44:55"],
+      LocalIpV4: "10.0.0.2",
+      LocalIpV6: "fe80::2",
+      Drives: [new Drive { Name = "C:", VolumeLabel = "System", TotalSize = 256000, FreeSpace = 128000 }],
+      DnsHostName: "test-device");
+
+    return new AgentHeartbeatBatchItem(dto, Guid.NewGuid(), "test-connection", DateTimeOffset.UtcNow);
+  }
+}

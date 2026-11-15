@@ -10,12 +10,12 @@ internal class HubConnectionInitializer(
   IHostApplicationLifetime appLifetime,
   IOptionsAccessor optionsAccessor,
   IAgentMaintenanceService agentUpdater,
-  IAgentHeartbeatTimer agentHeartbeatTimer,
+  IAgentAuthenticator authenticator,
   ILogger<HubConnectionInitializer> logger) : IHostedService
 {
-  private readonly IAgentHeartbeatTimer _agentHeartbeatTimer = agentHeartbeatTimer;
   private readonly IAgentMaintenanceService _agentUpdater = agentUpdater;
   private readonly IHostApplicationLifetime _appLifetime = appLifetime;
+  private readonly IAgentAuthenticator _authenticator = authenticator;
   private readonly IHubConnection<IAgentHub> _hubConnection = hubConnection;
   private readonly ILogger<HubConnectionInitializer> _logger = logger;
   private readonly TimeSpan _maxReconnectDelay = TimeSpan.FromSeconds(180);
@@ -80,10 +80,14 @@ internal class HubConnectionInitializer(
       return false;
     }
 
-    await _agentHeartbeatTimer.SendDeviceHeartbeat();
-
+    // Subscribe before the handshake so a drop while Authenticate is in flight is still observed and
+    // recovered by the reconnect path, instead of waiting for the next scheduled beat.
     _hubConnection.Reconnected += HubConnection_Reconnected;
     _hubConnection.Reconnecting += HubConnection_Reconnecting;
+
+    // The handshake reports the full device state as well as proving who we are, so a newly connected
+    // agent is registered and visible without a separate beat.
+    await _authenticator.Authenticate(cancellationToken);
 
     _logger.LogInformation("Connected to hub.");
     return true;
@@ -106,7 +110,10 @@ internal class HubConnectionInitializer(
         cts.Token,
         _appLifetime.ApplicationStopping);
 
-      await _agentHeartbeatTimer.SendDeviceHeartbeat();
+      // A reconnect is a new connection on the server, which starts with no stored identity, so the
+      // handshake has to run again before any beat will be accepted. Bound it by the same shutdown and
+      // timeout token as the update check so a stuck handshake cannot outlive the host.
+      await _authenticator.Authenticate(linkedCts.Token);
       await _agentUpdater.CheckForUpdate(cancellationToken: linkedCts.Token);
     }
     catch (Exception ex)

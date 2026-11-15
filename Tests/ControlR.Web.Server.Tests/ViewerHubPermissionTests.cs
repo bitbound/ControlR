@@ -185,6 +185,41 @@ public class ViewerHubPermissionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task RequestRemoteControlSession_DoesNotReplaceAConnectionTheHandshakeAlreadyClaimed()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+    var device = await testApp.Services.CreateTestDevice(tenant.Id);
+    await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceRemoteControlConnect);
+    var request = new RemoteControlSessionRequestDto(
+      Guid.NewGuid(),
+      new Uri("wss://localhost/remote-control"),
+      1,
+      100,
+      device.Id,
+      false,
+      false);
+
+    var (hub, agentClient) = CreateHub(testApp, user, tenant.Id);
+    var registry = testApp.Services.GetRequiredService<IDeviceConnectionRegistry>();
+
+    // The registry holds the connection a later handshake claimed, while the row this request reads still
+    // names the one from before the agent reconnected. Seeding from that row has to stay conditional, or the
+    // agent holding the live connection starts failing the comparisons in AgentHub and AgentHeartbeatSink.
+    await registry.Set(device.Id, "the-live-connection", TestContext.Current.CancellationToken);
+    agentClient
+      .Setup(client => client.CreateRemoteControlSession(It.IsAny<RemoteControlSessionRequestDto>()))
+      .ReturnsAsync(HubResult.Ok());
+
+    var result = await hub.RequestRemoteControlSession2(request);
+
+    Assert.True(result.IsSuccess);
+    var tracked = await registry.GetConnectionId(device.Id, TestContext.Current.CancellationToken);
+    Assert.Equal("the-live-connection", tracked.Value);
+  }
+
+  [Fact]
   public async Task RequestRemoteControlSession_GrantForDifferentDevice_DoesNotForward()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -430,7 +465,6 @@ public class ViewerHubPermissionTests(ITestOutputHelper testOutput)
       preferences.Object,
       services.GetRequiredService<IHubStreamStore>(),
       services.GetRequiredService<IDesktopSessionAccessAuthorizer>(),
-      services.GetRequiredService<IDeviceConnectionRegistry>(),
       services.GetRequiredService<IOptionsMonitor<AppOptions>>(),
       services.GetRequiredService<ILogger<ViewerHub>>());
     hub.Context = new TestHubCallerContext(CreatePrincipal(user, tenantId));

@@ -127,9 +127,77 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task DeviceManager_UpdateDevice()
+  public async Task DeviceManager_AddOrUpdate_KeepsAnAdminEditThatLandedAfterTheRowWasRead()
   {
-    // Arrange
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
+    using var scope = testApp.App.Services.CreateScope();
+    var deviceManager = scope.ServiceProvider.GetRequiredService<IDeviceManager>();
+    var contextFactory = testApp.Services.GetRequiredService<IDbContextFactory<AppDb>>();
+    var tenant = await testApp.Services.CreateTestTenant();
+    var deviceId = Guid.NewGuid();
+    _ = await testApp.Services.CreateTestDevice(tenant.Id, deviceId);
+
+    var deviceDto = new DeviceUpdateRequestDto(
+      Name: "Updated Device",
+      AgentVersion: "2.0.0",
+      CpuUtilization: 75,
+      Id: deviceId,
+      Is64Bit: true,
+      OsArchitecture: Architecture.X64,
+      Platform: SystemPlatform.Windows,
+      ProcessorCount: 8,
+      OsDescription: "Windows 11",
+      TenantId: tenant.Id,
+      TotalMemory: 32768,
+      TotalStorage: 2048000,
+      UsedMemory: 16384,
+      UsedStorage: 1024000,
+      CurrentUsers: ["User1"],
+      MacAddresses: ["00:00:00:00:00:02"],
+      LocalIpV4: "192.168.0.1",
+      LocalIpV6: "fe80::1",
+      Drives: [new Drive { Name = "C:", VolumeLabel = "System", TotalSize = 2048000, FreeSpace = 1024000 }],
+      DnsHostName: "updated-device.contoso.local");
+
+    var connectionContext = new DeviceConnectionContext(
+      ConnectionId: "test-connection-id",
+      RemoteIpAddress: IPAddress.Parse("192.168.1.1"),
+      LastSeen: DateTimeOffset.Now,
+      IsOnline: true);
+
+    // This call leaves the row in the manager's change tracker, which is how a value goes stale: the next
+    // call keeps using the copy it already holds after another context has committed a change to it. The
+    // beat path reaches AddOrUpdate the same way, so the stale copy is what its UPDATE would write from.
+    _ = await deviceManager.AddOrUpdate(deviceDto, connectionContext);
+
+    await using (var adminDb = await contextFactory.CreateDbContextAsync(TestContext.Current.CancellationToken))
+    {
+      var row = await adminDb.Devices
+        .IgnoreQueryFilters()
+        .FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+      row.Alias = "Renamed By Admin";
+      await adminDb.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    _ = await deviceManager.AddOrUpdate(deviceDto, connectionContext);
+
+    // Read back through a context that never saw the row. AddOrUpdate marks an existing entity Unchanged
+    // rather than Modified, which narrows its UPDATE to the columns that actually differ. Revert that to
+    // Modified and this assertion goes red, because the whole row is written from the stale copy and the
+    // admin's rename is silently reverted. Device has no concurrency token, so nothing else catches it.
+    await using var reader = await contextFactory.CreateDbContextAsync(TestContext.Current.CancellationToken);
+    var stored = await reader.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal("Renamed By Admin", stored.Alias);
+    Assert.Equal("Updated Device", stored.Name);
+  }
+
+  [Fact]
+  public async Task DeviceManager_AddOrUpdate_RewritesWhatTheAgentReportsAndKeepsAdminFields()
+  {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
     using var scope = testApp.App.Services.CreateScope();
     var deviceManager = scope.ServiceProvider.GetRequiredService<IDeviceManager>();
@@ -186,14 +254,10 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
       LastSeen: DateTimeOffset.Now,
       IsOnline: true);
 
-    // Act
-    var result = await deviceManager.UpdateDevice(deviceDto, connectionContext, tagIds);
+    // Act. AddOrUpdate is the call that still accepts tagIds, so this case keeps pinning tag
+    // assignment. UpdateDevice no longer does, since beats reach the database only through the sink.
+    var updatedDevice = await deviceManager.AddOrUpdate(deviceDto, connectionContext, tagIds);
 
-    // Assert
-    Assert.True(result.IsSuccess);
-    var updatedDevice = result.Value;
-
-    Assert.NotNull(updatedDevice);
     Assert.Equal(deviceId, updatedDevice.Id);
     Assert.Equal("Updated Device", updatedDevice.Name);
     Assert.Equal("2.0.0", updatedDevice.AgentVersion);
@@ -221,6 +285,46 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
     var failResult = await deviceManager.UpdateDevice(nonExistentDto, connectionContext);
     Assert.False(failResult.IsSuccess);
     Assert.Equal("Device does not exist in the database.", failResult.Reason);
+  }
+
+  [Fact]
+  public async Task DeviceManager_MarkDeviceOffline_OnlyTheConnectionThatStillOwnsTheRowCanTakeItOffline()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
+    using var scope = testApp.App.Services.CreateScope();
+    var deviceManager = scope.ServiceProvider.GetRequiredService<IDeviceManager>();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var tenant = await testApp.Services.CreateTestTenant();
+    var deviceId = Guid.NewGuid();
+
+    // The helper claims the row for "test-connection-id", which is the owner for this test.
+    _ = await testApp.Services.CreateTestDevice(tenant.Id, deviceId);
+    var lastSeen = DateTimeOffset.UtcNow;
+
+    // A disconnect for a connection the agent already gave up must not take a live row offline. The write
+    // used to be unconditional, so a slow disconnect clobbered a reconnect that had already claimed the row
+    // and stored a connected agent as offline, with nothing to recover it until the agent reconnected.
+    var staleResult = await deviceManager.MarkDeviceOffline(deviceId, "the-replaced-connection", lastSeen);
+    Assert.False(staleResult.IsSuccess);
+
+    var stored = await db.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+    Assert.True(stored.IsOnline);
+    Assert.Equal("test-connection-id", stored.ConnectionId);
+
+    // The owner still can. Without this half, everything above also holds for a predicate that never
+    // matches anything, or for a row that was never there.
+    var result = await deviceManager.MarkDeviceOffline(deviceId, "test-connection-id", lastSeen);
+    Assert.True(result.IsSuccess, result.Reason);
+
+    stored = await db.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+    Assert.False(stored.IsOnline);
+    Assert.Equal(string.Empty, stored.ConnectionId);
   }
 
   [Fact]

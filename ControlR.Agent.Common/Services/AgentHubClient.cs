@@ -42,12 +42,13 @@ internal class AgentHubClient(
   IDesktopClientRepairCoordinator desktopClientRepairCoordinator,
   IAgentMaintenanceService agentUpdater,
   IWakeOnLanService wakeOnLan,
-  IAgentHeartbeatTimer heartbeatTimer,
+  IAgentAuthenticator authenticator,
   IRetryer retryer,
   ILogger<AgentHubClient> logger) : IAgentHubClient
 {
   private readonly IAgentMaintenanceService _agentUpdater = agentUpdater;
   private readonly IHostApplicationLifetime _appLifetime = appLifetime;
+  private readonly IAgentAuthenticator _authenticator = authenticator;
   private readonly IDesktopClientFileVerifier _desktopClientFileVerifier = desktopClientFileVerifier;
   private readonly IDesktopClientRepairCoordinator _desktopClientRepairCoordinator = desktopClientRepairCoordinator;
   private readonly IDesktopSessionProvider _desktopSessionProvider = desktopSessionProvider;
@@ -55,7 +56,6 @@ internal class AgentHubClient(
   private readonly IFileManager _fileManager = fileManager;
   private readonly IFileSystem _fileSystem = fileSystem;
   private readonly IFileSystemPathProvider _fileSystemPathProvider = fileSystemPathProvider;
-  private readonly IAgentHeartbeatTimer _heartbeatTimer = heartbeatTimer;
   private readonly IHubConnection<IAgentHub> _hubConnection = hubConnection;
   private readonly IIpcServerStore _ipcServerStore = ipcServerStore;
   private readonly ILocalSocketProxy _localProxy = localProxy;
@@ -545,7 +545,9 @@ internal class AgentHubClient(
 
   public async Task RefreshDeviceInfo()
   {
-    await _heartbeatTimer.SendDeviceHeartbeat();
+    // The handshake, not a heartbeat. The sink only broadcasts a beat that moved something, so a refresh
+    // of unchanged metrics would reach the viewer as silence. The handshake always broadcasts.
+    await _authenticator.Authenticate();
   }
 
   public async Task<HubResult> RequestDesktopPreview(DesktopPreviewRequestDto dto)

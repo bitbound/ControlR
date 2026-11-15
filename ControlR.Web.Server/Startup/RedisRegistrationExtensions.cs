@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using StackExchange.Redis;
 
@@ -26,8 +27,8 @@ public static class RedisRegistrationExtensions
   /// keeps taking traffic and an operator still sees why it is unhappy.
   /// </para>
   /// <para>
-  /// The multiplexer is the only thing this registers on purpose. The consumers that would read
-  /// from it, such as the distributed locks and pub/sub in #386, arrive later, and each gets its
+  /// The multiplexer and the distributed cache that rides it are all this registers. Further
+  /// consumers, such as the distributed locks and pub/sub in #386, arrive later, and each gets its
   /// own entry options and invalidation rules once there is a real access pattern to judge them
   /// against.
   /// </para>
@@ -43,6 +44,17 @@ public static class RedisRegistrationExtensions
 
     if (!redisOptions.Enabled)
     {
+      // HybridCache requires an IDistributedCache in Development and throws at construction without
+      // one, so give it an in-process L2 when Redis is off. That keeps the single-instance shape
+      // (both levels in memory) and lets the server boot in every environment.
+      builder.Services.AddDistributedMemoryCache();
+
+      // Without a shared L2 the connection registry is node-local. That is the supported
+      // single-instance shape, but a scale-out deployment that forgets to enable Redis would silently
+      // split ownership per node, so make the shape observable at startup rather than fail quietly.
+      Console.WriteLine(
+        "RedisOptions:Enabled is false. The device connection registry is in-process only; " +
+        "running more than one server node in this shape splits device ownership per node.");
       return builder;
     }
 
@@ -97,6 +109,18 @@ public static class RedisRegistrationExtensions
     // shares this instance rather than opening a pool of its own.
     builder.Services.AddSingleton<IConnectionMultiplexer>(
       _ => ConnectionMultiplexer.Connect(configurationOptions));
+
+    // The distributed cache rides the same multiplexer, so the connection registry's HybridCache
+    // gets a Redis L2 without a second pool. When Redis is disabled the disabled branch above
+    // registers an in-process L2 instead, which is the single-instance shape.
+    builder.Services.AddStackExchangeRedisCache(_ => { });
+    builder.Services.AddOptions<RedisCacheOptions>()
+      .Configure<IConnectionMultiplexer>((options, multiplexer) =>
+        options.ConnectionMultiplexerFactory = () => Task.FromResult(multiplexer));
+
+    // Dial the multiplexer on a background start path so the first agent-facing L2 touch does not
+    // block a handshake or beat for the connect timeout.
+    builder.Services.AddHostedService<RedisConnectionWarmup>();
 
     builder.Services
       .AddHealthChecks()
@@ -202,4 +226,39 @@ internal sealed class RedisHealthCheck(IConnectionMultiplexer multiplexer) : IHe
       return HealthCheckResult.Degraded("Redis did not answer PING before the timeout.", ex);
     }
   }
+}
+
+/// <summary>
+/// Opens the multiplexer connection during host start instead of on the first agent-facing cache
+/// touch, so a handshake or beat never pays the connect timeout. The multiplexer is resolved inside
+/// the background task, not injected, so the synchronous dial does not run on the host start thread.
+/// A Redis that is down stays a degraded deployment; the health check reports it and the multiplexer
+/// reconnects on its own.
+/// </summary>
+internal sealed class RedisConnectionWarmup(
+  IServiceProvider serviceProvider,
+  ILogger<RedisConnectionWarmup> logger) : IHostedService
+{
+  public Task StartAsync(CancellationToken cancellationToken)
+  {
+    _ = Task.Run(
+      async () =>
+      {
+        try
+        {
+          var multiplexer = serviceProvider.GetRequiredService<IConnectionMultiplexer>();
+          await multiplexer.GetDatabase().PingAsync();
+        }
+        catch (Exception ex)
+        {
+          // Degraded, not fatal. The health check surfaces it and the multiplexer reconnects.
+          logger.LogWarning(ex, "Redis warmup ping failed; the connection will be retried on demand.");
+        }
+      },
+      cancellationToken);
+
+    return Task.CompletedTask;
+  }
+
+  public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

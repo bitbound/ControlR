@@ -1,7 +1,3 @@
-using Microsoft.EntityFrameworkCore.ChangeTracking;
-using System.Collections.Concurrent;
-using System.Collections.Immutable;
-using System.Reflection;
 using System.Net.Sockets;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 
@@ -24,29 +20,30 @@ public interface IDeviceManager
   Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null);
 
   /// <summary>
-  /// Marks a specific device as offline and updates its last seen timestamp.
+  /// Marks a specific device as offline, but only if the connection that is dropping still owns the row.
   /// </summary>
   /// <param name="deviceId">The unique identifier of the device to mark offline.</param>
+  /// <param name="expectedConnectionId">
+  ///   The connection that is dropping. Pass the dropping connection, never the value currently stored
+  ///   on the row, or a reconnect that already claimed the row loses the protection.
+  /// </param>
   /// <param name="lastSeen">The timestamp indicating when the device was last seen.</param>
   /// <returns>
-  ///   A <see cref="Result{Device}"/> containing the updated device if successful,
-  ///   or a failure result if the device is not found.
+  ///   A <see cref="Result"/> reporting success when this call took the row offline. A failure is an
+  ///   ordinary outcome, meaning the row is gone or another connection has claimed it since.
   /// </returns>
-  Task<Result<Device>> MarkDeviceOffline(Guid deviceId, DateTimeOffset lastSeen);
+  Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen);
 
   /// <summary>
-  /// Updates an existing device with the provided details.
+  /// Updates an existing device with the details the agent reported.
   /// </summary>
   /// <param name="deviceDto">The data transfer object containing updated device details.</param>
   /// <param name="context">The context information regarding the device's connection.</param>
-  /// <param name="tagIds">Tag ids to set; null = leave unchanged, empty = clear.</param>
-  /// <param name="publicKeyBase64">The agent's public key to store; null = leave unchanged.</param>
-  /// <param name="customerId">Customer to assign; null = leave unchanged.</param>
   /// <returns>
   ///   A <see cref="Result{Device}"/> containing the updated device if successful,
   ///   or a failure result if the device does not exist.
   /// </returns>
-  Task<Result<Device>> UpdateDevice(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null);
+  Task<Result<Device>> UpdateDevice(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context);
 }
 
 public class DeviceManager(
@@ -54,10 +51,6 @@ public class DeviceManager(
   IDeviceConnectionRegistry deviceConnectionRegistry,
   ILogger<DeviceManager> logger) : IDeviceManager
 {
-  private const BindingFlags PropertiesBindingFlags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy;
-
-  private static readonly ConcurrentDictionary<Type, ImmutableDictionary<string, PropertyInfo>> _propertiesCache = [];
-
   private readonly AppDb _appDb = appDb;
   private readonly IDeviceConnectionRegistry _deviceConnectionRegistry = deviceConnectionRegistry;
   private readonly ILogger<DeviceManager> _logger = logger;
@@ -68,9 +61,12 @@ public class DeviceManager(
       .IgnoreQueryFilters()
       .FirstOrDefaultAsync(x => x.Id == deviceDto.Id);
 
+    // Unchanged, not Modified. Snapshot change tracking then narrows the UPDATE to the columns that
+    // actually differ, so the beat cannot rewrite Alias, CustomerId, or DeviceGroupId out of the values
+    // it happened to read.
     var entityState = entity is null
       ? EntityState.Added
-      : EntityState.Modified;
+      : EntityState.Unchanged;
 
     entity ??= new Device();
 
@@ -79,28 +75,49 @@ public class DeviceManager(
     return entity;
   }
 
-  public async Task<Result<Device>> MarkDeviceOffline(Guid deviceId, DateTimeOffset lastSeen)
+  public async Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen)
   {
-    var entity = await _appDb.Devices
+    // Conditional in SQL. Reading the row and then writing it unconditionally is the race: a handshake
+    // that lands in between is clobbered, leaving an agent that is connected stored as offline, and
+    // nothing recovers it because beats never write IsOnline and Device has no concurrency token.
+    // The fallback for non-relational providers keeps the predicate but is not atomic, which is fine
+    // because only the relational provider is ever a real deployment.
+    var rowsAffected = await _appDb.Devices
       .IgnoreQueryFilters()
-      .FirstOrDefaultAsync(x => x.Id == deviceId);
+      .Where(x => x.Id == deviceId && x.ConnectionId == expectedConnectionId)
+      .ExecuteUpdateCompatAsync(
+        _appDb,
+        query => query.ExecuteUpdateAsync(setters => setters
+          .SetProperty(x => x.IsOnline, false)
+          .SetProperty(x => x.LastSeen, lastSeen)
+          .SetProperty(x => x.ConnectionId, string.Empty)),
+        entity =>
+        {
+          entity.IsOnline = false;
+          entity.LastSeen = lastSeen;
+          entity.ConnectionId = string.Empty;
+        });
 
-    if (entity is null)
+    // ExecuteUpdate bypasses the change tracker, so a Device this scope already tracks would keep
+    // IsOnline=true and the old ConnectionId, and a later SaveChanges in the same scope would write
+    // them back and undo the offline update. Drop the stale snapshot so that cannot happen.
+    var tracked = _appDb.ChangeTracker.Entries<Device>()
+      .FirstOrDefault(x => x.Entity.Id == deviceId);
+    if (tracked is not null)
     {
-      return Result.Fail<Device>("Device does not exist in the database.");
+      tracked.State = EntityState.Detached;
     }
 
-    entity.IsOnline = false;
-    entity.LastSeen = lastSeen;
-    await _deviceConnectionRegistry.Remove(deviceId, entity.ConnectionId);
-    entity.ConnectionId = string.Empty; // Clear connection ID when offline
+    // Key-value removal, so a stale disconnect cannot evict the entry of an agent that has already
+    // reconnected. Run it even when the row was not ours, because this connection is gone either way.
+    await _deviceConnectionRegistry.Remove(deviceId, expectedConnectionId);
 
-    await _appDb.SaveChangesAsync();
-
-    return Result.Ok(entity);
+    return rowsAffected == 1
+      ? Result.Ok()
+      : Result.Fail("Device is gone or is no longer held by this connection.");
   }
 
-  public async Task<Result<Device>> UpdateDevice(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null)
+  public async Task<Result<Device>> UpdateDevice(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context)
   {
     var entity = await _appDb.Devices
       .IgnoreQueryFilters()
@@ -116,67 +133,9 @@ public class DeviceManager(
       return Result.Fail<Device>("Device belongs to a different tenant.");
     }
 
-    await UpdateDeviceEntity(entity, deviceDto, context, EntityState.Modified, tagIds, publicKeyBase64, customerId);
+    await UpdateDeviceEntity(entity, deviceDto, context, EntityState.Unchanged);
 
     return Result.Ok(entity);
-  }
-
-  private static void SetValuesExcept<TDto>(
-    EntityEntry entry,
-    TDto dto,
-    params string[] excludeProperties)
-    where TDto : notnull
-  {
-    var dtoProps = _propertiesCache.GetOrAdd(typeof(TDto), t =>
-    {
-      return t
-        .GetProperties(PropertiesBindingFlags)
-        .ToImmutableDictionary(x => x.Name);
-    });
-
-    foreach (var prop in entry.Properties)
-    {
-      var maxLength = prop.Metadata.GetMaxLength();
-      var propName = prop.Metadata.Name;
-
-      if (excludeProperties.Contains(propName))
-      {
-        continue;
-      }
-
-      if (!dtoProps.TryGetValue(propName, out var propInfo))
-      {
-        continue;
-      }
-
-      var dtoValue = propInfo.GetValue(dto);
-
-      if (maxLength is > 0 &&
-          prop.Metadata.ClrType == typeof(string) &&
-          dtoValue is string dtoString &&
-          dtoString.Length > maxLength.Value)
-      {
-        prop.CurrentValue = dtoString[..maxLength.Value];
-      }
-      else
-      {
-        if (dtoValue == null)
-        {
-          // Can't assign null to a non-nullable value type; skip.
-          if (prop.Metadata.ClrType.IsValueType && Nullable.GetUnderlyingType(prop.Metadata.ClrType) == null)
-          {
-            continue;
-          }
-
-          // Can't assign null to a non-nullable reference type; skip.
-          if (!prop.Metadata.ClrType.IsValueType && !prop.Metadata.IsNullable)
-          {
-            continue;
-          }
-        }
-        prop.CurrentValue = dtoValue;
-      }
-    }
   }
 
   private async Task UpdateDeviceEntity(
@@ -189,7 +148,10 @@ public class DeviceManager(
     Guid? customerId = null)
   {
     var entry = _appDb.Entry(entity);
-    await entry.Reference(x => x.Tenant).LoadAsync();
+
+    // Every caller of this method turns the returned entity into a response DTO, and
+    // ToInternalResponseDto reads Tags to fill TagIds, so the collection has to be loaded. The tenant
+    // navigation is read by nothing and used to cost a round trip on every pass.
     await entry.Collection(x => x.Tags!).LoadAsync();
 
     // A device's tenant is immutable once assigned. Reject any attempt to re-home an
@@ -202,13 +164,13 @@ public class DeviceManager(
 
     entry.State = entityState;
 
-    SetValuesExcept(
+    DevicePropertyWriter.ApplyDto(
       entry,
       deviceDto,
       nameof(DeviceUpdateRequestDto.TenantId)); // TenantId is handled separately
 
     entity.TenantId = deviceDto.TenantId;
-    entity.Drives = [.. deviceDto.Drives];
+    DevicePropertyWriter.ApplyDrives(entity, deviceDto.Drives);
     if (tagIds is not null)
     {
       entity.Tags = await _appDb.Tags
@@ -238,19 +200,6 @@ public class DeviceManager(
     entity.IsOnline = context.IsOnline;
     entity.LastSeen = context.LastSeen;
 
-    if (context.IsOnline && !string.IsNullOrWhiteSpace(context.ConnectionId))
-    {
-      await _deviceConnectionRegistry.Set(entity.Id, context.ConnectionId);
-    }
-    else if (!context.IsOnline)
-    {
-      var trackedConnectionResult = await _deviceConnectionRegistry.GetConnectionId(entity.Id);
-      if (trackedConnectionResult.IsSuccess && trackedConnectionResult.Value == context.ConnectionId)
-      {
-        await _deviceConnectionRegistry.Remove(entity.Id, trackedConnectionResult.Value);
-      }
-    }
-
     if (context.RemoteIpAddress is not null)
     {
       if (context.RemoteIpAddress.AddressFamily == AddressFamily.InterNetworkV6)
@@ -274,5 +223,32 @@ public class DeviceManager(
     }
 
     await _appDb.SaveChangesAsync();
+
+    // Claiming above the save left a window where a failed save stranded a registry entry naming a
+    // connection that never won the row, and that connection can never release it. A failed handshake
+    // caches no Device, and MarkDeviceOffline only reaches its release behind that Device check.
+    //
+    // Two handshakes for one device can both commit, and the earlier winner can resume and publish
+    // its claim after the takeover already cached the newer one. Publish only while the row still
+    // names this connection, so a descheduled loser cannot poison the cache over the winner.
+    if (context.IsOnline && !string.IsNullOrWhiteSpace(context.ConnectionId))
+    {
+      var currentOwner = await _appDb.Devices
+        .IgnoreQueryFilters()
+        .AsNoTracking()
+        .Where(x => x.Id == entity.Id)
+        .Select(x => x.ConnectionId)
+        .FirstOrDefaultAsync();
+
+      if (currentOwner == context.ConnectionId)
+      {
+        await _deviceConnectionRegistry.Set(entity.Id, context.ConnectionId);
+      }
+    }
+    else if (!context.IsOnline)
+    {
+      // Keyed overload, so this releases the claim only while this connection still holds it.
+      await _deviceConnectionRegistry.Remove(entity.Id, context.ConnectionId);
+    }
   }
 }

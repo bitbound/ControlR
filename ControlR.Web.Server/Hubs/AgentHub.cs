@@ -3,30 +3,36 @@ using System.Threading.Channels;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using Microsoft.AspNetCore.SignalR;
+using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.DeviceManagement;
+using ControlR.Libraries.Shared.Logging;
 using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Extensions.Dtos.Internal;
 
 namespace ControlR.Web.Server.Hubs;
 
-public class AgentHub(
+public partial class AgentHub(
   AppDb appDb,
   TimeProvider timeProvider,
   IHubContext<ViewerHub, IViewerHubClient> viewerHub,
   IDeviceManager deviceManager,
+  IDeviceConnectionRegistry deviceConnectionRegistry,
   IHubStreamStore hubStreamStore,
   IAgentVersionProvider agentVersionProvider,
   IOptions<AppOptions> appOptions,
   IOptions<DeveloperOptions> developerOptions,
   IOptions<ServerLifecycleOptions> serverOptions,
   IEd25519KeyProvider keyProvider,
+  IAgentHeartbeatQueue heartbeatQueue,
   ILogger<AgentHub> logger) : HubWithItems<IAgentHubClient>, IAgentHub
 {
   private readonly IAgentVersionProvider _agentVersionProvider = agentVersionProvider;
   private readonly AppDb _appDb = appDb;
   private readonly IOptions<AppOptions> _appOptions = appOptions;
   private readonly IOptions<DeveloperOptions> _developerOptions = developerOptions;
+  private readonly IDeviceConnectionRegistry _deviceConnectionRegistry = deviceConnectionRegistry;
   private readonly IDeviceManager _deviceManager = deviceManager;
+  private readonly IAgentHeartbeatQueue _heartbeatQueue = heartbeatQueue;
   private readonly IHubStreamStore _hubStreamStore = hubStreamStore;
   private readonly IEd25519KeyProvider _keyProvider = keyProvider;
   private readonly ILogger<AgentHub> _logger = logger;
@@ -36,8 +42,91 @@ public class AgentHub(
 
   private InternalDtos.DeviceResponseDto? Device
   {
-    get => GetItem<InternalDtos.DeviceResponseDto?>(null);
-    set => SetItem(value);
+    // Same dictionary as Identity, and SignalR does not serialize invocations on one connection, so
+    // guard reads and writes against a concurrent handshake or disconnect.
+    get
+    {
+      lock (Context.Items)
+      {
+        return GetItem<InternalDtos.DeviceResponseDto?>(null, nameof(Device));
+      }
+    }
+    set
+    {
+      lock (Context.Items)
+      {
+        SetItem(value, nameof(Device));
+      }
+    }
+  }
+
+  /// <summary>
+  ///   Set once by the handshake. A heartbeat is trusted only because this is present, so it is the
+  ///   thing that makes an unsigned beat safe to accept.
+  /// </summary>
+  private AgentConnectionIdentity? Identity
+  {
+    // SignalR does not serialize invocations on one connection: a timer beat reads this while a
+    // concurrent re-handshake writes it. Context.Items is not guaranteed thread-safe, so guard it.
+    get
+    {
+      lock (Context.Items)
+      {
+        return GetItem<AgentConnectionIdentity?>(null, nameof(Identity));
+      }
+    }
+    set
+    {
+      lock (Context.Items)
+      {
+        SetItem(value, nameof(Identity));
+      }
+    }
+  }
+
+  /// <summary>
+  ///   Proves the caller holds the device's private key and adopts its identity. Everything that needs
+  ///   the signature lives here, which is what lets <see cref="SendDeviceHeartbeat"/> go unsigned.
+  ///   Also claims the row for this connection, so a later disconnect can only release its own claim.
+  /// </summary>
+  public async Task<HubResult<InternalDtos.DeviceResponseDto>> AuthenticateAgent(
+    SignedDto<DeviceUpdateRequestDto> signedDto)
+  {
+    try
+    {
+      var authResult = await TryAuthenticateAgent(signedDto);
+      if (!authResult.IsSuccess)
+      {
+        return HubResult.Fail<InternalDtos.DeviceResponseDto>(authResult.Reason);
+      }
+
+      var updateResult = await ApplyDeviceUpdate(authResult.Value);
+
+      // Only after the row is claimed. A connection that authenticated but failed to write would
+      // otherwise keep accepting unsigned beats for a row the handshake never took.
+      if (updateResult.IsSuccess)
+      {
+        var previous = Identity;
+        var adopted = authResult.Value!.Identity;
+        Identity = adopted;
+
+        // A handshake can assign a new device id. The old row still names this connection, so release
+        // that claim or the previous device stays "online" forever with nobody beating for it. Compare
+        // against the value just adopted, not a re-read of the shared property a concurrent handshake
+        // could have changed.
+        if (previous is { } old && old.DeviceId != adopted.DeviceId)
+        {
+          await _deviceManager.MarkDeviceOffline(old.DeviceId, Context.ConnectionId, _timeProvider.GetLocalNow());
+        }
+      }
+
+      return updateResult;
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error while authenticating agent.");
+      return HubResult.Fail<InternalDtos.DeviceResponseDto>("An error occurred while authenticating the device.");
+    }
   }
 
   public ChannelReader<byte[]> GetFileStreamFromViewer(FileUploadHubDto dto)
@@ -75,32 +164,32 @@ public class AgentHub(
     {
       if (Device is { } cachedDeviceDto)
       {
-        // Check if this is still the current connection for this device
-        var deviceConnectionId = await _appDb.Devices
-          .Where(d => d.Id == cachedDeviceDto.Id)
-          .Select(d => d.ConnectionId)
-          .FirstOrDefaultAsync();
+        var lastSeen = _timeProvider.GetLocalNow();
 
-        // Only mark offline if this was the current connection
-        if (deviceConnectionId == Context.ConnectionId)
+        // The manager's write is conditioned on this connection still owning the row, which replaces
+        // the read-then-write that used to sit here. Reading first left a window where a handshake that
+        // landed in between was clobbered and a connected agent was stored as offline.
+        var offlineResult = await _deviceManager.MarkDeviceOffline(
+          cachedDeviceDto.Id,
+          Context.ConnectionId,
+          lastSeen);
+
+        if (offlineResult.IsSuccess)
         {
-          var updateResult = await _deviceManager.MarkDeviceOffline(cachedDeviceDto.Id, _timeProvider.GetLocalNow());
-          if (updateResult.IsSuccess)
+          var offlineDto = await GetOfflineDeviceDto(cachedDeviceDto.Id, lastSeen);
+
+          if (offlineDto is { } offlinePayload)
           {
-            var offlineDto = cachedDeviceDto with
-            {
-              IsOnline = false,
-              ConnectionId = string.Empty,
-              LastSeen = _timeProvider.GetLocalNow()
-            };
-            await SendDeviceUpdate(updateResult.Value, offlineDto);
+            await SendDeviceUpdate(cachedDeviceDto.Id, offlinePayload);
           }
         }
         else
         {
           _logger.LogDebug(
-            "Skipping offline update. Device has reconnected with connection {CurrentConnectionId}. Disconnecting {OldConnectionId}.",
-            deviceConnectionId, Context.ConnectionId);
+            "Skipping offline update for device {DeviceId}. Connection {ConnectionId} no longer owns it. {Reason}",
+            cachedDeviceDto.Id,
+            Context.ConnectionId,
+            offlineResult.Reason);
         }
       }
 
@@ -158,6 +247,122 @@ public class AgentHub(
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error while receiving desktop preview stream for stream ID: {StreamId}", streamId);
+    }
+  }
+
+  /// <summary>
+  ///   Accepts telemetry for a connection the handshake already vouched for and hands it to the sink.
+  ///   The admission gate reads the connection registry (and, on a miss or mismatch, the device row),
+  ///   so a store fault is caught and reported rather than thrown at the caller.
+  /// </summary>
+  public async Task<HubResult> SendDeviceHeartbeat(AgentHeartbeatRequestDto dto)
+  {
+    if (Identity is not { } identity)
+    {
+      _logger.LogWarning(
+        "Rejected heartbeat from unauthenticated connection {ConnectionId} naming device {DeviceId}.",
+        Context.ConnectionId,
+        dto.Id);
+      return HubResult.Fail(AgentHubRejectionReasons.NotAuthenticated, OperationFailureCode.HeartbeatNotAuthenticated);
+    }
+
+    if (identity.DeviceId != dto.Id)
+    {
+      _logger.LogWarning(
+        "Rejected heartbeat naming device {DeviceId}. Connection {ConnectionId} authenticated as {AuthenticatedDeviceId}.",
+        dto.Id,
+        Context.ConnectionId,
+        identity.DeviceId);
+      return HubResult.Fail(AgentHubRejectionReasons.DeviceMismatch, OperationFailureCode.HeartbeatDeviceMismatch);
+    }
+
+    // A beat is one shared batch, and the drain writes it in a single pass, so a payload the writer
+    // cannot apply would throw for every other device in that batch and take them all with it. The drain
+    // retries the same batch once, so it throws twice. Rejecting here costs one malformed report instead
+    // of the batch it rode in on. Drives is the only field with this reach, because every other null on
+    // this DTO is a column DevicePropertyWriter already declines to overwrite.
+    if (dto.Drives is null || dto.Drives.Any(static x => x is null))
+    {
+      _logger.LogWarning(
+        "Rejected heartbeat from connection {ConnectionId} for device {DeviceId}. Its drive collection is " +
+        "missing or contains a missing entry.",
+        Context.ConnectionId,
+        dto.Id);
+      return HubResult.Fail(AgentHubRejectionReasons.MalformedHeartbeat, OperationFailureCode.HeartbeatMalformed);
+    }
+
+    try
+    {
+      // The queue coalesces by device, so whoever writes last owns the single pending slot. A connection
+      // the agent already gave up keeps its authenticated identity until its own disconnect runs, and
+      // without this gate its next beat evicts the live connection's beat, which the drain then has no way
+      // to tell from a legitimate one. The drain compares the same value after the save, which covers the
+      // beat that was queued while this connection was still current.
+      var currentConnection = await _deviceConnectionRegistry.GetConnectionId(dto.Id, Context.ConnectionAborted);
+      if (!currentConnection.IsSuccess || currentConnection.Value != Context.ConnectionId)
+      {
+        // The cache is an accelerator, not the authority. A miss means the row holds no online claim
+        // (the read-through factory returns the row's owner, never a bare absence), and a mismatch can
+        // be a stale entry, so both cases confirm against the row before deciding. Re-asserting on a
+        // miss without checking would resurrect a device the row has offlined; refusing on a mismatch
+        // without checking would strand a connection the row still names.
+        var rowConnection = await _deviceConnectionRegistry.GetRowConnectionId(dto.Id, Context.ConnectionAborted);
+        if (rowConnection.IsSuccess && rowConnection.Value == Context.ConnectionId)
+        {
+          _logger.LogWarning(
+            "Re-asserted the connection registry entry for device {DeviceId} on connection {ConnectionId}. " +
+            "The cached owner was absent or stale against the row.",
+            dto.Id, Context.ConnectionId);
+
+          await _deviceConnectionRegistry.Set(dto.Id, Context.ConnectionId);
+        }
+        else if (rowConnection.IsSuccess)
+        {
+          // The row names a different connection, so this one is a zombie whose beats would evict the
+          // live owner's telemetry. Re-handshaking would only let it take the claim back.
+          _logger.LogWarning(
+            "Rejected heartbeat from connection {ConnectionId} for device {DeviceId}. The device row " +
+            "names {CurrentConnectionId} as its connection.",
+            Context.ConnectionId,
+            dto.Id,
+            rowConnection.Value);
+          return HubResult.Fail(AgentHubRejectionReasons.ConnectionSuperseded, OperationFailureCode.HeartbeatConnectionSuperseded);
+        }
+        else
+        {
+          // The row holds no live claim at all. A handshake is exactly the remedy here, so report the
+          // refusal the agent answers by re-authenticating, not the one it must not re-handshake on.
+          _logger.LogWarning(
+            "Rejected heartbeat from connection {ConnectionId} for device {DeviceId}. The device row " +
+            "holds no online claim; a re-handshake will restore it.",
+            Context.ConnectionId,
+            dto.Id);
+          return HubResult.Fail(AgentHubRejectionReasons.NotAuthenticated, OperationFailureCode.HeartbeatNotAuthenticated);
+        }
+      }
+
+      if (!_heartbeatQueue.TryEnqueue(
+            new AgentHeartbeatBatchItem(dto, identity.TenantId, Context.ConnectionId, _timeProvider.GetLocalNow())))
+      {
+        // The agent reads this result as the server acknowledging the beat, so a beat thrown away on a
+        // full queue has to say so. Otherwise the fleet is told its beat landed while LastSeen and the
+        // telemetry columns go stale for every device past the cap.
+        //
+        // No device id in the template. The dedupe key includes the arguments, so naming one here produces
+        // a line and a cache entry per device at the moment the server is behind by the whole capacity.
+        _logger.LogWarningDeduped(
+          "Dropping heartbeats. The heartbeat queue is at capacity, so beats past the cap are discarded " +
+          "until the drain catches up. The sink logs the running total when it stops.");
+
+        return HubResult.Fail(AgentHubRejectionReasons.ServerSaturated, OperationFailureCode.HeartbeatServerSaturated);
+      }
+
+      return HubResult.Ok();
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error while admitting a heartbeat for device {DeviceId}.", dto.Id);
+      return HubResult.Fail("An error occurred while admitting the heartbeat.");
     }
   }
 
@@ -235,151 +440,6 @@ public class AgentHub(
     }
   }
 
-  public async Task<HubResult<InternalDtos.DeviceResponseDto>> UpdateDeviceSigned(SignedDto<DeviceUpdateRequestDto> signedDto)
-  {
-    try
-    {
-      var agentDto = signedDto.Dto;
-      var allowSelfBootstrap = _developerOptions.Value.AllowAgentsToSelfBootstrap;
-
-      // Trust only the key stored for a known device. A caller-supplied key is accepted only
-      // for a device the server has never seen, with self-bootstrap enabled.
-      var device = await _appDb.Devices
-        .IgnoreQueryFilters()
-        .FirstOrDefaultAsync(x => x.Id == agentDto.Id);
-      var storedPublicKey = device?.PublicKey;
-      var isUnknownDevice = device is null;
-
-      if (isUnknownDevice && !allowSelfBootstrap)
-      {
-        _logger.LogWarning(
-          "Rejecting update from unknown device {DeviceId}. Self-bootstrap is disabled.",
-          agentDto.Id);
-        return HubResult.Fail<InternalDtos.DeviceResponseDto>("Unknown device.");
-      }
-
-      if (!isUnknownDevice && string.IsNullOrEmpty(storedPublicKey))
-      {
-        _logger.LogWarning(
-          "Rejecting update from keyless device {DeviceId}. The device must be enrolled with an installer key.",
-          agentDto.Id);
-        return HubResult.Fail<InternalDtos.DeviceResponseDto>("Device requires enrollment.");
-      }
-
-      var publicKeyBase64 = !string.IsNullOrEmpty(storedPublicKey)
-        ? storedPublicKey
-        : signedDto.PublicKey;
-
-      var keyValidationResult = _keyProvider.ValidatePublicKeyBase64(publicKeyBase64);
-      if (!keyValidationResult.IsSuccess)
-      {
-        _logger.LogWarning(
-          "Public key validation failed for device {DeviceId}: {Reason}",
-          agentDto.Id,
-          keyValidationResult.Reason);
-        return HubResult.Fail<InternalDtos.DeviceResponseDto>(keyValidationResult.Reason);
-      }
-
-      var publicKeyBytes = keyValidationResult.Value;
-
-      if (!_keyProvider.Verify(signedDto, publicKeyBytes))
-      {
-        _logger.LogWarning(
-          "Signature verification failed. Device Id: {DeviceId}. Device Name: {DeviceName}", 
-          agentDto.Id,
-          agentDto.Name);
-          
-        return HubResult.Fail<InternalDtos.DeviceResponseDto>("Signature verification failed.");
-      }
-
-      // Disabled when AgentClockSkewTolerance is null.
-      var clockSkew = _appOptions.Value.AgentClockSkewTolerance;
-      if (clockSkew.HasValue && !_keyProvider.VerifyTimestamp(signedDto, clockSkew.Value))
-      {
-        _logger.LogWarning(
-          "Timestamp expired for device {DeviceId}. " + 
-          "Are system clocks synchronized on both the server and the device?", 
-          agentDto.Id);
-        return HubResult.Fail<InternalDtos.DeviceResponseDto>("Timestamp expired.");
-      }
-
-      // Handle decommissioning if enabled.
-      if (_serverOptions.Value.DecommissionServer)
-      {
-        return await HandleAgentUpdateForDecommission(agentDto, device);
-      }
-
-      // A known device's tenant is immutable, so ignore the caller-supplied value.
-      if (device is not null && device.TenantId != Guid.Empty)
-      {
-        agentDto = agentDto with { TenantId = device.TenantId };
-      }
-      // Developer-only self-bootstrap. Take the tenant from the server, never the caller, and
-      // require exactly one tenant. Multi-tenant servers must use installer keys.
-      else if (allowSelfBootstrap)
-      {
-        var tenants = await _appDb.Tenants
-          .OrderByDescending(x => x.CreatedAt)
-          .Take(2)
-          .ToListAsync();
-
-        if (tenants.Count == 0)
-        {
-          return HubResult.Fail<InternalDtos.DeviceResponseDto>("No tenants found.");
-        }
-
-        if (tenants.Count > 1)
-        {
-          return HubResult.Fail<InternalDtos.DeviceResponseDto>(
-            "Self-bootstrap is only allowed on single-tenant servers. Use an installer key instead.");
-        }
-
-        agentDto = agentDto with { TenantId = tenants[0].Id };
-      }
-
-      if (agentDto.TenantId == Guid.Empty)
-      {
-        return HubResult.Fail<InternalDtos.DeviceResponseDto>("Invalid tenant ID.");
-      }
-
-      if (!await _appDb.Tenants.AnyAsync(x => x.Id == agentDto.TenantId))
-      {
-        return HubResult.Fail<InternalDtos.DeviceResponseDto>("Invalid tenant ID.");
-      }
-
-      var remoteIp = Context.GetHttpContext()?.Connection.RemoteIpAddress;
-      var connectionContext = new DeviceConnectionContext(
-        ConnectionId: Context.ConnectionId,
-        RemoteIpAddress: remoteIp,
-        LastSeen: _timeProvider.GetLocalNow(),
-        IsOnline: true
-      );
-
-      var updateResult = allowSelfBootstrap
-        ? await UpdateOrBootstrapDevice(agentDto, device, connectionContext, publicKeyBase64)
-        : await UpdateKnownDevice(agentDto, connectionContext);
-
-      if (!updateResult.IsSuccess)
-      {
-        return HubResult.Fail<InternalDtos.DeviceResponseDto>(updateResult.Reason);
-      }
-
-      var deviceEntity = updateResult.Value;
-
-      var isOutdated = await GetIsAgentOutdated(deviceEntity);
-      Device = deviceEntity.ToInternalResponseDto(isOutdated);
-
-      await SendDeviceUpdate(deviceEntity, Device);
-
-      return HubResult.Ok(Device);
-    }
-    catch (Exception ex)
-    {
-      _logger.LogError(ex, "Error while updating signed device.");
-      return HubResult.Fail<InternalDtos.DeviceResponseDto>("An error occurred while updating the device.");
-    }
-  }
-
   private static async Task DrainChannelReader<T>(ChannelReader<T> reader)
   {
     try
@@ -396,24 +456,86 @@ public class AgentHub(
     }
   }
 
-  private async Task<bool> GetIsAgentOutdated(Device deviceEntity)
+  /// <summary>
+  ///   Persists a handshake's full device report, claims the row for this connection, and broadcasts
+  ///   the result. Shared by <see cref="AuthenticateAgent"/> and the obsolete shim.
+  /// </summary>
+  private async Task<HubResult<InternalDtos.DeviceResponseDto>> ApplyDeviceUpdate(
+    AuthenticatedAgentUpdate authenticated)
   {
-    var agentVersionResult = await _agentVersionProvider.TryGetAgentVersion();
-    if (!agentVersionResult.IsSuccess)
+    var remoteIp = Context.GetHttpContext()?.Connection.RemoteIpAddress;
+    var connectionContext = new DeviceConnectionContext(
+      ConnectionId: Context.ConnectionId,
+      RemoteIpAddress: remoteIp,
+      LastSeen: _timeProvider.GetLocalNow(),
+      IsOnline: true
+    );
+
+    var updateResult = _developerOptions.Value.AllowAgentsToSelfBootstrap
+      ? await UpdateOrBootstrapDevice(
+        authenticated.DeviceDto,
+        authenticated.ExistingDevice,
+        connectionContext,
+        authenticated.NewDevicePublicKey)
+      : await UpdateKnownDevice(authenticated.DeviceDto, connectionContext);
+
+    if (!updateResult.IsSuccess)
     {
-      return false;
+      return HubResult.Fail<InternalDtos.DeviceResponseDto>(updateResult.Reason);
     }
 
-    if (!Version.TryParse(deviceEntity.AgentVersion, out var deviceVersion))
-    {
-      return false;
-    }
+    var deviceEntity = updateResult.Value;
 
-    var currentAgentVersion = agentVersionResult.Value;
-    return deviceVersion != currentAgentVersion;
+    // The provider's rule, not a local one. The sink answers this for the same row on every beat, and
+    // two rules would let the badge depend on which path broadcast last.
+    var isOutdated = await _agentVersionProvider.IsAgentOutdated(deviceEntity.AgentVersion);
+    Device = deviceEntity.ToInternalResponseDto(isOutdated);
+
+    await SendDeviceUpdate(deviceEntity.Id, Device);
+
+    return HubResult.Ok(Device);
   }
 
-  private async Task<HubResult<InternalDtos.DeviceResponseDto>> HandleAgentUpdateForDecommission(
+  /// <summary>
+  ///   Maps the disconnect payload from the stored row. The beat path no longer refreshes the DTO cached
+  ///   on the connection, so mapping the offline broadcast from that cache would republish connect-time
+  ///   CPU, memory, and disk as current in the one payload viewers treat as authoritative. Returns null
+  ///   when the row is gone, in which case there is nothing to announce.
+  /// </summary>
+  private async Task<InternalDtos.DeviceResponseDto?> GetOfflineDeviceDto(
+    Guid deviceId,
+    DateTimeOffset lastSeen)
+  {
+    var deviceEntity = await _appDb.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Include(x => x.Tags)
+      .FirstOrDefaultAsync(x => x.Id == deviceId);
+
+    if (deviceEntity is null)
+    {
+      return null;
+    }
+
+    // MarkDeviceOffline committed before this read. If a new handshake won the row in that window the
+    // device is back online under a different connection, and its own handshake already broadcast that;
+    // pushing offline here would contradict it on the viewer's device-access page.
+    if (deviceEntity.IsOnline)
+    {
+      return null;
+    }
+
+    var isOutdated = await _agentVersionProvider.IsAgentOutdated(deviceEntity.AgentVersion);
+
+    return deviceEntity.ToInternalResponseDto(isOutdated) with
+    {
+      IsOnline = false,
+      ConnectionId = string.Empty,
+      LastSeen = lastSeen
+    };
+  }
+
+  private async Task HandleAgentUpdateForDecommission(
     DeviceUpdateRequestDto agentDto,
     Device? device = null)
   {
@@ -429,8 +551,6 @@ public class AgentHub(
     }
 
     await _appDb.SaveChangesAsync();
-
-    return HubResult.Fail<InternalDtos.DeviceResponseDto>("Server is decommissioned.");
   }
 
   /// <summary>
@@ -468,11 +588,141 @@ public class AgentHub(
     }
   }
 
-  private async Task SendDeviceUpdate(Device device, InternalDtos.DeviceResponseDto dto)
+  private async Task SendDeviceUpdate(Guid deviceId, InternalDtos.DeviceResponseDto dto)
   {
     await _viewerHub.Clients
-      .Group(HubGroupNames.DeviceHeartbeat(device.Id))
+      .Group(HubGroupNames.DeviceHeartbeat(deviceId))
       .ReceiveDeviceUpdate(dto);
+  }
+
+  /// <summary>
+  ///   Verifies the signature and resolves the tenant, without persisting anything. The whole sequence
+  ///   is the trust boundary, so it stays together and in this order.
+  /// </summary>
+  private async Task<HubResult<AuthenticatedAgentUpdate>> TryAuthenticateAgent(
+    SignedDto<DeviceUpdateRequestDto> signedDto)
+  {
+    var agentDto = signedDto.Dto;
+    var allowSelfBootstrap = _developerOptions.Value.AllowAgentsToSelfBootstrap;
+
+    // Trust only the key stored for a known device. A caller-supplied key is accepted only
+    // for a device the server has never seen, with self-bootstrap enabled.
+    var device = await _appDb.Devices
+      .IgnoreQueryFilters()
+      .FirstOrDefaultAsync(x => x.Id == agentDto.Id);
+    var storedPublicKey = device?.PublicKey;
+    var isUnknownDevice = device is null;
+
+    if (isUnknownDevice && !allowSelfBootstrap)
+    {
+      _logger.LogWarning(
+        "Rejecting update from unknown device {DeviceId}. Self-bootstrap is disabled.",
+        agentDto.Id);
+      return HubResult.Fail<AuthenticatedAgentUpdate>("Unknown device.");
+    }
+
+    if (!isUnknownDevice && string.IsNullOrEmpty(storedPublicKey))
+    {
+      _logger.LogWarning(
+        "Rejecting update from keyless device {DeviceId}. The device must be enrolled with an installer key.",
+        agentDto.Id);
+      return HubResult.Fail<AuthenticatedAgentUpdate>("Device requires enrollment.");
+    }
+
+    var publicKeyBase64 = !string.IsNullOrEmpty(storedPublicKey)
+      ? storedPublicKey
+      : signedDto.PublicKey;
+
+    var keyValidationResult = _keyProvider.ValidatePublicKeyBase64(publicKeyBase64);
+    if (!keyValidationResult.IsSuccess)
+    {
+      _logger.LogWarning(
+        "Public key validation failed for device {DeviceId}: {Reason}",
+        agentDto.Id,
+        keyValidationResult.Reason);
+      return HubResult.Fail<AuthenticatedAgentUpdate>(keyValidationResult.Reason);
+    }
+
+    var publicKeyBytes = keyValidationResult.Value;
+
+    if (!_keyProvider.Verify(signedDto, publicKeyBytes))
+    {
+      _logger.LogWarning(
+        "Signature verification failed. Device Id: {DeviceId}. Device Name: {DeviceName}",
+        agentDto.Id,
+        agentDto.Name);
+
+      return HubResult.Fail<AuthenticatedAgentUpdate>("Signature verification failed.");
+    }
+
+    // Disabled when AgentClockSkewTolerance is null.
+    var clockSkew = _appOptions.Value.AgentClockSkewTolerance;
+    if (clockSkew.HasValue && !_keyProvider.VerifyTimestamp(signedDto, clockSkew.Value))
+    {
+      _logger.LogWarning(
+        "Timestamp expired for device {DeviceId}. " +
+        "Are system clocks synchronized on both the server and the device?",
+        agentDto.Id);
+      return HubResult.Fail<AuthenticatedAgentUpdate>("Timestamp expired.");
+    }
+
+    // Handle decommissioning if enabled.
+    if (_serverOptions.Value.DecommissionServer)
+    {
+      await HandleAgentUpdateForDecommission(agentDto, device);
+      return HubResult.Fail<AuthenticatedAgentUpdate>("Server is decommissioned.");
+    }
+
+    // A known device's tenant is immutable, so ignore the caller-supplied value. Once the row has a
+    // tenant it is authoritative, so the tenant table is not consulted again.
+    if (device is not null && device.TenantId != Guid.Empty)
+    {
+      agentDto = agentDto with { TenantId = device.TenantId };
+    }
+    // Developer-only self-bootstrap. Take the tenant from the server, never the caller, and
+    // require exactly one tenant. Multi-tenant servers must use installer keys.
+    else if (allowSelfBootstrap)
+    {
+      var tenants = await _appDb.Tenants
+        .OrderByDescending(x => x.CreatedAt)
+        .Take(2)
+        .ToListAsync();
+
+      if (tenants.Count == 0)
+      {
+        return HubResult.Fail<AuthenticatedAgentUpdate>("No tenants found.");
+      }
+
+      if (tenants.Count > 1)
+      {
+        return HubResult.Fail<AuthenticatedAgentUpdate>(
+          "Self-bootstrap is only allowed on single-tenant servers. Use an installer key instead.");
+      }
+
+      agentDto = agentDto with { TenantId = tenants[0].Id };
+    }
+
+    if (agentDto.TenantId == Guid.Empty)
+    {
+      return HubResult.Fail<AuthenticatedAgentUpdate>("Invalid tenant ID.");
+    }
+
+    // Only a device that is being created, or one whose tenant has not been assigned yet, needs this
+    // check. For every other device the tenant came from the row itself.
+    if (device is null || device.TenantId == Guid.Empty)
+    {
+      if (!await _appDb.Tenants.AnyAsync(x => x.Id == agentDto.TenantId))
+      {
+        return HubResult.Fail<AuthenticatedAgentUpdate>("Invalid tenant ID.");
+      }
+    }
+
+    return HubResult.Ok(
+      new AuthenticatedAgentUpdate(
+        new AgentConnectionIdentity(agentDto.Id, agentDto.TenantId),
+        agentDto,
+        device,
+        isUnknownDevice ? publicKeyBase64 : null));
   }
 
   /// <summary>

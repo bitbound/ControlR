@@ -122,7 +122,7 @@ internal static class HostApplicationBuilderExtensions
     services.AddSingleton<IPwshCommandRunner, PwshCommandRunner>();
     services.AddSingleton<IIpcServerStore, IpcServerStore>();
     services.AddSingleton<IIpcClientAuthenticator, IpcClientAuthenticator>();
-    services.AddSingleton<IAgentHeartbeatTimer, AgentHeartbeatTimer>();
+    services.AddSingleton<IAgentAuthenticator, AgentAuthenticator>();
     services.AddControlrIpcServer<AgentRpcService>();
     services.AddStronglyTypedSignalrClient<IAgentHub, IAgentHubClient, AgentHubClient>(ServiceLifetime.Singleton);
 
@@ -169,7 +169,9 @@ internal static class HostApplicationBuilderExtensions
       services.AddHostedService(s => s.GetRequiredService<IAgentMaintenanceService>());
       services.AddHostedService<IpcServerWatcher>();
       services.AddHostedService<HubConnectionInitializer>();
-      services.AddHostedService(x => x.GetRequiredService<IAgentHeartbeatTimer>());
+      // Registered by concrete type so the load tester's RemoveImplementation<AgentHeartbeatTimer> can
+      // actually find the descriptor, which the factory overload hid from it.
+      services.AddHostedService<AgentHeartbeatTimer>();
       services.AddHostedService<MessageHandler>();
       services.AddHostedService<HostLifetimeEventResponder>();
       services.AddHostedService(s => s.GetRequiredService<ICpuUtilizationSampler>());

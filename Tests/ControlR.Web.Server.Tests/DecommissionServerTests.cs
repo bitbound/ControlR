@@ -5,11 +5,13 @@ using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Hubs;
 using ControlR.Web.Server.Options;
 using ControlR.Web.Server.Services;
+using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -131,12 +133,14 @@ public class DecommissionServerTests(ITestOutputHelper testOutput)
       timeProvider,
       mockViewerHub.Object,
       mockDeviceManager.Object,
+      CreateRegistry(),
       mockHubStreamStore.Object,
       mockAgentVersionProvider.Object,
       appOptions,
       Microsoft.Extensions.Options.Options.Create(new DeveloperOptions()),
       serverOptions,
       keyProvider,
+      new AgentHeartbeatQueue(),
       mockLogger.Object);
 
     hub.Clients = mockClients.Object;
@@ -173,7 +177,9 @@ public class DecommissionServerTests(ITestOutputHelper testOutput)
 
     // Act
     var signedDto = keyProvider.Sign(deviceDto, keyPair.PrivateKey, publicKeyBase64);
+#pragma warning disable CS0618 // Deliberately exercising the obsolete combined call.
     var result = await hub.UpdateDeviceSigned(signedDto);
+#pragma warning restore CS0618
 
     // Assert - HubResult indicates failure with the decommissioned message.
     Assert.False(result.IsSuccess);
@@ -233,12 +239,14 @@ public class DecommissionServerTests(ITestOutputHelper testOutput)
       timeProvider,
       mockViewerHub.Object,
       mockDeviceManager.Object,
+      CreateRegistry(),
       mockHubStreamStore.Object,
       mockAgentVersionProvider.Object,
       appOptions,
       Microsoft.Extensions.Options.Options.Create(new DeveloperOptions()),
       serverOptions,
       keyProvider,
+      new AgentHeartbeatQueue(),
       mockLogger.Object);
 
     hub.Clients = mockClients.Object;
@@ -275,7 +283,9 @@ public class DecommissionServerTests(ITestOutputHelper testOutput)
 
     // Act
     var signedDto = keyProvider.Sign(deviceDto, keyPair.PrivateKey, publicKeyBase64);
+#pragma warning disable CS0618 // Deliberately exercising the obsolete combined call.
     var result = await hub.UpdateDeviceSigned(signedDto);
+#pragma warning restore CS0618
 
     // Assert - UninstallAgent was NOT called.
     mockCaller.Verify(
@@ -287,5 +297,23 @@ public class DecommissionServerTests(ITestOutputHelper testOutput)
       [deviceId],
       TestContext.Current.CancellationToken);
     Assert.NotNull(device);
+  }
+
+  private static HybridCacheDeviceConnectionRegistry CreateRegistry()
+  {
+    var services = new ServiceCollection();
+    services.AddHybridCache();
+
+    return new HybridCacheDeviceConnectionRegistry(
+      services.BuildServiceProvider().GetRequiredService<HybridCache>(),
+      new NullConnectionSource());
+  }
+
+  private sealed class NullConnectionSource : IDeviceConnectionSource
+  {
+    public Task<string?> GetCurrentConnectionId(Guid deviceId, CancellationToken cancellationToken)
+    {
+      return Task.FromResult<string?>(null);
+    }
   }
 }
