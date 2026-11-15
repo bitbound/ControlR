@@ -28,6 +28,7 @@ public static class DeviceResourcePolicies
   public const string RemoteControlBlockInput = "DeviceRemoteControlBlockInput";
   public const string RemoteControlConnect = "DeviceRemoteControlConnect";
   public const string RemoteControlInteract = "DeviceRemoteControlInteract";
+  public const string ScriptExecute = "DeviceScriptExecute";
   public const string TagsWrite = "DeviceTagsWrite";
   public const string TerminalUse = "DeviceTerminalUse";
   public const string VncRelayConnect = "DeviceVncRelayConnect";
@@ -49,6 +50,7 @@ public static class DeviceResourcePolicies
       [CtrlAltDelSend] = PermissionNames.DeviceCtrlAltDelSend,
       [DesktopPreviewRead] = PermissionNames.DeviceDesktopPreviewRead,
       [TerminalUse] = PermissionNames.DeviceTerminalUse,
+      [ScriptExecute] = PermissionNames.DeviceScriptExecute,
       [LogonTokenCreate] = PermissionNames.DeviceLogonTokenCreate,
       [LogsRead] = PermissionNames.DeviceLogsRead,
       [OverviewRead] = PermissionNames.DeviceOverviewRead,
