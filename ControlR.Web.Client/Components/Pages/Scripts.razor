@@ -31,7 +31,7 @@
         <MudProgressCircular Indeterminate="true" Color="Color.Info" />
       </div>
     }
-    else if (FolderItems.Count == 0)
+    else if (HasNoScriptLibrary)
     {
       <MudAlert Severity="Severity.Info" Class="mt-2">
         No script library is available for your account. The tenant library needs Read Scripts, and a

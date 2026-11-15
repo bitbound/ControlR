@@ -182,6 +182,10 @@ public partial class Scripts
   public bool CanDeleteLibrary(Guid? ownerId) =>
     ownerId is null ? _canDeleteTenant : ownerId == _callerId && _canPersonal;
 
+  // True only when the caller holds neither library permission. An empty tree on its own is not a
+  // permission signal, since a failed refresh also leaves the store empty.
+  public bool HasNoScriptLibrary => !_canReadTenant && !_canPersonal;
+
   protected override async Task OnInitializedAsync()
   {
     var state = await AuthState.GetAuthenticationStateAsync();
@@ -201,7 +205,7 @@ public partial class Scripts
       await ScriptFolderStore.Refresh();
       await ScriptStore.Refresh();
       RebuildTree();
-      SelectedFolderNode ??= DefaultRootNode();
+      EnsureNodeSelected();
       await LoadScriptsAsync();
     }
     finally
@@ -214,6 +218,14 @@ public partial class Scripts
   // personal one. Falls back to the first root when the caller cannot read the tenant library.
   private ScriptFolderNode? DefaultRootNode() =>
     (FolderItems.FirstOrDefault(item => item.Value?.LibraryOwnerId is null) ?? FolderItems.FirstOrDefault())?.Value;
+
+  // Lands on a library root when nothing is selected and records it as the node on screen, so a
+  // later click on that same root is not mistaken for navigation and does not clear the editor.
+  private void EnsureNodeSelected()
+  {
+    SelectedFolderNode ??= DefaultRootNode();
+    _loadedNode = SelectedFolderNode is { } node ? (node.FolderId, node.LibraryOwnerId) : null;
+  }
 
   /// <summary>
   /// Every folder in the script's library as a root-to-folder path, the library root itself first.
@@ -546,7 +558,7 @@ public partial class Scripts
 
     // Deleting the selected folder clears the selection; land on a library root rather than an
     // empty pane while both roots are still in the tree.
-    SelectedFolderNode ??= DefaultRootNode();
+    EnsureNodeSelected();
 
     return LoadScriptsAsync();
   }
