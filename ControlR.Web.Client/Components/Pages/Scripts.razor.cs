@@ -223,6 +223,12 @@ public partial class Scripts
   // later click on that same root is not mistaken for navigation and does not clear the editor.
   private void EnsureNodeSelected()
   {
+    // A folder deleted elsewhere disappears from the store on refresh; drop the stale selection.
+    if (SelectedFolderNode is { FolderId: { } folderId } && !ScriptFolderStore.TryGet(folderId, out _))
+    {
+      SelectedFolderNode = null;
+    }
+
     SelectedFolderNode ??= DefaultRootNode();
     _loadedNode = SelectedFolderNode is { } node ? (node.FolderId, node.LibraryOwnerId) : null;
   }
