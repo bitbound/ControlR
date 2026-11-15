@@ -15,6 +15,13 @@ public class ScriptFolder : TenantEntityBase
   [StringLength(MaxNameLength)]
   public required string Name { get; set; }
 
+  /// <summary>
+  /// The user who owns this folder, or null for the shared tenant library. A non-null value puts the
+  /// folder in that user's personal library.
+  /// </summary>
+  public Guid? OwnerUserId { get; set; }
+  public AppUser? OwnerUser { get; set; }
+
   public Guid? ParentId { get; set; }
   public ScriptFolder? Parent { get; set; }
   public List<ScriptFolder> Children { get; set; } = [];

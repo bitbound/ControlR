@@ -699,6 +699,9 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -708,6 +711,8 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("FolderId");
+
+                    b.HasIndex("OwnerUserId");
 
                     b.HasIndex("TenantId", "FolderId", "Name")
                         .IsUnique();
@@ -734,6 +739,9 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("ParentId")
                         .HasColumnType("uuid");
 
@@ -741,6 +749,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerUserId");
 
                     b.HasIndex("ParentId");
 
@@ -1677,7 +1687,12 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.HasOne("ControlR.Web.Server.Data.Entities.ScriptFolder", "Folder")
                         .WithMany("Scripts")
                         .HasForeignKey("FolderId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ControlR.Web.Server.Data.Entities.AppUser", "OwnerUser")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("ControlR.Web.Server.Data.Entities.Tenant", "Tenant")
                         .WithMany()
@@ -1687,21 +1702,30 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Navigation("Folder");
 
+                    b.Navigation("OwnerUser");
+
                     b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("ControlR.Web.Server.Data.Entities.ScriptFolder", b =>
                 {
+                    b.HasOne("ControlR.Web.Server.Data.Entities.AppUser", "OwnerUser")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ControlR.Web.Server.Data.Entities.ScriptFolder", "Parent")
                         .WithMany("Children")
                         .HasForeignKey("ParentId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("ControlR.Web.Server.Data.Entities.Tenant", "Tenant")
                         .WithMany()
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("OwnerUser");
 
                     b.Navigation("Parent");
 
@@ -1758,7 +1782,7 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.HasOne("ControlR.Web.Server.Data.Entities.ScriptDefinition", "Script")
                         .WithMany()
                         .HasForeignKey("ScriptId")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.HasOne("ControlR.Web.Server.Data.Entities.Tenant", "Tenant")

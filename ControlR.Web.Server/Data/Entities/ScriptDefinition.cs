@@ -30,5 +30,12 @@ public class ScriptDefinition : TenantEntityBase
   public Guid? FolderId { get; set; }
   public ScriptFolder? Folder { get; set; }
 
+  /// <summary>
+  /// The user who owns this script, or null for the shared tenant library. A non-null value puts the
+  /// script in that user's personal library.
+  /// </summary>
+  public Guid? OwnerUserId { get; set; }
+  public AppUser? OwnerUser { get; set; }
+
   public DateTimeOffset? UpdatedAt { get; set; }
 }

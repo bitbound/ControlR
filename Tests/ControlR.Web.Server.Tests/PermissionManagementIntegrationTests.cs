@@ -722,6 +722,65 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task TenantDeletion_WithScriptFolderTreeAndSchedule_Succeeds()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(testOutput, useInMemoryDatabase: false);
+    var services = testServer.Services;
+
+    var tenant = await services.CreateTestTenant();
+    var user = await services.CreateTestUser(
+      tenant.Id, $"scripts-{Guid.NewGuid():N}@t.local", PermissionPresets.TenantAdministrator);
+
+    using (var scope = services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+      var parentFolder = new ScriptFolder { Name = "Parent", TenantId = tenant.Id };
+      var childFolder = new ScriptFolder { Name = "Child", TenantId = tenant.Id, Parent = parentFolder };
+      var script = new ScriptDefinition
+      {
+        Name = "Deletion probe",
+        Content = "Write-Output 'probe'",
+        TenantId = tenant.Id,
+        Folder = childFolder
+      };
+      var schedule = new ScriptSchedule
+      {
+        Name = "Deletion probe schedule",
+        TenantId = tenant.Id,
+        Script = script,
+        CreatedById = user.Id
+      };
+
+      db.ScriptFolders.AddRange(parentFolder, childFolder);
+      db.ScriptDefinitions.Add(script);
+      db.ScriptSchedules.Add(schedule);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    using (var scope = services.CreateScope())
+    {
+      var tenantProvisioning = scope.ServiceProvider.GetRequiredService<ITenantProvisioningService>();
+      var result = await tenantProvisioning.DeleteTenant(tenant.Id, TestContext.Current.CancellationToken);
+      Assert.True(result.IsSuccess, $"Tenant deletion failed: {result.Reason}");
+    }
+
+    using (var scope = services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      Assert.Equal(0, await db.ScriptFolders
+        .IgnoreQueryFilters()
+        .CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+      Assert.Equal(0, await db.ScriptDefinitions
+        .IgnoreQueryFilters()
+        .CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+      Assert.Equal(0, await db.ScriptSchedules
+        .IgnoreQueryFilters()
+        .CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+    }
+  }
+
+  [Fact]
   public async Task UserGroup_AddAndRemoveMembers_UpdatesMembership()
   {
     var (testServer, client, tenantId, _) = await CreateAuthenticatedServer();

@@ -197,19 +197,22 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .IsUnique()
       .AreNullsDistinct(false);
 
+    // NO ACTION checks the rule at the end of the statement instead of per row. Deleting a tenant
+    // cascades to its folders, scripts, and schedules in one statement, and the deferred check lets
+    // that finish without the folder self-reference or a script's folder link aborting it partway.
     builder
       .Entity<ScriptFolder>()
       .HasOne(x => x.Parent)
       .WithMany(x => x.Children)
       .HasForeignKey(x => x.ParentId)
-      .OnDelete(DeleteBehavior.Restrict);
+      .OnDelete(DeleteBehavior.NoAction);
 
     builder
       .Entity<ScriptFolder>()
       .HasMany(x => x.Scripts)
       .WithOne(x => x.Folder)
       .HasForeignKey(x => x.FolderId)
-      .OnDelete(DeleteBehavior.Restrict);
+      .OnDelete(DeleteBehavior.NoAction);
 
     builder
       .Entity<ScriptDefinition>()
@@ -217,15 +220,30 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .IsUnique()
       .AreNullsDistinct(false);
 
+    builder
+      .Entity<ScriptDefinition>()
+      .HasOne(x => x.OwnerUser)
+      .WithMany()
+      .HasForeignKey(x => x.OwnerUserId)
+      .OnDelete(DeleteBehavior.SetNull);
+
+    builder
+      .Entity<ScriptFolder>()
+      .HasOne(x => x.OwnerUser)
+      .WithMany()
+      .HasForeignKey(x => x.OwnerUserId)
+      .OnDelete(DeleteBehavior.SetNull);
+
     // Deleting the script out from under a schedule would leave a schedule that fires and fails on
-    // every run, so the script has to go first. Targets and runs are worthless without their
-    // schedule, so those follow it.
+    // every run, so the script has to go first. NO ACTION defers that check to the end of the
+    // statement so a tenant cascade can remove both together. Targets and runs are worthless
+    // without their schedule, so those follow it.
     builder
       .Entity<ScriptSchedule>()
       .HasOne(x => x.Script)
       .WithMany()
       .HasForeignKey(x => x.ScriptId)
-      .OnDelete(DeleteBehavior.Restrict);
+      .OnDelete(DeleteBehavior.NoAction);
 
     builder
       .Entity<ScriptSchedule>()
