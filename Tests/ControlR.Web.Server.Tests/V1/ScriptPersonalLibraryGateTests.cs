@@ -4,6 +4,7 @@ using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -92,6 +93,37 @@ public class ScriptPersonalLibraryGateTests(ITestOutputHelper testOutput)
 
     Assert.IsType<ForbidResult>(result.Result);
     Assert.False(await db.ScriptFolders.AnyAsync(
+      x => x.TenantId == tenant.Id,
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task CreatePersonalScript_IntoTenantFolder_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Personal Into Tenant Tenant",
+      "owner@test.local");
+    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsSelfWrite);
+
+    var tenantFolder = new ScriptFolder { TenantId = tenant.Id, Name = "Shared", OwnerUserId = null };
+    db.ScriptFolders.Add(tenantFolder);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptCreateRequestDto("Mine.ps1", null, "Write-Host 'hi'", tenantFolder.Id, Personal: true),
+      TestContext.Current.CancellationToken);
+
+    // An explicit personal request must not be silently published into the tenant library.
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+
+    Assert.False(await db.ScriptDefinitions.AnyAsync(
       x => x.TenantId == tenant.Id,
       TestContext.Current.CancellationToken));
   }

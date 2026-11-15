@@ -93,8 +93,9 @@ public sealed class ScriptLibraryAccess(
   {
     if (ownerId is not null)
     {
-      var callerId = user.TryGetUserId(out var userId) ? userId : Guid.Empty;
-      if (ownerId != callerId)
+      // Only the owner may mutate a personal row. A principal with no user id (a server or tenant
+      // service account) owns no personal library, so it cannot mutate one either.
+      if (!user.TryGetUserId(out var callerId) || ownerId != callerId)
       {
         return false;
       }

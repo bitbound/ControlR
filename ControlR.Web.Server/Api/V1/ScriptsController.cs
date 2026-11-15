@@ -50,25 +50,27 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return folderProblem;
     }
 
-    // A filed script inherits its folder's library. At the root the Personal flag chooses, and a
-    // personal root needs a user to own it.
+    // A personal request must land in the caller's own library. Filing it into a folder owned by
+    // the tenant or by another user is refused rather than silently publishing it. Otherwise the
+    // folder's owner decides the library.
     Guid? ownerId;
-    if (folder is not null)
-    {
-      ownerId = folder.OwnerUserId;
-    }
-    else if (request.Personal)
+    if (request.Personal)
     {
       if (!User.TryGetUserId(out var personalOwnerId))
       {
         return Forbid();
       }
 
+      if (folder is not null && folder.OwnerUserId != personalOwnerId)
+      {
+        return PersonalLibraryMismatchProblem();
+      }
+
       ownerId = personalOwnerId;
     }
     else
     {
-      ownerId = null;
+      ownerId = folder?.OwnerUserId;
     }
 
     if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, ownerId, PermissionNames.TenantScriptsWrite, cancellationToken))
@@ -417,6 +419,12 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       detail: "A script cannot move into a folder owned by a different library.",
       title: "Invalid move",
       statusCode: StatusCodes.Status409Conflict);
+
+  private ObjectResult PersonalLibraryMismatchProblem() =>
+    Problem(
+      detail: "A personal script must be created at your personal root or in one of your own folders.",
+      title: "Invalid library",
+      statusCode: StatusCodes.Status400BadRequest);
 
   private async Task<(ScriptFolder? Folder, ObjectResult? Problem)> LoadFolderAsync(
     AppDb appDb,

@@ -89,7 +89,7 @@
           Device Tags
         </MudNavLink>
       </AuthorizeView>
-      <AuthorizeView Policy="@(PolicyNames.RequireScriptsRead)">
+      <AuthorizeView Policy="@(PolicyNames.RequireScriptsAnyRead)">
         <MudNavLink Href="@(ClientRoutes.Scripts)" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Terminal">
           Scripts
         </MudNavLink>
@@ -213,7 +213,7 @@
     PolicyNames.RequireDeviceGroupsRead,
     PolicyNames.RequireCustomersRead,
     PolicyNames.RequireTagsWrite,
-    PolicyNames.RequireScriptsRead,
+    PolicyNames.RequireScriptsAnyRead,
     PolicyNames.RequireScriptSchedulesRead,
     PolicyNames.RequireServiceAccountRead,
     PolicyNames.RequireTenantSettingsRead,

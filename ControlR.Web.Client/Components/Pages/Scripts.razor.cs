@@ -21,7 +21,7 @@ public partial class Scripts
   private List<TreeItemData<ScriptFolderNode>> _folderItems = [];
   private bool _isBusy;
   private bool _isLoadingTree = true;
-  private Guid? _loadedFolderId;
+  private (Guid? FolderId, Guid? LibraryOwnerId)? _loadedNode;
   private IDisposable? _scriptChangeRegistration;
   private readonly List<ScriptViewModel> _scriptItems = [];
   private ScriptFolderNode? _selectedFolderNode;
@@ -364,7 +364,7 @@ public partial class Scripts
       if (SelectedFolderNode?.FolderId == folderId)
       {
         SelectedFolderNode = null;
-        _loadedFolderId = null;
+        _loadedNode = null;
       }
 
       await ScriptFolderStore.Remove(folderId);
@@ -475,12 +475,19 @@ public partial class Scripts
       script.FolderId = target.FolderId;
       Snackbar.Add($"Moved \"{script.Name}\".", Severity.Success);
 
-      // The moved script must not stay open when it left the folder on screen, the same mismatch
-      // folder navigation closes the editor to prevent.
-      if (SelectedScript == script
-        && SelectedFolderNode?.FolderId is { } viewedFolder && viewedFolder != script.FolderId)
+      // The moved script must not stay open when it left the node on screen, the same mismatch
+      // folder navigation closes the editor to prevent. A library root lists its root scripts, so
+      // the library is part of the check, not just the folder id.
+      if (SelectedScript == script && SelectedFolderNode is { } node)
       {
-        ClearEditor();
+        var stillVisible = node.FolderId is { } viewedFolder
+          ? script.FolderId == viewedFolder
+          : script.FolderId == null && script.OwnerUserId == node.LibraryOwnerId;
+
+        if (!stillVisible)
+        {
+          ClearEditor();
+        }
       }
 
       await LoadScriptsAsync();
@@ -499,15 +506,18 @@ public partial class Scripts
 
   /// <summary>
   /// Folder navigation closes the current script. Leaving it open would show a body that is not in
-  /// the folder on screen, and the editor has no breadcrumb to say where it belongs.
+  /// the folder on screen, and the editor has no breadcrumb to say where it belongs. The library is
+  /// part of the comparison because both library roots have a null folder id.
   /// </summary>
   private Task OnFolderSelectionChangedAsync()
   {
-    var folderId = SelectedFolderNode?.FolderId;
+    (Guid? FolderId, Guid? LibraryOwnerId)? node = SelectedFolderNode is { } selected
+      ? (selected.FolderId, selected.LibraryOwnerId)
+      : null;
 
-    if (folderId != _loadedFolderId)
+    if (node != _loadedNode)
     {
-      _loadedFolderId = folderId;
+      _loadedNode = node;
       ClearEditor();
     }
 

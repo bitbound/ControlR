@@ -49,25 +49,27 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
       return parentProblem;
     }
 
-    // A nested folder inherits its parent's library. At the root the Personal flag chooses, and a
-    // personal root needs a user to own it.
+    // A personal request must land in the caller's own library. Nesting it under a parent owned by
+    // the tenant or by another user is refused rather than silently publishing it. Otherwise the
+    // parent's owner decides the library.
     Guid? ownerId;
-    if (request.ParentId is not null)
-    {
-      ownerId = parentOwner;
-    }
-    else if (request.Personal)
+    if (request.Personal)
     {
       if (!User.TryGetUserId(out var personalOwnerId))
       {
         return Forbid();
       }
 
+      if (request.ParentId is not null && parentOwner != personalOwnerId)
+      {
+        return PersonalLibraryMismatchProblem();
+      }
+
       ownerId = personalOwnerId;
     }
     else
     {
-      ownerId = null;
+      ownerId = request.ParentId is not null ? parentOwner : null;
     }
 
     if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, ownerId, PermissionNames.TenantScriptsWrite, cancellationToken))
@@ -285,6 +287,12 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
       detail: "A folder cannot move under a parent owned by a different library.",
       title: "Invalid move",
       statusCode: StatusCodes.Status409Conflict);
+
+  private ObjectResult PersonalLibraryMismatchProblem() =>
+    Problem(
+      detail: "A personal folder must be created at your personal root or under one of your own folders.",
+      title: "Invalid library",
+      statusCode: StatusCodes.Status400BadRequest);
 
   /// <summary>
   /// Rejects a parent that is missing, is the folder itself, or sits below it, and reports the

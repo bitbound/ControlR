@@ -4,6 +4,7 @@ using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data.Entities.Bases;
 using ControlR.Web.Server.Extensions.Dtos.V1;
 using ControlR.Web.Server.Services.Authorization;
+using ControlR.Web.Server.Services.Scripts;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ControlR.Web.Server.Api.V1;
@@ -19,10 +20,12 @@ namespace ControlR.Web.Server.Api.V1;
 [ApiVersion(ApiVersions.V1)]
 public class ScriptSchedulesController(
   IPermissionEvaluator permissionEvaluator,
-  IResourceDescriptorFactory resourceFactory) : ControllerBase
+  IResourceDescriptorFactory resourceFactory,
+  IScriptLibraryAccess libraryAccess) : ControllerBase
 {
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
+  private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
 
   [HttpPost]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
@@ -468,15 +471,22 @@ public class ScriptSchedulesController(
   {
     // An explicit tenant predicate rather than the query filter alone: the script belongs to the
     // caller's tenant or the request is forged, and the filter would not say which.
-    var exists = await appDb.ScriptDefinitions
-      .AnyAsync(x => x.Id == scriptId && x.TenantId == tenantId, cancellationToken);
+    var script = await appDb.ScriptDefinitions
+      .AsNoTracking()
+      .FirstOrDefaultAsync(x => x.Id == scriptId && x.TenantId == tenantId, cancellationToken);
 
-    return exists
-      ? null
-      : Problem(
+    // A schedule may only bind a script the caller can read. Otherwise a schedules-write holder
+    // could run another user's personal script and read its captured output. An unreadable script
+    // is reported as missing so its existence is not leaked.
+    if (script is null || !await _libraryAccess.CanReadAsync(User, tenantId, script.OwnerUserId, cancellationToken))
+    {
+      return Problem(
         detail: $"Script {scriptId} was not found for this tenant.",
         title: "Unknown script",
         statusCode: StatusCodes.Status404NotFound);
+    }
+
+    return null;
   }
 
   private ObjectResult? Validate(string name, int intervalMinutes, int timeoutSeconds)
