@@ -50,6 +50,10 @@ namespace ControlR.Web.Server.Data.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Schema-only rollback. It restores the prior SetNull owner behavior, which promotes a
+            // deleted user's personal library into the tenant library, and it cannot bring back rows
+            // the Up cascade already removed. Revert the AppDb model in the same step, and restore
+            // data from backup if any was lost.
             migrationBuilder.DropForeignKey(
                 name: "FK_ScriptDefinitions_AspNetUsers_OwnerUserId",
                 table: "ScriptDefinitions");

@@ -153,10 +153,19 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
         statusCode: StatusCodes.Status409Conflict);
     }
 
-    appDb.ScriptDefinitions.Remove(script);
+    // The condition rides in the same statement as the delete, so a schedule committed after the
+    // pre-check still refuses the delete rather than being cascade-deleted behind the caller's back.
+    var deleted = await appDb.ScriptDefinitions
+      .Where(x => x.Id == scriptId && !appDb.ScriptSchedules.Any(s => s.ScriptId == x.Id))
+      .ExecuteDeleteCompatAsync(appDb, cancellationToken);
 
-    // A schedule created after the pre-check is cascade-deleted with the script.
-    await appDb.SaveChangesAsync(cancellationToken);
+    if (deleted == 0)
+    {
+      return Problem(
+        detail: $"A schedule now uses '{script.Name}'. Delete or repoint it first.",
+        title: "Script in use",
+        statusCode: StatusCodes.Status409Conflict);
+    }
 
     return NoContent();
   }
