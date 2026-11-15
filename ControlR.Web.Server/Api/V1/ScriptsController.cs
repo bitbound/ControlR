@@ -155,8 +155,9 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
 
     // The condition rides in the same statement as the delete, so a schedule committed after the
     // pre-check still refuses the delete rather than being cascade-deleted behind the caller's back.
+    // The tenant predicate is explicit because a server principal registers no query filter.
     var deleted = await appDb.ScriptDefinitions
-      .Where(x => x.Id == scriptId && !appDb.ScriptSchedules.Any(s => s.ScriptId == x.Id))
+      .Where(x => x.Id == scriptId && x.TenantId == resolvedTenantId && !appDb.ScriptSchedules.Any(s => s.ScriptId == x.Id))
       .ExecuteDeleteCompatAsync(appDb, cancellationToken);
 
     if (deleted == 0)
