@@ -62,6 +62,17 @@ public interface IDeviceAuthorizationService
     Device device,
     string authMethod,
     CancellationToken cancellationToken);
+
+  /// <summary>
+  /// Evaluates <see cref="PermissionNames.DeviceScriptExecute"/> against the device for a caller that
+  /// holds no claims principal, such as a background job acting as the user it stores. The decision is
+  /// returned rather than a bool so the caller can record why a device was not reached.
+  /// </summary>
+  Task<PermissionEvaluationResult> EvaluateScriptExecute(
+    AppUser user,
+    Device device,
+    string authMethod,
+    CancellationToken cancellationToken);
 }
 
 /// <inheritdoc cref="IDeviceAuthorizationService"/>
@@ -150,10 +161,25 @@ public sealed class DeviceAuthorizationService(
     return await CanInstallAgentOnDevice(principal, device);
   }
 
-  public async Task<PermissionEvaluationResult> EvaluateTerminalUse(
+  public Task<PermissionEvaluationResult> EvaluateTerminalUse(
     AppUser user,
     Device device,
     string authMethod,
+    CancellationToken cancellationToken) =>
+    EvaluateDevicePermission(user, device, authMethod, PermissionNames.DeviceTerminalUse, cancellationToken);
+
+  public Task<PermissionEvaluationResult> EvaluateScriptExecute(
+    AppUser user,
+    Device device,
+    string authMethod,
+    CancellationToken cancellationToken) =>
+    EvaluateDevicePermission(user, device, authMethod, PermissionNames.DeviceScriptExecute, cancellationToken);
+
+  private async Task<PermissionEvaluationResult> EvaluateDevicePermission(
+    AppUser user,
+    Device device,
+    string authMethod,
+    string permissionName,
     CancellationToken cancellationToken)
   {
     var principal = new PrincipalDescriptor(
@@ -166,7 +192,7 @@ public sealed class DeviceAuthorizationService(
 
     return await _permissionEvaluator.Evaluate(
       principal,
-      PermissionNames.DeviceTerminalUse,
+      permissionName,
       resource,
       cancellationToken);
   }

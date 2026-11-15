@@ -1,4 +1,5 @@
 using ControlR.Libraries.Hosting;
+using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Services.Scripts;
@@ -458,6 +459,100 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     Assert.False(orphaned.IsEnabled);
     Assert.Null(orphaned.NextRunAt);
+  }
+
+  [Fact]
+  public async Task RunAsync_TagTarget_SkipsDeviceTheCreatorMayNotExecuteOn()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenant = await scope.ServiceProvider.CreateTestTenant("Tag Skip Tenant");
+    var creator = await scope.ServiceProvider.CreateTestUser(tenant.Id, "creator@test.local", PermissionPresets.TenantAdministrator);
+
+    var allowedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var deniedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var tag = new Tag { Id = Guid.NewGuid(), Name = "Nightly", TenantId = tenant.Id };
+    db.Tags.Add(tag);
+    foreach (var deviceId in new[] { allowedDevice.Id, deniedDevice.Id })
+    {
+      var device = await db.Devices.FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+      device.Tags = [tag];
+    }
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var script = new ScriptDefinition { TenantId = tenant.Id, Name = "Run.ps1", Content = "Write-Host 'hi'" };
+    db.ScriptDefinitions.Add(script);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var schedule = new ScriptSchedule
+    {
+      TenantId = tenant.Id,
+      CreatedById = creator.Id,
+      ScriptId = script.Id,
+      Name = "Tag schedule",
+      IntervalMinutes = 60,
+      TimeoutSeconds = 30,
+      IsEnabled = true,
+      Targets =
+      [
+        new ScriptScheduleTarget { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Tag, TagId = tag.Id },
+      ],
+    };
+    db.ScriptSchedules.Add(schedule);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    await SetDeviceOffline(db, allowedDevice.Id);
+    await SetDeviceOffline(db, deniedDevice.Id);
+
+    // The tag resolves to both devices at dispatch, but the creator may execute scripts on only one.
+    await SeedDeviceGrantAsync(scope, creator.Id, tenant.Id, allowedDevice.Id, PermissionNames.DeviceScriptExecute);
+
+    var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
+    var run = await runner.RunAsync(
+      schedule.Id,
+      "test-instance",
+      await ClaimAsync(db, schedule.Id, "test-instance"),
+      TestContext.Current.CancellationToken);
+
+    Assert.NotNull(run);
+    Assert.Equal(2, run!.TotalTargets);
+
+    var results = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .Where(x => x.RunId == run.Id)
+      .ToListAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(2, results.Count);
+    var allowed = results.Single(x => x.DeviceId == allowedDevice.Id);
+    var denied = results.Single(x => x.DeviceId == deniedDevice.Id);
+
+    // The reachable device passes authorization and is reported offline. The other is refused before
+    // dispatch, so a tag never spends device access the creator does not hold.
+    Assert.Equal(ScriptRunResultStatus.DeviceOffline, allowed.Status);
+    Assert.Equal(ScriptRunResultStatus.Unauthorized, denied.Status);
+  }
+
+  private static async Task SeedDeviceGrantAsync(
+    IServiceScope scope,
+    Guid userId,
+    Guid tenantId,
+    Guid deviceId,
+    string permissionName)
+  {
+    using var grantScope = scope.ServiceProvider.CreateScope();
+    await using var db = grantScope.ServiceProvider.GetRequiredService<AppDb>();
+    db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
+      PermissionPrincipalKind.User,
+      userId,
+      permissionName,
+      PermissionScopeKind.Device,
+      deviceId,
+      tenantId,
+      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 
   private static ScriptScheduleBackgroundService CreateService(

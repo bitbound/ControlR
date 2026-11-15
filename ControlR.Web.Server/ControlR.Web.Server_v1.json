@@ -20203,6 +20203,10 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "personal": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -20222,15 +20226,21 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "personal": {
+            "type": "boolean",
+            "default": false
           }
-        }
+        },
+        "description": "Creates a folder. Personal is only consulted when ParentId\nis null. A parent's owner decides the library for a folder nested under it. At the root the flag\npicks the caller's personal library over the tenant library."
       },
       "ScriptFolderResponseDto": {
         "required": [
           "id",
           "name",
           "parentId",
-          "createdAt"
+          "createdAt",
+          "ownerUserId"
         ],
         "type": "object",
         "properties": {
@@ -20251,6 +20261,13 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "ownerUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -20313,7 +20330,8 @@
           "content",
           "folderId",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "ownerUserId"
         ],
         "type": "object",
         "properties": {
@@ -20350,6 +20368,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "ownerUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -20765,7 +20790,8 @@
           "description",
           "folderId",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "ownerUserId"
         ],
         "type": "object",
         "properties": {
@@ -20799,6 +20825,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "ownerUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "description": "A script as the library list shows it. The body is deliberately absent; a tenant can hold hundreds\nof scripts and the tree only needs to know they exist. Fetch one script to get its content."

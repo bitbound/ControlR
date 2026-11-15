@@ -483,7 +483,7 @@ public sealed class ScriptScheduleRunner(
     var deviceAuthorization = serviceProvider.GetRequiredService<IDeviceAuthorizationService>();
     var dispatcher = serviceProvider.GetRequiredService<IDevicePwshDispatcher>();
 
-    var decision = await deviceAuthorization.EvaluateTerminalUse(
+    var decision = await deviceAuthorization.EvaluateScriptExecute(
       context.Creator,
       device,
       "script-schedule",

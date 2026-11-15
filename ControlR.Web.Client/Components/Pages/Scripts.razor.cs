@@ -6,9 +6,14 @@ namespace ControlR.Web.Client.Components.Pages;
 
 public partial class Scripts
 {
-  private const string AllScriptsLabel = "All scripts";
+  private const string MyScriptsLabel = "My scripts";
+  private const string TenantLibraryLabel = "Tenant library";
 
-  private bool _canWrite;
+  private bool _canDeleteTenant;
+  private bool _canPersonal;
+  private bool _canReadTenant;
+  private bool _canWriteTenant;
+  private Guid _callerId;
   private string? _editingContent;
   private string? _editingDescription;
   private string? _editingName;
@@ -16,7 +21,7 @@ public partial class Scripts
   private List<TreeItemData<ScriptFolderNode>> _folderItems = [];
   private bool _isBusy;
   private bool _isLoadingTree = true;
-  private Guid? _loadedFolderId;
+  private (Guid? FolderId, Guid? LibraryOwnerId)? _loadedNode;
   private IDisposable? _scriptChangeRegistration;
   private readonly List<ScriptViewModel> _scriptItems = [];
   private ScriptFolderNode? _selectedFolderNode;
@@ -126,8 +131,17 @@ public partial class Scripts
   // A null body means the fetch has not landed (or failed); saving then would overwrite the stored
   // script with an empty buffer. An empty string is a real, saved body and stays savable.
   private bool CanSave =>
-    !IsBusy && _canWrite && SelectedScript is not null &&
+    !IsBusy && CanWriteSelectedScript && SelectedScript is not null &&
     !string.IsNullOrWhiteSpace(EditingName) && EditingContent is not null;
+
+  private bool CanWriteSelectedLibrary =>
+    SelectedFolderNode is { } node && CanWriteLibrary(node.LibraryOwnerId);
+
+  private bool CanWriteSelectedScript =>
+    SelectedScript is { } script && CanWriteLibrary(script.OwnerUserId);
+
+  private bool CanDeleteSelectedScript =>
+    SelectedScript is { } script && CanDeleteLibrary(script.OwnerUserId);
 
   private List<TreeItemData<ScriptFolderNode>> FolderItems
   {
@@ -158,10 +172,28 @@ public partial class Scripts
       ? ScriptEditorLanguage.ForScriptName(script.Name)
       : CodeViewLanguage.PowerShell;
 
+  /// <summary>
+  /// Whether the caller may write in a library. The tenant library needs the tenant write
+  /// permission; a personal library is the caller's own and needs self-write.
+  /// </summary>
+  public bool CanWriteLibrary(Guid? ownerId) =>
+    ownerId is null ? _canWriteTenant : ownerId == _callerId && _canPersonal;
+
+  public bool CanDeleteLibrary(Guid? ownerId) =>
+    ownerId is null ? _canDeleteTenant : ownerId == _callerId && _canPersonal;
+
+  // True only when the caller holds neither library permission. An empty tree on its own is not a
+  // permission signal, since a failed refresh also leaves the store empty.
+  public bool HasNoScriptLibrary => !_canReadTenant && !_canPersonal;
+
   protected override async Task OnInitializedAsync()
   {
     var state = await AuthState.GetAuthenticationStateAsync();
-    _canWrite = state.User.HasClientPolicy(PolicyNames.RequireScriptsWrite);
+    _canReadTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsRead);
+    _canWriteTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsWrite);
+    _canDeleteTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsDelete);
+    _canPersonal = state.User.HasClientPolicy(PolicyNames.RequireScriptsSelfWrite);
+    _callerId = state.User.TryGetUserId(out var userId) ? userId : Guid.Empty;
 
     _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnStoresChangedAsync);
     _folderChangeRegistration = ScriptFolderStore.RegisterChangeHandler(this, OnStoresChangedAsync);
@@ -173,6 +205,7 @@ public partial class Scripts
       await ScriptFolderStore.Refresh();
       await ScriptStore.Refresh();
       RebuildTree();
+      EnsureNodeSelected();
       await LoadScriptsAsync();
     }
     finally
@@ -181,15 +214,36 @@ public partial class Scripts
     }
   }
 
-  /// <summary>
-  /// Every folder as a root-to-folder path, the root itself first. Paths are assembled from the
-  /// flat store, the same way the tree is, so the move picker never needs its own hierarchy.
-  /// </summary>
-  private List<ScriptFolderOption> BuildFolderOptions()
-  {
-    var options = new List<ScriptFolderOption> { new(null, AllScriptsLabel) };
+  // Prefer the tenant library root so the page opens on the shared library rather than an empty
+  // personal one. Falls back to the first root when the caller cannot read the tenant library.
+  private ScriptFolderNode? DefaultRootNode() =>
+    (FolderItems.FirstOrDefault(item => item.Value?.LibraryOwnerId is null) ?? FolderItems.FirstOrDefault())?.Value;
 
-    foreach (var folder in ScriptFolderStore.Items)
+  // Lands on a library root when nothing is selected and records it as the node on screen, so a
+  // later click on that same root is not mistaken for navigation and does not clear the editor.
+  private void EnsureNodeSelected()
+  {
+    // A folder deleted elsewhere disappears from the store on refresh; drop the stale selection.
+    if (SelectedFolderNode is { FolderId: { } folderId } && !ScriptFolderStore.TryGet(folderId, out _))
+    {
+      SelectedFolderNode = null;
+    }
+
+    SelectedFolderNode ??= DefaultRootNode();
+    _loadedNode = SelectedFolderNode is { } node ? (node.FolderId, node.LibraryOwnerId) : null;
+  }
+
+  /// <summary>
+  /// Every folder in the script's library as a root-to-folder path, the library root itself first.
+  /// Paths are assembled from the flat store, the same way the tree is, so the move picker never
+  /// needs its own hierarchy. A script only moves within its own library.
+  /// </summary>
+  private List<ScriptFolderOption> BuildFolderOptions(ScriptViewModel script)
+  {
+    var rootLabel = script.OwnerUserId is null ? TenantLibraryLabel : MyScriptsLabel;
+    var options = new List<ScriptFolderOption> { new(null, rootLabel) };
+
+    foreach (var folder in ScriptFolderStore.Items.Where(f => f.OwnerUserId == script.OwnerUserId))
     {
       var segments = new List<string> { folder.Name };
       var cursor = folder.ParentId;
@@ -217,7 +271,7 @@ public partial class Scripts
 
   private async Task CreateFolderAsync()
   {
-    if (await AuthState.GetTenantId() is not { } tenantId)
+    if (SelectedFolderNode is not { } node || await AuthState.GetTenantId() is not { } tenantId)
     {
       return;
     }
@@ -225,11 +279,14 @@ public partial class Scripts
     IsBusy = true;
     try
     {
-      var parentId = SelectedFolderNode?.FolderId;
-      var name = UniqueName("New folder", ScriptFolderStore.Items.Where(f => f.ParentId == parentId).Select(f => f.Name));
+      var parentId = node.FolderId;
+      var personal = node.LibraryOwnerId is not null;
+      var name = UniqueName("New folder", ScriptFolderStore.Items
+        .Where(f => f.ParentId == parentId && f.OwnerUserId == node.LibraryOwnerId)
+        .Select(f => f.Name));
       var result = await ControlrApi.V1.ScriptFolders.CreateFolder(
         tenantId,
-        new ScriptFolderCreateRequestDto(name, parentId));
+        new ScriptFolderCreateRequestDto(name, parentId, personal));
 
       if (!result.IsSuccess)
       {
@@ -248,7 +305,7 @@ public partial class Scripts
 
   private async Task CreateScriptAsync()
   {
-    if (await AuthState.GetTenantId() is not { } tenantId)
+    if (SelectedFolderNode is not { } node || await AuthState.GetTenantId() is not { } tenantId)
     {
       return;
     }
@@ -256,11 +313,14 @@ public partial class Scripts
     IsBusy = true;
     try
     {
-      var folderId = SelectedFolderNode?.FolderId;
-      var name = UniqueName("Untitled script", ScriptStore.Items.Where(s => s.FolderId == folderId).Select(s => s.Name));
+      var folderId = node.FolderId;
+      var personal = node.LibraryOwnerId is not null;
+      var name = UniqueName("Untitled script", ScriptStore.Items
+        .Where(s => s.FolderId == folderId && s.OwnerUserId == node.LibraryOwnerId)
+        .Select(s => s.Name));
       var result = await ControlrApi.V1.Scripts.CreateScript(
         tenantId,
-        new ScriptCreateRequestDto(name, null, string.Empty, folderId));
+        new ScriptCreateRequestDto(name, null, string.Empty, folderId, personal));
 
       if (!result.IsSuccess)
       {
@@ -276,7 +336,8 @@ public partial class Scripts
           created.Description,
           created.FolderId,
           created.CreatedAt,
-          created.UpdatedAt))
+          created.UpdatedAt,
+          created.OwnerUserId))
       {
         Content = created.Content
       };
@@ -326,7 +387,7 @@ public partial class Scripts
       if (SelectedFolderNode?.FolderId == folderId)
       {
         SelectedFolderNode = null;
-        _loadedFolderId = null;
+        _loadedNode = null;
       }
 
       await ScriptFolderStore.Remove(folderId);
@@ -385,10 +446,17 @@ public partial class Scripts
   private Task LoadScriptsAsync()
   {
     _scriptItems.Clear();
-    _scriptItems.AddRange(
-      SelectedFolderNode?.FolderId is { } folderId
-        ? ScriptStore.Items.Where(s => s.FolderId == folderId)
-        : ScriptStore.Items);
+
+    // Only the two libraries the page shows: the tenant library and the caller's own. Other users'
+    // personal scripts are readable through the API with others-read but have no tree here.
+    var visible = ScriptStore.Items.Where(s => s.OwnerUserId is null || s.OwnerUserId == _callerId);
+
+    if (SelectedFolderNode is { } node)
+    {
+      _scriptItems.AddRange(node.FolderId is { } folderId
+        ? visible.Where(s => s.FolderId == folderId)
+        : visible.Where(s => s.FolderId == null && s.OwnerUserId == node.LibraryOwnerId));
+    }
 
     StateHasChanged();
     return Task.CompletedTask;
@@ -403,7 +471,7 @@ public partial class Scripts
 
     var target = await DialogService.ShowMoveScriptDialogAsync(
       script.Name,
-      BuildFolderOptions(),
+      BuildFolderOptions(script),
       script.FolderId);
 
     if (target is null)
@@ -430,13 +498,19 @@ public partial class Scripts
       script.FolderId = target.FolderId;
       Snackbar.Add($"Moved \"{script.Name}\".", Severity.Success);
 
-      // The moved script must not stay open when it left the folder on screen, the same mismatch
-      // folder navigation closes the editor to prevent. The root node lists every folder, so a
-      // script moved while it is selected stays on screen and keeps its editor.
-      if (SelectedScript == script
-        && SelectedFolderNode?.FolderId is { } viewedFolder && viewedFolder != script.FolderId)
+      // The moved script must not stay open when it left the node on screen, the same mismatch
+      // folder navigation closes the editor to prevent. A library root lists its root scripts, so
+      // the library is part of the check, not just the folder id.
+      if (SelectedScript == script && SelectedFolderNode is { } node)
       {
-        ClearEditor();
+        var stillVisible = node.FolderId is { } viewedFolder
+          ? script.FolderId == viewedFolder
+          : script.FolderId == null && script.OwnerUserId == node.LibraryOwnerId;
+
+        if (!stillVisible)
+        {
+          ClearEditor();
+        }
       }
 
       await LoadScriptsAsync();
@@ -455,15 +529,18 @@ public partial class Scripts
 
   /// <summary>
   /// Folder navigation closes the current script. Leaving it open would show a body that is not in
-  /// the folder on screen, and the editor has no breadcrumb to say where it belongs.
+  /// the folder on screen, and the editor has no breadcrumb to say where it belongs. The library is
+  /// part of the comparison because both library roots have a null folder id.
   /// </summary>
   private Task OnFolderSelectionChangedAsync()
   {
-    var folderId = SelectedFolderNode?.FolderId;
+    (Guid? FolderId, Guid? LibraryOwnerId)? node = SelectedFolderNode is { } selected
+      ? (selected.FolderId, selected.LibraryOwnerId)
+      : null;
 
-    if (folderId != _loadedFolderId)
+    if (node != _loadedNode)
     {
-      _loadedFolderId = folderId;
+      _loadedNode = node;
       ClearEditor();
     }
 
@@ -484,12 +561,21 @@ public partial class Scripts
   private Task OnStoresChangedAsync()
   {
     RebuildTree();
+
+    // Deleting the selected folder clears the selection; land on a library root rather than an
+    // empty pane while both roots are still in the tree.
+    EnsureNodeSelected();
+
     return LoadScriptsAsync();
   }
 
   private void RebuildTree()
   {
-    var folders = ScriptFolderStore.Items.ToList();
+    // The page shows two libraries. Other users' personal folders are readable through the API with
+    // others-read but have no tree here.
+    var folders = ScriptFolderStore.Items
+      .Where(f => f.OwnerUserId is null || f.OwnerUserId == _callerId)
+      .ToList();
     var knownIds = folders.Select(f => f.Id).ToHashSet();
 
     // Children is read-only once set, so every node points at its own mutable bucket and the
@@ -500,7 +586,7 @@ public partial class Scripts
       f => f.Id,
       f => new TreeItemData<ScriptFolderNode>
       {
-        Value = new ScriptFolderNode(f.Id, f.Name),
+        Value = new ScriptFolderNode(f.Id, f.Name, f.OwnerUserId),
         Text = f.Name,
         Icon = Icons.Material.Filled.Folder,
         Expandable = true,
@@ -508,16 +594,39 @@ public partial class Scripts
         Children = childBuckets[f.Id]
       });
 
-    var roots = new List<TreeItemData<ScriptFolderNode>>
+    var roots = new List<TreeItemData<ScriptFolderNode>>();
+    List<TreeItemData<ScriptFolderNode>>? personalRootChildren = null;
+    List<TreeItemData<ScriptFolderNode>>? tenantRootChildren = null;
+
+    // A personal tree exists only for a caller who holds self-write; the tenant tree only for a
+    // caller who may read the tenant library.
+    if (_canPersonal)
     {
-      new()
+      personalRootChildren = [];
+      roots.Add(new TreeItemData<ScriptFolderNode>
       {
-        Value = new ScriptFolderNode(null, AllScriptsLabel),
-        Text = AllScriptsLabel,
+        Value = new ScriptFolderNode(null, MyScriptsLabel, _callerId),
+        Text = MyScriptsLabel,
+        Icon = Icons.Material.Filled.Person,
+        Expandable = true,
+        Expanded = true,
+        Children = personalRootChildren
+      });
+    }
+
+    if (_canReadTenant)
+    {
+      tenantRootChildren = [];
+      roots.Add(new TreeItemData<ScriptFolderNode>
+      {
+        Value = new ScriptFolderNode(null, TenantLibraryLabel, null),
+        Text = TenantLibraryLabel,
         Icon = Icons.Material.Filled.LibraryBooks,
-        Expandable = false
-      }
-    };
+        Expandable = true,
+        Expanded = true,
+        Children = tenantRootChildren
+      });
+    }
 
     foreach (var folder in folders)
     {
@@ -527,7 +636,8 @@ public partial class Scripts
       }
       else
       {
-        roots.Add(nodes[folder.Id]);
+        var libraryRoot = folder.OwnerUserId is null ? tenantRootChildren : personalRootChildren;
+        libraryRoot?.Add(nodes[folder.Id]);
       }
     }
 
@@ -588,7 +698,7 @@ public partial class Scripts
       // highlight lands on nothing.
       if (SelectedFolderNode?.FolderId == folderId)
       {
-        SelectedFolderNode = new ScriptFolderNode(result.Value.Id, result.Value.Name);
+        SelectedFolderNode = new ScriptFolderNode(result.Value.Id, result.Value.Name, result.Value.OwnerUserId);
       }
     }
     finally
@@ -704,5 +814,5 @@ public partial class Scripts
     }
   }
 
-  private sealed record ScriptFolderNode(Guid? FolderId, string Name);
+  private sealed record ScriptFolderNode(Guid? FolderId, string Name, Guid? LibraryOwnerId);
 }

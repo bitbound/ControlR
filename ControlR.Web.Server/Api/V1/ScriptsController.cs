@@ -1,23 +1,27 @@
 using Asp.Versioning;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 using ControlR.Web.Server.Extensions.Dtos.V1;
+using ControlR.Web.Server.Services.Scripts;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ControlR.Web.Server.Api.V1;
 
 /// <summary>
-/// The tenant's script library. Every operation is tenant-scoped by the required tenantId
-/// query parameter, and the list omits script bodies so a tenant with hundreds of scripts still loads
-/// the tree in one small call.
+/// The tenant's script library and each user's personal library. A null owner marks the shared
+/// tenant library; a non-null owner marks that user's personal library. Every operation is
+/// tenant-scoped by the required tenantId query parameter, and the list omits script bodies so a
+/// tenant with hundreds of scripts still loads the tree in one small call.
 /// </summary>
 [Route(HttpConstants.V1.ScriptsEndpoint)]
 [ApiController]
 [Authorize]
 [ApiVersion(ApiVersions.V1)]
-public class ScriptsController : ControllerBase
+public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerBase
 {
+  private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
+
   [HttpPost]
-  [Authorize(Policy = PolicyNames.RequireScriptsWrite)]
+  [Authorize(Policy = PolicyNames.RequireScriptsAnyWrite)]
   [ProducesResponseType<ScriptResponseDto>(StatusCodes.Status201Created)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
@@ -40,12 +44,41 @@ public class ScriptsController : ControllerBase
       return validationProblem;
     }
 
-    if (await FolderExistsAsync(appDb, resolvedTenantId, request.FolderId, cancellationToken) is { } folderProblem)
+    var (folder, folderProblem) = await LoadFolderAsync(appDb, resolvedTenantId, request.FolderId, cancellationToken);
+    if (folderProblem is not null)
     {
       return folderProblem;
     }
 
-    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.FolderId, request.Name, null, cancellationToken))
+    // A personal request must land in the caller's own library. Filing it into a folder owned by
+    // the tenant or by another user is refused rather than silently publishing it. Otherwise the
+    // folder's owner decides the library.
+    Guid? ownerId;
+    if (request.Personal)
+    {
+      if (!User.TryGetUserId(out var personalOwnerId))
+      {
+        return Forbid();
+      }
+
+      if (folder is not null && folder.OwnerUserId != personalOwnerId)
+      {
+        return PersonalLibraryMismatchProblem();
+      }
+
+      ownerId = personalOwnerId;
+    }
+    else
+    {
+      ownerId = folder?.OwnerUserId;
+    }
+
+    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, ownerId, PermissionNames.TenantScriptsWrite, cancellationToken))
+    {
+      return Forbid();
+    }
+
+    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.FolderId, ownerId, request.Name, null, cancellationToken))
     {
       return NameConflict(request.Name);
     }
@@ -57,6 +90,7 @@ public class ScriptsController : ControllerBase
       Description = request.Description,
       Content = request.Content,
       FolderId = request.FolderId,
+      OwnerUserId = ownerId,
     };
 
     await appDb.ScriptDefinitions.AddAsync(script, cancellationToken);
@@ -64,7 +98,7 @@ public class ScriptsController : ControllerBase
     // The name pre-check and the save are not atomic; the unique index turns a lost race into a
     // DbUpdateException. Confirm it as a conflict rather than leaking a 500.
     var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
-      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.Name == request.Name,
+      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == ownerId && x.Name == request.Name,
       cancellationToken);
 
     if (saveResult == SaveChangesResult.ConflictDetected)
@@ -79,7 +113,7 @@ public class ScriptsController : ControllerBase
   }
 
   [HttpDelete("{scriptId:guid}")]
-  [Authorize(Policy = PolicyNames.RequireScriptsWrite)]
+  [Authorize(Policy = PolicyNames.RequireScriptsAnyDelete)]
   [ProducesResponseType(StatusCodes.Status204NoContent)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
@@ -104,7 +138,12 @@ public class ScriptsController : ControllerBase
       return NotFound();
     }
 
-    // The Restrict foreign key from schedules refuses the delete once one points at the script.
+    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, script.OwnerUserId, PermissionNames.TenantScriptsDelete, cancellationToken))
+    {
+      return Forbid();
+    }
+
+    // The NoAction foreign key from schedules refuses the delete once one points at the script.
     // Say so as a conflict instead of letting the database turn it into a 500.
     if (await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken))
     {
@@ -116,8 +155,8 @@ public class ScriptsController : ControllerBase
 
     appDb.ScriptDefinitions.Remove(script);
 
-    // The pre-check and the delete are not atomic; a schedule created in between makes the Restrict
-    // foreign key refuse the delete. Confirm that as a conflict, not a 500.
+    // The pre-check and the delete are not atomic; a schedule created in between makes the foreign
+    // key refuse the delete. Confirm that as a conflict, not a 500.
     var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptSchedule>(
       x => x.ScriptId == scriptId,
       cancellationToken);
@@ -134,7 +173,7 @@ public class ScriptsController : ControllerBase
   }
 
   [HttpGet("{scriptId:guid}")]
-  [Authorize(Policy = PolicyNames.RequireScriptsRead)]
+  [Authorize(Policy = PolicyNames.RequireScriptsAnyRead)]
   [ProducesResponseType<ScriptResponseDto>(StatusCodes.Status200OK)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
@@ -154,7 +193,7 @@ public class ScriptsController : ControllerBase
       .AsNoTracking()
       .FirstOrDefaultAsync(x => x.Id == scriptId && x.TenantId == resolvedTenantId, cancellationToken);
 
-    if (script is null)
+    if (script is null || !await _libraryAccess.CanReadAsync(User, resolvedTenantId, script.OwnerUserId, cancellationToken))
     {
       return NotFound();
     }
@@ -163,7 +202,7 @@ public class ScriptsController : ControllerBase
   }
 
   [HttpGet]
-  [Authorize(Policy = PolicyNames.RequireScriptsRead)]
+  [Authorize(Policy = PolicyNames.RequireScriptsAnyRead)]
   [ProducesResponseType<ScriptsResponseDto>(StatusCodes.Status200OK)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
@@ -179,9 +218,16 @@ public class ScriptsController : ControllerBase
       return Forbid();
     }
 
+    var access = await _libraryAccess.GetReadAccessAsync(User, resolvedTenantId, cancellationToken);
+    var callerId = User.TryGetUserId(out var userId) ? userId : Guid.Empty;
+
     var query = appDb.ScriptDefinitions
       .AsNoTracking()
-      .Where(x => x.TenantId == resolvedTenantId);
+      .Where(x => x.TenantId == resolvedTenantId)
+      .Where(x =>
+        (x.OwnerUserId == null && access.Tenant) ||
+        (x.OwnerUserId == callerId && access.Own) ||
+        (x.OwnerUserId != null && x.OwnerUserId != callerId && access.Others));
 
     if (folderId is { } folder)
     {
@@ -226,7 +272,7 @@ public class ScriptsController : ControllerBase
   /// caller who was never granted scripts read.
   /// </summary>
   [HttpPut("{scriptId:guid}/folder")]
-  [Authorize(Policy = PolicyNames.RequireScriptsWrite)]
+  [Authorize(Policy = PolicyNames.RequireScriptsAnyWrite)]
   [ProducesResponseType(StatusCodes.Status204NoContent)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
@@ -244,11 +290,6 @@ public class ScriptsController : ControllerBase
       return Forbid();
     }
 
-    if (await FolderExistsAsync(appDb, resolvedTenantId, request.FolderId, cancellationToken) is { } folderProblem)
-    {
-      return folderProblem;
-    }
-
     var script = await appDb.ScriptDefinitions
       .FirstOrDefaultAsync(x => x.Id == scriptId && x.TenantId == resolvedTenantId, cancellationToken);
 
@@ -257,7 +298,25 @@ public class ScriptsController : ControllerBase
       return NotFound();
     }
 
-    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.FolderId, script.Name, scriptId, cancellationToken))
+    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, script.OwnerUserId, PermissionNames.TenantScriptsWrite, cancellationToken))
+    {
+      return Forbid();
+    }
+
+    var (folder, folderProblem) = await LoadFolderAsync(appDb, resolvedTenantId, request.FolderId, cancellationToken);
+    if (folderProblem is not null)
+    {
+      return folderProblem;
+    }
+
+    // A script stays in its library; a move may not carry it into a folder owned by someone else
+    // or into the tenant tree.
+    if (folder is not null && folder.OwnerUserId != script.OwnerUserId)
+    {
+      return OwnerMismatchProblem();
+    }
+
+    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.FolderId, script.OwnerUserId, script.Name, scriptId, cancellationToken))
     {
       return NameConflict(script.Name);
     }
@@ -266,7 +325,7 @@ public class ScriptsController : ControllerBase
     script.UpdatedAt = DateTimeOffset.UtcNow;
 
     var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
-      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.Name == script.Name && x.Id != scriptId,
+      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == script.Name && x.Id != scriptId,
       cancellationToken);
 
     if (saveResult == SaveChangesResult.ConflictDetected)
@@ -278,7 +337,7 @@ public class ScriptsController : ControllerBase
   }
 
   [HttpPut("{scriptId:guid}")]
-  [Authorize(Policy = PolicyNames.RequireScriptsWrite)]
+  [Authorize(Policy = PolicyNames.RequireScriptsAnyWrite)]
   [ProducesResponseType<ScriptResponseDto>(StatusCodes.Status200OK)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
@@ -302,11 +361,6 @@ public class ScriptsController : ControllerBase
       return validationProblem;
     }
 
-    if (await FolderExistsAsync(appDb, resolvedTenantId, request.FolderId, cancellationToken) is { } folderProblem)
-    {
-      return folderProblem;
-    }
-
     var script = await appDb.ScriptDefinitions
       .FirstOrDefaultAsync(x => x.Id == scriptId && x.TenantId == resolvedTenantId, cancellationToken);
 
@@ -315,7 +369,23 @@ public class ScriptsController : ControllerBase
       return NotFound();
     }
 
-    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.FolderId, request.Name, scriptId, cancellationToken))
+    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, script.OwnerUserId, PermissionNames.TenantScriptsWrite, cancellationToken))
+    {
+      return Forbid();
+    }
+
+    var (folder, folderProblem) = await LoadFolderAsync(appDb, resolvedTenantId, request.FolderId, cancellationToken);
+    if (folderProblem is not null)
+    {
+      return folderProblem;
+    }
+
+    if (folder is not null && folder.OwnerUserId != script.OwnerUserId)
+    {
+      return OwnerMismatchProblem();
+    }
+
+    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.FolderId, script.OwnerUserId, request.Name, scriptId, cancellationToken))
     {
       return NameConflict(request.Name);
     }
@@ -327,7 +397,7 @@ public class ScriptsController : ControllerBase
     script.UpdatedAt = DateTimeOffset.UtcNow;
 
     var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
-      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.Name == request.Name && x.Id != scriptId,
+      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == request.Name && x.Id != scriptId,
       cancellationToken);
 
     if (saveResult == SaveChangesResult.ConflictDetected)
@@ -344,7 +414,19 @@ public class ScriptsController : ControllerBase
       title: "Name in use",
       statusCode: StatusCodes.Status409Conflict);
 
-  private async Task<ObjectResult?> FolderExistsAsync(
+  private ObjectResult OwnerMismatchProblem() =>
+    Problem(
+      detail: "A script cannot move into a folder owned by a different library.",
+      title: "Invalid move",
+      statusCode: StatusCodes.Status409Conflict);
+
+  private ObjectResult PersonalLibraryMismatchProblem() =>
+    Problem(
+      detail: "A personal script must be created at your personal root or in one of your own folders.",
+      title: "Invalid library",
+      statusCode: StatusCodes.Status400BadRequest);
+
+  private async Task<(ScriptFolder? Folder, ObjectResult? Problem)> LoadFolderAsync(
     AppDb appDb,
     Guid tenantId,
     Guid? folderId,
@@ -352,26 +434,27 @@ public class ScriptsController : ControllerBase
   {
     if (folderId is not { } folder)
     {
-      return null;
+      return (null, null);
     }
 
     // Deliberately an explicit tenant predicate: the folder belongs to the caller's tenant or the
     // request is forged, and a query filter alone would not say which.
-    var exists = await appDb.ScriptFolders
-      .AnyAsync(x => x.Id == folder && x.TenantId == tenantId, cancellationToken);
+    var entity = await appDb.ScriptFolders
+      .FirstOrDefaultAsync(x => x.Id == folder && x.TenantId == tenantId, cancellationToken);
 
-    return exists
-      ? null
-      : Problem(
-        detail: $"Folder {folder} was not found for this tenant.",
-        title: "Unknown folder",
-        statusCode: StatusCodes.Status404NotFound);
+    return entity is null
+      ? (null, Problem(
+          detail: $"Folder {folder} was not found for this tenant.",
+          title: "Unknown folder",
+          statusCode: StatusCodes.Status404NotFound))
+      : (entity, null);
   }
 
   private static Task<bool> IsNameTakenAsync(
     AppDb appDb,
     Guid tenantId,
     Guid? folderId,
+    Guid? ownerId,
     string name,
     Guid? excludeScriptId,
     CancellationToken cancellationToken) =>
@@ -379,6 +462,7 @@ public class ScriptsController : ControllerBase
       x =>
         x.TenantId == tenantId &&
         x.FolderId == folderId &&
+        x.OwnerUserId == ownerId &&
         x.Name == name &&
         (excludeScriptId == null || x.Id != excludeScriptId),
       cancellationToken);

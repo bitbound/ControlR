@@ -4,7 +4,8 @@ public record ScriptFolderResponseDto(
   Guid Id,
   string Name,
   Guid? ParentId,
-  DateTimeOffset CreatedAt)
+  DateTimeOffset CreatedAt,
+  Guid? OwnerUserId)
 {
   public override string ToString() => Name;
 }

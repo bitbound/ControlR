@@ -191,9 +191,12 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
 
   private void ConfigureScripts(ModelBuilder builder)
   {
+    // OwnerUserId is part of the key so two users can each hold a personal folder with the same
+    // name under the same parent. Nulls stay not-distinct so tenant rows (null owner) keep the
+    // original one-name-per-parent behavior.
     builder
       .Entity<ScriptFolder>()
-      .HasIndex(x => new { x.TenantId, x.ParentId, x.Name })
+      .HasIndex(x => new { x.TenantId, x.ParentId, x.Name, x.OwnerUserId })
       .IsUnique()
       .AreNullsDistinct(false);
 
@@ -216,7 +219,7 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
 
     builder
       .Entity<ScriptDefinition>()
-      .HasIndex(x => new { x.TenantId, x.FolderId, x.Name })
+      .HasIndex(x => new { x.TenantId, x.FolderId, x.Name, x.OwnerUserId })
       .IsUnique()
       .AreNullsDistinct(false);
 

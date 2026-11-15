@@ -1,5 +1,6 @@
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 using ControlR.Web.Server.Api.V1;
+using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Tests.Helpers;
@@ -455,6 +456,103 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     Assert.True(await db.ScriptDefinitions.AnyAsync(
       x => x.Id == scriptId,
       TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetScript_AnotherUsersPersonalScript_OnlyReadableWithOthersRead()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Personal Read Tenant",
+      "reader@test.local");
+    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsRead);
+
+    var owner = await scope.ServiceProvider.CreateTestUser(tenant.Id, "owner@test.local");
+    var script = new ScriptDefinition
+    {
+      TenantId = tenant.Id,
+      Name = "Private.ps1",
+      Content = "Write-Host 'secret'",
+      OwnerUserId = owner.Id,
+    };
+    db.ScriptDefinitions.Add(script);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    // scripts.read covers the tenant library, not another user's personal one.
+    var denied = await controller.Get(db, script.Id, tenant.Id, TestContext.Current.CancellationToken);
+    Assert.IsType<NotFoundResult>(denied.Result);
+
+    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsOthersRead);
+    var allowed = await controller.Get(db, script.Id, tenant.Id, TestContext.Current.CancellationToken);
+    Assert.IsType<OkObjectResult>(allowed.Result);
+  }
+
+  [Fact]
+  public async Task PersonalRootFolders_TwoUsers_SameName_BothPersist()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenant = await scope.ServiceProvider.CreateTestTenant("Collision Tenant");
+    var first = await scope.ServiceProvider.CreateTestUser(tenant.Id, "first@test.local");
+    var second = await scope.ServiceProvider.CreateTestUser(tenant.Id, "second@test.local");
+
+    // Before the owner joined the unique key, the second insert collided with the first on
+    // (TenantId, ParentId, Name) even though the folders belong to different users.
+    db.ScriptFolders.Add(new ScriptFolder { TenantId = tenant.Id, Name = "Ops", OwnerUserId = first.Id });
+    db.ScriptFolders.Add(new ScriptFolder { TenantId = tenant.Id, Name = "Ops", OwnerUserId = second.Id });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(2, await db.ScriptFolders.CountAsync(
+      x => x.TenantId == tenant.Id && x.Name == "Ops",
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task CreateFolder_TenantRoot_SameName_StillConflicts()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Tenant Collision Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    await CreateFolderAsync(controller, db, tenant.Id, "Ops");
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptFolderCreateRequestDto("Ops", null),
+      TestContext.Current.CancellationToken);
+
+    // Null owners stay not-distinct, so two tenant-library folders cannot share a name at the root.
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
+  }
+
+  private static async Task SeedTenantGrantAsync(
+    IServiceScope scope,
+    Guid userId,
+    Guid tenantId,
+    string permissionName)
+  {
+    using var grantScope = scope.ServiceProvider.CreateScope();
+    await using var db = grantScope.ServiceProvider.GetRequiredService<AppDb>();
+    db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
+      PermissionPrincipalKind.User,
+      userId,
+      permissionName,
+      PermissionScopeKind.Tenant,
+      tenantId,
+      tenantId,
+      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 
   private static async Task<Guid> CreateFolderAsync(

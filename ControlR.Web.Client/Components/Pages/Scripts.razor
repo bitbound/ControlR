@@ -1,6 +1,6 @@
 @using ControlR.Web.Client.Components.Shared
 @attribute [Route(ClientRoutes.Scripts)]
-@attribute [Authorize(Policy = PolicyNames.RequireScriptsRead)]
+@attribute [Authorize(Policy = PolicyNames.RequireScriptsAnyRead)]
 @implements IDisposable
 
 <PageTitle>Scripts</PageTitle>
@@ -16,11 +16,11 @@
       <div>
         <MudTooltip Text="New folder">
           <MudIconButton Icon="@Icons.Material.Filled.CreateNewFolder" Color="Color.Secondary" Size="Size.Small"
-            OnClick="CreateFolderAsync" Disabled="@(IsBusy || !_canWrite)" />
+            OnClick="CreateFolderAsync" Disabled="@(IsBusy || !CanWriteSelectedLibrary)" />
         </MudTooltip>
         <MudTooltip Text="New script">
           <MudIconButton Icon="@Icons.Material.Filled.NoteAdd" Color="Color.Secondary" Size="Size.Small"
-            OnClick="CreateScriptAsync" Disabled="@(IsBusy || !_canWrite)" />
+            OnClick="CreateScriptAsync" Disabled="@(IsBusy || !CanWriteSelectedLibrary)" />
         </MudTooltip>
       </div>
     </div>
@@ -30,6 +30,13 @@
       <div class="d-flex justify-center align-center" style="height: 160px;">
         <MudProgressCircular Indeterminate="true" Color="Color.Info" />
       </div>
+    }
+    else if (HasNoScriptLibrary)
+    {
+      <MudAlert Severity="Severity.Info" Class="mt-2">
+        No script library is available for your account. The tenant library needs Read Scripts, and a
+        personal library needs Manage Own Scripts.
+      </MudAlert>
     }
     else
     {
@@ -46,9 +53,9 @@
                   <div class="ms-auto d-flex align-center" @onclick:stopPropagation="true">
                     <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Color="Color.Inherit"
                       AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-                      <MudMenuItem Icon="@Icons.Material.Filled.DriveFileRenameOutline" Disabled="@(IsBusy || !_canWrite)"
+                      <MudMenuItem Icon="@Icons.Material.Filled.DriveFileRenameOutline" Disabled="@(IsBusy || !CanWriteLibrary(item.Value!.LibraryOwnerId))"
                         OnClick="@(() => RenameFolderAsync(folderId))">Rename</MudMenuItem>
-                      <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" Disabled="@(IsBusy || !_canWrite)"
+                      <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" Disabled="@(IsBusy || !CanDeleteLibrary(item.Value!.LibraryOwnerId))"
                         OnClick="@(() => DeleteFolderAsync(folderId))">Delete</MudMenuItem>
                     </MudMenu>
                   </div>
@@ -82,9 +89,9 @@
                 <div class="ms-auto d-flex align-center" @onclick:stopPropagation="true">
                   <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Color="Color.Inherit"
                     AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-                    <MudMenuItem Icon="@Icons.Material.Filled.DriveFileMove" Disabled="@(IsBusy || !_canWrite)"
+                    <MudMenuItem Icon="@Icons.Material.Filled.DriveFileMove" Disabled="@(IsBusy || !CanWriteLibrary(script.OwnerUserId))"
                       OnClick="@(() => MoveScriptAsync(script))">Move to folder</MudMenuItem>
-                    <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" Disabled="@(IsBusy || !_canWrite)"
+                    <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" Disabled="@(IsBusy || !CanDeleteLibrary(script.OwnerUserId))"
                       OnClick="@(() => DeleteScriptAsync(script))">Delete</MudMenuItem>
                   </MudMenu>
                 </div>
@@ -107,7 +114,7 @@
       <div class="d-flex flex-wrap align-center gap-2 mb-3">
         <MudTextField T="string" Value="@EditingName" ValueChanged="OnNameChanged" Label="Name"
           Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400"
-          MaxLength="200" ReadOnly="@(!_canWrite)" Class="flex-grow-1" Style="max-width: 340px;" />
+          MaxLength="200" ReadOnly="@(!CanWriteSelectedScript)" Class="flex-grow-1" Style="max-width: 340px;" />
 
         <div class="d-flex align-center gap-1 ms-auto">
           <MudTooltip Text="Save">
@@ -116,17 +123,17 @@
           </MudTooltip>
           <MudTooltip Text="Delete">
             <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
-              OnClick="DeleteSelectedScriptAsync" Disabled="@(IsBusy || !_canWrite)" />
+              OnClick="DeleteSelectedScriptAsync" Disabled="@(IsBusy || !CanDeleteSelectedScript)" />
           </MudTooltip>
         </div>
       </div>
 
       <MudTextField T="string" Value="@EditingDescription" ValueChanged="OnDescriptionChanged" Label="Description"
         Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400" FullWidth="true"
-        MaxLength="1000" ReadOnly="@(!_canWrite)" Class="mb-3" />
+        MaxLength="1000" ReadOnly="@(!CanWriteSelectedScript)" Class="mb-3" />
 
       <div style="height: calc(100vh - 300px); min-height: 320px;">
-        <CodeView @bind-CodeContent="EditingContent" IsEditable="@_canWrite" Language="@EditorLanguage" />
+        <CodeView @bind-CodeContent="EditingContent" IsEditable="@CanWriteSelectedScript" Language="@EditorLanguage" />
       </div>
     }
   </RightPanel>
