@@ -47,12 +47,8 @@ public sealed class ScriptLibraryAccess(
     Guid tenantId,
     CancellationToken cancellationToken)
   {
-    // Server principals reach every library by their cross-tenant contract.
-    if (user.IsServerPrincipal())
-    {
-      return new ScriptReadAccess(true, true, true);
-    }
-
+    // The evaluator grants an unrestricted server service account every permission. A restricted
+    // one is evaluated against its assignments, so no principal-type shortcut is taken here.
     if (user.ToPrincipalDescriptor() is not { } principal)
     {
       return new ScriptReadAccess(false, false, false);
@@ -112,11 +108,6 @@ public sealed class ScriptLibraryAccess(
     string permissionName,
     CancellationToken cancellationToken)
   {
-    if (user.IsServerPrincipal())
-    {
-      return true;
-    }
-
     if (user.ToPrincipalDescriptor() is not { } principal)
     {
       return false;

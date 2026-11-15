@@ -475,10 +475,19 @@ public class ScriptSchedulesController(
       .AsNoTracking()
       .FirstOrDefaultAsync(x => x.Id == scriptId && x.TenantId == tenantId, cancellationToken);
 
-    // A schedule may only bind a script the caller can read. Otherwise a schedules-write holder
-    // could run another user's personal script and read its captured output. An unreadable script
-    // is reported as missing so its existence is not leaked.
-    if (script is null || !await _libraryAccess.CanReadAsync(User, tenantId, script.OwnerUserId, cancellationToken))
+    if (script is null)
+    {
+      return Problem(
+        detail: $"Script {scriptId} was not found for this tenant.",
+        title: "Unknown script",
+        statusCode: StatusCodes.Status404NotFound);
+    }
+
+    // A personal script may only be bound by a caller who can read it, so a schedules-write holder
+    // cannot run another user's private script and read its captured output. An unreadable personal
+    // script is reported as missing so its existence is not leaked. Tenant-library scripts are
+    // shared, so binding one does not require the script read permission.
+    if (script.OwnerUserId is not null && !await _libraryAccess.CanReadAsync(User, tenantId, script.OwnerUserId, cancellationToken))
     {
       return Problem(
         detail: $"Script {scriptId} was not found for this tenant.",

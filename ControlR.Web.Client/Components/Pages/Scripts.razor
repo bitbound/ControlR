@@ -31,6 +31,13 @@
         <MudProgressCircular Indeterminate="true" Color="Color.Info" />
       </div>
     }
+    else if (FolderItems.Count == 0)
+    {
+      <MudAlert Severity="Severity.Info" Class="mt-2">
+        No script library is available for your account. The tenant library needs Read Scripts, and a
+        personal library needs Manage Own Scripts.
+      </MudAlert>
+    }
     else
     {
       <MudTreeView T="ScriptFolderNode" Items="@FolderItems" @bind-SelectedValue="SelectedFolderNode"

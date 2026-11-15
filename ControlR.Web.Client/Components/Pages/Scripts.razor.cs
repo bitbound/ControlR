@@ -201,7 +201,7 @@ public partial class Scripts
       await ScriptFolderStore.Refresh();
       await ScriptStore.Refresh();
       RebuildTree();
-      SelectedFolderNode ??= FolderItems.FirstOrDefault()?.Value;
+      SelectedFolderNode ??= DefaultRootNode();
       await LoadScriptsAsync();
     }
     finally
@@ -209,6 +209,11 @@ public partial class Scripts
       IsLoadingTree = false;
     }
   }
+
+  // Prefer the tenant library root so the page opens on the shared library rather than an empty
+  // personal one. Falls back to the first root when the caller cannot read the tenant library.
+  private ScriptFolderNode? DefaultRootNode() =>
+    (FolderItems.FirstOrDefault(item => item.Value?.LibraryOwnerId is null) ?? FolderItems.FirstOrDefault())?.Value;
 
   /// <summary>
   /// Every folder in the script's library as a root-to-folder path, the library root itself first.
@@ -538,6 +543,11 @@ public partial class Scripts
   private Task OnStoresChangedAsync()
   {
     RebuildTree();
+
+    // Deleting the selected folder clears the selection; land on a library root rather than an
+    // empty pane while both roots are still in the tree.
+    SelectedFolderNode ??= DefaultRootNode();
+
     return LoadScriptsAsync();
   }
 
