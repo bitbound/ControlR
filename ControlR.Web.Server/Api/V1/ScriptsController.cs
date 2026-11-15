@@ -143,8 +143,8 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return Forbid();
     }
 
-    // The NoAction foreign key from schedules refuses the delete once one points at the script.
-    // Say so as a conflict instead of letting the database turn it into a 500.
+    // The schema would cascade a schedule away with its script, but an explicit delete asks the
+    // caller to repoint or remove the schedule first rather than silently dropping it.
     if (await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken))
     {
       return Problem(
@@ -153,20 +153,26 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
         statusCode: StatusCodes.Status409Conflict);
     }
 
-    appDb.ScriptDefinitions.Remove(script);
+    // The condition rides in the same statement as the delete, so a schedule committed after the
+    // pre-check still refuses the delete rather than being cascade-deleted behind the caller's back.
+    // The tenant predicate is explicit because a server principal registers no query filter.
+    var deleted = await appDb.ScriptDefinitions
+      .Where(x => x.Id == scriptId && x.TenantId == resolvedTenantId && !appDb.ScriptSchedules.Any(s => s.ScriptId == x.Id))
+      .ExecuteDeleteCompatAsync(appDb, cancellationToken);
 
-    // The pre-check and the delete are not atomic; a schedule created in between makes the foreign
-    // key refuse the delete. Confirm that as a conflict, not a 500.
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptSchedule>(
-      x => x.ScriptId == scriptId,
-      cancellationToken);
-
-    if (saveResult == SaveChangesResult.ConflictDetected)
+    if (deleted == 0)
     {
-      return Problem(
-        detail: $"A schedule now uses '{script.Name}'. Delete or repoint it first.",
-        title: "Script in use",
-        statusCode: StatusCodes.Status409Conflict);
+      // Zero rows also covers a script that vanished between the load and the delete. Confirm a
+      // schedule is actually there before calling it a conflict, and report a gone script as missing.
+      if (await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken))
+      {
+        return Problem(
+          detail: $"A schedule now uses '{script.Name}'. Delete or repoint it first.",
+          title: "Script in use",
+          statusCode: StatusCodes.Status409Conflict);
+      }
+
+      return NotFound();
     }
 
     return NoContent();

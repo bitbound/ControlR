@@ -174,4 +174,75 @@ public class ExternalUserCleanupBackgroundServiceTests(ITestOutputHelper testOut
 
     Assert.Equal(0, removedCount);
   }
+
+  [Fact]
+  public async Task CleanExpiredExternalUsers_WhenExpiredUserOwnsPersonalLibrary_DeletesIt()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput,
+      testDatabaseName: $"{Guid.NewGuid()}",
+      useInMemoryDatabase: false,
+      extraConfiguration: new Dictionary<string, string?>
+      {
+        { "AppOptions:ExternalUserCleanupAfterDays", "1" }
+      });
+
+    var backgroundService = testApp.Services.GetRequiredService<ExternalUserCleanupBackgroundService>();
+    var tenant = await testApp.Services.CreateTestTenant();
+
+    using var setupScope = testApp.CreateScope();
+    var userManager = setupScope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+
+    var externalUser = new AppUser
+    {
+      UserName = $"ext-{Guid.NewGuid()}",
+      Email = $"ext-{Guid.NewGuid()}@controlr.local",
+      TenantId = tenant.Id,
+      AccountType = AccountType.ExternalUser,
+      LastLogin = DateTimeOffset.UtcNow
+    };
+    await userManager.CreateAsync(externalUser);
+
+    await using var db = setupScope.ServiceProvider.GetRequiredService<AppDb>();
+    db.ScriptFolders.Add(new ScriptFolder
+    {
+      TenantId = tenant.Id,
+      Name = "Mine",
+      OwnerUserId = externalUser.Id
+    });
+    db.ScriptDefinitions.Add(new ScriptDefinition
+    {
+      TenantId = tenant.Id,
+      Name = "Mine.ps1",
+      Content = "Write-Output 'mine'",
+      OwnerUserId = externalUser.Id
+    });
+    var tenantFolder = new ScriptFolder { TenantId = tenant.Id, Name = "Shared", OwnerUserId = null };
+    var tenantScript = new ScriptDefinition
+    {
+      TenantId = tenant.Id,
+      Name = "Shared.ps1",
+      Content = "Write-Output 'shared'",
+      OwnerUserId = null
+    };
+    db.ScriptFolders.Add(tenantFolder);
+    db.ScriptDefinitions.Add(tenantScript);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    testApp.TimeProvider.Advance(TimeSpan.FromDays(30));
+
+    var removedCount = await backgroundService.CleanExpiredExternalUsers(TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, removedCount);
+
+    // The bulk delete bypasses EF's client-side cascades, so the database foreign keys have to
+    // remove the personal library instead of promoting it into the tenant library. The counts pin
+    // deletion rather than promotion, and the shared tenant library is untouched, which is the
+    // failure mode that matters for an unattended job.
+    using var verifyScope = testApp.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    Assert.Equal(1, await verifyDb.ScriptFolders.CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+    Assert.Equal(1, await verifyDb.ScriptDefinitions.CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+    Assert.True(await verifyDb.ScriptFolders.AnyAsync(x => x.Id == tenantFolder.Id, TestContext.Current.CancellationToken));
+    Assert.True(await verifyDb.ScriptDefinitions.AnyAsync(x => x.Id == tenantScript.Id, TestContext.Current.CancellationToken));
+  }
 }

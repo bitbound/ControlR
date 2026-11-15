@@ -459,6 +459,29 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task DeleteScript_WhenNoScheduleReferencesIt_RemovesScript()
+  {
+    // Relational on purpose: the in-memory provider takes the load-and-remove fallback and never
+    // translates the conditional delete's NOT EXISTS guard.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Script Delete Tenant",
+      "script-delete@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Unscheduled.ps1", null);
+
+    var result = await controller.Delete(db, scriptId, tenant.Id, TestContext.Current.CancellationToken);
+
+    Assert.IsType<NoContentResult>(result);
+    Assert.False(await db.ScriptDefinitions.AnyAsync(
+      x => x.Id == scriptId,
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task GetScript_AnotherUsersPersonalScript_OnlyReadableWithOthersRead()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
