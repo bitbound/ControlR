@@ -223,30 +223,32 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .IsUnique()
       .AreNullsDistinct(false);
 
+    // Deleting a user deletes their personal library. SetNull would promote personal scripts and
+    // folders into the shared tenant library instead.
     builder
       .Entity<ScriptDefinition>()
       .HasOne(x => x.OwnerUser)
       .WithMany()
       .HasForeignKey(x => x.OwnerUserId)
-      .OnDelete(DeleteBehavior.SetNull);
+      .OnDelete(DeleteBehavior.Cascade);
 
     builder
       .Entity<ScriptFolder>()
       .HasOne(x => x.OwnerUser)
       .WithMany()
       .HasForeignKey(x => x.OwnerUserId)
-      .OnDelete(DeleteBehavior.SetNull);
+      .OnDelete(DeleteBehavior.Cascade);
 
-    // Deleting the script out from under a schedule would leave a schedule that fires and fails on
-    // every run, so the script has to go first. NO ACTION defers that check to the end of the
-    // statement so a tenant cascade can remove both together. Targets and runs are worthless
+    // A schedule cannot outlive its script. A user delete cascades to their personal scripts, and
+    // a schedule bound to one goes with it instead of blocking the delete. The API still refuses
+    // an explicit script delete while schedules point at it. Targets and runs are worthless
     // without their schedule, so those follow it.
     builder
       .Entity<ScriptSchedule>()
       .HasOne(x => x.Script)
       .WithMany()
       .HasForeignKey(x => x.ScriptId)
-      .OnDelete(DeleteBehavior.NoAction);
+      .OnDelete(DeleteBehavior.Cascade);
 
     builder
       .Entity<ScriptSchedule>()

@@ -143,8 +143,8 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return Forbid();
     }
 
-    // The NoAction foreign key from schedules refuses the delete once one points at the script.
-    // Say so as a conflict instead of letting the database turn it into a 500.
+    // The schema would cascade a schedule away with its script, but an explicit delete asks the
+    // caller to repoint or remove the schedule first rather than silently dropping it.
     if (await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken))
     {
       return Problem(
@@ -155,19 +155,8 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
 
     appDb.ScriptDefinitions.Remove(script);
 
-    // The pre-check and the delete are not atomic; a schedule created in between makes the foreign
-    // key refuse the delete. Confirm that as a conflict, not a 500.
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptSchedule>(
-      x => x.ScriptId == scriptId,
-      cancellationToken);
-
-    if (saveResult == SaveChangesResult.ConflictDetected)
-    {
-      return Problem(
-        detail: $"A schedule now uses '{script.Name}'. Delete or repoint it first.",
-        title: "Script in use",
-        statusCode: StatusCodes.Status409Conflict);
-    }
+    // A schedule created after the pre-check is cascade-deleted with the script.
+    await appDb.SaveChangesAsync(cancellationToken);
 
     return NoContent();
   }
