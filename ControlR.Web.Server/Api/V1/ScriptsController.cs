@@ -161,10 +161,17 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
 
     if (deleted == 0)
     {
-      return Problem(
-        detail: $"A schedule now uses '{script.Name}'. Delete or repoint it first.",
-        title: "Script in use",
-        statusCode: StatusCodes.Status409Conflict);
+      // Zero rows also covers a script that vanished between the load and the delete. Confirm a
+      // schedule is actually there before calling it a conflict, and report a gone script as missing.
+      if (await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken))
+      {
+        return Problem(
+          detail: $"A schedule now uses '{script.Name}'. Delete or repoint it first.",
+          title: "Script in use",
+          statusCode: StatusCodes.Status409Conflict);
+      }
+
+      return NotFound();
     }
 
     return NoContent();

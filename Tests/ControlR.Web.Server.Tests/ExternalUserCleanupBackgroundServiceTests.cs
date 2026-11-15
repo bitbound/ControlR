@@ -216,6 +216,16 @@ public class ExternalUserCleanupBackgroundServiceTests(ITestOutputHelper testOut
       Content = "Write-Output 'mine'",
       OwnerUserId = externalUser.Id
     });
+    var tenantFolder = new ScriptFolder { TenantId = tenant.Id, Name = "Shared", OwnerUserId = null };
+    var tenantScript = new ScriptDefinition
+    {
+      TenantId = tenant.Id,
+      Name = "Shared.ps1",
+      Content = "Write-Output 'shared'",
+      OwnerUserId = null
+    };
+    db.ScriptFolders.Add(tenantFolder);
+    db.ScriptDefinitions.Add(tenantScript);
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     testApp.TimeProvider.Advance(TimeSpan.FromDays(30));
@@ -225,10 +235,14 @@ public class ExternalUserCleanupBackgroundServiceTests(ITestOutputHelper testOut
     Assert.Equal(1, removedCount);
 
     // The bulk delete bypasses EF's client-side cascades, so the database foreign keys have to
-    // remove the personal library instead of promoting it into the tenant library.
+    // remove the personal library instead of promoting it into the tenant library. The counts pin
+    // deletion rather than promotion, and the shared tenant library is untouched, which is the
+    // failure mode that matters for an unattended job.
     using var verifyScope = testApp.CreateScope();
     var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    Assert.False(await verifyDb.ScriptFolders.AnyAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
-    Assert.False(await verifyDb.ScriptDefinitions.AnyAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+    Assert.Equal(1, await verifyDb.ScriptFolders.CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+    Assert.Equal(1, await verifyDb.ScriptDefinitions.CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+    Assert.True(await verifyDb.ScriptFolders.AnyAsync(x => x.Id == tenantFolder.Id, TestContext.Current.CancellationToken));
+    Assert.True(await verifyDb.ScriptDefinitions.AnyAsync(x => x.Id == tenantScript.Id, TestContext.Current.CancellationToken));
   }
 }

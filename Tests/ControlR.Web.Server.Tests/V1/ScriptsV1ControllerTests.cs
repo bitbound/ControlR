@@ -461,7 +461,9 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task DeleteScript_WhenNoScheduleReferencesIt_RemovesScript()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    // Relational on purpose: the in-memory provider takes the load-and-remove fallback and never
+    // translates the conditional delete's NOT EXISTS guard.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 

@@ -243,11 +243,12 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var services = scope.ServiceProvider;
-    var (controller, tenant, _) = await scope.CreateControllerWithTestData<UsersController>(
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<UsersController>(
       userEmail: "v1-delete-schedule@test.local",
       presets: PermissionPresets.TenantAdministrator);
     var targetUser = await services.CreateTestUser(tenant.Id, "v1-delete-scheduled@t.local");
     var device = await services.CreateTestDevice(tenant.Id);
+    var tenantDevice = await services.CreateTestDevice(tenant.Id);
 
     // Seed in its own scope so the delete context tracks only the user and the database
     // cascade does the deleting, as it does in production.
@@ -259,6 +260,21 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
       Name = "Personal.ps1",
       Content = "Write-Output 'personal'",
       OwnerUserId = targetUser.Id
+    };
+    var personalRun = new ScriptRun
+    {
+      TenantId = tenant.Id,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunStatus.Completed,
+      Results =
+      [
+        new ScriptRunResult
+        {
+          TenantId = tenant.Id,
+          DeviceId = device.Id,
+          Status = ScriptRunResultStatus.Succeeded
+        }
+      ]
     };
     var schedule = new ScriptSchedule
     {
@@ -275,26 +291,48 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
           DeviceId = device.Id
         }
       ],
-      Runs =
+      Runs = [personalRun]
+    };
+    var tenantScript = new ScriptDefinition
+    {
+      TenantId = tenant.Id,
+      Name = "Tenant.ps1",
+      Content = "Write-Output 'tenant'",
+      OwnerUserId = null
+    };
+    var tenantRun = new ScriptRun
+    {
+      TenantId = tenant.Id,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunStatus.Completed,
+      Results =
       [
-        new ScriptRun
+        new ScriptRunResult
         {
           TenantId = tenant.Id,
-          StartedAt = DateTimeOffset.UtcNow,
-          Status = ScriptRunStatus.Completed,
-          Results =
-          [
-            new ScriptRunResult
-            {
-              TenantId = tenant.Id,
-              DeviceId = device.Id,
-              Status = ScriptRunResultStatus.Succeeded
-            }
-          ]
+          DeviceId = tenantDevice.Id,
+          Status = ScriptRunResultStatus.Succeeded
         }
       ]
     };
-    seedDb.ScriptSchedules.Add(schedule);
+    var tenantSchedule = new ScriptSchedule
+    {
+      TenantId = tenant.Id,
+      Name = "Tenant schedule",
+      Script = tenantScript,
+      CreatedById = caller.Id,
+      Targets =
+      [
+        new ScriptScheduleTarget
+        {
+          TenantId = tenant.Id,
+          Kind = ScriptScheduleTargetKind.Device,
+          DeviceId = tenantDevice.Id
+        }
+      ],
+      Runs = [tenantRun]
+    };
+    seedDb.ScriptSchedules.AddRange(schedule, tenantSchedule);
     await seedDb.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     await using var db = services.GetRequiredService<AppDb>();
@@ -307,13 +345,20 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
 
     Assert.IsType<NoContentResult>(result);
 
-    // A schedule cannot outlive its script, so the user delete takes the whole chain with it.
+    // A schedule cannot outlive its script, so the user delete takes the personal chain with it.
+    // The tenant library's own schedule chain is a separate graph and survives, which proves the
+    // cascade follows the deleted user's script rather than sweeping the tenant.
     Assert.False(await db.ScriptDefinitions.AnyAsync(x => x.Id == script.Id, TestContext.Current.CancellationToken));
     Assert.False(await db.ScriptSchedules.AnyAsync(x => x.Id == schedule.Id, TestContext.Current.CancellationToken));
     Assert.False(await db.ScriptScheduleTargets.AnyAsync(x => x.ScheduleId == schedule.Id, TestContext.Current.CancellationToken));
-    Assert.False(await db.ScriptRuns.AnyAsync(x => x.ScheduleId == schedule.Id, TestContext.Current.CancellationToken));
-    Assert.False(await db.ScriptRunResults.AnyAsync(x => x.DeviceId == device.Id, TestContext.Current.CancellationToken));
+    Assert.False(await db.ScriptRuns.AnyAsync(x => x.Id == personalRun.Id, TestContext.Current.CancellationToken));
+    Assert.False(await db.ScriptRunResults.AnyAsync(x => x.RunId == personalRun.Id, TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptDefinitions.AnyAsync(x => x.Id == tenantScript.Id, TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptSchedules.AnyAsync(x => x.Id == tenantSchedule.Id, TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptRuns.AnyAsync(x => x.Id == tenantRun.Id, TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptRunResults.AnyAsync(x => x.RunId == tenantRun.Id, TestContext.Current.CancellationToken));
     Assert.True(await db.Devices.AnyAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken));
+    Assert.True(await db.Devices.AnyAsync(x => x.Id == tenantDevice.Id, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -375,12 +420,14 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
       userEmail: "v1-delete-owner@test.local",
       presets: PermissionPresets.TenantAdministrator);
     var targetUser = await services.CreateTestUser(tenant.Id, "v1-delete-library@t.local");
+    var otherUser = await services.CreateTestUser(tenant.Id, "v1-delete-other@t.local");
 
     // Seed in its own scope so the delete context tracks only the user and the database
     // cascade does the deleting, as it does in production.
     using var seedScope = testApp.CreateScope();
     await using var seedDb = seedScope.ServiceProvider.GetRequiredService<AppDb>();
     var tenantFolder = new ScriptFolder { TenantId = tenant.Id, Name = "Shared", OwnerUserId = null };
+    var otherFolder = new ScriptFolder { TenantId = tenant.Id, Name = "Theirs", OwnerUserId = otherUser.Id };
     var personalRoot = new ScriptFolder { TenantId = tenant.Id, Name = "Mine", OwnerUserId = targetUser.Id };
     var personalChild = new ScriptFolder
     {
@@ -389,7 +436,7 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
       OwnerUserId = targetUser.Id,
       Parent = personalRoot
     };
-    seedDb.ScriptFolders.AddRange(tenantFolder, personalRoot, personalChild);
+    seedDb.ScriptFolders.AddRange(tenantFolder, otherFolder, personalRoot, personalChild);
     seedDb.ScriptDefinitions.AddRange(
       new ScriptDefinition
       {
@@ -412,6 +459,14 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
         Name = "Root.ps1",
         Content = "Write-Output 'root'",
         OwnerUserId = targetUser.Id
+      },
+      new ScriptDefinition
+      {
+        TenantId = tenant.Id,
+        Name = "Theirs.ps1",
+        Content = "Write-Output 'theirs'",
+        Folder = otherFolder,
+        OwnerUserId = otherUser.Id
       });
     await seedDb.SaveChangesAsync(TestContext.Current.CancellationToken);
 
@@ -425,19 +480,15 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
 
     Assert.IsType<NoContentResult>(result);
 
-    // The personal library goes with its owner. Nothing is promoted into the tenant library,
-    // and the nested folder tree deletes in the same statement as its owner.
-    var folders = await db.ScriptFolders
-      .Where(x => x.TenantId == tenant.Id)
-      .ToListAsync(TestContext.Current.CancellationToken);
-    var folder = Assert.Single(folders);
-    Assert.Equal(tenantFolder.Id, folder.Id);
-
-    var scripts = await db.ScriptDefinitions
-      .Where(x => x.TenantId == tenant.Id)
-      .ToListAsync(TestContext.Current.CancellationToken);
-    var script = Assert.Single(scripts);
-    Assert.Equal("Shared.ps1", script.Name);
+    // The personal library goes with its owner, and the cascade is owner-scoped. The counts pin
+    // deletion rather than promotion: SetNull would leave the personal rows behind with a null
+    // owner and inflate these. The tenant library and another user's personal library are untouched.
+    Assert.Equal(2, await db.ScriptFolders.CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+    Assert.Equal(2, await db.ScriptDefinitions.CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptFolders.AnyAsync(x => x.Id == tenantFolder.Id, TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptFolders.AnyAsync(x => x.Id == otherFolder.Id, TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptDefinitions.AnyAsync(x => x.Name == "Shared.ps1", TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptDefinitions.AnyAsync(x => x.Name == "Theirs.ps1", TestContext.Current.CancellationToken));
   }
 
   [Fact]
