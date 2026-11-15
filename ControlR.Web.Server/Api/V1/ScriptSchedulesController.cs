@@ -1,7 +1,9 @@
 using Asp.Versioning;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
+using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data.Entities.Bases;
 using ControlR.Web.Server.Extensions.Dtos.V1;
+using ControlR.Web.Server.Services.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ControlR.Web.Server.Api.V1;
@@ -15,8 +17,12 @@ namespace ControlR.Web.Server.Api.V1;
 [ApiController]
 [Authorize]
 [ApiVersion(ApiVersions.V1)]
-public class ScriptSchedulesController : ControllerBase
+public class ScriptSchedulesController(
+  IPermissionEvaluator permissionEvaluator,
+  IResourceDescriptorFactory resourceFactory) : ControllerBase
 {
+  private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
+  private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
   [HttpPost]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
   [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status201Created)]
@@ -91,7 +97,7 @@ public class ScriptSchedulesController : ControllerBase
   }
 
   [HttpDelete("{scheduleId:guid}")]
-  [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesDelete)]
   [ProducesResponseType(StatusCodes.Status204NoContent)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
@@ -113,11 +119,6 @@ public class ScriptSchedulesController : ControllerBase
     if (schedule is null)
     {
       return NotFound();
-    }
-
-    if (!IsCreator(schedule))
-    {
-      return Forbid();
     }
 
     // Targets and runs belong to the schedule and go with it, which is configured in AppDb. A schedule
@@ -225,11 +226,6 @@ public class ScriptSchedulesController : ControllerBase
       return NotFound();
     }
 
-    if (!IsCreator(schedule))
-    {
-      return Forbid();
-    }
-
     if (await IsNameTakenAsync(appDb, resolvedTenantId, request.Name, scheduleId, cancellationToken))
     {
       return NameConflict(request.Name);
@@ -294,11 +290,6 @@ public class ScriptSchedulesController : ControllerBase
     if (schedule is null)
     {
       return NotFound();
-    }
-
-    if (!IsCreator(schedule))
-    {
-      return Forbid();
     }
 
     // The request only asks for a run. Whichever instance claims the schedule performs it, which is
@@ -385,18 +376,69 @@ public class ScriptSchedulesController : ControllerBase
       .OrderBy(x => x.DeviceName)
       .ToListAsync(cancellationToken);
 
+    var readable = await FilterReadableResultsAsync(appDb, resolvedTenantId, results, cancellationToken);
+
     return Ok(new ScriptRunResultsResponseDto
     {
-      Items = results.Select(result => result.ToV1RunResultDto()).ToList(),
+      Items = readable.Select(result => result.ToV1RunResultDto()).ToList(),
     });
   }
 
   /// <summary>
-  /// A run executes as the schedule's creator, so only the creator may repoint it, remove it, or
-  /// trigger it. Otherwise a holder of the write permission could spend another user's device access.
+  /// Run results are derived from device access, not granted with the schedule. A row is readable
+  /// only when the caller may execute scripts on its device, so a run across ten devices shows just
+  /// the rows for the devices the caller reaches. A row whose device is gone has nothing to
+  /// authorize against and stays hidden.
   /// </summary>
-  private bool IsCreator(ScriptSchedule schedule) =>
-    User.TryGetUserId(out var userId) && schedule.CreatedById == userId;
+  private async Task<List<ScriptRunResult>> FilterReadableResultsAsync(
+    AppDb appDb,
+    Guid tenantId,
+    List<ScriptRunResult> results,
+    CancellationToken cancellationToken)
+  {
+    if (User.ToPrincipalDescriptor() is not { } principal)
+    {
+      return [];
+    }
+
+    var deviceIds = results
+      .Where(result => result.DeviceId is not null)
+      .Select(result => result.DeviceId!.Value)
+      .Distinct()
+      .ToList();
+
+    if (deviceIds.Count == 0)
+    {
+      return [];
+    }
+
+    var devices = await appDb.Devices
+      .AsNoTracking()
+      .Include(x => x.DeviceGroupMembers)
+      .Where(x => x.TenantId == tenantId && deviceIds.Contains(x.Id))
+      .ToListAsync(cancellationToken);
+
+    var requests = new List<(Device Device, PermissionEvaluationRequest Request)>();
+    foreach (var device in devices)
+    {
+      var resource = await _resourceFactory.CreateDevice(device, cancellationToken);
+      requests.Add((device, new PermissionEvaluationRequest(PermissionNames.DeviceScriptExecute, resource)));
+    }
+
+    var decisions = await _permissionEvaluator.EvaluateBatch(
+      principal,
+      [.. requests.Select(entry => entry.Request)],
+      cancellationToken);
+
+    var allowedDeviceIds = requests
+      .Where(entry => decisions[entry.Request].Allowed)
+      .Select(entry => entry.Device.Id)
+      .ToHashSet();
+
+    return results
+      .Where(result => result.DeviceId is { } deviceId && allowedDeviceIds.Contains(deviceId))
+      .ToList();
+  }
 
   private ObjectResult NameConflict(string name) =>
     Problem(

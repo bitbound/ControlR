@@ -15,5 +15,6 @@ public class ScriptViewModel(ScriptsDtos.ScriptSummaryDto dto)
   public bool HasUnsavedChanges { get; set; }
   public Guid Id { get; } = dto.Id;
   public string Name { get; set; } = dto.Name;
+  public Guid? OwnerUserId { get; } = dto.OwnerUserId;
   public DateTimeOffset? UpdatedAt { get; } = dto.UpdatedAt;
 }

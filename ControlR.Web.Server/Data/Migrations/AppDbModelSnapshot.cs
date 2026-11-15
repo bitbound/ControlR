@@ -714,10 +714,10 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.HasIndex("OwnerUserId");
 
-                    b.HasIndex("TenantId", "FolderId", "Name")
+                    b.HasIndex("TenantId", "FolderId", "Name", "OwnerUserId")
                         .IsUnique();
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "FolderId", "Name"), false);
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "FolderId", "Name", "OwnerUserId"), false);
 
                     b.ToTable("ScriptDefinitions");
                 });
@@ -754,10 +754,10 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.HasIndex("ParentId");
 
-                    b.HasIndex("TenantId", "ParentId", "Name")
+                    b.HasIndex("TenantId", "ParentId", "Name", "OwnerUserId")
                         .IsUnique();
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "ParentId", "Name"), false);
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "ParentId", "Name", "OwnerUserId"), false);
 
                     b.ToTable("ScriptFolders");
                 });

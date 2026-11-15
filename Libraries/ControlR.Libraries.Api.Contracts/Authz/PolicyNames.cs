@@ -37,6 +37,9 @@ public static class PolicyNames
   public const string RequireScriptSchedulesDelete = "RequireScriptSchedulesDelete";
   public const string RequireScriptSchedulesRead = "RequireScriptSchedulesRead";
   public const string RequireScriptSchedulesWrite = "RequireScriptSchedulesWrite";
+  public const string RequireScriptsAnyDelete = "RequireScriptsAnyDelete";
+  public const string RequireScriptsAnyRead = "RequireScriptsAnyRead";
+  public const string RequireScriptsAnyWrite = "RequireScriptsAnyWrite";
   public const string RequireScriptsDelete = "RequireScriptsDelete";
   public const string RequireScriptsOthersRead = "RequireScriptsOthersRead";
   public const string RequireScriptsRead = "RequireScriptsRead";

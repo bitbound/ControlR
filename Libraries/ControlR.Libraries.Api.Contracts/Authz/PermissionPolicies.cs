@@ -75,6 +75,15 @@ public static class PermissionPolicies
       [PolicyNames.RequireScriptSchedulesDelete] = new(PermissionNames.TenantScriptSchedulesDelete, PermissionScopeKind.Tenant),
       [PolicyNames.RequireScriptSchedulesRead] = new(PermissionNames.TenantScriptSchedulesRead, PermissionScopeKind.Tenant),
       [PolicyNames.RequireScriptSchedulesWrite] = new(PermissionNames.TenantScriptSchedulesWrite, PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsAnyDelete] = new(
+        [PermissionNames.TenantScriptsDelete, PermissionNames.TenantScriptsSelfWrite],
+        PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsAnyRead] = new(
+        [PermissionNames.TenantScriptsRead, PermissionNames.TenantScriptsSelfWrite, PermissionNames.TenantScriptsOthersRead],
+        PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsAnyWrite] = new(
+        [PermissionNames.TenantScriptsWrite, PermissionNames.TenantScriptsSelfWrite],
+        PermissionScopeKind.Tenant),
       [PolicyNames.RequireScriptsDelete] = new(PermissionNames.TenantScriptsDelete, PermissionScopeKind.Tenant),
       [PolicyNames.RequireScriptsOthersRead] = new(PermissionNames.TenantScriptsOthersRead, PermissionScopeKind.Tenant),
       [PolicyNames.RequireScriptsRead] = new(PermissionNames.TenantScriptsRead, PermissionScopeKind.Tenant),

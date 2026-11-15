@@ -63,7 +63,8 @@ public static class EntityToV1DtoExtensions
       script.Content,
       script.FolderId,
       script.CreatedAt,
-      script.UpdatedAt);
+      script.UpdatedAt,
+      script.OwnerUserId);
   }
 
   public static V1Dtos.Scripts.ScriptFolderResponseDto ToV1ResponseDto(this ScriptFolder folder)
@@ -72,7 +73,8 @@ public static class EntityToV1DtoExtensions
       folder.Id,
       folder.Name,
       folder.ParentId,
-      folder.CreatedAt);
+      folder.CreatedAt,
+      folder.OwnerUserId);
   }
 
   public static V1Dtos.Scripts.ScriptSummaryDto ToV1SummaryDto(this ScriptDefinition script)
@@ -83,7 +85,8 @@ public static class EntityToV1DtoExtensions
       script.Description,
       script.FolderId,
       script.CreatedAt,
-      script.UpdatedAt);
+      script.UpdatedAt,
+      script.OwnerUserId);
   }
 
   public static V1Dtos.Scripts.ScriptScheduleDto ToV1ScheduleDto(this ScriptSchedule schedule)

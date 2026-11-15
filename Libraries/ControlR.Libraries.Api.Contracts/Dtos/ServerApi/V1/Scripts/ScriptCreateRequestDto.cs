@@ -11,4 +11,8 @@ public record ScriptCreateRequestDto(
   string? Description,
 
   string Content,
-  Guid? FolderId);
+  Guid? FolderId,
+
+  // Only consulted when FolderId is null. A folder's owner decides the library for a script filed
+  // into it. At the root this flag picks the caller's personal library over the tenant library.
+  bool Personal = false);
