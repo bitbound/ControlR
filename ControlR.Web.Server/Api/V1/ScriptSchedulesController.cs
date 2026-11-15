@@ -23,6 +23,7 @@ public class ScriptSchedulesController(
 {
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
+
   [HttpPost]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
   [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status201Created)]

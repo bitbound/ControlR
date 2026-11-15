@@ -315,6 +315,7 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddScoped<IDeviceManager, DeviceManager>();
     builder.Services.AddScoped<IDeviceFileSystemService, DeviceFileSystemService>();
     builder.Services.AddScoped<IDevicePwshDispatcher, DevicePwshDispatcher>();
+    builder.Services.AddScoped<IScriptLibraryAccess, ScriptLibraryAccess>();
     builder.Services.AddSingleton<IScriptScheduleTargetResolver, ScriptScheduleTargetResolver>();
     builder.Services.AddSingleton<IScriptScheduleRunner, ScriptScheduleRunner>();
     builder.Services.AddScoped<IEffectiveUserPreferencesResolver, EffectiveUserPreferencesResolver>();

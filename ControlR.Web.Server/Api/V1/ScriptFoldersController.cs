@@ -1,8 +1,7 @@
 using Asp.Versioning;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
-using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Extensions.Dtos.V1;
-using ControlR.Web.Server.Services.Authorization;
+using ControlR.Web.Server.Services.Scripts;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ControlR.Web.Server.Api.V1;
@@ -16,12 +15,9 @@ namespace ControlR.Web.Server.Api.V1;
 [ApiController]
 [Authorize]
 [ApiVersion(ApiVersions.V1)]
-public class ScriptFoldersController(
-  IPermissionEvaluator permissionEvaluator,
-  IResourceDescriptorFactory resourceFactory) : ControllerBase
+public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : ControllerBase
 {
-  private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
-  private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
+  private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
 
   [HttpPost]
   [Authorize(Policy = PolicyNames.RequireScriptsAnyWrite)]
@@ -74,7 +70,7 @@ public class ScriptFoldersController(
       ownerId = null;
     }
 
-    if (!await CanMutateAsync(resolvedTenantId, ownerId, PermissionNames.TenantScriptsWrite, cancellationToken))
+    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, ownerId, PermissionNames.TenantScriptsWrite, cancellationToken))
     {
       return Forbid();
     }
@@ -137,7 +133,7 @@ public class ScriptFoldersController(
       return NotFound();
     }
 
-    if (!await CanMutateAsync(resolvedTenantId, folder.OwnerUserId, PermissionNames.TenantScriptsDelete, cancellationToken))
+    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, folder.OwnerUserId, PermissionNames.TenantScriptsDelete, cancellationToken))
     {
       return Forbid();
     }
@@ -190,7 +186,7 @@ public class ScriptFoldersController(
       return Forbid();
     }
 
-    var access = await GetReadAccessAsync(resolvedTenantId, cancellationToken);
+    var access = await _libraryAccess.GetReadAccessAsync(User, resolvedTenantId, cancellationToken);
     var callerId = User.TryGetUserId(out var userId) ? userId : Guid.Empty;
 
     var items = await appDb.ScriptFolders
@@ -240,7 +236,7 @@ public class ScriptFoldersController(
       return NotFound();
     }
 
-    if (!await CanMutateAsync(resolvedTenantId, folder.OwnerUserId, PermissionNames.TenantScriptsWrite, cancellationToken))
+    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, folder.OwnerUserId, PermissionNames.TenantScriptsWrite, cancellationToken))
     {
       return Forbid();
     }
@@ -375,80 +371,6 @@ public class ScriptFoldersController(
         (excludeFolderId == null || x.Id != excludeFolderId),
       cancellationToken);
 
-  /// <summary>
-  /// Which libraries the caller may read. Server principals reach every library by their
-  /// cross-tenant contract; tenant principals need the matching permission for each.
-  /// </summary>
-  private async Task<ReadAccess> GetReadAccessAsync(Guid tenantId, CancellationToken cancellationToken)
-  {
-    if (User.IsServerPrincipal())
-    {
-      return new ReadAccess(true, true, true);
-    }
-
-    if (User.ToPrincipalDescriptor() is not { } principal)
-    {
-      return new ReadAccess(false, false, false);
-    }
-
-    var decisions = await _permissionEvaluator.EvaluateMany(
-      principal,
-      [PermissionNames.TenantScriptsRead, PermissionNames.TenantScriptsSelfWrite, PermissionNames.TenantScriptsOthersRead],
-      _resourceFactory.CreateTenant(tenantId),
-      cancellationToken);
-
-    return new ReadAccess(
-      decisions[PermissionNames.TenantScriptsRead].Allowed,
-      decisions[PermissionNames.TenantScriptsSelfWrite].Allowed,
-      decisions[PermissionNames.TenantScriptsOthersRead].Allowed);
-  }
-
-  /// <summary>
-  /// Whether the caller may mutate a row in the given library. Tenant rows need the tenant
-  /// permission, the caller's own personal rows need self-write, and nobody may mutate another
-  /// user's personal library.
-  /// </summary>
-  private async Task<bool> CanMutateAsync(
-    Guid tenantId,
-    Guid? ownerId,
-    string tenantPermission,
-    CancellationToken cancellationToken)
-  {
-    if (ownerId is not null)
-    {
-      var callerId = User.TryGetUserId(out var userId) ? userId : Guid.Empty;
-      if (ownerId != callerId)
-      {
-        return false;
-      }
-
-      return await HasTenantPermissionAsync(tenantId, PermissionNames.TenantScriptsSelfWrite, cancellationToken);
-    }
-
-    return await HasTenantPermissionAsync(tenantId, tenantPermission, cancellationToken);
-  }
-
-  private async Task<bool> HasTenantPermissionAsync(Guid tenantId, string permissionName, CancellationToken cancellationToken)
-  {
-    if (User.IsServerPrincipal())
-    {
-      return true;
-    }
-
-    if (User.ToPrincipalDescriptor() is not { } principal)
-    {
-      return false;
-    }
-
-    var decision = await _permissionEvaluator.Evaluate(
-      principal,
-      permissionName,
-      _resourceFactory.CreateTenant(tenantId),
-      cancellationToken);
-
-    return decision.Allowed;
-  }
-
   private ObjectResult? ValidateName(string name)
   {
     if (string.IsNullOrWhiteSpace(name))
@@ -479,6 +401,4 @@ public class ScriptFoldersController(
 
     return null;
   }
-
-  private sealed record ReadAccess(bool Tenant, bool Own, bool Others);
 }
