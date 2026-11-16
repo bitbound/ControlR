@@ -94,7 +94,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
 
     // The name pre-check and the save are not atomic; the unique index turns a lost race into a
     // DbUpdateException. Confirm it as a conflict rather than leaking a 500.
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptFolder>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptFolder>(
       x => x.TenantId == resolvedTenantId && x.ParentId == request.ParentId && x.OwnerUserId == ownerId && x.Name == request.Name,
       cancellationToken);
 
@@ -158,7 +158,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
 
     // The emptiness pre-check and the delete are not atomic; a script or child added in between
     // makes the foreign keys refuse the delete. Confirm that as a conflict, not a 500.
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptFolder>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptFolder>(
       x => x.Id == folderId && (x.Scripts.Any() || x.Children.Any()),
       cancellationToken);
 
@@ -264,7 +264,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
     folder.Name = request.Name;
     folder.ParentId = request.ParentId;
 
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptFolder>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptFolder>(
       x => x.TenantId == resolvedTenantId && x.ParentId == request.ParentId && x.OwnerUserId == folder.OwnerUserId && x.Name == request.Name && x.Id != folderId,
       cancellationToken);
 

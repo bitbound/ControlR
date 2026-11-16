@@ -453,7 +453,7 @@ public class ServiceAccountManager(
 
     appDb.ServiceAccounts.Add(account);
 
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ServiceAccount>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ServiceAccount>(
       x => x.Kind == ServiceAccountKind.Tenant && x.TenantId == tenantId && x.Name == name,
       cancellationToken);
 

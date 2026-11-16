@@ -11,7 +11,7 @@ public static class BulkDbOperationExtensions
   /// Executes a bulk delete, or falls back to load + RemoveRange + SaveChanges
   /// for non-relational providers.
   /// </summary>
-  public static async Task<int> ExecuteDeleteCompatAsync<T>(
+  public static async Task<int> ExecuteDeleteCompat<T>(
     this IQueryable<T> query,
     DbContext dbContext,
     CancellationToken cancellationToken = default) where T : class
@@ -41,7 +41,7 @@ public static class BulkDbOperationExtensions
   /// <param name="relationalUpdate">The relational bulk update delegate (e.g. ExecuteUpdateAsync call).</param>
   /// <param name="inMemoryMutation">Per-entity mutation applied when running against a non-relational provider.</param>
   /// <param name="cancellationToken">Cancellation token.</param>
-  public static async Task<int> ExecuteUpdateCompatAsync<T>(
+  public static async Task<int> ExecuteUpdateCompat<T>(
     this IQueryable<T> query,
     DbContext dbContext,
     Func<IQueryable<T>, Task<int>> relationalUpdate,

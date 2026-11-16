@@ -97,7 +97,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
 
     // The name pre-check and the save are not atomic; the unique index turns a lost race into a
     // DbUpdateException. Confirm it as a conflict rather than leaking a 500.
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
       x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == ownerId && x.Name == request.Name,
       cancellationToken);
 
@@ -158,7 +158,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
     // The tenant predicate is explicit because a server principal registers no query filter.
     var deleted = await appDb.ScriptDefinitions
       .Where(x => x.Id == scriptId && x.TenantId == resolvedTenantId && !appDb.ScriptSchedules.Any(s => s.ScriptId == x.Id))
-      .ExecuteDeleteCompatAsync(appDb, cancellationToken);
+      .ExecuteDeleteCompat(appDb, cancellationToken);
 
     if (deleted == 0)
     {
@@ -330,7 +330,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
     script.FolderId = request.FolderId;
     script.UpdatedAt = DateTimeOffset.UtcNow;
 
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
       x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == script.Name && x.Id != scriptId,
       cancellationToken);
 
@@ -402,7 +402,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
     script.FolderId = request.FolderId;
     script.UpdatedAt = DateTimeOffset.UtcNow;
 
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
       x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == request.Name && x.Id != scriptId,
       cancellationToken);
 

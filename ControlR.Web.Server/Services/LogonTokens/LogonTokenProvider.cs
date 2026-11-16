@@ -317,7 +317,7 @@ public class LogonTokenProvider(
       {
         var consumedCount = await dbContext.LogonTokens
           .Where(x => x.Id == logonToken.Id && !x.IsConsumed)
-          .ExecuteUpdateCompatAsync(
+          .ExecuteUpdateCompat(
             dbContext,
             q => q.ExecuteUpdateAsync(s => s.SetProperty(x => x.IsConsumed, true), cancellationToken),
             x => x.IsConsumed = true,
