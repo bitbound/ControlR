@@ -147,7 +147,7 @@ public class DesktopClientRpcService(
 
   public async Task<Result> ReceiveRemoteControlRequest(RemoteControlRequestIpcDto dto)
   {
-    return (await StartSessionHostAsync(dto)).ToResult();
+    return (await StartSessionHost(dto)).ToResult();
   }
 
   public async Task<CheckOsPermissionsResponseIpcDto> RequestRemoteControlPermission(RequestRemoteControlPermissionIpcDto dto)
@@ -192,7 +192,7 @@ public class DesktopClientRpcService(
     }
   }
 
-  private async Task<Result<RemoteControlSession>> StartSessionHostAsync(RemoteControlRequestIpcDto dto)
+  private async Task<Result<RemoteControlSession>> StartSessionHost(RemoteControlRequestIpcDto dto)
   {
     var permissionState = await CheckOsPermissions(
         new CheckOsPermissionsIpcDto(

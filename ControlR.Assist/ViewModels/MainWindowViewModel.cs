@@ -13,7 +13,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     Home = homeViewModel;
     CurrentViewModel = homeViewModel;
     navigationService.NavigateRequested += viewModel => CurrentViewModel = viewModel;
-    homeViewModel.RequestConfirmationAsync = ShowConfirmAsync;
+    homeViewModel.RequestConfirmationAsync = ShowConfirm;
   }
 
   [ObservableProperty]
@@ -27,7 +27,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
   public partial bool IsConfirmOpen { get; set; }
   public string WindowTitle => $"{BrandingConstants.BrandName}  |  {Localization.AssistWindowTitle}";
 
-  public Task<bool> ConfirmExit() => ShowConfirmAsync(Localization.ConfirmExitMessage);
+  public Task<bool> ConfirmExit() => ShowConfirm(Localization.ConfirmExitMessage);
 
   [RelayCommand]
   private void AcceptConfirm() => ResolveConfirm(approved: true);
@@ -42,7 +42,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     _confirmTaskCompletionSource = null;
   }
 
-  private Task<bool> ShowConfirmAsync(string message)
+  private Task<bool> ShowConfirm(string message)
   {
     _confirmTaskCompletionSource?.TrySetResult(false);
     _confirmTaskCompletionSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

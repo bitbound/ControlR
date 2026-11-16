@@ -70,7 +70,7 @@ internal class DesktopClientWatcherMac(
     try
     {
       // Get all logged-in users
-      var loggedInUsers = await GetLoggedInUsersAsync();
+      var loggedInUsers = await GetLoggedInUsers();
       if (loggedInUsers.Count == 0)
       {
         _logger.LogInformationDeduped( "No logged-in users found.");
@@ -152,7 +152,7 @@ internal class DesktopClientWatcherMac(
     return $"{BrandingConstants.MacServicePrefix}.desktop.{_instanceOptions.Value.InstanceId}";
   }
 
-  private async Task<List<string>> GetLoggedInUsersAsync()
+  private async Task<List<string>> GetLoggedInUsers()
   {
     try
     {

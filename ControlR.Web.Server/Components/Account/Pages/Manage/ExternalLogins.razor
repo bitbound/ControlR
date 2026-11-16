@@ -25,7 +25,7 @@
           <td>
             @if (_showRemoveButton)
             {
-              <form @formname="@($"remove-login-{login.LoginProvider}")" @onsubmit="OnSubmitAsync" method="post">
+              <form @formname="@($"remove-login-{login.LoginProvider}")" @onsubmit="OnSubmit" method="post">
                 <AntiforgeryToken />
                 <div>
                   <input type="hidden" name="@nameof(LoginProvider)" value="@login.LoginProvider" />
@@ -133,7 +133,7 @@
     }
   }
 
-  private async Task OnSubmitAsync()
+  private async Task OnSubmit()
   {
     if (_user is null)
     {

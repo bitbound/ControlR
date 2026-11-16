@@ -41,7 +41,7 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
     _logger = logger;
 
     AuthenticationStateChanged += OnAuthenticationStateChanged;
-    _subscription = _state.RegisterOnPersisting(OnPersistingAsync, RenderMode.InteractiveWebAssembly);
+    _subscription = _state.RegisterOnPersisting(OnPersisting, RenderMode.InteractiveWebAssembly);
   }
 
   protected override TimeSpan RevalidationInterval => TimeSpan.FromMinutes(30);
@@ -85,11 +85,11 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
     _authenticationStateTask = task;
   }
 
-  private async Task OnPersistingAsync()
+  private async Task OnPersisting()
   {
     if (_authenticationStateTask is null)
     {
-      throw new UnreachableException($"Authentication state not set in {nameof(OnPersistingAsync)}().");
+      throw new UnreachableException($"Authentication state not set in {nameof(OnPersisting)}().");
     }
 
     var authenticationState = await _authenticationStateTask;

@@ -896,7 +896,7 @@ public class AssistSessionCoordinatorTests
 
     public IReadOnlyList<PublicTenantDto> OfferedTenants { get; init; } = [new(DefaultTenantId, "Acme")];
 
-    public Task<Result<IReadOnlyList<PublicTenantDto>>> GetTenantsAsync(
+    public Task<Result<IReadOnlyList<PublicTenantDto>>> GetTenants(
       Uri serverUri,
       CancellationToken cancellationToken) =>
       Task.FromResult(IsUnavailable

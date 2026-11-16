@@ -12,10 +12,10 @@
 
 <StatusMessage Message="@_message" />
 
-<form @onsubmit="OnSendEmailVerificationAsync" @formname="send-verification" id="send-verification-form" method="post">
+<form @onsubmit="OnSendEmailVerification" @formname="send-verification" id="send-verification-form" method="post">
   <AntiforgeryToken />
 </form>
-<EditForm Model="Input" FormName="change-email" OnValidSubmit="OnValidSubmitAsync" method="post">
+<EditForm Model="Input" FormName="change-email" OnValidSubmit="OnValidSubmit" method="post">
   <DataAnnotationsValidator />
 
   <MudGrid>
@@ -77,7 +77,7 @@
     Input.NewEmail ??= _email;
   }
 
-  private async Task OnValidSubmitAsync()
+  private async Task OnValidSubmit()
   {
     if (_user is null)
     {
@@ -109,7 +109,7 @@
     _message = "Confirmation link to change email sent. Please check your email.";
   }
 
-  private async Task OnSendEmailVerificationAsync()
+  private async Task OnSendEmailVerification()
   {
     if (_user is null)
     {

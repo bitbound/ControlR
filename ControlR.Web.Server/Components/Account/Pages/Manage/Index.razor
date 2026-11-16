@@ -10,7 +10,7 @@
 
 <StatusMessage />
 
-<EditForm Model="Input" FormName="profile" OnValidSubmit="OnValidSubmitAsync" method="post">
+<EditForm Model="Input" FormName="profile" OnValidSubmit="OnValidSubmit" method="post">
   <DataAnnotationsValidator />
 
   <MudGrid>
@@ -62,7 +62,7 @@
     Input.PhoneNumber ??= _phoneNumber;
   }
 
-  private async Task OnValidSubmitAsync()
+  private async Task OnValidSubmit()
   {
     if (_user is null)
     {

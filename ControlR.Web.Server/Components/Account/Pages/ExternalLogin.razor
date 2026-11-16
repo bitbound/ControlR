@@ -27,7 +27,7 @@
 
 <MudGrid>
   <MudItem md="4">
-    <EditForm Model="@Input" OnValidSubmit="OnValidSubmitAsync" FormName="confirmation">
+    <EditForm Model="@Input" OnValidSubmit="OnValidSubmit" FormName="confirmation">
       <DataAnnotationsValidator />
       <div class="mb-3">
         <MudStaticTextField @bind-Value="Input.Email" Required Label="Email" Placeholder="Please enter your email."
@@ -155,7 +155,7 @@
     }
   }
 
-  private async Task OnValidSubmitAsync()
+  private async Task OnValidSubmit()
   {
     if (_externalLoginInfo is null)
     {

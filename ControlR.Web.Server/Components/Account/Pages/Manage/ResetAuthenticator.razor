@@ -20,7 +20,7 @@
     If you do not complete your authenticator app configuration you may lose access to your account.
 </MudText>
 
-<form @formname="reset-authenticator" @onsubmit="OnSubmitAsync" method="post">
+<form @formname="reset-authenticator" @onsubmit="OnSubmit" method="post">
     <AntiforgeryToken />
 
     <MudStaticButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" FormAction="FormAction.Submit">Reset authenticator key</MudStaticButton>
@@ -30,7 +30,7 @@
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
-    private async Task OnSubmitAsync()
+    private async Task OnSubmit()
     {
         var user = await UserManager.GetUserAsync(HttpContext.User);
         if (user is null)

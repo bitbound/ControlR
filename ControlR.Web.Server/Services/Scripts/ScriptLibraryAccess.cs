@@ -96,13 +96,13 @@ public sealed class ScriptLibraryAccess(
         return false;
       }
 
-      return await HasTenantPermissionAsync(user, tenantId, PermissionNames.TenantScriptsSelfWrite, cancellationToken);
+      return await HasTenantPermission(user, tenantId, PermissionNames.TenantScriptsSelfWrite, cancellationToken);
     }
 
-    return await HasTenantPermissionAsync(user, tenantId, tenantPermission, cancellationToken);
+    return await HasTenantPermission(user, tenantId, tenantPermission, cancellationToken);
   }
 
-  private async Task<bool> HasTenantPermissionAsync(
+  private async Task<bool> HasTenantPermission(
     ClaimsPrincipal user,
     Guid tenantId,
     string permissionName,

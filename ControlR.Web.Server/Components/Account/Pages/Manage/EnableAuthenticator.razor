@@ -58,7 +58,7 @@ else
         with a unique code. Enter the code in the confirmation box below.
       </MudText>
 
-      <EditForm Model="Input" FormName="send-code" OnValidSubmit="OnValidSubmitAsync" method="post">
+      <EditForm Model="Input" FormName="send-code" OnValidSubmit="OnValidSubmit" method="post">
         <DataAnnotationsValidator/>
         <MudGrid>
           <MudItem xs="12">
@@ -102,7 +102,7 @@ else
     await LoadSharedKeyAndQrCodeUri(_user);
   }
 
-  private async Task OnValidSubmitAsync()
+  private async Task OnValidSubmit()
   {
     if (_user is null)
     {

@@ -24,7 +24,7 @@
 </MudAlert>
 
 <div>
-  <form @formname="disable-2fa" @onsubmit="OnSubmitAsync" method="post">
+  <form @formname="disable-2fa" @onsubmit="OnSubmit" method="post">
     <AntiforgeryToken />
     <MudStaticButton Color="Color.Error" Variant="Variant.Outlined">
       Disable 2FA
@@ -53,7 +53,7 @@
     }
   }
 
-  private async Task OnSubmitAsync()
+  private async Task OnSubmit()
   {
     if (_user is null)
     {

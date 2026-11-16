@@ -15,7 +15,7 @@
   Deleting this data will permanently remove your account, and this cannot be recovered.
 </MudAlert>
 
-<EditForm Model="Input" FormName="delete-user" OnValidSubmit="OnValidSubmitAsync" method="post">
+<EditForm Model="Input" FormName="delete-user" OnValidSubmit="OnValidSubmit" method="post">
   <DataAnnotationsValidator />
 
   <MudGrid>
@@ -58,7 +58,7 @@
     _requirePassword = await UserManager.HasPasswordAsync(_user);
   }
 
-  private async Task OnValidSubmitAsync()
+  private async Task OnValidSubmit()
   {
     if (_user is null)
     {

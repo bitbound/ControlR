@@ -174,11 +174,11 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     UrlConfirmed = false;
   }
 
-  private async Task<bool> ConfirmAsync(string message) =>
+  private async Task<bool> Confirm(string message) =>
     RequestConfirmationAsync is null || await RequestConfirmationAsync.Invoke(message);
 
   [RelayCommand]
-  private Task<bool> ConnectAsync() => RunHandshakeAsync(
+  private Task<bool> ConnectAsync() => RunHandshake(
     ct => _controller.Connect(
       BrandingConstants.ControlrServerUrl?.ToString() ?? ServerUrl ?? string.Empty,
       ct),
@@ -190,7 +190,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   [RelayCommand]
   private async Task DisconnectAsync()
   {
-    if (!await ConfirmAsync(Localization.ConfirmDisconnectMessage))
+    if (!await Confirm(Localization.ConfirmDisconnectMessage))
     {
       return;
     }
@@ -201,7 +201,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   [RelayCommand]
   private async Task EndSessionAsync()
   {
-    if (!await ConfirmAsync(Localization.ConfirmEndSessionMessage))
+    if (!await Confirm(Localization.ConfirmEndSessionMessage))
     {
       return;
     }
@@ -362,7 +362,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   /// button drives. Both the Connect button and a tenant pick enter here, so neither can leave the
   /// app stranded in the Connecting state.
   /// </summary>
-  private async Task<bool> RunHandshakeAsync(
+  private async Task<bool> RunHandshake(
     Func<CancellationToken, Task<bool>> handshake,
     string failedStatusMessage)
   {
@@ -414,7 +414,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       return Task.FromResult(false);
     }
 
-    return RunHandshakeAsync(
+    return RunHandshake(
       ct => _controller.ChooseTenant(option.TenantId, ct),
       Localization.StatusSessionCreateFailed);
   }
