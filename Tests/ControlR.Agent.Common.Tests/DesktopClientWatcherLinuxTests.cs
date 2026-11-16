@@ -352,7 +352,7 @@ public class DesktopClientWatcherLinuxTests
   }
 
   [Fact]
-  public async Task StopClientsForShutdownAsync_KillsTrackedLoginScreenClient()
+  public async Task StopClientsForShutdown_KillsTrackedLoginScreenClient()
   {
     var running = CreateRunningProcess();
     SetupLaunch(running);

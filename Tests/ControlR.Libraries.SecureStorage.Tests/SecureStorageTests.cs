@@ -27,7 +27,7 @@ public class SecureStorageTests : IDisposable
   }
 
   [MacKeychainIntegrationFact]
-  public async Task GetAsync_ReturnsNull_WhenKeyDoesNotExist()
+  public async Task Get_ReturnsNull_WhenKeyDoesNotExist()
   {
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";
@@ -40,14 +40,14 @@ public class SecureStorageTests : IDisposable
   }
 
   [MacKeychainIntegrationFact]
-  public async Task GetAsync_ThrowsArgumentException_WhenKeyIsEmpty()
+  public async Task Get_ThrowsArgumentException_WhenKeyIsEmpty()
   {
     // Act & Assert
     await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.Get(""));
   }
 
   [MacKeychainIntegrationFact]
-  public async Task GetAsync_ThrowsArgumentException_WhenKeyIsWhitespace()
+  public async Task Get_ThrowsArgumentException_WhenKeyIsWhitespace()
   {
     // Act & Assert
     await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.Get("   "));
@@ -103,7 +103,7 @@ public class SecureStorageTests : IDisposable
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_AndGetAsync_HandlesConcurrentOperations()
+  public async Task Set_AndGet_HandlesConcurrentOperations()
   {
     // Arrange
     var tasks = new List<Task>();
@@ -139,7 +139,7 @@ public class SecureStorageTests : IDisposable
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_AndGetAsync_HandlesLargeValues()
+  public async Task Set_AndGet_HandlesLargeValues()
   {
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";
@@ -161,7 +161,7 @@ public class SecureStorageTests : IDisposable
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_AndGetAsync_HandlesSpecialCharacters()
+  public async Task Set_AndGet_HandlesSpecialCharacters()
   {
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";
@@ -183,7 +183,7 @@ public class SecureStorageTests : IDisposable
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_AndGetAsync_StoresAndRetrievesValue()
+  public async Task Set_AndGet_StoresAndRetrievesValue()
   {
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";
@@ -205,28 +205,28 @@ public class SecureStorageTests : IDisposable
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_ThrowsArgumentException_WhenKeyIsEmpty()
+  public async Task Set_ThrowsArgumentException_WhenKeyIsEmpty()
   {
     // Act & Assert
     await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.Set("", "value"));
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_ThrowsArgumentException_WhenKeyIsWhitespace()
+  public async Task Set_ThrowsArgumentException_WhenKeyIsWhitespace()
   {
     // Act & Assert
     await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.Set("   ", "value"));
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_ThrowsArgumentNullException_WhenValueIsNull()
+  public async Task Set_ThrowsArgumentNullException_WhenValueIsNull()
   {
     // Act & Assert
     await Assert.ThrowsAsync<ArgumentNullException>(() => _secureStorage.Set("key", null!));
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_UpdatesExistingValue()
+  public async Task Set_UpdatesExistingValue()
   {
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";

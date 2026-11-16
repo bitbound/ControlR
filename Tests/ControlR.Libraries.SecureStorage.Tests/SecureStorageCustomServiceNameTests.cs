@@ -29,7 +29,7 @@ public class SecureStorageCustomServiceNameTests : IAsyncDisposable
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_AndGetAsync_WorksWithCustomServiceName()
+  public async Task Set_AndGet_WorksWithCustomServiceName()
   {
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";

@@ -5,7 +5,7 @@ namespace ControlR.Libraries.Shared.Tests;
 public class KeyedLockTests
 {
   [Fact]
-  public async Task AcquireAsync_DifferentKeys_RunConcurrently()
+  public async Task Acquire_DifferentKeys_RunConcurrently()
   {
     var lockService = new KeyedLock();
     var overlapObserved = false;
@@ -52,7 +52,7 @@ public class KeyedLockTests
   }
 
   [Fact]
-  public async Task AcquireAsync_KeyReusedAfterFullRelease_DoesNotBlock()
+  public async Task Acquire_KeyReusedAfterFullRelease_DoesNotBlock()
   {
     var lockService = new KeyedLock();
 
@@ -67,7 +67,7 @@ public class KeyedLockTests
   }
 
   [Fact]
-  public async Task AcquireAsync_SameKey_AcrossEvictionCycles_NeverOverlaps()
+  public async Task Acquire_SameKey_AcrossEvictionCycles_NeverOverlaps()
   {
     var lockService = new KeyedLock();
     var maxConcurrent = 0;
@@ -97,7 +97,7 @@ public class KeyedLockTests
   }
 
   [Fact]
-  public async Task AcquireAsync_SameKey_SerializesAccess()
+  public async Task Acquire_SameKey_SerializesAccess()
   {
     var lockService = new KeyedLock();
     var maxConcurrent = 0;

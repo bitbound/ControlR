@@ -15,7 +15,7 @@ public class ServerUriResolverTests
   private const string BrowserOrigin = "http://192.168.1.50:5000/";
 
   [Fact]
-  public async Task ResolveBaseUriAsync_PublicBaseUrlSet_ReturnsPublicOrigin()
+  public async Task ResolveBaseUri_PublicBaseUrlSet_ReturnsPublicOrigin()
   {
     var baseUri = await CreateResolver("https://relay.example.com").ResolveBaseUri();
 
@@ -27,7 +27,7 @@ public class ServerUriResolverTests
   [InlineData(null)]
   [InlineData("")]
   [InlineData("   ")]
-  public async Task ResolveBaseUriAsync_PublicBaseUrlUnset_ReturnsBrowserOrigin(string? publicBaseUrl)
+  public async Task ResolveBaseUri_PublicBaseUrlUnset_ReturnsBrowserOrigin(string? publicBaseUrl)
   {
     var baseUri = await CreateResolver(publicBaseUrl).ResolveBaseUri();
 
