@@ -654,6 +654,11 @@ jobs:
             "wwwroot/downloads/osx-arm64/$env:BRAND_KEY.Agent.bundle.zip",
             "wwwroot/downloads/osx-x64/$env:BRAND_KEY.Agent.Installer",
             "wwwroot/downloads/osx-x64/$env:BRAND_KEY.Agent.bundle.zip",
+            "wwwroot/downloads/win-x86/$env:BRAND_KEY.Assist.exe",
+            "wwwroot/downloads/win-x64/$env:BRAND_KEY.Assist.exe",
+            "wwwroot/downloads/linux-x64/$env:BRAND_KEY.Assist",
+            "wwwroot/downloads/osx-arm64/$env:BRAND_KEY.Assist.dmg",
+            "wwwroot/downloads/osx-x64/$env:BRAND_KEY.Assist.dmg",
             "wwwroot/lib/monaco-editor/min/vs/editor/editor.main.js",
             "novnc/vnc.html"
           )
