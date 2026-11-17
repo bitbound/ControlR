@@ -339,7 +339,7 @@ jobs:
         uses: ./.github/actions/setup-dotnet
 
       - name: Install macOS workload
-        run: dotnet workload install macos
+        uses: ./.github/actions/install-macos-workload
 
       - name: Download Customization Config
         if: needs.download-customization.outputs.has_config == 'true'
@@ -468,7 +468,7 @@ jobs:
         uses: ./.github/actions/setup-dotnet
 
       - name: Install macOS workload
-        run: dotnet workload install macos
+        uses: ./.github/actions/install-macos-workload
 
       - name: Download Customization Config
         if: needs.download-customization.outputs.has_config == 'true'
