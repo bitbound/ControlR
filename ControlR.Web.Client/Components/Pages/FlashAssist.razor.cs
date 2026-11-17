@@ -6,11 +6,21 @@ namespace ControlR.Web.Client.Components.Pages;
 // ReSharper disable once ClassNeverInstantiated.Global
 public partial class FlashAssist : ComponentBase, IAsyncDisposable
 {
+  private static readonly (string Label, RuntimeId Runtime)[] _assistDownloadTargets =
+  [
+    ("Windows x64", RuntimeId.WinX64),
+    ("Windows x86", RuntimeId.WinX86),
+    ("Mac Apple Silicon", RuntimeId.MacOsArm64),
+    ("Mac Intel", RuntimeId.MacOsX64),
+    ("Linux", RuntimeId.LinuxX64)
+  ];
+
   private readonly uint _commandTimeoutSeconds = 30;
   private readonly DisposableCollection _messengerRegistrations = [];
   private readonly CancellationTokenSource _pageCts = new();
 
   private string? _accessCode;
+  private RuntimeId _assistRuntime = RuntimeId.WinX64;
   private bool _isJoining;
   private Guid? _linkedConsentNonce;
   private Guid? _linkedSessionId;
@@ -24,6 +34,9 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
 
   [Inject]
   public required IHubConnection<IAssistHub> AssistHub { get; init; }
+
+  [Inject]
+  public required IClipboardManager Clipboard { get; init; }
 
   [Inject]
   public required IHubConnector HubConnector { get; init; }
@@ -128,6 +141,20 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
 
     await RemoteControlStream.Close();
     await ScreenWake.SetScreenWakeLock(false);
+  }
+
+  private async Task CopyAssistDownloadLink(RuntimeId runtime)
+  {
+    var url = GetAssistDownloadUrl(runtime);
+    await Clipboard.SetText(url);
+    Snackbar.Add("Download link copied to clipboard", Severity.Success);
+  }
+
+  private string GetAssistDownloadUrl(RuntimeId runtime)
+  {
+    var currentUri = new Uri(NavManager.Uri);
+    var serverUri = new Uri($"{currentUri.Scheme}://{currentUri.Authority}");
+    return new Uri(serverUri, AppConstants.GetAssistDownloadPath(runtime)).ToString();
   }
 
   private async Task HandleAssistConsentResponded(
