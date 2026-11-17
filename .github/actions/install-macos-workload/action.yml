@@ -1,0 +1,27 @@
+name: Install macOS workload
+description: Installs the macOS workload from the pinned workload set, defaulting to the SDK version in global.json.
+
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned macOS workload set
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+
+        [xml] $props = Get-Content -Raw -LiteralPath 'Directory.Build.props'
+        $workloadSet = $props.SelectSingleNode('//MacWorkloadSetVersion')?.InnerText?.Trim()
+        if (-not $workloadSet) {
+          $workloadSet = (Get-Content -Raw -LiteralPath 'global.json' | ConvertFrom-Json).sdk.version
+        }
+        if (-not $workloadSet) {
+          throw "Neither MacWorkloadSetVersion nor global.json pins a workload set, so the macOS workload cannot be resolved."
+        }
+
+        Write-Host "Installing the macOS workload from workload set $workloadSet."
+        dotnet workload install macos --version $workloadSet
+        if ($LASTEXITCODE -ne 0) {
+          throw "dotnet workload install macos --version $workloadSet failed with exit code $LASTEXITCODE."
+        }
+
+        dotnet workload list
