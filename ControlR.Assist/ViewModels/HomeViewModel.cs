@@ -78,7 +78,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   /// Set by the main window to present a modal confirmation. Receives the message and returns
   /// true when the user confirms.
   /// </summary>
-  public Func<string, Task<bool>>? RequestConfirmationAsync { get; set; }
+  public Func<string, Task<bool>>? RequestConfirmation { get; set; }
 
   [ObservableProperty]
   public partial AssistTenantOption? SelectedTenantOption { get; set; }
@@ -175,7 +175,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   }
 
   private async Task<bool> Confirm(string message) =>
-    RequestConfirmationAsync is null || await RequestConfirmationAsync.Invoke(message);
+    RequestConfirmation is null || await RequestConfirmation.Invoke(message);
 
   [RelayCommand]
   private Task<bool> ConnectAsync() => RunHandshake(

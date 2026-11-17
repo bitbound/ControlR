@@ -35,10 +35,10 @@ public class AssistSessionCleanupServiceTests
   {
     var ct = TestContext.Current.CancellationToken;
     var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
-    var early = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
+    var early = await BeginConsent(session.SessionId, "viewer-conn-1");
     _ = await _cache.TryActivate(session.SessionId, _tenantId, early.ViewerId, early.ConsentNonce!.Value, ct);
     _timeProvider.Advance(TimeSpan.FromHours(11));
-    var late = await BeginConsentAsync(session.SessionId, "viewer-conn-2");
+    var late = await BeginConsent(session.SessionId, "viewer-conn-2");
     _ = await _cache.TryActivate(session.SessionId, _tenantId, late.ViewerId, late.ConsentNonce!.Value, ct);
     _timeProvider.Advance(TimeSpan.FromHours(1) + TimeSpan.FromMinutes(5));
 
@@ -65,9 +65,9 @@ public class AssistSessionCleanupServiceTests
   {
     var ct = TestContext.Current.CancellationToken;
     var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
-    var first = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
+    var first = await BeginConsent(session.SessionId, "viewer-conn-1");
     _ = await _cache.TryActivate(session.SessionId, _tenantId, first.ViewerId, first.ConsentNonce!.Value, ct);
-    var second = await BeginConsentAsync(session.SessionId, "viewer-conn-2");
+    var second = await BeginConsent(session.SessionId, "viewer-conn-2");
     _ = await _cache.TryActivate(session.SessionId, _tenantId, second.ViewerId, second.ConsentNonce!.Value, ct);
     _timeProvider.Advance(TimeSpan.FromHours(13));
 
@@ -101,7 +101,7 @@ public class AssistSessionCleanupServiceTests
   {
     var ct = TestContext.Current.CancellationToken;
     var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
-    var pending = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
+    var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
     _timeProvider.Advance(TimeSpan.FromMinutes(2));
 
     await RunCleanup();
@@ -127,7 +127,7 @@ public class AssistSessionCleanupServiceTests
   {
     var ct = TestContext.Current.CancellationToken;
     var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
-    _ = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
+    _ = await BeginConsent(session.SessionId, "viewer-conn-1");
     _timeProvider.Advance(TimeSpan.FromSeconds(30));
 
     await RunCleanup();
@@ -150,9 +150,9 @@ public class AssistSessionCleanupServiceTests
   {
     var ct = TestContext.Current.CancellationToken;
     var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
-    var working = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
+    var working = await BeginConsent(session.SessionId, "viewer-conn-1");
     _ = await _cache.TryActivate(session.SessionId, _tenantId, working.ViewerId, working.ConsentNonce!.Value, ct);
-    var waitingTooLong = await BeginConsentAsync(session.SessionId, "viewer-conn-2");
+    var waitingTooLong = await BeginConsent(session.SessionId, "viewer-conn-2");
 
     _timeProvider.Advance(TimeSpan.FromMinutes(2));
 
@@ -273,7 +273,7 @@ public class AssistSessionCleanupServiceTests
     var ct = TestContext.Current.CancellationToken;
     var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
     _timeProvider.Advance(TimeSpan.FromMinutes(29) + TimeSpan.FromSeconds(55));
-    _ = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
+    _ = await BeginConsent(session.SessionId, "viewer-conn-1");
     _timeProvider.Advance(TimeSpan.FromSeconds(10));
 
     await RunCleanup();
@@ -287,7 +287,7 @@ public class AssistSessionCleanupServiceTests
     _viewerClientProxy.Verify(c => c.AssistConsentResponded(It.IsAny<AssistConsentRespondedDto>()), Times.Never);
   }
 
-  private async Task<AssistViewer> BeginConsentAsync(Guid sessionId, string viewerConnectionId)
+  private async Task<AssistViewer> BeginConsent(Guid sessionId, string viewerConnectionId)
   {
     var viewer = await _cache.TryBeginConsent(
       sessionId,

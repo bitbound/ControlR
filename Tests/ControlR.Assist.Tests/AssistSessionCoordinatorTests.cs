@@ -263,7 +263,7 @@ public class AssistSessionCoordinatorTests
     hub.OnEndSession = sessionId =>
       controller.HandleSessionEnded(new(sessionId, AssistSessionEndedReason.EndedByPeer));
 
-    await ActivateSessionAsync(controller, hub, Guid.NewGuid());
+    await ActivateSession(controller, hub, Guid.NewGuid());
 
     await RunWithinTimeout(controller.EndSession());
 
@@ -285,10 +285,10 @@ public class AssistSessionCoordinatorTests
     var sessionId = hub.LastSessionId;
     var viewerId = Guid.NewGuid();
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, viewerId)));
-    await WaitForStateAsync(controller, AssistSessionState.PendingConsent);
+    await WaitForState(controller, AssistSessionState.PendingConsent);
 
     await RunWithinTimeout(controller.HandleConsentCancelled(new(sessionId, viewerId)));
-    await WaitForStateAsync(controller, AssistSessionState.Ready);
+    await WaitForState(controller, AssistSessionState.Ready);
     Assert.Null(controller.PendingSessionId);
     Assert.Equal(Localization.StatusConsentCancelled, controller.StatusMessage);
     await RunWithinTimeout(controller.DisposeAsync());
@@ -302,7 +302,7 @@ public class AssistSessionCoordinatorTests
 
     Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(hub.LastSessionId, Guid.NewGuid())));
-    await WaitForStateAsync(controller, AssistSessionState.PendingConsent);
+    await WaitForState(controller, AssistSessionState.PendingConsent);
 
     await RunWithinTimeout(controller.HandleConsentCancelled(new(Guid.NewGuid(), Guid.NewGuid())));
 
@@ -323,7 +323,7 @@ public class AssistSessionCoordinatorTests
 
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, firstId, "Jane")));
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, secondId, "Raj")));
-    await WaitForAsync(() => controller.PendingConsentCount == 2);
+    await WaitFor(() => controller.PendingConsentCount == 2);
 
     // The customer answers one joiner per round trip, so the second waits rather than replacing the
     // prompt already on screen.
@@ -343,10 +343,10 @@ public class AssistSessionCoordinatorTests
     var sessionId = hub.LastSessionId;
     var viewerId = Guid.NewGuid();
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, viewerId)));
-    await WaitForStateAsync(controller, AssistSessionState.PendingConsent);
+    await WaitForState(controller, AssistSessionState.PendingConsent);
 
     await RunWithinTimeout(controller.HandleConsentTimedOut(new(sessionId, viewerId)));
-    await WaitForStateAsync(controller, AssistSessionState.Ready);
+    await WaitForState(controller, AssistSessionState.Ready);
     Assert.Null(controller.PendingSessionId);
     Assert.Equal(Localization.StatusConsentTimedOut, controller.StatusMessage);
     await RunWithinTimeout(controller.DisposeAsync());
@@ -360,7 +360,7 @@ public class AssistSessionCoordinatorTests
 
     Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(hub.LastSessionId, Guid.NewGuid())));
-    await WaitForStateAsync(controller, AssistSessionState.PendingConsent);
+    await WaitForState(controller, AssistSessionState.PendingConsent);
 
     await RunWithinTimeout(controller.HandleConsentTimedOut(new(Guid.NewGuid(), Guid.NewGuid())));
 
@@ -381,11 +381,11 @@ public class AssistSessionCoordinatorTests
     var controller = CreateController(hub);
 
     Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
-    await ActivateSessionAsync(controller, hub, Guid.NewGuid());
-    await WaitForStateAsync(controller, AssistSessionState.Active);
+    await ActivateSession(controller, hub, Guid.NewGuid());
+    await WaitForState(controller, AssistSessionState.Active);
 
     await RunWithinTimeout(controller.HandleSessionEnded(new(hub.LastSessionId, reason)));
-    await WaitForStateAsync(controller, AssistSessionState.Ready);
+    await WaitForState(controller, AssistSessionState.Ready);
 
     Assert.Equal(expectedMessage, controller.StatusMessage);
     await RunWithinTimeout(controller.DisposeAsync());
@@ -402,8 +402,8 @@ public class AssistSessionCoordinatorTests
     var sessionId = hub.LastSessionId;
     var stayingId = Guid.NewGuid();
 
-    await ActivateSessionAsync(controller, hub, stayingId);
-    await WaitForAsync(() => controller.ActiveViewers.Count == 1);
+    await ActivateSession(controller, hub, stayingId);
+    await WaitFor(() => controller.ActiveViewers.Count == 1);
 
     // A second joiner is approved, but its responder host fails to start. That must retire only this
     // joiner, not take the working viewer down or mint a fresh code.
@@ -431,7 +431,7 @@ public class AssistSessionCoordinatorTests
 
     await RunWithinTimeout(controller.HandleSessionStarted(
       new(hub.LastSessionId, Guid.NewGuid(), "token", string.Empty, "tech@example.com")));
-    await WaitForStateAsync(controller, AssistSessionState.Active);
+    await WaitForState(controller, AssistSessionState.Active);
 
     // The label sits mid-sentence here, so it must be the lowercase variant rather than the
     // sentence-initial one the consent prompt and the roster use.
@@ -458,7 +458,7 @@ public class AssistSessionCoordinatorTests
     // here would hide the promoted prompt and leave the second joiner invisible until it times out.
     await RunWithinTimeout(controller.HandleSessionStarted(
       new(sessionId, firstId, "token", "Jane", "jane@example.com")));
-    await WaitForAsync(() => controller.ActiveViewers.Count == 1);
+    await WaitFor(() => controller.ActiveViewers.Count == 1);
 
     Assert.Equal(AssistSessionState.PendingConsent, controller.State);
     Assert.Equal(secondId, controller.PendingConsentViewerId);
@@ -477,8 +477,8 @@ public class AssistSessionCoordinatorTests
     var workingId = Guid.NewGuid();
     var retiredId = Guid.NewGuid();
 
-    await ActivateSessionAsync(controller, hub, workingId);
-    await WaitForAsync(() => controller.ActiveViewers.Count == 1);
+    await ActivateSession(controller, hub, workingId);
+    await WaitFor(() => controller.ActiveViewers.Count == 1);
 
     // A second joiner is approved, then drops before its start push is processed. The server retires
     // it as viewer-ended because it was already active, while the first viewer keeps its responder.
@@ -486,7 +486,7 @@ public class AssistSessionCoordinatorTests
     await RunWithinTimeout(controller.RespondToConsent(approved: true));
     await RunWithinTimeout(controller.HandleViewerEnded(
       new(sessionId, retiredId, AssistSessionEndedReason.PeerDisconnected)));
-    await WaitForAsync(() => controller.PendingConsentCount == 0);
+    await WaitFor(() => controller.PendingConsentCount == 0);
 
     // The modal must not strand over a live session with no joiner behind it.
     Assert.Equal(AssistSessionState.Active, controller.State);
@@ -503,12 +503,12 @@ public class AssistSessionCoordinatorTests
 
     Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var viewerId = Guid.NewGuid();
-    await ActivateSessionAsync(controller, hub, viewerId);
-    await WaitForStateAsync(controller, AssistSessionState.Active);
+    await ActivateSession(controller, hub, viewerId);
+    await WaitForState(controller, AssistSessionState.Active);
 
     await RunWithinTimeout(controller.HandleViewerEnded(
       new(hub.LastSessionId, viewerId, AssistSessionEndedReason.PeerDisconnected)));
-    await WaitForStateAsync(controller, AssistSessionState.Ready);
+    await WaitForState(controller, AssistSessionState.Ready);
 
     // The idle screen must acknowledge the removal rather than still read "Connected to Jane."
     Assert.Equal("The technician disconnected.", controller.StatusMessage);
@@ -525,13 +525,13 @@ public class AssistSessionCoordinatorTests
     var sessionId = hub.LastSessionId;
     var firstId = Guid.NewGuid();
     var secondId = Guid.NewGuid();
-    await ActivateSessionAsync(controller, hub, firstId);
-    await ActivateSessionAsync(controller, hub, secondId, email: "raj@example.com");
-    await WaitForAsync(() => controller.ActiveViewers.Count == 2);
+    await ActivateSession(controller, hub, firstId);
+    await ActivateSession(controller, hub, secondId, email: "raj@example.com");
+    await WaitFor(() => controller.ActiveViewers.Count == 2);
 
     await RunWithinTimeout(controller.HandleViewerEnded(
       new(sessionId, firstId, AssistSessionEndedReason.EndedByPeer)));
-    await WaitForAsync(() => controller.ActiveViewers.Count == 1);
+    await WaitFor(() => controller.ActiveViewers.Count == 1);
 
     // One pairing ending must not cost the customer the code or the other technician's session.
     Assert.Equal([secondId], controller.ActiveViewers.Select(x => x.ViewerId).ToList());
@@ -563,10 +563,10 @@ public class AssistSessionCoordinatorTests
     var controller = CreateController(hub);
 
     Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
-    await ActivateSessionAsync(controller, hub, Guid.NewGuid());
+    await ActivateSession(controller, hub, Guid.NewGuid());
     var removeMe = Guid.NewGuid();
-    await ActivateSessionAsync(controller, hub, removeMe, email: "raj@example.com");
-    await WaitForAsync(() => controller.ActiveViewers.Count == 2);
+    await ActivateSession(controller, hub, removeMe, email: "raj@example.com");
+    await WaitFor(() => controller.ActiveViewers.Count == 2);
 
     await RunWithinTimeout(controller.RemoveViewer(removeMe));
 
@@ -607,7 +607,7 @@ public class AssistSessionCoordinatorTests
     var nonce = Guid.NewGuid();
     await RunWithinTimeout(controller.HandleConsentRequested(
       ConsentRequest(hub.LastSessionId, Guid.NewGuid(), nonce: nonce)));
-    await WaitForStateAsync(controller, AssistSessionState.PendingConsent);
+    await WaitForState(controller, AssistSessionState.PendingConsent);
 
     await RunWithinTimeout(controller.RespondToConsent(true));
 
@@ -623,7 +623,7 @@ public class AssistSessionCoordinatorTests
 
     Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(hub.LastSessionId, Guid.NewGuid())));
-    await WaitForStateAsync(controller, AssistSessionState.PendingConsent);
+    await WaitForState(controller, AssistSessionState.PendingConsent);
 
     // Queue accept and decline back-to-back without awaiting, as double-clicking the consent
     // modal does. Only the first response may reach the server. A queued decline that lands
@@ -639,7 +639,7 @@ public class AssistSessionCoordinatorTests
     await RunWithinTimeout(controller.DisposeAsync());
   }
 
-  private static async Task ActivateSessionAsync(
+  private static async Task ActivateSession(
     AssistSessionCoordinator controller,
     FakeHubClient hub,
     Guid viewerId,
@@ -648,7 +648,7 @@ public class AssistSessionCoordinatorTests
     await RunWithinTimeout(controller.HandleSessionStarted(
       new(hub.LastSessionId, viewerId, "token", "Jane", email)));
 
-    await WaitForStateAsync(controller, AssistSessionState.Active);
+    await WaitForState(controller, AssistSessionState.Active);
   }
 
   private static AssistConsentRequestedDto ConsentRequest(
@@ -706,7 +706,7 @@ public class AssistSessionCoordinatorTests
   /// Waits for the coordinator's work queue to catch up with something a hub push posted. Push
   /// handlers only queue work, so asserting on coordinator state straight after a push races it.
   /// </summary>
-  private static async Task WaitForAsync(Func<bool> condition)
+  private static async Task WaitFor(Func<bool> condition)
   {
     var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
     while (!condition() && DateTime.UtcNow < deadline)
@@ -717,7 +717,7 @@ public class AssistSessionCoordinatorTests
     Assert.True(condition());
   }
 
-  private static async Task WaitForStateAsync(AssistSessionCoordinator controller, AssistSessionState expected)
+  private static async Task WaitForState(AssistSessionCoordinator controller, AssistSessionState expected)
   {
     var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
     while (controller.State != expected && DateTime.UtcNow < deadline)

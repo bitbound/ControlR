@@ -13,7 +13,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     Home = homeViewModel;
     CurrentViewModel = homeViewModel;
     navigationService.NavigateRequested += viewModel => CurrentViewModel = viewModel;
-    homeViewModel.RequestConfirmationAsync = ShowConfirm;
+    homeViewModel.RequestConfirmation = ShowConfirm;
   }
 
   [ObservableProperty]
