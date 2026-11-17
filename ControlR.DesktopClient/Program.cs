@@ -1,5 +1,4 @@
 using Avalonia;
-using Avalonia.Controls.ApplicationLifetimes;
 using ControlR.DesktopClient.Common.Startup;
 using ControlR.DesktopClient.Services;
 using ControlR.Libraries.Branding;
@@ -10,8 +9,11 @@ namespace ControlR.DesktopClient;
 // ReSharper disable once ClassNeverInstantiated.Global
 internal sealed class Program
 {
-  private static AppBuilder? _appBuilder;
-  private static IControlledApplicationLifetime? _lifetime;
+  /// <summary>
+  ///   Exit code for a startup this process cannot recover from on its own, leaving the restart to
+  ///   the service manager. Chosen to be distinguishable from a crash in the service logs.
+  /// </summary>
+  private const int RenderTimerUnavailableExitCode = 75;
 
   // Avalonia configuration. Don't remove. Also used by visual designer.
   public static AppBuilder BuildAvaloniaApp(bool x11Available)
@@ -53,39 +55,101 @@ internal sealed class Program
     UsePersistedCulture();
     UseLinuxDisplayGuard(x11Available, waylandAvailable);
 
-    while (true)
-    {
-      try
-      {
-        if (_appBuilder is null)
-        {
-          // AppBuilder has static internal state that will throw if it's configured more than once.
-          _appBuilder = BuildAvaloniaApp(x11Available);
-          _appBuilder.StartWithClassicDesktopLifetime(args, lifetime => { _lifetime = lifetime; });
-        }
-        else if (_lifetime is ClassicDesktopStyleApplicationLifetime desktop)
-        {
-          desktop.Start(args);
-        }
-        else
-        {
-          Log.Error("Unexpected initialization state.");
-        }
-      }
-      catch (InvalidOperationException ex) when (ex.Message.Contains("RenderTimer"))
-      {
-        Log.Warning(ex, "Avalonia failed to activate the RenderTimer, which can happen while the device is in a low-power mode. Retrying in 5 seconds.");
+    WaitForRenderTimer();
 
-        Thread.Sleep(5_000);
-        continue;
-      }
-      catch (Exception ex)
-      {
-        Log.Fatal(ex, "A fatal error occurred.");
-        throw;
-      }
-      break;
+    try
+    {
+      // Setup runs exactly once. AppBuilder keeps process-wide static state that refuses a second
+      // setup, and the lifetime's Start does not repeat the work that failed, so re-entering any of
+      // it from here leaves a process that pumps its dispatcher but never finished initializing -
+      // alive, useless, and reported healthy by both the service manager and the agent. Recovery
+      // means a new process, which is why the render timer failure below exits instead of retrying.
+      BuildAvaloniaApp(x11Available).StartWithClassicDesktopLifetime(args);
     }
+    catch (Exception ex) when (IsRenderTimerFailure(ex))
+    {
+      Log.Fatal(
+        ex,
+        "Avalonia could not start the render timer. Exiting so the service manager restarts the client.");
+      Environment.Exit(RenderTimerUnavailableExitCode);
+    }
+    catch (Exception ex)
+    {
+      Log.Fatal(ex, "A fatal error occurred.");
+      throw;
+    }
+  }
+
+  /// <summary>
+  ///   Parks before Avalonia starts until a render timer could actually be created.
+  /// </summary>
+  /// <remarks>
+  ///   Avalonia builds the macOS render timer from <c>CVDisplayLinkCreateWithActiveCGDisplays</c>
+  ///   during setup, which fails with native code -6661 while no display is active - a sleeping
+  ///   panel, or a machine that booted into a headless state. Setup cannot be repeated in this
+  ///   process, so waiting here keeps a transient condition from costing a whole startup attempt, a
+  ///   stack trace and a service restart each time it occurs.
+  /// </remarks>
+  private static void WaitForRenderTimer()
+  {
+#if IS_MACOS
+    if (!OperatingSystem.IsMacOS())
+    {
+      return;
+    }
+
+    var gate = new ControlR.DesktopClient.Common.Services.RenderTimerReadinessGate(
+      new ControlR.DesktopClient.Mac.Services.CoreVideoRenderTimerReadinessProbe(),
+      TimeProvider.System);
+
+    var outcome = gate
+      .WaitUntilReadyAsync(
+        (delay, attempt) =>
+        {
+          if (attempt == 1)
+          {
+            Log.Warning(
+              "No active display for the render timer. Waiting before starting Avalonia; retrying with a delay of {Delay} and backing off from there.",
+              delay);
+          }
+        })
+      .GetAwaiter()
+      .GetResult();
+
+    if (!outcome.Ready)
+    {
+      Log.Fatal(
+        "Render timer still unavailable after {Attempts} attempts over {Elapsed}. Exiting so the service manager restarts the client.",
+        outcome.Attempts,
+        outcome.Elapsed);
+      Environment.Exit(RenderTimerUnavailableExitCode);
+    }
+
+    if (outcome.Attempts > 1)
+    {
+      Log.Information(
+        "Render timer became available after {Attempts} attempts over {Elapsed}.",
+        outcome.Attempts,
+        outcome.Elapsed);
+    }
+#endif
+  }
+
+  /// <summary>
+  ///   True when the failure came from Avalonia's native render timer registration. Checked down
+  ///   the whole chain because Avalonia surfaces this from deep inside platform initialization.
+  /// </summary>
+  private static bool IsRenderTimerFailure(Exception ex)
+  {
+    for (var current = ex; current is not null; current = current.InnerException)
+    {
+      if (current.Message.Contains("RenderTimer", StringComparison.Ordinal))
+      {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   /// <summary>
