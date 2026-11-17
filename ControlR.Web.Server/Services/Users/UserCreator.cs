@@ -160,7 +160,7 @@ public interface IUserCreator
   {
     if (isPublicRegistration)
     {
-      using var gate = await _bootstrapGate.AcquireAsync(cancellationToken);
+      using var gate = await _bootstrapGate.Acquire(cancellationToken);
 
       if (!(await _serverSettings.GetPublicServerSettings()).IsPublicRegistrationEnabled)
       {

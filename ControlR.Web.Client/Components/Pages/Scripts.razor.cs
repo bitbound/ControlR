@@ -195,8 +195,8 @@ public partial class Scripts
     _canPersonal = state.User.HasClientPolicy(PolicyNames.RequireScriptsSelfWrite);
     _callerId = state.User.TryGetUserId(out var userId) ? userId : Guid.Empty;
 
-    _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnStoresChangedAsync);
-    _folderChangeRegistration = ScriptFolderStore.RegisterChangeHandler(this, OnStoresChangedAsync);
+    _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnStoresChanged);
+    _folderChangeRegistration = ScriptFolderStore.RegisterChangeHandler(this, OnStoresChanged);
 
     IsLoadingTree = true;
 
@@ -206,7 +206,7 @@ public partial class Scripts
       await ScriptStore.Refresh();
       RebuildTree();
       EnsureNodeSelected();
-      await LoadScriptsAsync();
+      await LoadScripts();
     }
     finally
     {
@@ -269,7 +269,7 @@ public partial class Scripts
     _editingContent = null;
   }
 
-  private async Task CreateFolderAsync()
+  private async Task CreateFolder()
   {
     if (SelectedFolderNode is not { } node || await AuthState.GetTenantId() is not { } tenantId)
     {
@@ -303,7 +303,7 @@ public partial class Scripts
     }
   }
 
-  private async Task CreateScriptAsync()
+  private async Task CreateScript()
   {
     if (SelectedFolderNode is not { } node || await AuthState.GetTenantId() is not { } tenantId)
     {
@@ -343,7 +343,7 @@ public partial class Scripts
       };
 
       await ScriptStore.AddOrUpdate(summary);
-      await SelectScriptAsync(summary);
+      await SelectScript(summary);
     }
     finally
     {
@@ -351,7 +351,7 @@ public partial class Scripts
     }
   }
 
-  private async Task DeleteFolderAsync(Guid folderId)
+  private async Task DeleteFolder(Guid folderId)
   {
     if (!ScriptFolderStore.TryGet(folderId, out var folder))
     {
@@ -398,7 +398,7 @@ public partial class Scripts
     }
   }
 
-  private async Task DeleteScriptAsync(ScriptViewModel script)
+  private async Task DeleteScript(ScriptViewModel script)
   {
     var confirmed = await DialogService.ShowMessageBoxAsync(
       "Delete Script",
@@ -438,12 +438,12 @@ public partial class Scripts
     }
   }
 
-  private Task DeleteSelectedScriptAsync()
+  private Task DeleteSelectedScript()
   {
-    return SelectedScript is { } script ? DeleteScriptAsync(script) : Task.CompletedTask;
+    return SelectedScript is { } script ? DeleteScript(script) : Task.CompletedTask;
   }
 
-  private Task LoadScriptsAsync()
+  private Task LoadScripts()
   {
     _scriptItems.Clear();
 
@@ -462,14 +462,14 @@ public partial class Scripts
     return Task.CompletedTask;
   }
 
-  private async Task MoveScriptAsync(ScriptViewModel script)
+  private async Task MoveScript(ScriptViewModel script)
   {
     if (await AuthState.GetTenantId() is not { } tenantId)
     {
       return;
     }
 
-    var target = await DialogService.ShowMoveScriptDialogAsync(
+    var target = await DialogService.ShowMoveScriptDialog(
       script.Name,
       BuildFolderOptions(script),
       script.FolderId);
@@ -513,7 +513,7 @@ public partial class Scripts
         }
       }
 
-      await LoadScriptsAsync();
+      await LoadScripts();
     }
     finally
     {
@@ -532,7 +532,7 @@ public partial class Scripts
   /// the folder on screen, and the editor has no breadcrumb to say where it belongs. The library is
   /// part of the comparison because both library roots have a null folder id.
   /// </summary>
-  private Task OnFolderSelectionChangedAsync()
+  private Task OnFolderSelectionChanged()
   {
     (Guid? FolderId, Guid? LibraryOwnerId)? node = SelectedFolderNode is { } selected
       ? (selected.FolderId, selected.LibraryOwnerId)
@@ -544,7 +544,7 @@ public partial class Scripts
       ClearEditor();
     }
 
-    return LoadScriptsAsync();
+    return LoadScripts();
   }
 
   private Task OnNameChanged(string? value)
@@ -553,12 +553,12 @@ public partial class Scripts
     return Task.CompletedTask;
   }
 
-  private Task OnScriptSelectedAsync(ScriptViewModel? script)
+  private Task OnScriptSelected(ScriptViewModel? script)
   {
-    return script is null ? Task.CompletedTask : SelectScriptAsync(script);
+    return script is null ? Task.CompletedTask : SelectScript(script);
   }
 
-  private Task OnStoresChangedAsync()
+  private Task OnStoresChanged()
   {
     RebuildTree();
 
@@ -566,7 +566,7 @@ public partial class Scripts
     // empty pane while both roots are still in the tree.
     EnsureNodeSelected();
 
-    return LoadScriptsAsync();
+    return LoadScripts();
   }
 
   private void RebuildTree()
@@ -644,7 +644,7 @@ public partial class Scripts
     FolderItems = roots;
   }
 
-  private async Task RenameFolderAsync(Guid folderId)
+  private async Task RenameFolder(Guid folderId)
   {
     if (!ScriptFolderStore.TryGet(folderId, out var folder))
     {
@@ -707,7 +707,7 @@ public partial class Scripts
     }
   }
 
-  private async Task SaveScriptAsync()
+  private async Task SaveScript()
   {
     if (SelectedScript is not { } script || string.IsNullOrWhiteSpace(EditingName))
     {
@@ -748,7 +748,7 @@ public partial class Scripts
     }
   }
 
-  private async Task SelectScriptAsync(ScriptViewModel script)
+  private async Task SelectScript(ScriptViewModel script)
   {
     SelectedScript = script;
     _editingName = script.Name;

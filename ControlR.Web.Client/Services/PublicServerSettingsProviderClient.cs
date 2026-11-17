@@ -10,10 +10,10 @@ internal class PublicServerSettingsProviderClient(
 
   public Task<InternalDtos.PublicServerSettings> GetPublicServerSettings()
   {
-    return _cachedTask ??= FetchAsync();
+    return _cachedTask ??= Fetch();
   }
 
-  private async Task<InternalDtos.PublicServerSettings> FetchAsync()
+  private async Task<InternalDtos.PublicServerSettings> Fetch()
   {
     try
     {

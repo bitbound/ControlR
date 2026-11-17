@@ -67,15 +67,15 @@
         <div class="d-flex align-center gap-1 ms-auto">
           <MudTooltip Text="Run now">
             <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Color="Color.Info"
-              OnClick="RunNowAsync" Disabled="@IsBusy" />
+              OnClick="RunNow" Disabled="@IsBusy" />
           </MudTooltip>
           <MudTooltip Text="Save">
             <MudIconButton Icon="@Icons.Material.Filled.Save" Color="Color.Primary"
-              OnClick="SaveScheduleAsync" Disabled="@(!CanSave)" />
+              OnClick="SaveSchedule" Disabled="@(!CanSave)" />
           </MudTooltip>
           <MudTooltip Text="Delete">
             <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
-              OnClick="DeleteScheduleAsync" Disabled="@IsBusy" />
+              OnClick="DeleteSchedule" Disabled="@IsBusy" />
           </MudTooltip>
         </div>
       </div>
@@ -152,7 +152,7 @@
         <MudText Typo="Typo.subtitle2">Runs</MudText>
         <MudTooltip Text="Refresh runs">
           <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small"
-            OnClick="LoadRunsAsync" Disabled="@IsBusy" />
+            OnClick="LoadRuns" Disabled="@IsBusy" />
         </MudTooltip>
       </div>
 

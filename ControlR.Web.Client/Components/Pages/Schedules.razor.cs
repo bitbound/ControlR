@@ -123,7 +123,7 @@ public partial class Schedules
     StateHasChanged();
   }
 
-  private async Task<bool> ConfirmDiscardAsync()
+  private async Task<bool> ConfirmDiscard()
   {
     var confirmed = await DialogService.ShowMessageBoxAsync(
       "Unsaved changes",
@@ -208,7 +208,7 @@ public partial class Schedules
     };
   }
 
-  private async Task DeleteScheduleAsync()
+  private async Task DeleteSchedule()
   {
     if (SelectedSchedule is not { } schedule)
     {
@@ -274,7 +274,7 @@ public partial class Schedules
     StateHasChanged();
   }
 
-  private async Task LoadDeviceGroupsAsync()
+  private async Task LoadDeviceGroups()
   {
     if (await AuthState.GetTenantId() is not { } tenantId)
     {
@@ -288,7 +288,7 @@ public partial class Schedules
     }
   }
 
-  private async Task LoadResultsAsync(ScriptRunDto run)
+  private async Task LoadResults(ScriptRunDto run)
   {
     if (await AuthState.GetTenantId() is not { } tenantId)
     {
@@ -306,7 +306,7 @@ public partial class Schedules
     StateHasChanged();
   }
 
-  private async Task LoadRunsAsync()
+  private async Task LoadRuns()
   {
     _runs = [];
     _results = [];
@@ -334,7 +334,7 @@ public partial class Schedules
     StateHasChanged();
   }
 
-  private async Task LoadSchedulesAsync()
+  private async Task LoadSchedules()
   {
     if (await AuthState.GetTenantId() is not { } tenantId)
     {
@@ -353,7 +353,7 @@ public partial class Schedules
 
     // The target picker reads groups from this list rather than from a store, so a refresh that does
     // not re-fetch them leaves a group created elsewhere permanently unselectable.
-    await LoadDeviceGroupsAsync();
+    await LoadDeviceGroups();
     StateHasChanged();
   }
 
@@ -441,7 +441,7 @@ public partial class Schedules
 
     _selectedRun = run;
     StateHasChanged();
-    await LoadResultsAsync(run);
+    await LoadResults(run);
   }
 
   private async Task OnScheduleSelected(ScriptScheduleDto? schedule)
@@ -451,14 +451,14 @@ public partial class Schedules
       return;
     }
 
-    if (HasUnsavedChanges && !await ConfirmDiscardAsync())
+    if (HasUnsavedChanges && !await ConfirmDiscard())
     {
       return;
     }
 
     SelectedSchedule = schedule;
     LoadEditor(schedule);
-    await LoadRunsAsync();
+    await LoadRuns();
   }
 
   private async Task OnScriptsChanged()
@@ -503,7 +503,7 @@ public partial class Schedules
       await ScriptStore.Refresh();
       await DeviceStore.Refresh();
       await TagStore.Refresh();
-      await LoadSchedulesAsync();
+      await LoadSchedules();
     }
     finally
     {
@@ -518,7 +518,7 @@ public partial class Schedules
     return Task.CompletedTask;
   }
 
-  private async Task RunNowAsync()
+  private async Task RunNow()
   {
     if (SelectedSchedule is not { } schedule || schedule.Id == Guid.Empty)
     {
@@ -542,7 +542,7 @@ public partial class Schedules
       }
 
       Snackbar.Add("Run requested. It starts within about thirty seconds.", Severity.Info);
-      await LoadRunsAsync();
+      await LoadRuns();
     }
     finally
     {
@@ -550,7 +550,7 @@ public partial class Schedules
     }
   }
 
-  private async Task SaveScheduleAsync()
+  private async Task SaveSchedule()
   {
     if (SelectedSchedule is not { } schedule || !CanSave)
     {
@@ -611,7 +611,7 @@ public partial class Schedules
         saved = updated.Value;
       }
 
-      await LoadSchedulesAsync();
+      await LoadSchedules();
 
       // The reloaded list holds fresh instances, so the selection has to be re-resolved from it by
       // id or the list loses the highlight for the schedule still open in the editor. Runs are
@@ -619,7 +619,7 @@ public partial class Schedules
       var selected = _scheduleItems.FirstOrDefault(x => x.Id == saved.Id) ?? saved;
       SelectedSchedule = selected;
       LoadEditor(selected);
-      await LoadRunsAsync();
+      await LoadRuns();
       Snackbar.Add("Schedule saved.", Severity.Success);
     }
     finally

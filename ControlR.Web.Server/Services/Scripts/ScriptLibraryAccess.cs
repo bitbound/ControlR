@@ -11,16 +11,16 @@ namespace ControlR.Web.Server.Services.Scripts;
 /// </summary>
 public interface IScriptLibraryAccess
 {
-  Task<ScriptReadAccess> GetReadAccessAsync(ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken);
+  Task<ScriptReadAccess> GetReadAccess(ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken);
 
-  Task<bool> CanReadAsync(ClaimsPrincipal user, Guid tenantId, Guid? ownerId, CancellationToken cancellationToken);
+  Task<bool> CanRead(ClaimsPrincipal user, Guid tenantId, Guid? ownerId, CancellationToken cancellationToken);
 
   /// <summary>
   /// Whether the caller may mutate a row in the given library. Tenant rows need
   /// <paramref name="tenantPermission"/>, the caller's own personal rows need self-write, and nobody
   /// may mutate another user's personal library.
   /// </summary>
-  Task<bool> CanMutateAsync(
+  Task<bool> CanMutate(
     ClaimsPrincipal user,
     Guid tenantId,
     Guid? ownerId,
@@ -42,7 +42,7 @@ public sealed class ScriptLibraryAccess(
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
 
-  public async Task<ScriptReadAccess> GetReadAccessAsync(
+  public async Task<ScriptReadAccess> GetReadAccess(
     ClaimsPrincipal user,
     Guid tenantId,
     CancellationToken cancellationToken)
@@ -66,13 +66,13 @@ public sealed class ScriptLibraryAccess(
       decisions[PermissionNames.TenantScriptsOthersRead].Allowed);
   }
 
-  public async Task<bool> CanReadAsync(
+  public async Task<bool> CanRead(
     ClaimsPrincipal user,
     Guid tenantId,
     Guid? ownerId,
     CancellationToken cancellationToken)
   {
-    var access = await GetReadAccessAsync(user, tenantId, cancellationToken);
+    var access = await GetReadAccess(user, tenantId, cancellationToken);
     var callerId = user.TryGetUserId(out var userId) ? userId : Guid.Empty;
 
     return ownerId is null
@@ -80,7 +80,7 @@ public sealed class ScriptLibraryAccess(
       : ownerId == callerId ? access.Own : access.Others;
   }
 
-  public async Task<bool> CanMutateAsync(
+  public async Task<bool> CanMutate(
     ClaimsPrincipal user,
     Guid tenantId,
     Guid? ownerId,
@@ -96,13 +96,13 @@ public sealed class ScriptLibraryAccess(
         return false;
       }
 
-      return await HasTenantPermissionAsync(user, tenantId, PermissionNames.TenantScriptsSelfWrite, cancellationToken);
+      return await HasTenantPermission(user, tenantId, PermissionNames.TenantScriptsSelfWrite, cancellationToken);
     }
 
-    return await HasTenantPermissionAsync(user, tenantId, tenantPermission, cancellationToken);
+    return await HasTenantPermission(user, tenantId, tenantPermission, cancellationToken);
   }
 
-  private async Task<bool> HasTenantPermissionAsync(
+  private async Task<bool> HasTenantPermission(
     ClaimsPrincipal user,
     Guid tenantId,
     string permissionName,

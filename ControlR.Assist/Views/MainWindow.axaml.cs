@@ -46,7 +46,7 @@ public partial class MainWindow : Window
     {
       e.Cancel = true;
 
-      if (await ViewModel.ConfirmExitAsync())
+      if (await ViewModel.ConfirmExit())
       {
         _exitConfirmed = true;
         Close();

@@ -60,7 +60,7 @@ internal class SecureStorageMac : ISecureStorage
     GC.SuppressFinalize(this);
   }
 
-  public async Task<string?> GetAsync(string key)
+  public async Task<string?> Get(string key)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
@@ -118,7 +118,7 @@ internal class SecureStorageMac : ISecureStorage
     }
   }
 
-  public async Task RemoveAllAsync()
+  public async Task RemoveAll()
   {
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     await _operationLock.WaitAsync(cts.Token);
@@ -220,7 +220,7 @@ internal class SecureStorageMac : ISecureStorage
     }
   }
 
-  public async Task<bool> RemoveAsync(string key)
+  public async Task<bool> Remove(string key)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
@@ -285,7 +285,7 @@ internal class SecureStorageMac : ISecureStorage
     }
   }
 
-  public async Task SetAsync(string key, string value)
+  public async Task Set(string key, string value)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(key);
     ArgumentNullException.ThrowIfNull(value);

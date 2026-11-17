@@ -83,10 +83,10 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await SetDeviceOffline(db, deviceId);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       scheduleId,
       "test-instance",
-      await ClaimAsync(db, scheduleId, "test-instance"),
+      await Claim(db, scheduleId, "test-instance"),
       TestContext.Current.CancellationToken);
 
     Assert.NotNull(run);
@@ -124,10 +124,10 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await SetDeviceOffline(db, deviceId);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       scheduleId,
       "test-instance",
-      await ClaimAsync(db, scheduleId, "test-instance"),
+      await Claim(db, scheduleId, "test-instance"),
       TestContext.Current.CancellationToken);
 
     Assert.NotNull(run);
@@ -164,10 +164,10 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       "stale@test.local",
       PermissionPresets.TenantAdministrator);
 
-    await ClaimAsync(db, scheduleId, "other-instance");
+    await Claim(db, scheduleId, "other-instance");
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       scheduleId,
       "test-instance",
       claimToken: 1,
@@ -411,10 +411,10 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       scheduleId,
       "test-instance",
-      await ClaimAsync(db, scheduleId, "test-instance"),
+      await Claim(db, scheduleId, "test-instance"),
       TestContext.Current.CancellationToken);
 
     Assert.NotNull(run);
@@ -443,10 +443,10 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       scheduleId,
       "test-instance",
-      await ClaimAsync(db, scheduleId, "test-instance"),
+      await Claim(db, scheduleId, "test-instance"),
       TestContext.Current.CancellationToken);
 
     Assert.NotNull(run);
@@ -508,13 +508,13 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await SetDeviceOffline(db, deniedDevice.Id);
 
     // The tag resolves to both devices at dispatch, but the creator may execute scripts on only one.
-    await SeedDeviceGrantAsync(scope, creator.Id, tenant.Id, allowedDevice.Id, PermissionNames.DeviceScriptExecute);
+    await SeedDeviceGrant(scope, creator.Id, tenant.Id, allowedDevice.Id, PermissionNames.DeviceScriptExecute);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
-    var run = await runner.RunAsync(
+    var run = await runner.Run(
       schedule.Id,
       "test-instance",
-      await ClaimAsync(db, schedule.Id, "test-instance"),
+      await Claim(db, schedule.Id, "test-instance"),
       TestContext.Current.CancellationToken);
 
     Assert.NotNull(run);
@@ -535,7 +535,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     Assert.Equal(ScriptRunResultStatus.Unauthorized, denied.Status);
   }
 
-  private static async Task SeedDeviceGrantAsync(
+  private static async Task SeedDeviceGrant(
     IServiceScope scope,
     Guid userId,
     Guid tenantId,
@@ -572,7 +572,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       .Select(x => x.SkippedCount)
       .FirstAsync(TestContext.Current.CancellationToken);
 
-  private static async Task<long> ClaimAsync(AppDb db, Guid scheduleId, string claimedBy)
+  private static async Task<long> Claim(AppDb db, Guid scheduleId, string claimedBy)
   {
     var schedule = await db.ScriptSchedules.FirstAsync(
       x => x.Id == scheduleId,
@@ -654,7 +654,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   {
     public List<(Guid ScheduleId, string ClaimedBy, long ClaimToken)> Calls { get; } = [];
 
-    public Task<ScriptRun?> RunAsync(
+    public Task<ScriptRun?> Run(
       Guid scheduleId,
       string claimedBy,
       long claimToken,
@@ -670,7 +670,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   /// </summary>
   private sealed class ThrowingScheduleRunner : IScriptScheduleRunner
   {
-    public Task<ScriptRun?> RunAsync(
+    public Task<ScriptRun?> Run(
       Guid scheduleId,
       string claimedBy,
       long claimToken,
@@ -693,7 +693,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     public void Release() => _release.TrySetResult();
 
-    public async Task<ScriptRun?> RunAsync(
+    public async Task<ScriptRun?> Run(
       Guid scheduleId,
       string claimedBy,
       long claimToken,

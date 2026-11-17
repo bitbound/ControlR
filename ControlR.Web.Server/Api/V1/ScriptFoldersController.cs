@@ -43,7 +43,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
       return validationProblem;
     }
 
-    var (parentProblem, parentOwner) = await ParentProblemAsync(appDb, resolvedTenantId, request.ParentId, null, cancellationToken);
+    var (parentProblem, parentOwner) = await ParentProblem(appDb, resolvedTenantId, request.ParentId, null, cancellationToken);
     if (parentProblem is not null)
     {
       return parentProblem;
@@ -72,12 +72,12 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
       ownerId = request.ParentId is not null ? parentOwner : null;
     }
 
-    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, ownerId, PermissionNames.TenantScriptsWrite, cancellationToken))
+    if (!await _libraryAccess.CanMutate(User, resolvedTenantId, ownerId, PermissionNames.TenantScriptsWrite, cancellationToken))
     {
       return Forbid();
     }
 
-    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.ParentId, ownerId, request.Name, null, cancellationToken))
+    if (await IsNameTaken(appDb, resolvedTenantId, request.ParentId, ownerId, request.Name, null, cancellationToken))
     {
       return NameConflict(request.Name);
     }
@@ -94,7 +94,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
 
     // The name pre-check and the save are not atomic; the unique index turns a lost race into a
     // DbUpdateException. Confirm it as a conflict rather than leaking a 500.
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptFolder>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptFolder>(
       x => x.TenantId == resolvedTenantId && x.ParentId == request.ParentId && x.OwnerUserId == ownerId && x.Name == request.Name,
       cancellationToken);
 
@@ -135,7 +135,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
       return NotFound();
     }
 
-    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, folder.OwnerUserId, PermissionNames.TenantScriptsDelete, cancellationToken))
+    if (!await _libraryAccess.CanMutate(User, resolvedTenantId, folder.OwnerUserId, PermissionNames.TenantScriptsDelete, cancellationToken))
     {
       return Forbid();
     }
@@ -158,7 +158,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
 
     // The emptiness pre-check and the delete are not atomic; a script or child added in between
     // makes the foreign keys refuse the delete. Confirm that as a conflict, not a 500.
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptFolder>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptFolder>(
       x => x.Id == folderId && (x.Scripts.Any() || x.Children.Any()),
       cancellationToken);
 
@@ -188,7 +188,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
       return Forbid();
     }
 
-    var access = await _libraryAccess.GetReadAccessAsync(User, resolvedTenantId, cancellationToken);
+    var access = await _libraryAccess.GetReadAccess(User, resolvedTenantId, cancellationToken);
     var callerId = User.TryGetUserId(out var userId) ? userId : Guid.Empty;
 
     var items = await appDb.ScriptFolders
@@ -238,12 +238,12 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
       return NotFound();
     }
 
-    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, folder.OwnerUserId, PermissionNames.TenantScriptsWrite, cancellationToken))
+    if (!await _libraryAccess.CanMutate(User, resolvedTenantId, folder.OwnerUserId, PermissionNames.TenantScriptsWrite, cancellationToken))
     {
       return Forbid();
     }
 
-    var (parentProblem, parentOwner) = await ParentProblemAsync(appDb, resolvedTenantId, request.ParentId, folderId, cancellationToken);
+    var (parentProblem, parentOwner) = await ParentProblem(appDb, resolvedTenantId, request.ParentId, folderId, cancellationToken);
     if (parentProblem is not null)
     {
       return parentProblem;
@@ -256,7 +256,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
       return OwnerMismatchProblem();
     }
 
-    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.ParentId, folder.OwnerUserId, request.Name, folderId, cancellationToken))
+    if (await IsNameTaken(appDb, resolvedTenantId, request.ParentId, folder.OwnerUserId, request.Name, folderId, cancellationToken))
     {
       return NameConflict(request.Name);
     }
@@ -264,7 +264,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
     folder.Name = request.Name;
     folder.ParentId = request.ParentId;
 
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptFolder>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptFolder>(
       x => x.TenantId == resolvedTenantId && x.ParentId == request.ParentId && x.OwnerUserId == folder.OwnerUserId && x.Name == request.Name && x.Id != folderId,
       cancellationToken);
 
@@ -299,7 +299,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
   /// parent's owner so the caller can keep the folder in its library. Nothing in the schema stops a
   /// cycle, and a cycle would make the tree unloadable and send a recursive load into Postgres.
   /// </summary>
-  private async Task<(ObjectResult? Problem, Guid? ParentOwner)> ParentProblemAsync(
+  private async Task<(ObjectResult? Problem, Guid? ParentOwner)> ParentProblem(
     AppDb appDb,
     Guid tenantId,
     Guid? parentId,
@@ -362,7 +362,7 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
       title: "Invalid move",
       statusCode: StatusCodes.Status409Conflict);
 
-  private static Task<bool> IsNameTakenAsync(
+  private static Task<bool> IsNameTaken(
     AppDb appDb,
     Guid tenantId,
     Guid? parentId,

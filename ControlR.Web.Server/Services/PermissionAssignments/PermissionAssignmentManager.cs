@@ -499,7 +499,7 @@ public class PermissionAssignmentManager(
     // prevents two replaces from interleaving (single instance); the transaction keeps the
     // batch all-or-nothing.
     var lockKey = $"{principalKind}:{principalId}";
-    await using (await _asyncLock.AcquireAsync(lockKey, cancellationToken))
+    await using (await _asyncLock.Acquire(lockKey, cancellationToken))
     {
       try
       {
@@ -946,7 +946,7 @@ public class PermissionAssignmentManager(
         }
       }
 
-      var heldKeySet = await QueryHeldKeysAsync(principalKind, principalId, tenantId, cancellationToken);
+      var heldKeySet = await QueryHeldKeys(principalKind, principalId, tenantId, cancellationToken);
       requests = requests
         .Where(x => !heldKeySet.Contains((x.PermissionName, x.ScopeKind)))
         .ToList();
@@ -1111,7 +1111,7 @@ public class PermissionAssignmentManager(
           throw;
         }
 
-        var nowHeld = await QueryHeldKeysAsync(principalKind, principalId, tenantId, cancellationToken);
+        var nowHeld = await QueryHeldKeys(principalKind, principalId, tenantId, cancellationToken);
         requests = requests
           .Where(x => !nowHeld.Contains((x.PermissionName, x.ScopeKind)))
           .ToList();
@@ -1247,7 +1247,7 @@ public class PermissionAssignmentManager(
     CancellationToken cancellationToken) =>
     (await GetServerServiceAccountPrincipals([(principalKind, principalId)], cancellationToken)).Contains((principalKind, principalId));
 
-  private async Task<HashSet<(string PermissionName, PermissionScopeKind ScopeKind)>> QueryHeldKeysAsync(
+  private async Task<HashSet<(string PermissionName, PermissionScopeKind ScopeKind)>> QueryHeldKeys(
     PermissionPrincipalKind principalKind,
     Guid principalId,
     Guid tenantId,

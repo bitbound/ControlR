@@ -56,17 +56,17 @@ public class ScriptSchedulesController(
       return validationProblem;
     }
 
-    if (await ScriptExistsAsync(appDb, resolvedTenantId, request.ScriptId, cancellationToken) is { } scriptProblem)
+    if (await ScriptExists(appDb, resolvedTenantId, request.ScriptId, cancellationToken) is { } scriptProblem)
     {
       return scriptProblem;
     }
 
-    if (await ValidateTargetsAsync(appDb, resolvedTenantId, request.Targets, cancellationToken) is { } targetsProblem)
+    if (await ValidateTargets(appDb, resolvedTenantId, request.Targets, cancellationToken) is { } targetsProblem)
     {
       return targetsProblem;
     }
 
-    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.Name, null, cancellationToken))
+    if (await IsNameTaken(appDb, resolvedTenantId, request.Name, null, cancellationToken))
     {
       return NameConflict(request.Name);
     }
@@ -211,12 +211,12 @@ public class ScriptSchedulesController(
       return validationProblem;
     }
 
-    if (await ScriptExistsAsync(appDb, resolvedTenantId, request.ScriptId, cancellationToken) is { } scriptProblem)
+    if (await ScriptExists(appDb, resolvedTenantId, request.ScriptId, cancellationToken) is { } scriptProblem)
     {
       return scriptProblem;
     }
 
-    if (await ValidateTargetsAsync(appDb, resolvedTenantId, request.Targets, cancellationToken) is { } targetsProblem)
+    if (await ValidateTargets(appDb, resolvedTenantId, request.Targets, cancellationToken) is { } targetsProblem)
     {
       return targetsProblem;
     }
@@ -230,7 +230,7 @@ public class ScriptSchedulesController(
       return NotFound();
     }
 
-    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.Name, scheduleId, cancellationToken))
+    if (await IsNameTaken(appDb, resolvedTenantId, request.Name, scheduleId, cancellationToken))
     {
       return NameConflict(request.Name);
     }
@@ -380,7 +380,7 @@ public class ScriptSchedulesController(
       .OrderBy(x => x.DeviceName)
       .ToListAsync(cancellationToken);
 
-    var readable = await FilterReadableResultsAsync(appDb, resolvedTenantId, results, cancellationToken);
+    var readable = await FilterReadableResults(appDb, resolvedTenantId, results, cancellationToken);
 
     return Ok(new ScriptRunResultsResponseDto
     {
@@ -394,7 +394,7 @@ public class ScriptSchedulesController(
   /// the rows for the devices the caller reaches. A row whose device is gone has nothing to
   /// authorize against and stays hidden.
   /// </summary>
-  private async Task<List<ScriptRunResult>> FilterReadableResultsAsync(
+  private async Task<List<ScriptRunResult>> FilterReadableResults(
     AppDb appDb,
     Guid tenantId,
     List<ScriptRunResult> results,
@@ -450,7 +450,7 @@ public class ScriptSchedulesController(
       title: "Name in use",
       statusCode: StatusCodes.Status409Conflict);
 
-  private static Task<bool> IsNameTakenAsync(
+  private static Task<bool> IsNameTaken(
     AppDb appDb,
     Guid tenantId,
     string name,
@@ -463,7 +463,7 @@ public class ScriptSchedulesController(
         (excludeScheduleId == null || x.Id != excludeScheduleId),
       cancellationToken);
 
-  private async Task<ObjectResult?> ScriptExistsAsync(
+  private async Task<ObjectResult?> ScriptExists(
     AppDb appDb,
     Guid tenantId,
     Guid scriptId,
@@ -487,7 +487,7 @@ public class ScriptSchedulesController(
     // cannot run another user's private script and read its captured output. An unreadable personal
     // script is reported as missing so its existence is not leaked. Tenant-library scripts are
     // shared, so binding one does not require the script read permission.
-    if (script.OwnerUserId is not null && !await _libraryAccess.CanReadAsync(User, tenantId, script.OwnerUserId, cancellationToken))
+    if (script.OwnerUserId is not null && !await _libraryAccess.CanRead(User, tenantId, script.OwnerUserId, cancellationToken))
     {
       return Problem(
         detail: $"Script {scriptId} was not found for this tenant.",
@@ -543,7 +543,7 @@ public class ScriptSchedulesController(
   /// to exist in the caller's tenant: a foreign id satisfies the foreign key but expands to nothing,
   /// and an id that does not exist at all fails the insert as a 500 instead of a validation error.
   /// </summary>
-  private async Task<ObjectResult?> ValidateTargetsAsync(
+  private async Task<ObjectResult?> ValidateTargets(
     AppDb appDb,
     Guid tenantId,
     IReadOnlyList<ScriptScheduleTargetDto>? targets,
@@ -591,11 +591,11 @@ public class ScriptSchedulesController(
       .Distinct()
       .ToList();
 
-    return await CheckTargetsAsync(appDb.Devices, deviceIds, "device")
-      ?? await CheckTargetsAsync(appDb.DeviceGroups, groupIds, "device group")
-      ?? await CheckTargetsAsync(appDb.Tags, tagIds, "tag");
+    return await CheckTargets(appDb.Devices, deviceIds, "device")
+      ?? await CheckTargets(appDb.DeviceGroups, groupIds, "device group")
+      ?? await CheckTargets(appDb.Tags, tagIds, "tag");
 
-    async Task<ObjectResult?> CheckTargetsAsync<TEntity>(DbSet<TEntity> set, List<Guid> ids, string kind)
+    async Task<ObjectResult?> CheckTargets<TEntity>(DbSet<TEntity> set, List<Guid> ids, string kind)
       where TEntity : TenantEntityBase
     {
       if (ids.Count == 0)

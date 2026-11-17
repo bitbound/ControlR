@@ -72,7 +72,7 @@ public class InstallerKeysController(
       return Unauthorized();
     }
 
-    var isAdmin = await CanManageAllKeysAsync(resolvedTenantId, cancellationToken);
+    var isAdmin = await CanManageAllKeys(resolvedTenantId, cancellationToken);
     var result = await _installerKeyManager.DeleteKey(keyId, callerPrincipalId, resolvedTenantId, isAdmin);
 
     if (!result.IsSuccess)
@@ -102,7 +102,7 @@ public class InstallerKeysController(
       return Unauthorized();
     }
 
-    var isAdmin = await CanReadAllKeysAsync(resolvedTenantId, cancellationToken);
+    var isAdmin = await CanReadAllKeys(resolvedTenantId, cancellationToken);
     var keys = await _installerKeyManager.GetAllKeys(resolvedTenantId, callerPrincipalId, isAdmin);
 
     return Ok(new InstallerKeysResponseDto
@@ -132,7 +132,7 @@ public class InstallerKeysController(
       return Unauthorized();
     }
 
-    var isAdmin = await CanReadAllKeysAsync(resolvedTenantId, cancellationToken);
+    var isAdmin = await CanReadAllKeys(resolvedTenantId, cancellationToken);
     var result = await _installerKeyManager.GetKeyUsages(keyId, callerPrincipalId, resolvedTenantId, isAdmin);
 
     if (!result.IsSuccess)
@@ -169,7 +169,7 @@ public class InstallerKeysController(
       return Unauthorized();
     }
 
-    var isAdmin = await CanManageAllKeysAsync(resolvedTenantId, cancellationToken);
+    var isAdmin = await CanManageAllKeys(resolvedTenantId, cancellationToken);
     var result = await _installerKeyManager.RenameKey(keyId, request.FriendlyName, callerPrincipalId, resolvedTenantId, isAdmin);
 
     if (!result.IsSuccess)
@@ -219,7 +219,7 @@ public class InstallerKeysController(
   /// Server principals reach every key by definition of their cross-tenant access mode. Tenant
   /// principals need the matching others permission, evaluated against the resolved tenant.
   /// </summary>
-  private async Task<bool> CanAccessAllKeysAsync(
+  private async Task<bool> CanAccessAllKeys(
     string permissionName,
     Guid resolvedTenantId,
     CancellationToken cancellationToken)
@@ -244,9 +244,9 @@ public class InstallerKeysController(
     return result.Allowed;
   }
 
-  private Task<bool> CanManageAllKeysAsync(Guid resolvedTenantId, CancellationToken cancellationToken) =>
-    CanAccessAllKeysAsync(PermissionNames.InstallerKeyOthersWrite, resolvedTenantId, cancellationToken);
+  private Task<bool> CanManageAllKeys(Guid resolvedTenantId, CancellationToken cancellationToken) =>
+    CanAccessAllKeys(PermissionNames.InstallerKeyOthersWrite, resolvedTenantId, cancellationToken);
 
-  private Task<bool> CanReadAllKeysAsync(Guid resolvedTenantId, CancellationToken cancellationToken) =>
-    CanAccessAllKeysAsync(PermissionNames.InstallerKeyOthersRead, resolvedTenantId, cancellationToken);
+  private Task<bool> CanReadAllKeys(Guid resolvedTenantId, CancellationToken cancellationToken) =>
+    CanAccessAllKeys(PermissionNames.InstallerKeyOthersRead, resolvedTenantId, cancellationToken);
 }

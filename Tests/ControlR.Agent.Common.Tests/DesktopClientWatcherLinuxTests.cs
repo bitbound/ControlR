@@ -352,7 +352,7 @@ public class DesktopClientWatcherLinuxTests
   }
 
   [Fact]
-  public async Task StopClientsForShutdownAsync_KillsTrackedLoginScreenClient()
+  public async Task StopClientsForShutdown_KillsTrackedLoginScreenClient()
   {
     var running = CreateRunningProcess();
     SetupLaunch(running);
@@ -363,7 +363,7 @@ public class DesktopClientWatcherLinuxTests
       .ReturnsAsync(LoginScreen());
     await sut.CheckLoginScreenDesktopClient(CancellationToken.None);
 
-    await sut.StopClientsForShutdownAsync();
+    await sut.StopClientsForShutdown();
 
     // AtLeastOnce, not Once: stopping the client also completes the launch task, whose finally block
     // disposes the same process again.

@@ -60,7 +60,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     GC.SuppressFinalize(this);
   }
 
-  public async Task<string?> GetAsync(string key)
+  public async Task<string?> Get(string key)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
@@ -69,7 +69,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     try
     {
       _logger.LogDebug("Retrieving value for key: {Key} from {StoragePath}", key, _storagePath);
-      var storage = await ReadStorageAsync();
+      var storage = await ReadStorage();
       if (storage.TryGetValue(key, out var encryptedValue))
       {
         try
@@ -98,7 +98,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     }
   }
 
-  public async Task RemoveAllAsync()
+  public async Task RemoveAll()
   {
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     await _fileLock.WaitAsync(cts.Token);
@@ -131,7 +131,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     }
   }
 
-  public async Task<bool> RemoveAsync(string key)
+  public async Task<bool> Remove(string key)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
@@ -140,11 +140,11 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     try
     {
       _logger.LogDebug("Attempting to remove key: {Key} from {StoragePath}", key, _storagePath);
-      var storage = await ReadStorageAsync();
+      var storage = await ReadStorage();
       var removed = storage.Remove(key);
       if (removed)
       {
-        await WriteStorageAsync(storage);
+        await WriteStorage(storage);
         _logger.LogInformation("Successfully removed key: {Key}", key);
       }
       else
@@ -164,7 +164,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     }
   }
 
-  public async Task SetAsync(string key, string value)
+  public async Task Set(string key, string value)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(key);
     ArgumentNullException.ThrowIfNull(value);
@@ -174,14 +174,14 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     try
     {
       _logger.LogDebug("Setting value for key: {Key} in {StoragePath}", key, _storagePath);
-      var storage = await ReadStorageAsync();
+      var storage = await ReadStorage();
       var valueBytes = Encoding.UTF8.GetBytes(value);
       try
       {
         var encryptedBytes = Encrypt(valueBytes);
         var isUpdate = storage.ContainsKey(key);
         storage[key] = encryptedBytes;
-        await WriteStorageAsync(storage);
+        await WriteStorage(storage);
         _logger.LogInformation("{Action} key: {Key}", isUpdate ? "Updated" : "Added", key);
       }
       catch (CryptographicException ex)
@@ -336,7 +336,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     return key;
   }
 
-  private async Task<Dictionary<string, byte[]>> ReadStorageAsync()
+  private async Task<Dictionary<string, byte[]>> ReadStorage()
   {
     if (!File.Exists(_storagePath))
     {
@@ -383,7 +383,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     }
   }
 
-  private async Task WriteStorageAsync(Dictionary<string, byte[]> storage)
+  private async Task WriteStorage(Dictionary<string, byte[]> storage)
   {
     try
     {

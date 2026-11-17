@@ -87,7 +87,7 @@ public partial class UserGroupDetail : ComponentBase
       return;
     }
 
-    var editResult = await DialogService.ShowEditGroupDialogAsync(
+    var editResult = await DialogService.ShowEditGroupDialog(
       "Edit User Group",
       _group.Name,
       _group.Description);

@@ -34,19 +34,19 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_ActiveViewerAgedPerPeer_LateJoinerKeepsRunning()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.CreateAsync(_tenantId, "assist-conn-1", ct);
-    var early = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
-    _ = await _cache.TryActivateAsync(session.SessionId, _tenantId, early.ViewerId, early.ConsentNonce!.Value, ct);
+    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var early = await BeginConsent(session.SessionId, "viewer-conn-1");
+    _ = await _cache.TryActivate(session.SessionId, _tenantId, early.ViewerId, early.ConsentNonce!.Value, ct);
     _timeProvider.Advance(TimeSpan.FromHours(11));
-    var late = await BeginConsentAsync(session.SessionId, "viewer-conn-2");
-    _ = await _cache.TryActivateAsync(session.SessionId, _tenantId, late.ViewerId, late.ConsentNonce!.Value, ct);
+    var late = await BeginConsent(session.SessionId, "viewer-conn-2");
+    _ = await _cache.TryActivate(session.SessionId, _tenantId, late.ViewerId, late.ConsentNonce!.Value, ct);
     _timeProvider.Advance(TimeSpan.FromHours(1) + TimeSpan.FromMinutes(5));
 
     await RunCleanup();
 
     // The early peer is past its own 12 hours, the late joiner is not. The session clock counted from
     // the first activation must not sever the joiner who arrived eleven hours later.
-    var current = await _cache.TryGetAsync(session.SessionId, tenantId: null, ct);
+    var current = await _cache.TryGet(session.SessionId, tenantId: null, ct);
     Assert.NotNull(current);
     Assert.Equal([late.ViewerId], current.Viewers.Select(x => x.ViewerId).ToList());
     Assert.Equal(AssistSessionStatus.Active, current.Status);
@@ -64,18 +64,18 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_ActiveViewersExpired_AgesEachPeerAndReturnsTheCodeToWaiting()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.CreateAsync(_tenantId, "assist-conn-1", ct);
-    var first = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
-    _ = await _cache.TryActivateAsync(session.SessionId, _tenantId, first.ViewerId, first.ConsentNonce!.Value, ct);
-    var second = await BeginConsentAsync(session.SessionId, "viewer-conn-2");
-    _ = await _cache.TryActivateAsync(session.SessionId, _tenantId, second.ViewerId, second.ConsentNonce!.Value, ct);
+    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var first = await BeginConsent(session.SessionId, "viewer-conn-1");
+    _ = await _cache.TryActivate(session.SessionId, _tenantId, first.ViewerId, first.ConsentNonce!.Value, ct);
+    var second = await BeginConsent(session.SessionId, "viewer-conn-2");
+    _ = await _cache.TryActivate(session.SessionId, _tenantId, second.ViewerId, second.ConsentNonce!.Value, ct);
     _timeProvider.Advance(TimeSpan.FromHours(13));
 
     await RunCleanup();
 
     // Each peer ages on its own clock and is told its pairing ended. The code returns to waiting for
     // reuse rather than the whole session being torn down, matching how a disconnect leaves it.
-    var current = await _cache.TryGetAsync(session.SessionId, tenantId: null, ct);
+    var current = await _cache.TryGet(session.SessionId, tenantId: null, ct);
     Assert.NotNull(current);
     Assert.Empty(current.Viewers);
     Assert.Equal(AssistSessionStatus.WaitingForViewer, current.Status);
@@ -100,13 +100,13 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_ConsentExpired_NotifiesViewerAndAssistAndDropsTheViewer()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.CreateAsync(_tenantId, "assist-conn-1", ct);
-    var pending = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
+    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
     _timeProvider.Advance(TimeSpan.FromMinutes(2));
 
     await RunCleanup();
 
-    var current = await _cache.TryGetAsync(session.SessionId, tenantId: null, ct);
+    var current = await _cache.TryGet(session.SessionId, tenantId: null, ct);
     Assert.Empty(current?.Viewers ?? []);
     Assert.Equal(AssistSessionStatus.WaitingForViewer, current?.Status);
     _viewerClientProxy.Verify(
@@ -126,13 +126,13 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_ConsentNotYetExpired_KeepsTheViewerAndSendsNothing()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.CreateAsync(_tenantId, "assist-conn-1", ct);
-    _ = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
+    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    _ = await BeginConsent(session.SessionId, "viewer-conn-1");
     _timeProvider.Advance(TimeSpan.FromSeconds(30));
 
     await RunCleanup();
 
-    var current = await _cache.TryGetAsync(session.SessionId, tenantId: null, ct);
+    var current = await _cache.TryGet(session.SessionId, tenantId: null, ct);
     Assert.Equal(AssistViewerStatus.PendingConsent, current?.Viewers.Single().Status);
     _viewerClientProxy.Verify(c => c.AssistConsentResponded(It.IsAny<AssistConsentRespondedDto>()), Times.Never);
     _viewerClientProxy.Verify(c => c.AssistConsentTimedOut(It.IsAny<AssistConsentTimedOutDto>()), Times.Never);
@@ -149,16 +149,16 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_StalePromptBesideAnActiveViewer_AgesOnlyThePrompt()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.CreateAsync(_tenantId, "assist-conn-1", ct);
-    var working = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
-    _ = await _cache.TryActivateAsync(session.SessionId, _tenantId, working.ViewerId, working.ConsentNonce!.Value, ct);
-    var waitingTooLong = await BeginConsentAsync(session.SessionId, "viewer-conn-2");
+    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var working = await BeginConsent(session.SessionId, "viewer-conn-1");
+    _ = await _cache.TryActivate(session.SessionId, _tenantId, working.ViewerId, working.ConsentNonce!.Value, ct);
+    var waitingTooLong = await BeginConsent(session.SessionId, "viewer-conn-2");
 
     _timeProvider.Advance(TimeSpan.FromMinutes(2));
 
     await RunCleanup();
 
-    var current = await _cache.TryGetAsync(session.SessionId, tenantId: null, ct);
+    var current = await _cache.TryGet(session.SessionId, tenantId: null, ct);
     Assert.Equal([working.ViewerId], current?.Viewers.Select(x => x.ViewerId).ToList());
     Assert.Equal(AssistSessionStatus.Active, current?.Status);
     _secondViewerClientProxy.Verify(
@@ -197,9 +197,9 @@ public class AssistSessionCleanupServiceTests
     var removed = stale with { Viewers = [joined] };
 
     var cache = new Mock<IAssistSessionCache>();
-    _ = cache.Setup(c => c.SnapshotAsync(It.IsAny<CancellationToken>())).ReturnsAsync([stale]);
-    _ = cache.Setup(c => c.TryGetAsync(sessionId, null, It.IsAny<CancellationToken>())).ReturnsAsync(stale);
-    _ = cache.Setup(c => c.TryRemoveAsync(
+    _ = cache.Setup(c => c.Snapshot(It.IsAny<CancellationToken>())).ReturnsAsync([stale]);
+    _ = cache.Setup(c => c.TryGet(sessionId, null, It.IsAny<CancellationToken>())).ReturnsAsync(stale);
+    _ = cache.Setup(c => c.TryRemove(
         sessionId,
         AssistSessionStatus.WaitingForViewer,
         stale.StatusChangedAt,
@@ -220,12 +220,12 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_WaitingExpired_NotifiesAssistEnded()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.CreateAsync(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
     _timeProvider.Advance(TimeSpan.FromMinutes(31));
 
     await RunCleanup();
 
-    Assert.Null(await _cache.TryGetAsync(session.SessionId, tenantId: null, ct));
+    Assert.Null(await _cache.TryGet(session.SessionId, tenantId: null, ct));
     _assistClientProxy.Verify(
       c => c.AssistSessionEnded(It.Is<AssistSessionEndedDto>(dto =>
         dto.SessionId == session.SessionId && dto.Reason == AssistSessionEndedReason.AccessCodeExpired)),
@@ -246,11 +246,11 @@ public class AssistSessionCleanupServiceTests
       []);
 
     var cache = new Mock<IAssistSessionCache>();
-    _ = cache.Setup(c => c.SnapshotAsync(It.IsAny<CancellationToken>()))
+    _ = cache.Setup(c => c.Snapshot(It.IsAny<CancellationToken>()))
       .ReturnsAsync([stale]);
-    _ = cache.Setup(c => c.TryGetAsync(stale.SessionId, null, It.IsAny<CancellationToken>()))
+    _ = cache.Setup(c => c.TryGet(stale.SessionId, null, It.IsAny<CancellationToken>()))
       .ReturnsAsync(stale);
-    _ = cache.Setup(c => c.TryRemoveAsync(
+    _ = cache.Setup(c => c.TryRemove(
         stale.SessionId,
         AssistSessionStatus.WaitingForViewer,
         stale.StatusChangedAt,
@@ -261,7 +261,7 @@ public class AssistSessionCleanupServiceTests
     await service.RunOnce(TestContext.Current.CancellationToken);
 
     cache.Verify(
-      c => c.RemoveAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+      c => c.Remove(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
       Times.Never);
     _assistClientProxy.Verify(c => c.AssistSessionEnded(It.IsAny<AssistSessionEndedDto>()), Times.Never);
     _viewerClientProxy.Verify(c => c.AssistSessionEnded(It.IsAny<AssistSessionEndedDto>()), Times.Never);
@@ -271,25 +271,25 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_WaitingSessionWithALivePrompt_IsNotSwept()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.CreateAsync(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
     _timeProvider.Advance(TimeSpan.FromMinutes(29) + TimeSpan.FromSeconds(55));
-    _ = await BeginConsentAsync(session.SessionId, "viewer-conn-1");
+    _ = await BeginConsent(session.SessionId, "viewer-conn-1");
     _timeProvider.Advance(TimeSpan.FromSeconds(10));
 
     await RunCleanup();
 
     // The code is past its 30 minute waiting window, but the prompt joined ten seconds ago and is
     // still live on the consent clock. The waiting sweep must not kill a prompt the customer can answer.
-    var current = await _cache.TryGetAsync(session.SessionId, tenantId: null, ct);
+    var current = await _cache.TryGet(session.SessionId, tenantId: null, ct);
     Assert.NotNull(current);
     Assert.Equal(AssistViewerStatus.PendingConsent, Assert.Single(current.Viewers).Status);
     _assistClientProxy.Verify(c => c.AssistSessionEnded(It.IsAny<AssistSessionEndedDto>()), Times.Never);
     _viewerClientProxy.Verify(c => c.AssistConsentResponded(It.IsAny<AssistConsentRespondedDto>()), Times.Never);
   }
 
-  private async Task<AssistViewer> BeginConsentAsync(Guid sessionId, string viewerConnectionId)
+  private async Task<AssistViewer> BeginConsent(Guid sessionId, string viewerConnectionId)
   {
-    var viewer = await _cache.TryBeginConsentAsync(
+    var viewer = await _cache.TryBeginConsent(
       sessionId,
       _tenantId,
       viewerConnectionId,

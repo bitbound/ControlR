@@ -20,7 +20,7 @@ public interface IAssistTenantListService
   /// means the server could not be reached, answered unsuccessfully, or sent a body that is not a
   /// tenant list. Cancellation on the caller's token propagates instead of becoming a failure.
   /// </summary>
-  Task<Result<IReadOnlyList<PublicTenantDto>>> GetTenantsAsync(Uri serverUri, CancellationToken cancellationToken);
+  Task<Result<IReadOnlyList<PublicTenantDto>>> GetTenants(Uri serverUri, CancellationToken cancellationToken);
 }
 
 public sealed class AssistTenantListService(
@@ -30,7 +30,7 @@ public sealed class AssistTenantListService(
   private readonly HttpClient _httpClient = httpClient;
   private readonly ILogger<AssistTenantListService> _logger = logger;
 
-  public async Task<Result<IReadOnlyList<PublicTenantDto>>> GetTenantsAsync(
+  public async Task<Result<IReadOnlyList<PublicTenantDto>>> GetTenants(
     Uri serverUri,
     CancellationToken cancellationToken)
   {

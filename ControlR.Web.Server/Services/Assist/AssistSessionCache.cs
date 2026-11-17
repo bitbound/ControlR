@@ -57,7 +57,7 @@ public sealed record AssistSession(
   IReadOnlyList<AssistViewer> Viewers);
 
 /// <summary>
-/// Thrown by <see cref="IAssistSessionCache.CreateAsync"/> when the global session cap is hit.
+/// Thrown by <see cref="IAssistSessionCache.Create"/> when the global session cap is hit.
 /// Session creation is anonymous, so the cap is the backpressure against memory exhaustion.
 /// </summary>
 public sealed class AssistSessionCapacityExceededException : Exception
@@ -93,25 +93,25 @@ public interface IAssistSessionCache
   /// never only the sessions of the tenant being created into, so a code minted in one tenant never
   /// resolves from another.
   /// </summary>
-  Task<AssistSession> CreateAsync(
+  Task<AssistSession> Create(
     Guid tenantId,
     string assistConnectionId,
     CancellationToken cancellationToken = default);
 
-  Task<AssistSession?> RemoveAsync(Guid sessionId, CancellationToken cancellationToken = default);
+  Task<AssistSession?> Remove(Guid sessionId, CancellationToken cancellationToken = default);
 
-  Task<IReadOnlyList<AssistSession>> RemoveByAssistConnectionIdAsync(
+  Task<IReadOnlyList<AssistSession>> RemoveByAssistConnectionId(
     string assistConnectionId,
     CancellationToken cancellationToken = default);
 
-  Task<IReadOnlyList<AssistSession>> SnapshotAsync(CancellationToken cancellationToken = default);
+  Task<IReadOnlyList<AssistSession>> Snapshot(CancellationToken cancellationToken = default);
 
   /// <summary>
   /// Activates one pending viewer. A null <c>tenantId</c> means no tenant filter is applied, which
   /// only an anonymous assist-side caller or a server principal may pass. The viewer id and the nonce
   /// must both match, so a stale approve for one peer cannot activate another.
   /// </summary>
-  Task<AssistViewer?> TryActivateAsync(
+  Task<AssistViewer?> TryActivate(
     Guid sessionId,
     Guid? tenantId,
     Guid viewerId,
@@ -124,7 +124,7 @@ public interface IAssistSessionCache
   /// the session is gone, belongs to another tenant, already holds this user, or is at the
   /// per-session viewer cap.
   /// </summary>
-  Task<AssistViewer?> TryBeginConsentAsync(
+  Task<AssistViewer?> TryBeginConsent(
     Guid sessionId,
     Guid? tenantId,
     string viewerConnectionId,
@@ -137,12 +137,12 @@ public interface IAssistSessionCache
   /// Gets a session by id. A null <c>tenantId</c> means no tenant filter is applied, which only an
   /// anonymous assist-side caller or a server principal may pass.
   /// </summary>
-  Task<AssistSession?> TryGetAsync(
+  Task<AssistSession?> TryGet(
     Guid sessionId,
     Guid? tenantId,
     CancellationToken cancellationToken = default);
 
-  Task<AssistSession?> TryGetByAssistConnectionIdAsync(
+  Task<AssistSession?> TryGetByAssistConnectionId(
     string assistConnectionId,
     CancellationToken cancellationToken = default);
 
@@ -150,7 +150,7 @@ public interface IAssistSessionCache
   /// Gets the session holding <paramref name="code"/>. A null <c>tenantId</c> means no tenant filter
   /// is applied, which only an anonymous assist-side caller or a server principal may pass.
   /// </summary>
-  Task<AssistSession?> TryGetByCodeAsync(
+  Task<AssistSession?> TryGetByCode(
     string code,
     Guid? tenantId,
     CancellationToken cancellationToken = default);
@@ -159,7 +159,7 @@ public interface IAssistSessionCache
   /// Gets the session holding a viewer on <paramref name="viewerConnectionId"/>, which is how
   /// disconnect cleanup finds what to drop when it knows the connection and nothing else.
   /// </summary>
-  Task<AssistSession?> TryGetByViewerConnectionIdAsync(
+  Task<AssistSession?> TryGetByViewerConnectionId(
     string viewerConnectionId,
     CancellationToken cancellationToken = default);
 
@@ -167,7 +167,7 @@ public interface IAssistSessionCache
   /// Removes the session only if it still matches the given status and status timestamp. Guards
   /// cleanup paths that decided from a stale snapshot against deleting a since-transitioned session.
   /// </summary>
-  Task<AssistSession?> TryRemoveAsync(
+  Task<AssistSession?> TryRemove(
     Guid sessionId,
     AssistSessionStatus expectedStatus,
     DateTimeOffset expectedStatusChangedAt,
@@ -178,7 +178,7 @@ public interface IAssistSessionCache
   /// remains. A null <c>tenantId</c> means no tenant filter is applied, which only an anonymous
   /// assist-side caller or a server principal may pass.
   /// </summary>
-  Task<AssistViewer?> TryRemoveViewerAsync(
+  Task<AssistViewer?> TryRemoveViewer(
     Guid sessionId,
     Guid? tenantId,
     Guid viewerId,
@@ -189,7 +189,7 @@ public interface IAssistSessionCache
   /// caller is answering one specific prompt. A null <c>tenantId</c> means no tenant filter is
   /// applied, which only an anonymous assist-side caller or a server principal may pass.
   /// </summary>
-  Task<AssistViewer?> TryReturnViewerToWaitingAsync(
+  Task<AssistViewer?> TryReturnViewerToWaiting(
     Guid sessionId,
     Guid? tenantId,
     Guid viewerId,
@@ -229,7 +229,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
   private readonly object _sync = new();
   private readonly TimeProvider _timeProvider = timeProvider;
 
-  public Task<AssistSession> CreateAsync(
+  public Task<AssistSession> Create(
     Guid tenantId,
     string assistConnectionId,
     CancellationToken cancellationToken = default)
@@ -280,7 +280,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     }
   }
 
-  public Task<AssistSession?> RemoveAsync(Guid sessionId, CancellationToken cancellationToken = default)
+  public Task<AssistSession?> Remove(Guid sessionId, CancellationToken cancellationToken = default)
   {
     cancellationToken.ThrowIfCancellationRequested();
 
@@ -290,14 +290,14 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     }
   }
 
-  public Task<IReadOnlyList<AssistSession>> RemoveByAssistConnectionIdAsync(
+  public Task<IReadOnlyList<AssistSession>> RemoveByAssistConnectionId(
     string assistConnectionId,
     CancellationToken cancellationToken = default)
   {
-    return RemoveWhereAsync(x => x.AssistConnectionId == assistConnectionId, cancellationToken);
+    return RemoveWhere(x => x.AssistConnectionId == assistConnectionId, cancellationToken);
   }
 
-  public Task<IReadOnlyList<AssistSession>> SnapshotAsync(CancellationToken cancellationToken = default)
+  public Task<IReadOnlyList<AssistSession>> Snapshot(CancellationToken cancellationToken = default)
   {
     cancellationToken.ThrowIfCancellationRequested();
 
@@ -307,14 +307,14 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     }
   }
 
-  public Task<AssistViewer?> TryActivateAsync(
+  public Task<AssistViewer?> TryActivate(
     Guid sessionId,
     Guid? tenantId,
     Guid viewerId,
     Guid consentNonce,
     CancellationToken cancellationToken = default)
   {
-    return MutateViewerAsync(
+    return MutateViewer(
       sessionId,
       tenantId,
       viewerId,
@@ -346,7 +346,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
       cancellationToken);
   }
 
-  public Task<AssistViewer?> TryBeginConsentAsync(
+  public Task<AssistViewer?> TryBeginConsent(
     Guid sessionId,
     Guid? tenantId,
     string viewerConnectionId,
@@ -391,7 +391,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     }
   }
 
-  public Task<AssistSession?> TryGetAsync(
+  public Task<AssistSession?> TryGet(
     Guid sessionId,
     Guid? tenantId,
     CancellationToken cancellationToken = default)
@@ -407,31 +407,31 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     }
   }
 
-  public Task<AssistSession?> TryGetByAssistConnectionIdAsync(
+  public Task<AssistSession?> TryGetByAssistConnectionId(
     string assistConnectionId,
     CancellationToken cancellationToken = default)
   {
-    return TryGetFirstAsync(x => x.AssistConnectionId == assistConnectionId, cancellationToken);
+    return TryGetFirst(x => x.AssistConnectionId == assistConnectionId, cancellationToken);
   }
 
-  public Task<AssistSession?> TryGetByCodeAsync(
+  public Task<AssistSession?> TryGetByCode(
     string code,
     Guid? tenantId,
     CancellationToken cancellationToken = default)
   {
-    return TryGetFirstAsync(x => x.Code == code && MatchesTenant(x, tenantId), cancellationToken);
+    return TryGetFirst(x => x.Code == code && MatchesTenant(x, tenantId), cancellationToken);
   }
 
-  public Task<AssistSession?> TryGetByViewerConnectionIdAsync(
+  public Task<AssistSession?> TryGetByViewerConnectionId(
     string viewerConnectionId,
     CancellationToken cancellationToken = default)
   {
-    return TryGetFirstAsync(
+    return TryGetFirst(
       x => x.Viewers.Any(viewer => viewer.ConnectionId == viewerConnectionId),
       cancellationToken);
   }
 
-  public Task<AssistSession?> TryRemoveAsync(
+  public Task<AssistSession?> TryRemove(
     Guid sessionId,
     AssistSessionStatus expectedStatus,
     DateTimeOffset expectedStatusChangedAt,
@@ -453,13 +453,13 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     }
   }
 
-  public Task<AssistViewer?> TryRemoveViewerAsync(
+  public Task<AssistViewer?> TryRemoveViewer(
     Guid sessionId,
     Guid? tenantId,
     Guid viewerId,
     CancellationToken cancellationToken = default)
   {
-    return MutateViewerAsync(
+    return MutateViewer(
       sessionId,
       tenantId,
       viewerId,
@@ -469,14 +469,14 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
       cancellationToken);
   }
 
-  public Task<AssistViewer?> TryReturnViewerToWaitingAsync(
+  public Task<AssistViewer?> TryReturnViewerToWaiting(
     Guid sessionId,
     Guid? tenantId,
     Guid viewerId,
     Guid consentNonce,
     CancellationToken cancellationToken = default)
   {
-    return MutateViewerAsync(
+    return MutateViewer(
       sessionId,
       tenantId,
       viewerId,
@@ -518,7 +518,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     return updated;
   }
 
-  private Task<AssistViewer?> MutateViewerAsync(
+  private Task<AssistViewer?> MutateViewer(
     Guid sessionId,
     Guid? tenantId,
     Guid viewerId,
@@ -569,7 +569,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
       };
   }
 
-  private Task<IReadOnlyList<AssistSession>> RemoveWhereAsync(
+  private Task<IReadOnlyList<AssistSession>> RemoveWhere(
     Func<AssistSession, bool> predicate,
     CancellationToken cancellationToken)
   {
@@ -587,7 +587,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     }
   }
 
-  private Task<AssistSession?> TryGetFirstAsync(Func<AssistSession, bool> predicate, CancellationToken cancellationToken)
+  private Task<AssistSession?> TryGetFirst(Func<AssistSession, bool> predicate, CancellationToken cancellationToken)
   {
     cancellationToken.ThrowIfCancellationRequested();
 

@@ -356,7 +356,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     // The caller may execute scripts on one of the two devices the run reached.
-    await SeedDeviceGrantAsync(scope, caller.Id, tenant.Id, allowedDevice.Id, PermissionNames.DeviceScriptExecute);
+    await SeedDeviceGrant(scope, caller.Id, tenant.Id, allowedDevice.Id, PermissionNames.DeviceScriptExecute);
 
     var result = await controller.GetResults(db, scheduleId, run.Id, tenant.Id, TestContext.Current.CancellationToken);
     var response = Assert.IsType<ScriptRunResultsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
@@ -431,7 +431,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 
-  private static async Task SeedDeviceGrantAsync(
+  private static async Task SeedDeviceGrant(
     IServiceScope scope,
     Guid userId,
     Guid tenantId,

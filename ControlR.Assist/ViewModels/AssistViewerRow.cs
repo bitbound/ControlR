@@ -19,7 +19,7 @@ public sealed class AssistViewerRow : ObservableObject
     DisplayName = string.IsNullOrWhiteSpace(info.DisplayName)
       ? $"{Localization.UnknownViewerLabel} ({AssistSessionCoordinator.ShortViewerId(info.ViewerId)})"
       : info.DisplayName;
-    RemoveCommand = new AsyncRelayCommand(RemoveAsync);
+    RemoveCommand = new AsyncRelayCommand(Remove);
   }
 
   public string DisplayName { get; }
@@ -37,11 +37,11 @@ public sealed class AssistViewerRow : ObservableObject
   /// </summary>
   public void Refresh() => OnPropertyChanged(nameof(IsViewOnly));
 
-  private async Task RemoveAsync()
+  private async Task Remove()
   {
     try
     {
-      await _controller.RemoveViewerAsync(ViewerId);
+      await _controller.RemoveViewer(ViewerId);
     }
     catch (Exception)
     {

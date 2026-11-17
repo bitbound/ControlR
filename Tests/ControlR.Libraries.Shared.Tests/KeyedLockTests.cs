@@ -5,7 +5,7 @@ namespace ControlR.Libraries.Shared.Tests;
 public class KeyedLockTests
 {
   [Fact]
-  public async Task AcquireAsync_DifferentKeys_RunConcurrently()
+  public async Task Acquire_DifferentKeys_RunConcurrently()
   {
     var lockService = new KeyedLock();
     var overlapObserved = false;
@@ -16,7 +16,7 @@ public class KeyedLockTests
     async Task Workload(string key)
     {
       await startGate.Task;
-      await using var handle = await lockService.AcquireAsync(key, TestContext.Current.CancellationToken);
+      await using var handle = await lockService.Acquire(key, TestContext.Current.CancellationToken);
       var current = Interlocked.Increment(ref active);
       if (current > 1)
       {
@@ -52,22 +52,22 @@ public class KeyedLockTests
   }
 
   [Fact]
-  public async Task AcquireAsync_KeyReusedAfterFullRelease_DoesNotBlock()
+  public async Task Acquire_KeyReusedAfterFullRelease_DoesNotBlock()
   {
     var lockService = new KeyedLock();
 
     // First cycle fully releases, which evicts the gate for "key".
     for (var i = 0; i < 5; i++)
     {
-      await using var handle = await lockService.AcquireAsync("key", TestContext.Current.CancellationToken);
+      await using var handle = await lockService.Acquire("key", TestContext.Current.CancellationToken);
     }
 
     // Re-acquiring the same key after eviction must work immediately.
-    await using var reacquire = await lockService.AcquireAsync("key", TestContext.Current.CancellationToken);
+    await using var reacquire = await lockService.Acquire("key", TestContext.Current.CancellationToken);
   }
 
   [Fact]
-  public async Task AcquireAsync_SameKey_AcrossEvictionCycles_NeverOverlaps()
+  public async Task Acquire_SameKey_AcrossEvictionCycles_NeverOverlaps()
   {
     var lockService = new KeyedLock();
     var maxConcurrent = 0;
@@ -80,7 +80,7 @@ public class KeyedLockTests
     // gate handing the lock to two holders at once.
     for (var i = 0; i < iterations; i++)
     {
-      await using var handle = await lockService.AcquireAsync("key", TestContext.Current.CancellationToken);
+      await using var handle = await lockService.Acquire("key", TestContext.Current.CancellationToken);
 
       var current = Interlocked.Increment(ref active);
       lock (lockObj)
@@ -97,7 +97,7 @@ public class KeyedLockTests
   }
 
   [Fact]
-  public async Task AcquireAsync_SameKey_SerializesAccess()
+  public async Task Acquire_SameKey_SerializesAccess()
   {
     var lockService = new KeyedLock();
     var maxConcurrent = 0;
@@ -106,7 +106,7 @@ public class KeyedLockTests
 
     async Task Workload()
     {
-      await using var handle = await lockService.AcquireAsync("key", TestContext.Current.CancellationToken);
+      await using var handle = await lockService.Acquire("key", TestContext.Current.CancellationToken);
       var current = Interlocked.Increment(ref active);
       lock (lockObj)
       {
@@ -132,11 +132,11 @@ public class KeyedLockTests
   {
     var lockService = new KeyedLock();
 
-    var first = await lockService.AcquireAsync("key", TestContext.Current.CancellationToken);
+    var first = await lockService.Acquire("key", TestContext.Current.CancellationToken);
     await first.DisposeAsync();
 
     // Should acquire immediately without blocking.
-    await using var second = await lockService.AcquireAsync("key", TestContext.Current.CancellationToken);
+    await using var second = await lockService.Acquire("key", TestContext.Current.CancellationToken);
   }
 
   [Fact]
@@ -149,7 +149,7 @@ public class KeyedLockTests
 
     var holder = Task.Run(async () =>
     {
-      await using var handle = await lockService.AcquireAsync("key", TestContext.Current.CancellationToken);
+      await using var handle = await lockService.Acquire("key", TestContext.Current.CancellationToken);
       releaseOrder.Add("first-holds");
       acquired.SetResult();
       // Simulate long-running holder that does not complete before the second acquirer.
@@ -161,7 +161,7 @@ public class KeyedLockTests
     var secondAcquired = false;
     var second = Task.Run(async () =>
     {
-      await using var handle = await lockService.AcquireAsync("key", TestContext.Current.CancellationToken);
+      await using var handle = await lockService.Acquire("key", TestContext.Current.CancellationToken);
       releaseOrder.Add("second-acquires");
       secondAcquired = true;
     }, TestContext.Current.CancellationToken);
@@ -178,11 +178,11 @@ public class KeyedLockTests
   {
     var lockService = new KeyedLock();
 
-    var handle = await lockService.AcquireAsync("key", TestContext.Current.CancellationToken);
+    var handle = await lockService.Acquire("key", TestContext.Current.CancellationToken);
 
     // First disposal releases the lock.
     await handle.DisposeAsync();
-    var second = await lockService.AcquireAsync("key", TestContext.Current.CancellationToken);
+    var second = await lockService.Acquire("key", TestContext.Current.CancellationToken);
 
     // Second disposal of the first handle must be a no-op: it must neither throw a
     // SemaphoreFullException nor evict the gate for the currently-held second lock.
@@ -192,7 +192,7 @@ public class KeyedLockTests
     // had evicted the gate while second still held it, this would still work here, but
     // restoring the gate properly means the re-acquire must not block.
     await second.DisposeAsync();
-    var third = await lockService.AcquireAsync("key", TestContext.Current.CancellationToken);
+    var third = await lockService.Acquire("key", TestContext.Current.CancellationToken);
     await third.DisposeAsync();
   }
 }

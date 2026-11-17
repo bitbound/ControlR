@@ -55,7 +55,7 @@ public class PermissionAssignmentSeeder(
       permissions.AddRange(presetPermissions);
     }
 
-    await SeedPermissionsCoreAsync(userId, tenantId, permissions, appliedPresets, cancellationToken)
+    await SeedPermissionsCore(userId, tenantId, permissions, appliedPresets, cancellationToken)
       .ConfigureAwait(false);
   }
 
@@ -68,7 +68,7 @@ public class PermissionAssignmentSeeder(
     CancellationToken cancellationToken = default) =>
     SeedAssignments(userId, tenantId, [PermissionPresets.SelfService], cancellationToken);
 
-  private async Task SeedPermissionsCoreAsync(
+  private async Task SeedPermissionsCore(
     Guid userId,
     Guid tenantId,
     IReadOnlyList<string> permissions,

@@ -238,7 +238,7 @@ public class AgentInstallerKeyManager(
   {
     // Serialize the read-usage-count-then-consume sequence per key so a usage-based key can
     // never be consumed more than its AllowedUses under concurrent requests.
-    await using var lockHandle = await _asyncLock.AcquireAsync($"installer-key:{keyId}", CancellationToken.None);
+    await using var lockHandle = await _asyncLock.Acquire($"installer-key:{keyId}", CancellationToken.None);
 
     var result = await ValidateKeyImpl(keyId, keySecret, consumeUsage: true, deviceId, remoteIpAddress);
     if (!result.IsSuccess)

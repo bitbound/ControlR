@@ -15,9 +15,9 @@ public class ServerUriResolverTests
   private const string BrowserOrigin = "http://192.168.1.50:5000/";
 
   [Fact]
-  public async Task ResolveBaseUriAsync_PublicBaseUrlSet_ReturnsPublicOrigin()
+  public async Task ResolveBaseUri_PublicBaseUrlSet_ReturnsPublicOrigin()
   {
-    var baseUri = await CreateResolver("https://relay.example.com").ResolveBaseUriAsync();
+    var baseUri = await CreateResolver("https://relay.example.com").ResolveBaseUri();
 
     Assert.Equal("https", baseUri.Scheme);
     Assert.Equal("relay.example.com", baseUri.Host);
@@ -27,9 +27,9 @@ public class ServerUriResolverTests
   [InlineData(null)]
   [InlineData("")]
   [InlineData("   ")]
-  public async Task ResolveBaseUriAsync_PublicBaseUrlUnset_ReturnsBrowserOrigin(string? publicBaseUrl)
+  public async Task ResolveBaseUri_PublicBaseUrlUnset_ReturnsBrowserOrigin(string? publicBaseUrl)
   {
-    var baseUri = await CreateResolver(publicBaseUrl).ResolveBaseUriAsync();
+    var baseUri = await CreateResolver(publicBaseUrl).ResolveBaseUri();
 
     Assert.Equal("http", baseUri.Scheme);
     Assert.Equal("192.168.1.50", baseUri.Host);
@@ -44,7 +44,7 @@ public class ServerUriResolverTests
     string expectedScheme,
     string expectedAuthority)
   {
-    var relayBaseUri = (await CreateResolver(publicBaseUrl).ResolveBaseUriAsync()).ToWebsocketUri();
+    var relayBaseUri = (await CreateResolver(publicBaseUrl).ResolveBaseUri()).ToWebsocketUri();
 
     Assert.Equal(expectedScheme, relayBaseUri.Scheme);
     Assert.Equal(expectedAuthority, relayBaseUri.Authority);
@@ -53,7 +53,7 @@ public class ServerUriResolverTests
   [Fact]
   public async Task WebsocketConversion_PublicBaseUrlUnset_KeepsBrowserAuthority()
   {
-    var relayBaseUri = (await CreateResolver(null, BrowserHttpsOrigin).ResolveBaseUriAsync()).ToWebsocketUri();
+    var relayBaseUri = (await CreateResolver(null, BrowserHttpsOrigin).ResolveBaseUri()).ToWebsocketUri();
 
     Assert.Equal("wss", relayBaseUri.Scheme);
     Assert.Equal("192.168.1.50:5000", relayBaseUri.Authority);

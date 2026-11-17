@@ -44,7 +44,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return validationProblem;
     }
 
-    var (folder, folderProblem) = await LoadFolderAsync(appDb, resolvedTenantId, request.FolderId, cancellationToken);
+    var (folder, folderProblem) = await LoadFolder(appDb, resolvedTenantId, request.FolderId, cancellationToken);
     if (folderProblem is not null)
     {
       return folderProblem;
@@ -73,12 +73,12 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       ownerId = folder?.OwnerUserId;
     }
 
-    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, ownerId, PermissionNames.TenantScriptsWrite, cancellationToken))
+    if (!await _libraryAccess.CanMutate(User, resolvedTenantId, ownerId, PermissionNames.TenantScriptsWrite, cancellationToken))
     {
       return Forbid();
     }
 
-    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.FolderId, ownerId, request.Name, null, cancellationToken))
+    if (await IsNameTaken(appDb, resolvedTenantId, request.FolderId, ownerId, request.Name, null, cancellationToken))
     {
       return NameConflict(request.Name);
     }
@@ -97,7 +97,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
 
     // The name pre-check and the save are not atomic; the unique index turns a lost race into a
     // DbUpdateException. Confirm it as a conflict rather than leaking a 500.
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
       x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == ownerId && x.Name == request.Name,
       cancellationToken);
 
@@ -138,7 +138,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return NotFound();
     }
 
-    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, script.OwnerUserId, PermissionNames.TenantScriptsDelete, cancellationToken))
+    if (!await _libraryAccess.CanMutate(User, resolvedTenantId, script.OwnerUserId, PermissionNames.TenantScriptsDelete, cancellationToken))
     {
       return Forbid();
     }
@@ -158,7 +158,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
     // The tenant predicate is explicit because a server principal registers no query filter.
     var deleted = await appDb.ScriptDefinitions
       .Where(x => x.Id == scriptId && x.TenantId == resolvedTenantId && !appDb.ScriptSchedules.Any(s => s.ScriptId == x.Id))
-      .ExecuteDeleteCompatAsync(appDb, cancellationToken);
+      .ExecuteDeleteCompat(appDb, cancellationToken);
 
     if (deleted == 0)
     {
@@ -199,7 +199,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       .AsNoTracking()
       .FirstOrDefaultAsync(x => x.Id == scriptId && x.TenantId == resolvedTenantId, cancellationToken);
 
-    if (script is null || !await _libraryAccess.CanReadAsync(User, resolvedTenantId, script.OwnerUserId, cancellationToken))
+    if (script is null || !await _libraryAccess.CanRead(User, resolvedTenantId, script.OwnerUserId, cancellationToken))
     {
       return NotFound();
     }
@@ -224,7 +224,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return Forbid();
     }
 
-    var access = await _libraryAccess.GetReadAccessAsync(User, resolvedTenantId, cancellationToken);
+    var access = await _libraryAccess.GetReadAccess(User, resolvedTenantId, cancellationToken);
     var callerId = User.TryGetUserId(out var userId) ? userId : Guid.Empty;
 
     var query = appDb.ScriptDefinitions
@@ -304,12 +304,12 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return NotFound();
     }
 
-    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, script.OwnerUserId, PermissionNames.TenantScriptsWrite, cancellationToken))
+    if (!await _libraryAccess.CanMutate(User, resolvedTenantId, script.OwnerUserId, PermissionNames.TenantScriptsWrite, cancellationToken))
     {
       return Forbid();
     }
 
-    var (folder, folderProblem) = await LoadFolderAsync(appDb, resolvedTenantId, request.FolderId, cancellationToken);
+    var (folder, folderProblem) = await LoadFolder(appDb, resolvedTenantId, request.FolderId, cancellationToken);
     if (folderProblem is not null)
     {
       return folderProblem;
@@ -322,7 +322,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return OwnerMismatchProblem();
     }
 
-    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.FolderId, script.OwnerUserId, script.Name, scriptId, cancellationToken))
+    if (await IsNameTaken(appDb, resolvedTenantId, request.FolderId, script.OwnerUserId, script.Name, scriptId, cancellationToken))
     {
       return NameConflict(script.Name);
     }
@@ -330,7 +330,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
     script.FolderId = request.FolderId;
     script.UpdatedAt = DateTimeOffset.UtcNow;
 
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
       x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == script.Name && x.Id != scriptId,
       cancellationToken);
 
@@ -375,12 +375,12 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return NotFound();
     }
 
-    if (!await _libraryAccess.CanMutateAsync(User, resolvedTenantId, script.OwnerUserId, PermissionNames.TenantScriptsWrite, cancellationToken))
+    if (!await _libraryAccess.CanMutate(User, resolvedTenantId, script.OwnerUserId, PermissionNames.TenantScriptsWrite, cancellationToken))
     {
       return Forbid();
     }
 
-    var (folder, folderProblem) = await LoadFolderAsync(appDb, resolvedTenantId, request.FolderId, cancellationToken);
+    var (folder, folderProblem) = await LoadFolder(appDb, resolvedTenantId, request.FolderId, cancellationToken);
     if (folderProblem is not null)
     {
       return folderProblem;
@@ -391,7 +391,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return OwnerMismatchProblem();
     }
 
-    if (await IsNameTakenAsync(appDb, resolvedTenantId, request.FolderId, script.OwnerUserId, request.Name, scriptId, cancellationToken))
+    if (await IsNameTaken(appDb, resolvedTenantId, request.FolderId, script.OwnerUserId, request.Name, scriptId, cancellationToken))
     {
       return NameConflict(request.Name);
     }
@@ -402,7 +402,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
     script.FolderId = request.FolderId;
     script.UpdatedAt = DateTimeOffset.UtcNow;
 
-    var saveResult = await appDb.SaveChangesOrConfirmConflictAsync<ScriptDefinition>(
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
       x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == request.Name && x.Id != scriptId,
       cancellationToken);
 
@@ -432,7 +432,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       title: "Invalid library",
       statusCode: StatusCodes.Status400BadRequest);
 
-  private async Task<(ScriptFolder? Folder, ObjectResult? Problem)> LoadFolderAsync(
+  private async Task<(ScriptFolder? Folder, ObjectResult? Problem)> LoadFolder(
     AppDb appDb,
     Guid tenantId,
     Guid? folderId,
@@ -456,7 +456,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       : (entity, null);
   }
 
-  private static Task<bool> IsNameTakenAsync(
+  private static Task<bool> IsNameTaken(
     AppDb appDb,
     Guid tenantId,
     Guid? folderId,

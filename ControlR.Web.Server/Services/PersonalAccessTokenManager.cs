@@ -296,7 +296,7 @@ public class PersonalAccessTokenManager(
       await _appDb.PersonalAccessTokens
         .IgnoreQueryFilters()
         .Where(x => x.Id == id && x.UserId == userId && x.RevokedAt == null)
-        .ExecuteUpdateCompatAsync(
+        .ExecuteUpdateCompat(
           _appDb,
           q => q.ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, revokedAt)),
           x => x.RevokedAt = revokedAt);

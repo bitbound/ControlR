@@ -98,7 +98,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     _settingsService = settingsService;
     _tenantListService = tenantListService;
     _logger = logger;
-    _queueLoop = Task.Run(ProcessQueueAsync);
+    _queueLoop = Task.Run(ProcessQueue);
   }
 
   public event Action? StateChanged;
@@ -133,7 +133,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
   /// <summary>
   /// True when the server offered more than one tenant and none of them was already chosen, so the
-  /// connect is parked until <see cref="ChooseTenantAsync(Guid, CancellationToken)"/> supplies one.
+  /// connect is parked until <see cref="ChooseTenant(Guid, CancellationToken)"/> supplies one.
   /// Only that state raises the flag, which is what keeps a single-tenant server from ever prompting.
   /// </summary>
   public bool RequiresTenantChoice { get; private set; }
@@ -208,13 +208,13 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   /// False when no connect is waiting on a choice, or when <paramref name="tenantId"/> is not one of
   /// the tenants the server offered. In both cases the picker stays up and no session exists.
   /// </returns>
-  public Task<bool> ChooseTenantAsync(Guid tenantId, CancellationToken cancellationToken) =>
-    EnqueueAsync(() => ChooseTenantCoreAsync(tenantId, cancellationToken));
+  public Task<bool> ChooseTenant(Guid tenantId, CancellationToken cancellationToken) =>
+    Enqueue(() => ChooseTenantCore(tenantId, cancellationToken));
 
-  public Task<bool> ConnectAsync(string serverUrl, CancellationToken cancellationToken) =>
-    EnqueueAsync(() => ConnectCoreAsync(serverUrl, cancellationToken));
+  public Task<bool> Connect(string serverUrl, CancellationToken cancellationToken) =>
+    Enqueue(() => ConnectCore(serverUrl, cancellationToken));
 
-  public Task DisconnectAsync() => EnqueueAsync(DisconnectCoreAsync);
+  public Task Disconnect() => Enqueue(DisconnectCore);
 
   public async ValueTask DisposeAsync()
   {
@@ -229,54 +229,54 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       _logger.LogWarning(ex, "Assist work queue did not drain before shutdown.");
     }
 
-    await StopAllSessionHostsAsync().ConfigureAwait(false);
+    await StopAllSessionHosts().ConfigureAwait(false);
     _suppressConnectionLost = true;
     await _hubConnection.DisposeAsync().ConfigureAwait(false);
   }
 
-  public Task EndSessionAsync() => EnqueueAsync(EndSessionCoreAsync);
+  public Task EndSession() => Enqueue(EndSessionCore);
 
-  public Task GenerateNewCodeAsync() => EnqueueAsync(GenerateNewCodeCoreAsync);
+  public Task GenerateNewCode() => Enqueue(GenerateNewCodeCore);
 
   public Task HandleConnectionLost()
   {
-    Post(HandleConnectionLostCoreAsync);
+    Post(HandleConnectionLostCore);
     return Task.CompletedTask;
   }
 
   public Task HandleConsentCancelled(AssistConsentCancelledDto dto)
   {
-    Post(() => HandleConsentCancelledCoreAsync(dto));
+    Post(() => HandleConsentCancelledCore(dto));
     return Task.CompletedTask;
   }
 
   public Task HandleConsentRequested(AssistConsentRequestedDto dto)
   {
-    Post(() => HandleConsentRequestedCoreAsync(dto));
+    Post(() => HandleConsentRequestedCore(dto));
     return Task.CompletedTask;
   }
 
   public Task HandleConsentTimedOut(AssistConsentTimedOutDto dto)
   {
-    Post(() => HandleConsentTimedOutCoreAsync(dto));
+    Post(() => HandleConsentTimedOutCore(dto));
     return Task.CompletedTask;
   }
 
   public Task HandleReconnected()
   {
-    Post(HandleReconnectedCoreAsync);
+    Post(HandleReconnectedCore);
     return Task.CompletedTask;
   }
 
   public Task HandleSessionEnded(AssistSessionEndedDto dto)
   {
-    Post(() => HandleSessionEndedCoreAsync(dto));
+    Post(() => HandleSessionEndedCore(dto));
     return Task.CompletedTask;
   }
 
   public Task HandleSessionStarted(AssistSessionStartedDto dto)
   {
-    Post(() => HandleSessionStartedCoreAsync(dto));
+    Post(() => HandleSessionStartedCore(dto));
     return Task.CompletedTask;
   }
 
@@ -284,9 +284,9 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   /// Retires one viewer the server removed, either because the customer ended that pairing or because
   /// that viewer's connection went away. Everyone else keeps their session and the code stays put.
   /// </summary>
-  public Task HandleViewerEndedAsync(AssistViewerEndedDto dto)
+  public Task HandleViewerEnded(AssistViewerEndedDto dto)
   {
-    Post(() => HandleViewerEndedCoreAsync(dto));
+    Post(() => HandleViewerEndedCore(dto));
     return Task.CompletedTask;
   }
 
@@ -300,13 +300,13 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     responder.Host.Services.GetService<AssistInputGate>() is { } gate &&
     gate.IsViewOnly;
 
-  public Task RemoveViewerAsync(Guid viewerId) => EnqueueAsync(() => RemoveViewerCoreAsync(viewerId));
+  public Task RemoveViewer(Guid viewerId) => Enqueue(() => RemoveViewerCore(viewerId));
 
   /// <summary>
   /// Answers the consent prompt the customer is looking at, which is the one at the front of the
   /// queue. Everyone else keeps waiting for their own round trip.
   /// </summary>
-  public Task RespondToConsentAsync(bool approved) => EnqueueAsync(() =>
+  public Task RespondToConsent(bool approved) => Enqueue(() =>
   {
     if (_consentPrompts.FirstOrDefault() is not { } prompt)
     {
@@ -314,7 +314,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       return Task.CompletedTask;
     }
 
-    return RespondToConsentCoreAsync(prompt.ViewerId, approved);
+    return RespondToConsentCore(prompt.ViewerId, approved);
   });
 
   public void SetViewOnly(Guid viewerId, bool enabled)
@@ -361,7 +361,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     return dotIndex > 0 && dotIndex < host.Length - 1;
   }
 
-  private async Task<bool> ChooseTenantCoreAsync(Guid tenantId, CancellationToken cancellationToken)
+  private async Task<bool> ChooseTenantCore(Guid tenantId, CancellationToken cancellationToken)
   {
     if (!RequiresTenantChoice || _pendingServerUri is not { } serverUri)
     {
@@ -380,7 +380,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       return false;
     }
 
-    return await ConnectAndCreateSessionAsync(serverUri, tenantId, cancellationToken).ConfigureAwait(false);
+    return await ConnectAndCreateSession(serverUri, tenantId, cancellationToken).ConfigureAwait(false);
   }
 
   private void ClearTenantChoice()
@@ -391,7 +391,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     _pendingServerUri = null;
   }
 
-  private async Task<bool> ConnectAndCreateSessionAsync(
+  private async Task<bool> ConnectAndCreateSession(
     Uri serverUri,
     Guid tenantId,
     CancellationToken cancellationToken)
@@ -448,7 +448,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     SelectedTenantId = tenantId;
     _pendingServerUri = null;
     _connectedServerUri = serverUri;
-    var created = await CreateSessionAsync(cancellationToken).ConfigureAwait(false);
+    var created = await CreateSession(cancellationToken).ConfigureAwait(false);
     if (!created)
     {
       _suppressConnectionLost = true;
@@ -463,7 +463,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     return true;
   }
 
-  private async Task<bool> ConnectCoreAsync(string serverUrl, CancellationToken cancellationToken)
+  private async Task<bool> ConnectCore(string serverUrl, CancellationToken cancellationToken)
   {
     if (!TryNormalizeServerUri(serverUrl, out var serverUri) || serverUri is null)
     {
@@ -480,7 +480,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     IReadOnlyList<AssistTenantOption>? offered;
     try
     {
-      offered = await FetchTenantOptionsAsync(serverUri, cancellationToken).ConfigureAwait(false);
+      offered = await FetchTenantOptions(serverUri, cancellationToken).ConfigureAwait(false);
     }
     catch (OperationCanceledException)
     {
@@ -509,7 +509,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     if (offered.Count == 1)
     {
       // One tenant to pick is not a question worth asking.
-      return await ConnectAndCreateSessionAsync(
+      return await ConnectAndCreateSession(
         serverUri,
         offered[0].TenantId,
         cancellationToken).ConfigureAwait(false);
@@ -519,7 +519,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
         offered.Any(x => x.TenantId == savedTenantId))
     {
       // Reconnecting to a server that still offers the saved tenant stays prompt-free.
-      return await ConnectAndCreateSessionAsync(
+      return await ConnectAndCreateSession(
         serverUri,
         savedTenantId,
         cancellationToken).ConfigureAwait(false);
@@ -536,14 +536,14 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     return false;
   }
 
-  private async Task<bool> CreateSessionAsync(CancellationToken cancellationToken)
+  private async Task<bool> CreateSession(CancellationToken cancellationToken)
   {
-    var created = await CreateSessionCoreAsync(cancellationToken).ConfigureAwait(false);
+    var created = await CreateSessionCore(cancellationToken).ConfigureAwait(false);
     RaiseStateChanged();
     return created;
   }
 
-  private async Task<bool> CreateSessionCoreAsync(
+  private async Task<bool> CreateSessionCore(
     CancellationToken cancellationToken,
     string? statusMessage = null)
   {
@@ -558,7 +558,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       return false;
     }
 
-    var result = await InvokeHubAsync(
+    var result = await InvokeHub(
       ct => _hubConnection.Server.CreateAssistSession(new CreateAssistSessionRequestDto(tenantId)),
       () => HubResult.Fail<CreateAssistSessionResponseDto>(Localization.StatusUnreachable));
     if (!result.IsSuccess || result.Value is null)
@@ -577,10 +577,10 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     return true;
   }
 
-  private async Task DisconnectCoreAsync()
+  private async Task DisconnectCore()
   {
-    await EndCurrentSessionAsync().ConfigureAwait(false);
-    await StopAllSessionHostsAsync().ConfigureAwait(false);
+    await EndCurrentSession().ConfigureAwait(false);
+    await StopAllSessionHosts().ConfigureAwait(false);
     _suppressConnectionLost = true;
     await _hubConnection.DisposeAsync().ConfigureAwait(false);
     _connectedServerUri = null;
@@ -592,20 +592,20 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     RaiseStateChanged();
   }
 
-  private async Task EndCurrentSessionAsync()
+  private async Task EndCurrentSession()
   {
     if (_activeSessionId is not Guid sessionId)
     {
       return;
     }
 
-    _ = await InvokeHubAsync(
+    _ = await InvokeHub(
       ct => _hubConnection.Server.EndAssistSession(new(sessionId)),
       () => HubResult.Fail(Localization.StatusUnreachable));
     _activeSessionId = null;
   }
 
-  private async Task EndSessionCoreAsync()
+  private async Task EndSessionCore()
   {
     if (State != AssistSessionState.Active)
     {
@@ -614,20 +614,20 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
     // End on the server while the relay is still up so the technician reliably receives the
     // "ended by remote user" notification before the relay drop arrives.
-    await EndCurrentSessionAsync().ConfigureAwait(false);
-    await StopAllSessionHostsAsync().ConfigureAwait(false);
+    await EndCurrentSession().ConfigureAwait(false);
+    await StopAllSessionHosts().ConfigureAwait(false);
     ClearConsentPrompts();
-    await CreateSessionCoreAsync(CancellationToken.None, Localization.StatusSessionEnded).ConfigureAwait(false);
+    await CreateSessionCore(CancellationToken.None, Localization.StatusSessionEnded).ConfigureAwait(false);
     RaiseStateChanged();
   }
 
-  private Task EnqueueAsync(Func<Task> work) => EnqueueAsync<object?>(async () =>
+  private Task Enqueue(Func<Task> work) => Enqueue<object?>(async () =>
   {
     await work().ConfigureAwait(false);
     return null;
   });
 
-  private Task<T> EnqueueAsync<T>(Func<Task<T>> work)
+  private Task<T> Enqueue<T>(Func<Task<T>> work)
   {
     var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -655,11 +655,11 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   /// the server could not be asked, which is a different thing to tell the user than a server that
   /// answers with an empty offer.
   /// </summary>
-  private async Task<IReadOnlyList<AssistTenantOption>?> FetchTenantOptionsAsync(
+  private async Task<IReadOnlyList<AssistTenantOption>?> FetchTenantOptions(
     Uri serverUri,
     CancellationToken cancellationToken)
   {
-    var result = await _tenantListService.GetTenantsAsync(serverUri, cancellationToken).ConfigureAwait(false);
+    var result = await _tenantListService.GetTenants(serverUri, cancellationToken).ConfigureAwait(false);
     if (!result.IsSuccess || result.Value is not { } offered)
     {
       _logger.LogWarning("Failed to read the tenant list from {ServerUri}.", serverUri);
@@ -669,7 +669,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     return offered.Select(x => new AssistTenantOption(x.TenantId, x.Name)).ToList();
   }
 
-  private async Task GenerateNewCodeCoreAsync()
+  private async Task GenerateNewCodeCore()
   {
     if (State is not AssistSessionState.Ready and not AssistSessionState.PendingConsent)
     {
@@ -677,8 +677,8 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
 
     ClearConsentPrompts();
-    await EndCurrentSessionAsync().ConfigureAwait(false);
-    await CreateSessionAsync(CancellationToken.None).ConfigureAwait(false);
+    await EndCurrentSession().ConfigureAwait(false);
+    await CreateSession(CancellationToken.None).ConfigureAwait(false);
   }
 
   /// <summary>
@@ -694,7 +694,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       : null;
   }
 
-  private async Task HandleConnectionLostCoreAsync()
+  private async Task HandleConnectionLostCore()
   {
     if (State == AssistSessionState.Disconnected || _suppressConnectionLost)
     {
@@ -702,7 +702,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
 
     _logger.LogWarning("Assist hub connection lost. Reconnection was not possible.");
-    await StopAllSessionHostsAsync().ConfigureAwait(false);
+    await StopAllSessionHosts().ConfigureAwait(false);
     _activeSessionId = null;
     Code = null;
     _connectedServerUri = null;
@@ -713,7 +713,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     RaiseStateChanged();
   }
 
-  private Task HandleConsentCancelledCoreAsync(AssistConsentCancelledDto dto)
+  private Task HandleConsentCancelledCore(AssistConsentCancelledDto dto)
   {
     if (_activeSessionId != dto.SessionId)
     {
@@ -744,7 +744,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     return Task.CompletedTask;
   }
 
-  private Task HandleConsentRequestedCoreAsync(AssistConsentRequestedDto dto)
+  private Task HandleConsentRequestedCore(AssistConsentRequestedDto dto)
   {
     if (_activeSessionId is not Guid activeSessionId || dto.SessionId != activeSessionId)
     {
@@ -769,7 +769,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     return Task.CompletedTask;
   }
 
-  private Task HandleConsentTimedOutCoreAsync(AssistConsentTimedOutDto dto)
+  private Task HandleConsentTimedOutCore(AssistConsentTimedOutDto dto)
   {
     if (_activeSessionId != dto.SessionId)
     {
@@ -800,31 +800,31 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     return Task.CompletedTask;
   }
 
-  private async Task HandleReconnectedCoreAsync()
+  private async Task HandleReconnectedCore()
   {
     _logger.LogInformation("Assist hub reconnected. Generating a fresh code.");
 
-    await EndCurrentSessionAsync().ConfigureAwait(false);
-    await StopAllSessionHostsAsync().ConfigureAwait(false);
+    await EndCurrentSession().ConfigureAwait(false);
+    await StopAllSessionHosts().ConfigureAwait(false);
     ClearConsentPrompts();
-    await CreateSessionCoreAsync(CancellationToken.None, Localization.StatusReconnected).ConfigureAwait(false);
+    await CreateSessionCore(CancellationToken.None, Localization.StatusReconnected).ConfigureAwait(false);
     RaiseStateChanged();
   }
 
-  private async Task HandleSessionEndedCoreAsync(AssistSessionEndedDto dto)
+  private async Task HandleSessionEndedCore(AssistSessionEndedDto dto)
   {
     if (_activeSessionId is not Guid activeSessionId || dto.SessionId != activeSessionId)
     {
       return;
     }
 
-    await StopAllSessionHostsAsync().ConfigureAwait(false);
+    await StopAllSessionHosts().ConfigureAwait(false);
     ClearConsentPrompts();
-    await CreateSessionCoreAsync(CancellationToken.None, GetEndReasonMessage(dto.Reason)).ConfigureAwait(false);
+    await CreateSessionCore(CancellationToken.None, GetEndReasonMessage(dto.Reason)).ConfigureAwait(false);
     RaiseStateChanged();
   }
 
-  private async Task HandleViewerEndedCoreAsync(AssistViewerEndedDto dto)
+  private async Task HandleViewerEndedCore(AssistViewerEndedDto dto)
   {
     if (_activeSessionId != dto.SessionId)
     {
@@ -832,7 +832,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
 
     TryRemoveConsentPrompt(dto.ViewerId, out _);
-    await StopSessionHostAsync(dto.ViewerId).ConfigureAwait(false);
+    await StopSessionHost(dto.ViewerId).ConfigureAwait(false);
 
     // The last viewer leaving acknowledges the removal instead of leaving "Connected to {name}." on
     // the idle screen. With others still up, their connected message stays.
@@ -848,7 +848,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     RaiseStateChanged();
   }
 
-  private async Task HandleSessionHostStoppedCoreAsync(Guid viewerId)
+  private async Task HandleSessionHostStoppedCore(Guid viewerId)
   {
     // Only that pairing ends. With other viewers still up the customer keeps the code and the
     // remaining sessions keep running, so the fresh-code path is reserved for the last one.
@@ -859,7 +859,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
     // The host stopped itself, so it is still registered here. Stopping it is what disposes the
     // container and the hosted services it owns.
-    await StopSessionHostAsync(viewerId).ConfigureAwait(false);
+    await StopSessionHost(viewerId).ConfigureAwait(false);
     if (!_sessionHosts.IsEmpty || _consentPrompts.Count > 0)
     {
       SetState(_consentPrompts.Count > 0 ? AssistSessionState.PendingConsent : AssistSessionState.Active);
@@ -867,13 +867,13 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       return;
     }
 
-    await EndCurrentSessionAsync().ConfigureAwait(false);
+    await EndCurrentSession().ConfigureAwait(false);
     ClearConsentPrompts();
-    await CreateSessionCoreAsync(CancellationToken.None, Localization.StatusSessionEnded).ConfigureAwait(false);
+    await CreateSessionCore(CancellationToken.None, Localization.StatusSessionEnded).ConfigureAwait(false);
     RaiseStateChanged();
   }
 
-  private async Task HandleSessionStartedCoreAsync(AssistSessionStartedDto dto)
+  private async Task HandleSessionStartedCore(AssistSessionStartedDto dto)
   {
     if (_activeSessionId is not Guid activeSessionId || dto.SessionId != activeSessionId)
     {
@@ -905,7 +905,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     SetState(_consentPrompts.Count > 0 ? AssistSessionState.PendingConsent : AssistSessionState.Active);
     RaiseStateChanged();
 
-    await StartSessionHostAsync(
+    await StartSessionHost(
       dto.ViewerId,
       dto.ViewerEmail,
       new AssistSessionRequest(
@@ -915,7 +915,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
         dto.ViewerDisplayName)).ConfigureAwait(false);
   }
 
-  private async Task<THubResult> InvokeHubAsync<THubResult>(
+  private async Task<THubResult> InvokeHub<THubResult>(
     Func<CancellationToken, Task<THubResult>> invoke,
     Func<THubResult> fallback)
   {
@@ -937,7 +937,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
   }
 
-  private async Task ProcessQueueAsync()
+  private async Task ProcessQueue()
   {
     await foreach (var work in _workQueue.Reader.ReadAllAsync().ConfigureAwait(false))
     {
@@ -956,7 +956,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
   private void RaiseStateChanged() => StateChanged?.Invoke();
 
-  private async Task RespondToConsentCoreAsync(Guid viewerId, bool approved)
+  private async Task RespondToConsentCore(Guid viewerId, bool approved)
   {
     // One answer per viewer wins immediately; the modal for that viewer stays up until the start push
     // arrives. A different viewer's prompt is unaffected and stays answerable.
@@ -971,7 +971,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       return;
     }
 
-    var result = await InvokeHubAsync(
+    var result = await InvokeHub(
       ct => _hubConnection.Server.RespondToAssistConsent(
         new(sessionId, viewerId, approved, prompt.ConsentNonce ?? Guid.Empty)),
       () => HubResult.Fail(Localization.StatusUnreachable));
@@ -1080,7 +1080,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     RaiseStateChanged();
   }
 
-  private async Task StartSessionHostAsync(Guid viewerId, string? viewerEmail, AssistSessionRequest request)
+  private async Task StartSessionHost(Guid viewerId, string? viewerEmail, AssistSessionRequest request)
   {
     try
     {
@@ -1108,7 +1108,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
           return;
         }
 
-        await EnqueueAsync(() => HandleSessionHostStoppedCoreAsync(viewerId)).ConfigureAwait(false);
+        await Enqueue(() => HandleSessionHostStoppedCore(viewerId)).ConfigureAwait(false);
       });
 
       // Publish the host before starting it. If the host faults during StartAsync, the stopped
@@ -1119,7 +1119,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     catch (Exception ex)
     {
       _logger.LogError(ex, "Failed to start the assist session host for viewer {ViewerId}.", viewerId);
-      await StopSessionHostAsync(viewerId).ConfigureAwait(false);
+      await StopSessionHost(viewerId).ConfigureAwait(false);
 
       // One joiner's host failing must not take the other responders down or cost the customer the
       // code. The fresh-code path is reserved for when nothing is left, matching the host-stopped
@@ -1132,14 +1132,14 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
         return;
       }
 
-      await EndCurrentSessionAsync().ConfigureAwait(false);
+      await EndCurrentSession().ConfigureAwait(false);
       ClearConsentPrompts();
-      await CreateSessionCoreAsync(CancellationToken.None, Localization.StatusSessionStartFailed).ConfigureAwait(false);
+      await CreateSessionCore(CancellationToken.None, Localization.StatusSessionStartFailed).ConfigureAwait(false);
       RaiseStateChanged();
     }
   }
 
-  private async Task StopSessionHostAsync(Guid viewerId)
+  private async Task StopSessionHost(Guid viewerId)
   {
     if (!_sessionHosts.TryRemove(viewerId, out var responder))
     {
@@ -1163,22 +1163,22 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
   }
 
-  private async Task StopAllSessionHostsAsync()
+  private async Task StopAllSessionHosts()
   {
     foreach (var viewerId in _sessionHosts.Keys.ToList())
     {
-      await StopSessionHostAsync(viewerId).ConfigureAwait(false);
+      await StopSessionHost(viewerId).ConfigureAwait(false);
     }
   }
 
-  private async Task RemoveViewerCoreAsync(Guid viewerId)
+  private async Task RemoveViewerCore(Guid viewerId)
   {
     if (_activeSessionId is not Guid sessionId)
     {
       return;
     }
 
-    var result = await InvokeHubAsync(
+    var result = await InvokeHub(
       ct => _hubConnection.Server.RemoveAssistViewer(new(sessionId, viewerId)),
       () => HubResult.Fail(Localization.StatusUnreachable));
     if (!result.IsSuccess)

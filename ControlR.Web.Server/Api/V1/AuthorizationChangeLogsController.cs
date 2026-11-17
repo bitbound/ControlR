@@ -94,7 +94,7 @@ public class AuthorizationChangeLogsController(
       _appDb.AuthorizationChangeLogs.AsNoTracking().Where(x => x.OwningTenantId == scopedTenantId),
       searchQuery);
 
-    return Ok(await BuildResponseAsync(query, searchQuery, cancellationToken));
+    return Ok(await BuildResponse(query, searchQuery, cancellationToken));
   }
 
   /// <summary>
@@ -145,7 +145,7 @@ public class AuthorizationChangeLogsController(
       _appDb.AuthorizationChangeLogs.AsNoTracking().Where(x => x.OwningTenantId == null),
       searchQuery);
 
-    return Ok(await BuildResponseAsync(query, searchQuery, cancellationToken));
+    return Ok(await BuildResponse(query, searchQuery, cancellationToken));
   }
 
   private IQueryable<AuthorizationChangeLog> ApplySearchFilters(
@@ -212,7 +212,7 @@ public class AuthorizationChangeLogsController(
     return query;
   }
 
-  private async Task<AuthorizationChangeLogsResponseDto> BuildResponseAsync(
+  private async Task<AuthorizationChangeLogsResponseDto> BuildResponse(
     IQueryable<AuthorizationChangeLog> query,
     AuthorizationChangeLogSearchQueryDto searchQuery,
     CancellationToken cancellationToken)

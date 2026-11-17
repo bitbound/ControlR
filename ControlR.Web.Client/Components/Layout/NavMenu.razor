@@ -255,7 +255,7 @@
     var state = await AuthState.GetAuthenticationStateAsync();
     _isAuthenticated = state.User.IsAuthenticated();
     UpdateSectionVisibility(state.User);
-    await LoadExpandedStateAsync();
+    await LoadExpandedState();
 
     AuthState.AuthenticationStateChanged += HandleAuthStateChanged;
     _currentUrl = NavMan.ToBaseRelativePath(NavMan.Uri);
@@ -310,16 +310,16 @@
   private async Task HandleTenantAdminExpandedChanged(bool expanded)
   {
     _tenantAdminExpanded = expanded;
-    await SaveExpandedStateAsync(TenantAdminExpandedKey, expanded);
+    await SaveExpandedState(TenantAdminExpandedKey, expanded);
   }
 
   private async Task HandleServerAdminExpandedChanged(bool expanded)
   {
     _serverAdminExpanded = expanded;
-    await SaveExpandedStateAsync(ServerAdminExpandedKey, expanded);
+    await SaveExpandedState(ServerAdminExpandedKey, expanded);
   }
 
-  private async Task LoadExpandedStateAsync()
+  private async Task LoadExpandedState()
   {
     if (!RendererInfo.IsInteractive || !LocalStorage.Exists)
     {
@@ -337,7 +337,7 @@
     }
   }
 
-  private async Task SaveExpandedStateAsync(string key, bool expanded)
+  private async Task SaveExpandedState(string key, bool expanded)
   {
     if (!RendererInfo.IsInteractive || !LocalStorage.Exists)
     {

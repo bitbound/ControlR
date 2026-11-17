@@ -45,7 +45,7 @@ public class PatScopeTrimBackgroundService(
     {
       try
       {
-        await ResolveAndTrimAsync(
+        await ResolveAndTrim(
           db,
           permissionEvaluator,
           resourceFactory,
@@ -74,7 +74,7 @@ public class PatScopeTrimBackgroundService(
     await Sweep(stoppingToken);
   }
 
-  private async Task ResolveAndTrimAsync(
+  private async Task ResolveAndTrim(
     AppDb db,
     IPermissionEvaluator permissionEvaluator,
     IResourceDescriptorFactory resourceFactory,

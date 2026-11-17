@@ -85,7 +85,7 @@ internal sealed class DesktopRemoteControlStream(
 
       if (_startupOptions.Value.RequireConsent)
       {
-        var consentGranted = await _sessionConsentService.RequestConsentAsync(viewerName, cancellationToken);
+        var consentGranted = await _sessionConsentService.RequestConsent(viewerName, cancellationToken);
         if (!consentGranted)
         {
           _logger.LogWarning("User denied consent for remote control session. Shutting down.");

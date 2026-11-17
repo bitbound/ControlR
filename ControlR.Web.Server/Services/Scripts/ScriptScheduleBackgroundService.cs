@@ -30,8 +30,8 @@ public class ScriptScheduleBackgroundService(
 
     await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
     {
-      await ReconcileStrandedRunsAsync(db, now, cancellationToken);
-      claimed = await ClaimDueSchedulesAsync(db, now, cancellationToken);
+      await ReconcileStrandedRuns(db, now, cancellationToken);
+      claimed = await ClaimDueSchedules(db, now, cancellationToken);
     }
 
     // Claimed schedules run concurrently rather than one after another. A serial loop lets one slow
@@ -47,14 +47,14 @@ public class ScriptScheduleBackgroundService(
       {
         // A claim may have waited behind other runs long enough for its lease to lapse. Renew it
         // before dispatching. A failed renewal means another instance took the schedule and runs it.
-        if (!await RenewClaimAsync(claim, ct))
+        if (!await RenewClaim(claim, ct))
         {
           return;
         }
 
         try
         {
-          await _runner.RunAsync(claim.ScheduleId, _instanceId, claim.ClaimToken, ct);
+          await _runner.Run(claim.ScheduleId, _instanceId, claim.ClaimToken, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -63,7 +63,7 @@ public class ScriptScheduleBackgroundService(
         catch (Exception ex)
         {
           Logger.LogError(ex, "Error running script schedule {ScheduleId}.", claim.ScheduleId);
-          await UndoClaimAsync(claim, ct);
+          await UndoClaim(claim, ct);
         }
       });
   }
@@ -73,7 +73,7 @@ public class ScriptScheduleBackgroundService(
     await Sweep(stoppingToken);
   }
 
-  private async Task<List<ClaimedSchedule>> ClaimDueSchedulesAsync(
+  private async Task<List<ClaimedSchedule>> ClaimDueSchedules(
     AppDb db,
     DateTimeOffset now,
     CancellationToken cancellationToken)
@@ -139,7 +139,7 @@ public class ScriptScheduleBackgroundService(
   /// A holder that died or lost its claim leaves its run InProgress with nothing left to finalize it.
   /// Once no live claim matches the run's token, the sweep gives the run a terminal status.
   /// </summary>
-  private async Task ReconcileStrandedRunsAsync(
+  private async Task ReconcileStrandedRuns(
     AppDb db,
     DateTimeOffset now,
     CancellationToken cancellationToken)
@@ -167,7 +167,7 @@ public class ScriptScheduleBackgroundService(
     }
   }
 
-  private async Task<bool> RenewClaimAsync(ClaimedSchedule claim, CancellationToken cancellationToken)
+  private async Task<bool> RenewClaim(ClaimedSchedule claim, CancellationToken cancellationToken)
   {
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
@@ -188,7 +188,7 @@ public class ScriptScheduleBackgroundService(
   /// hiding it behind an advanced LastRunAt and a lease nobody releases. A run-now that arrived
   /// while the run was failing is kept, since it is a fresh request.
   /// </summary>
-  private async Task UndoClaimAsync(ClaimedSchedule claim, CancellationToken cancellationToken)
+  private async Task UndoClaim(ClaimedSchedule claim, CancellationToken cancellationToken)
   {
     try
     {

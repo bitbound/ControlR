@@ -78,7 +78,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   /// Set by the main window to present a modal confirmation. Receives the message and returns
   /// true when the user confirms.
   /// </summary>
-  public Func<string, Task<bool>>? RequestConfirmationAsync { get; set; }
+  public Func<string, Task<bool>>? RequestConfirmation { get; set; }
 
   [ObservableProperty]
   public partial AssistTenantOption? SelectedTenantOption { get; set; }
@@ -152,7 +152,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       : code;
 
   [RelayCommand]
-  private Task AcceptConsentAsync() => _controller.RespondToConsentAsync(approved: true);
+  private Task AcceptConsentAsync() => _controller.RespondToConsent(approved: true);
 
   [RelayCommand]
   private void CancelConnect()
@@ -174,39 +174,39 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     UrlConfirmed = false;
   }
 
-  private async Task<bool> ConfirmAsync(string message) =>
-    RequestConfirmationAsync is null || await RequestConfirmationAsync.Invoke(message);
+  private async Task<bool> Confirm(string message) =>
+    RequestConfirmation is null || await RequestConfirmation.Invoke(message);
 
   [RelayCommand]
-  private Task<bool> ConnectAsync() => RunHandshakeAsync(
-    ct => _controller.ConnectAsync(
+  private Task<bool> ConnectAsync() => RunHandshake(
+    ct => _controller.Connect(
       BrandingConstants.ControlrServerUrl?.ToString() ?? ServerUrl ?? string.Empty,
       ct),
     Localization.StatusFailedToConnect);
 
   [RelayCommand]
-  private Task DeclineConsentAsync() => _controller.RespondToConsentAsync(approved: false);
+  private Task DeclineConsentAsync() => _controller.RespondToConsent(approved: false);
 
   [RelayCommand]
   private async Task DisconnectAsync()
   {
-    if (!await ConfirmAsync(Localization.ConfirmDisconnectMessage))
+    if (!await Confirm(Localization.ConfirmDisconnectMessage))
     {
       return;
     }
 
-    await _controller.DisconnectAsync();
+    await _controller.Disconnect();
   }
 
   [RelayCommand]
   private async Task EndSessionAsync()
   {
-    if (!await ConfirmAsync(Localization.ConfirmEndSessionMessage))
+    if (!await Confirm(Localization.ConfirmEndSessionMessage))
     {
       return;
     }
 
-    await _controller.EndSessionAsync();
+    await _controller.EndSession();
   }
 
   [RelayCommand(CanExecute = nameof(IsNewCodeEnabled))]
@@ -217,7 +217,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
     try
     {
-      await _controller.GenerateNewCodeAsync();
+      await _controller.GenerateNewCode();
 
       for (var remaining = NewCodeCooldownSeconds; remaining > 0; remaining--)
       {
@@ -362,7 +362,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   /// button drives. Both the Connect button and a tenant pick enter here, so neither can leave the
   /// app stranded in the Connecting state.
   /// </summary>
-  private async Task<bool> RunHandshakeAsync(
+  private async Task<bool> RunHandshake(
     Func<CancellationToken, Task<bool>> handshake,
     string failedStatusMessage)
   {
@@ -414,8 +414,8 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       return Task.FromResult(false);
     }
 
-    return RunHandshakeAsync(
-      ct => _controller.ChooseTenantAsync(option.TenantId, ct),
+    return RunHandshake(
+      ct => _controller.ChooseTenant(option.TenantId, ct),
       Localization.StatusSessionCreateFailed);
   }
 

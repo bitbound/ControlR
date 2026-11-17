@@ -29,7 +29,7 @@ public static class DialogServiceExtensions
     
     return result is not null && !result.Canceled && result.Data is bool confirmed && confirmed;
   }
-  public static async Task<EditGroupDialogResult?> ShowEditGroupDialogAsync(
+  public static async Task<EditGroupDialogResult?> ShowEditGroupDialog(
     this IDialogService dialogService,
     string title,
     string name,
@@ -61,7 +61,7 @@ public static class DialogServiceExtensions
   /// Returns the destination folder, or null when the move was canceled. A null FolderId inside the
   /// result means the tree root, which is a choice rather than a cancel.
   /// </summary>
-  public static async Task<MoveScriptDialogResult?> ShowMoveScriptDialogAsync(
+  public static async Task<MoveScriptDialogResult?> ShowMoveScriptDialog(
     this IDialogService dialogService,
     string scriptName,
     IReadOnlyList<ScriptFolderOption> options,

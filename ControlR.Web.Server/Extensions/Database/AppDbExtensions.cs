@@ -27,7 +27,7 @@ public static class AppDbExtensions
     {
       set.Add(entity);
 
-      var saveResult = await db.SaveChangesOrConfirmConflictAsync(match, cancellationToken);
+      var saveResult = await db.SaveChangesOrConfirmConflict(match, cancellationToken);
 
       if (saveResult == SaveChangesResult.Saved)
         return entity;
@@ -35,7 +35,7 @@ public static class AppDbExtensions
       // Lost the race; another thread inserted. Reload and update.
       db.Entry(entity).State = EntityState.Detached;
       existing = await set.IgnoreQueryFilters().FirstOrDefaultAsync(match, cancellationToken)
-        ?? throw new InvalidOperationException("Expected conflicting entity after SaveChangesOrConfirmConflictAsync.");
+        ?? throw new InvalidOperationException("Expected conflicting entity after SaveChangesOrConfirmConflict.");
     }
 
     var entry = db.Entry(existing);
@@ -84,7 +84,7 @@ public static class AppDbExtensions
   /// <see cref="DbUpdateException"/> is confirmed by <paramref name="conflictPredicate"/>.
   /// Other update exceptions are rethrown.
   /// </summary>
-  public static async Task<SaveChangesResult> SaveChangesOrConfirmConflictAsync<TEntity>(
+  public static async Task<SaveChangesResult> SaveChangesOrConfirmConflict<TEntity>(
     this DbContext db,
     Expression<Func<TEntity, bool>> conflictPredicate,
     CancellationToken cancellationToken = default)

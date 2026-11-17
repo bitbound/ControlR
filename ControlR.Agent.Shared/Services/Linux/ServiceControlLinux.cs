@@ -268,7 +268,7 @@ internal class ServiceControlLinux(
 
     private async Task ReloadUserDaemonForUser(string uid)
     {
-        var exitCode = await RunSystemctlForUserAsync(uid, "daemon-reload");
+        var exitCode = await RunSystemctlForUser(uid, "daemon-reload");
 
         if (exitCode != 0)
         {
@@ -278,7 +278,7 @@ internal class ServiceControlLinux(
         _logger.LogInformation("Systemd user daemon configuration reloaded for user {UID}.", uid);
     }
 
-    private Task<int> RunSystemctlForUserAsync(string uid, string arguments)
+    private Task<int> RunSystemctlForUser(string uid, string arguments)
     {
         // Run in the user's own manager rather than the system one, which needs both the target uid and
         // the runtime directory that belongs to it.
@@ -295,7 +295,7 @@ internal class ServiceControlLinux(
         {
             _logger.LogInformation("Starting desktop client service for user {UID}: {ServiceName}", uid, serviceName);
 
-            await RunSystemctlForUserAsync(uid, $"start {serviceName}");
+            await RunSystemctlForUser(uid, $"start {serviceName}");
 
             _logger.LogInformation("Desktop client service started for user {UID}.", uid);
         }
@@ -319,7 +319,7 @@ internal class ServiceControlLinux(
         {
             _logger.LogInformation("Stopping desktop client service for user {UID}: {ServiceName}", uid, serviceName);
 
-            var exitCode = await RunSystemctlForUserAsync(uid, $"stop {serviceName}");
+            var exitCode = await RunSystemctlForUser(uid, $"stop {serviceName}");
 
             // The overload returns the exit code rather than throwing on it. Check it, because a
             // caller that goes on to kill the client's processes treats a stopped unit as a

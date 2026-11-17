@@ -16,7 +16,7 @@ public class SecureStorageTests : IDisposable
   {
     try
     {
-      _secureStorage.RemoveAllAsync().GetAwaiter().GetResult();
+      _secureStorage.RemoveAll().GetAwaiter().GetResult();
     }
     catch
     {
@@ -27,30 +27,30 @@ public class SecureStorageTests : IDisposable
   }
 
   [MacKeychainIntegrationFact]
-  public async Task GetAsync_ReturnsNull_WhenKeyDoesNotExist()
+  public async Task Get_ReturnsNull_WhenKeyDoesNotExist()
   {
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";
 
     // Act
-    var result = await _secureStorage.GetAsync(key);
+    var result = await _secureStorage.Get(key);
 
     // Assert
     Assert.Null(result);
   }
 
   [MacKeychainIntegrationFact]
-  public async Task GetAsync_ThrowsArgumentException_WhenKeyIsEmpty()
+  public async Task Get_ThrowsArgumentException_WhenKeyIsEmpty()
   {
     // Act & Assert
-    await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.GetAsync(""));
+    await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.Get(""));
   }
 
   [MacKeychainIntegrationFact]
-  public async Task GetAsync_ThrowsArgumentException_WhenKeyIsWhitespace()
+  public async Task Get_ThrowsArgumentException_WhenKeyIsWhitespace()
   {
     // Act & Assert
-    await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.GetAsync("   "));
+    await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.Get("   "));
   }
 
   [MacKeychainIntegrationFact]
@@ -59,13 +59,13 @@ public class SecureStorageTests : IDisposable
     // Arrange
     var key1 = $"test_key_1_{Guid.NewGuid()}";
     var key2 = $"test_key_2_{Guid.NewGuid()}";
-    await _secureStorage.SetAsync(key1, "value1");
-    await _secureStorage.SetAsync(key2, "value2");
+    await _secureStorage.Set(key1, "value1");
+    await _secureStorage.Set(key2, "value2");
 
     // Act
-    await _secureStorage.RemoveAllAsync();
-    var result1 = await _secureStorage.GetAsync(key1);
-    var result2 = await _secureStorage.GetAsync(key2);
+    await _secureStorage.RemoveAll();
+    var result1 = await _secureStorage.Get(key1);
+    var result2 = await _secureStorage.Get(key2);
 
     // Assert
     Assert.Null(result1);
@@ -78,11 +78,11 @@ public class SecureStorageTests : IDisposable
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";
     var value = "test_value";
-    await _secureStorage.SetAsync(key, value);
+    await _secureStorage.Set(key, value);
 
     // Act
-    var removed = await _secureStorage.RemoveAsync(key);
-    var result = await _secureStorage.GetAsync(key);
+    var removed = await _secureStorage.Remove(key);
+    var result = await _secureStorage.Get(key);
 
     // Assert
     Assert.True(removed);
@@ -96,14 +96,14 @@ public class SecureStorageTests : IDisposable
     var key = $"test_key_{Guid.NewGuid()}";
 
     // Act
-    var removed = await _secureStorage.RemoveAsync(key);
+    var removed = await _secureStorage.Remove(key);
 
     // Assert
     Assert.False(removed);
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_AndGetAsync_HandlesConcurrentOperations()
+  public async Task Set_AndGet_HandlesConcurrentOperations()
   {
     // Arrange
     var tasks = new List<Task>();
@@ -114,7 +114,7 @@ public class SecureStorageTests : IDisposable
       var key = $"test_key_{Guid.NewGuid()}";
       keys.Add(key);
       var value = $"value_{i}";
-      tasks.Add(_secureStorage.SetAsync(key, value));
+      tasks.Add(_secureStorage.Set(key, value));
     }
 
     try
@@ -125,7 +125,7 @@ public class SecureStorageTests : IDisposable
       // Assert - verify all values were stored
       for (var i = 0; i < keys.Count; i++)
       {
-        var result = await _secureStorage.GetAsync(keys[i]);
+        var result = await _secureStorage.Get(keys[i]);
         Assert.Equal($"value_{i}", result);
       }
     }
@@ -133,13 +133,13 @@ public class SecureStorageTests : IDisposable
     {
       foreach (var key in keys)
       {
-        await _secureStorage.RemoveAsync(key);
+        await _secureStorage.Remove(key);
       }
     }
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_AndGetAsync_HandlesLargeValues()
+  public async Task Set_AndGet_HandlesLargeValues()
   {
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";
@@ -148,20 +148,20 @@ public class SecureStorageTests : IDisposable
     try
     {
       // Act
-      await _secureStorage.SetAsync(key, value);
-      var result = await _secureStorage.GetAsync(key);
+      await _secureStorage.Set(key, value);
+      var result = await _secureStorage.Get(key);
 
       // Assert
       Assert.Equal(value, result);
     }
     finally
     {
-      await _secureStorage.RemoveAsync(key);
+      await _secureStorage.Remove(key);
     }
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_AndGetAsync_HandlesSpecialCharacters()
+  public async Task Set_AndGet_HandlesSpecialCharacters()
   {
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";
@@ -170,20 +170,20 @@ public class SecureStorageTests : IDisposable
     try
     {
       // Act
-      await _secureStorage.SetAsync(key, value);
-      var result = await _secureStorage.GetAsync(key);
+      await _secureStorage.Set(key, value);
+      var result = await _secureStorage.Get(key);
 
       // Assert
       Assert.Equal(value, result);
     }
     finally
     {
-      await _secureStorage.RemoveAsync(key);
+      await _secureStorage.Remove(key);
     }
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_AndGetAsync_StoresAndRetrievesValue()
+  public async Task Set_AndGet_StoresAndRetrievesValue()
   {
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";
@@ -192,41 +192,41 @@ public class SecureStorageTests : IDisposable
     try
     {
       // Act
-      await _secureStorage.SetAsync(key, value);
-      var result = await _secureStorage.GetAsync(key);
+      await _secureStorage.Set(key, value);
+      var result = await _secureStorage.Get(key);
 
       // Assert
       Assert.Equal(value, result);
     }
     finally
     {
-      await _secureStorage.RemoveAsync(key);
+      await _secureStorage.Remove(key);
     }
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_ThrowsArgumentException_WhenKeyIsEmpty()
+  public async Task Set_ThrowsArgumentException_WhenKeyIsEmpty()
   {
     // Act & Assert
-    await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.SetAsync("", "value"));
+    await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.Set("", "value"));
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_ThrowsArgumentException_WhenKeyIsWhitespace()
+  public async Task Set_ThrowsArgumentException_WhenKeyIsWhitespace()
   {
     // Act & Assert
-    await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.SetAsync("   ", "value"));
+    await Assert.ThrowsAsync<ArgumentException>(() => _secureStorage.Set("   ", "value"));
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_ThrowsArgumentNullException_WhenValueIsNull()
+  public async Task Set_ThrowsArgumentNullException_WhenValueIsNull()
   {
     // Act & Assert
-    await Assert.ThrowsAsync<ArgumentNullException>(() => _secureStorage.SetAsync("key", null!));
+    await Assert.ThrowsAsync<ArgumentNullException>(() => _secureStorage.Set("key", null!));
   }
 
   [MacKeychainIntegrationFact]
-  public async Task SetAsync_UpdatesExistingValue()
+  public async Task Set_UpdatesExistingValue()
   {
     // Arrange
     var key = $"test_key_{Guid.NewGuid()}";
@@ -236,16 +236,16 @@ public class SecureStorageTests : IDisposable
     try
     {
       // Act
-      await _secureStorage.SetAsync(key, value1);
-      await _secureStorage.SetAsync(key, value2);
-      var result = await _secureStorage.GetAsync(key);
+      await _secureStorage.Set(key, value1);
+      await _secureStorage.Set(key, value2);
+      var result = await _secureStorage.Get(key);
 
       // Assert
       Assert.Equal(value2, result);
     }
     finally
     {
-      await _secureStorage.RemoveAsync(key);
+      await _secureStorage.Remove(key);
     }
   }
 }

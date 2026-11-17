@@ -85,7 +85,7 @@ public class DeviceManager(
     var rowsAffected = await _appDb.Devices
       .IgnoreQueryFilters()
       .Where(x => x.Id == deviceId && x.ConnectionId == expectedConnectionId)
-      .ExecuteUpdateCompatAsync(
+      .ExecuteUpdateCompat(
         _appDb,
         query => query.ExecuteUpdateAsync(setters => setters
           .SetProperty(x => x.IsOnline, false)

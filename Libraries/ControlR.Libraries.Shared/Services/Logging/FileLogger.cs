@@ -58,7 +58,7 @@ public class FileLogger(
   /// periodic drain holds after each write. Queue and locks are static, so this drains for every
   /// logger in the process into the single path the caller supplies.
   /// </summary>
-  public static async Task FlushAsync(Func<string> logPathFactory)
+  public static async Task Flush(Func<string> logPathFactory)
   {
     try
     {

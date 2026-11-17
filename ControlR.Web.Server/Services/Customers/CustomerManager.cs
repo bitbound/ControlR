@@ -119,7 +119,7 @@ public class CustomerManager(AppDb appDb, IAuthorizationChangeLogFactory changeL
 
     _appDb.Customers.Add(customer);
 
-    var saveResult = await _appDb.SaveChangesOrConfirmConflictAsync<Customer>(
+    var saveResult = await _appDb.SaveChangesOrConfirmConflict<Customer>(
       x => x.TenantId == tenantId && x.Name == name,
       cancellationToken);
 
