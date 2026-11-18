@@ -60,23 +60,21 @@ If your service is guaranteed to only receive traffic from a trusted reverse pro
 
 If the public IP for your connected devices is not showing correctly, the problem is likely due to a misconfiguration here.  If `ControlR_Logging__LogLevel__Microsoft.AspNetCore.HttpOverrides` is set to `Debug`, you will see internal logs from Microsoft's `ForwardedHeadersMiddleware` showing the IP that isn't being trusted.
 
-## Unattended Client Route Allowlist (Cloudflare Access and Similar Proxies)
+## Customer Desktop App Route Allowlist (Cloudflare Access and Similar Proxies)
 
-If you front your server with a browser-authentication proxy such as Cloudflare Access, Tailscale Funnel, or Pomerium, you need to know which paths the clients that run without a browser actually use. The agent and the Flash Assist app cannot complete a browser-based login flow, so the routes they call must reach the server without going through the proxy's auth layer. Anything outside this table can stay behind it.
+If you front your server with a browser-authentication proxy, the customer desktop apps have no way to complete the proxy's login page, so the paths they call must bypass the proxy's authentication.
 
 | Path | Transport | Purpose |
 |------|-----------|---------|
 | `/hubs/agent` | HTTP and WebSockets | SignalR connection between the agent and the server. Carries device registration, heartbeats, status updates, and command dispatch. |
-| `/hubs/assist` | HTTP and WebSockets | SignalR connection for a Flash Assist session. Carries session creation, the consent request the customer answers in the app, and viewer presence. |
+| `/hubs/assist` | HTTP and WebSockets | SignalR connections for a Flash Assist session. Carries session creation, the consent request the customer answers in the app, and viewer presence. |
 | `/relay` | WebSockets | Streams screen captures and delivers input events during a remote control session, for both the desktop client on a managed device and the Flash Assist app. |
 | `/api/agent` | HTTP | REST endpoints called before anyone signs in: device registration, update metadata, and the tenant list the Flash Assist app shows when connecting. |
 | `/downloads` | HTTP | Agent bundles, installers, and `Version.txt` that the agent fetches when checking for and applying updates. |
 | `/api/agent-update` | HTTP | Legacy update bundle metadata. |
 | `/api/devices` | HTTP | Legacy device registration. |
 
-Configure your proxy to bypass authentication for these prefixes. Every other path should stay protected, including the web UI, the viewer SignalR hub (`/hubs/viewer`), and the rest of the internal and V1 API surfaces. A technician working in a browser needs only `/hubs/assist` and `/relay`, because a person at a browser can complete the proxy's login flow.
-
-A new route that an unattended app has to reach without signing in belongs under `/api/agent`, so this list does not have to grow again.
+Configure your proxy to bypass authentication for these prefixes. Every other path should stay protected, including the web UI, the viewer SignalR hub (`/hubs/viewer`), and the rest of the internal and V1 API surfaces.
 
 ## Server Configuration:
 
