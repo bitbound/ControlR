@@ -62,7 +62,7 @@ If the public IP for your connected devices is not showing correctly, the proble
 
 ## Agent Route Allowlist (Cloudflare Access and Similar Proxies)
 
-If you front your server with a browser-authentication proxy such as Cloudflare Access, Tailscale Funnel, or Pomerium, you need to know which paths the agent actually uses. The agent runs unattended on managed devices and cannot complete a browser-based login flow, so the routes it calls must reach the server without going through the proxy's auth layer. Everything else can stay behind it.
+If you front your server with a browser-authentication proxy such as Cloudflare Access, Tailscale Funnel, or Pomerium, you need to know which paths the unattended clients actually use. The agent runs unattended on managed devices and cannot complete a browser-based login flow, so the routes it calls must reach the server without going through the proxy's auth layer. Anything outside the tables below can stay behind it.
 
 The agent only touches these four route patterns:
 
@@ -73,7 +73,18 @@ The agent only touches these four route patterns:
 | `/api/agent` | HTTP | REST endpoints used by the agent (update metadata, device registration, etc.). |
 | `/downloads` | HTTP | Agent bundles, installers, and `Version.txt` that the agent fetches when checking for and applying updates. |
 
-Configure your proxy to bypass authentication for these four prefixes. All other paths, including the web UI, the viewer SignalR hub (`/hubs/viewer`), and the internal and V1 API surfaces, should remain protected. The agent does not need access to any of them.
+Configure your proxy to bypass authentication for these four prefixes. Every other path the agent could reach should stay protected, including the web UI, the viewer SignalR hub (`/hubs/viewer`), and the internal and V1 API surfaces. The agent does not need access to any of them. Flash Assist adds two more routes, listed below.
+
+### Flash Assist App Routes
+
+The Flash Assist app runs on the customer's machine and hits the same proxy, so it has the same problem: it cannot complete a browser-based login. It needs two routes of its own in addition to `/relay` from the table above.
+
+| Path | Transport | Purpose |
+|------|-----------|---------|
+| `/hubs/assist` | HTTP and WebSockets | SignalR connection for the assist session. Carries session creation, the consent request the customer answers in the app, and viewer presence. |
+| `/api/v1/public-tenants` | HTTP | The read-only tenant list the app shows when connecting, before a session exists and before anyone has signed in. |
+
+A browser-based page needs nothing here. The technician's own Flash Assist view reaches the server through the web UI and `/hubs/viewer`, and a person at a browser can complete the proxy's login flow, so those stay protected.
 
 ## Server Configuration:
 
