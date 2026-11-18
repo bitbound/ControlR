@@ -79,7 +79,12 @@ runs:
         
         echo "Decoding and importing certificate..."
         P12_PATH="$RUNNER_TEMP/certificate.p12"
+        # The runner user owns these files by default with 0644, which a co-tenant on a
+        # self-hosted runner could read while the job runs. chmod runs right after the redirect, and
+        # the trap removes the file when a later command in this step fails.
+        trap 'rm -f "$P12_PATH"' EXIT
         echo "$MACOS_SIGN_CERT_P12" | base64 --decode > "$P12_PATH"
+        chmod 600 "$P12_PATH"
         
         security import "$P12_PATH" \
           -k "$KEYCHAIN_PATH" \
@@ -218,7 +223,10 @@ runs:
           API_KEY_PATH="$RUNNER_TEMP/apple_api_key.p8"
           SUBMISSION_ZIP="$RUNNER_TEMP/${BRAND_KEY}.Agent.bundle.${{ inputs.arch }}.zip"
 
+          # The trap removes the key when notarytool or stapler fails before the explicit rm below.
+          trap 'rm -f "$API_KEY_PATH"' EXIT
           echo "$APPLE_NOTARIZE_KEY_P8" | base64 --decode > "$API_KEY_PATH"
+          chmod 600 "$API_KEY_PATH"
 
           rm -f "$SUBMISSION_ZIP"
           ditto -c -k --sequesterRsrc --keepParent "$PUBLISH_DIR/${BRAND_KEY}.app" "$SUBMISSION_ZIP"
@@ -383,7 +391,9 @@ runs:
         if [ "${{ inputs.notarize }}" = "true" ]; then
           API_KEY_PATH="$RUNNER_TEMP/apple_api_key_assist.p8"
 
+          trap 'rm -f "$API_KEY_PATH"' EXIT
           echo "$APPLE_NOTARIZE_KEY_P8" | base64 --decode > "$API_KEY_PATH"
+          chmod 600 "$API_KEY_PATH"
 
           echo "Submitting Assist disk image for notarization (${{ inputs.arch }})..."
           xcrun notarytool submit "$ASSIST_DMG" \
@@ -401,10 +411,14 @@ runs:
 
         rm -rf "$STAGING_DIR"
 
-    - name: Cleanup Keychain
+    - name: Cleanup Keychain And Secrets
       if: always()
       shell: bash
       run: |
+        # The per-step traps cover a failing command. This covers a cancelled or killed step, so no
+        # decoded certificate or notary key survives the job on a runner that gets reused.
+        rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/apple_api_key.p8" "$RUNNER_TEMP/apple_api_key_assist.p8"
+
         KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain"
         if [ -n "$ORIGINAL_KEYCHAINS" ]; then
           echo "Restoring original keychain search list..."
