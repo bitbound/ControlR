@@ -1,6 +1,6 @@
 name: Build Linux Bundle
 description: >
-  Publishes the Linux DesktopClient, Agent, and Installer, then stages the
+  Publishes the Linux DesktopClient, Agent, Installer, and Assist app, then stages the
   bundle ZIP in the downloads directory. No signing on Linux.
 
 inputs:
@@ -57,6 +57,23 @@ runs:
         VERSION: ${{ inputs.version }}
       run: |
         dotnet publish "$SRC_DIR/ControlR.Agent.Installer/" -c Release -r ${{ inputs.arch }} --self-contained -o "$SRC_DIR/ControlR.Web.Server/wwwroot/downloads/${{ inputs.arch }}/" -p:PublishSingleFile=true -p:UseAppHost=true -p:EnableCompressionInSingleFile=true -p:Version=$VERSION -p:FileVersion=$VERSION -p:DebugType=none
+
+    # The Assist app is handed to the customer and run from their own account, so it ships as a
+    # portable single file dropped straight into the downloads directory.
+    - name: Build Assist (${{ inputs.arch }})
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        DOWNLOADS_DIR="$SRC_DIR/ControlR.Web.Server/wwwroot/downloads/${{ inputs.arch }}"
+
+        dotnet publish "$SRC_DIR/ControlR.Assist/" -c Release -f net10.0 -r ${{ inputs.arch }} --self-contained -o "$DOWNLOADS_DIR/" -p:Version=$VERSION -p:FileVersion=$VERSION
+
+        if [ ! -f "$DOWNLOADS_DIR/${BRAND_KEY}.Assist" ]; then
+          ls -la "$DOWNLOADS_DIR" || true
+          echo "ERROR: Assist publish output missing: $DOWNLOADS_DIR/${BRAND_KEY}.Assist"
+          exit 1
+        fi
 
     - name: Create Bundle ZIP (${{ inputs.arch }})
       shell: bash

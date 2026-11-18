@@ -18,6 +18,9 @@
     <PublishSingleFile Condition="'$(RuntimeIdentifier)' != '' AND '$(IsMacOS)' != 'true'">true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- The Windows single-file bundle embeds its DLLs, so those have to be signed before
+         GenerateSingleFileBundle runs. Signing the published exe alone leaves them unsigned. -->
+    <EnableWindowsBundleSigning>true</EnableWindowsBundleSigning>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(IsWindows)' == 'true'">
@@ -108,4 +111,6 @@
       <PackagePath>\</PackagePath>
     </None>
   </ItemGroup>
+
+  <Import Project="../WindowsBundleSign.Build.targets" Condition="'$(IsWindows)' == 'true'" />
 </Project>

@@ -71,6 +71,34 @@
                 }
                 Connect
               </MudButton>
+
+              <MudDivider Class="w-100" />
+
+              <MudText Typo="Typo.body2" Color="Color.Secondary" Align="Align.Center">
+                The customer needs the Assist app on their own device. Send them this link.
+              </MudText>
+
+              <MudSelect T="RuntimeId"
+                         @bind-Value="_assistRuntime"
+                         Label="Customer's platform"
+                         Margin="Margin.Dense"
+                         Class="w-100">
+                @foreach (var target in _assistDownloadTargets)
+                {
+                  <MudSelectItem T="RuntimeId" Value="@target.Runtime">@target.Label</MudSelectItem>
+                }
+              </MudSelect>
+
+              <MudTextField T="string"
+                            Label="Download link"
+                            Value="@GetAssistDownloadUrl(_assistRuntime)"
+                            Variant="Variant.Filled"
+                            ReadOnly="true"
+                            Margin="Margin.Dense"
+                            Adornment="Adornment.End"
+                            AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+                            OnAdornmentClick="@(() => CopyAssistDownloadLink(_assistRuntime))"
+                            Class="w-100" />
               break;
             }
         }

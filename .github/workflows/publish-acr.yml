@@ -236,6 +236,7 @@ jobs:
             "./server-publish/$Rid/wwwroot/downloads/Version.txt",
             "./server-publish/$Rid/wwwroot/downloads/linux-x64/$BrandKey.Agent.Installer",
             "./server-publish/$Rid/wwwroot/downloads/linux-x64/$BrandKey.Agent.bundle.zip",
+            "./server-publish/$Rid/wwwroot/downloads/linux-x64/$BrandKey.Assist",
             "./server-publish/$Rid/novnc/vnc.html"
           )
 

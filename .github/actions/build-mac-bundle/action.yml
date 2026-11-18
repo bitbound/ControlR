@@ -1,10 +1,11 @@
 name: Build macOS Bundle
 description: >
-  Builds, signs, notarizes, and packages the macOS DesktopClient/Agent bundle.
-  Sets up a temporary signing keychain, publishes DesktopClient and Agent,
-  embeds and signs the Agent helper, signs dylibs and the app bundle,
-  optionally notarizes and staples, zips the bundle, publishes and signs the
-  Installer, then cleans up the keychain.
+  Builds, signs, notarizes, and packages the macOS DesktopClient/Agent bundle
+  and the Assist app bundle. Sets up a temporary signing keychain, publishes
+  DesktopClient and Agent, embeds and signs the Agent helper, signs dylibs and
+  the app bundle, optionally notarizes and staples, zips the bundle, publishes
+  and signs the Installer, then publishes the Assist app as a signed and
+  notarized disk image, and cleans up the keychain.
 
 inputs:
   source-dir:
@@ -78,7 +79,12 @@ runs:
         
         echo "Decoding and importing certificate..."
         P12_PATH="$RUNNER_TEMP/certificate.p12"
+        # The runner user owns these files by default with 0644, which a co-tenant on a
+        # self-hosted runner could read while the job runs. chmod runs right after the redirect, and
+        # the trap removes the file when a later command in this step fails.
+        trap 'rm -f "$P12_PATH"' EXIT
         echo "$MACOS_SIGN_CERT_P12" | base64 --decode > "$P12_PATH"
+        chmod 600 "$P12_PATH"
         
         security import "$P12_PATH" \
           -k "$KEYCHAIN_PATH" \
@@ -217,7 +223,10 @@ runs:
           API_KEY_PATH="$RUNNER_TEMP/apple_api_key.p8"
           SUBMISSION_ZIP="$RUNNER_TEMP/${BRAND_KEY}.Agent.bundle.${{ inputs.arch }}.zip"
 
+          # The trap removes the key when notarytool or stapler fails before the explicit rm below.
+          trap 'rm -f "$API_KEY_PATH"' EXIT
           echo "$APPLE_NOTARIZE_KEY_P8" | base64 --decode > "$API_KEY_PATH"
+          chmod 600 "$API_KEY_PATH"
 
           rm -f "$SUBMISSION_ZIP"
           ditto -c -k --sequesterRsrc --keepParent "$PUBLISH_DIR/${BRAND_KEY}.app" "$SUBMISSION_ZIP"
@@ -283,10 +292,133 @@ runs:
 
         codesign --verify --strict --verbose=2 "$INSTALLER_PATH"
 
-    - name: Cleanup Keychain
+    - name: Publish Assist App (${{ inputs.arch }})
+      env:
+        VERSION: ${{ inputs.version }}
+      shell: bash
+      run: |
+        PUBLISH_DIR="$SRC_DIR/ControlR.Assist/bin/publish/${{ inputs.arch }}"
+
+        mkdir -p "$PUBLISH_DIR"
+
+        echo "Publishing Assist version $VERSION for macOS ${{ inputs.arch }}..."
+        dotnet publish "$SRC_DIR/ControlR.Assist/" \
+          -c Release \
+          -r ${{ inputs.arch }} \
+          -f net10.0-macos \
+          --self-contained \
+          -p:CreatePackage=false \
+          -p:EnableCodeSigning=false \
+          -p:AppBundleDir="$PUBLISH_DIR/${BRAND_KEY}.Assist.app" \
+          -p:Version="$VERSION" \
+          -p:FileVersion="$VERSION"
+
+        if [ ! -f "$PUBLISH_DIR/${BRAND_KEY}.Assist.app/Contents/MacOS/${BRAND_KEY}.Assist" ]; then
+          ls -la "$PUBLISH_DIR/" || true
+          echo "ERROR: Assist publish output missing: $PUBLISH_DIR/${BRAND_KEY}.Assist.app"
+          exit 1
+        fi
+
+    # The customer runs this app, so it gets its own notarization ticket and its own download
+    # file rather than riding inside the agent bundle zip the previous steps produce.
+    - name: Sign and Package Assist (${{ inputs.arch }})
+      env:
+        APPLE_NOTARIZE_KEY_ID: ${{ inputs.notarize-key-id }}
+        APPLE_NOTARIZE_ISSUER_ID: ${{ inputs.notarize-issuer-id }}
+        APPLE_NOTARIZE_KEY_P8: ${{ inputs.notarize-key-p8 }}
+      shell: bash
+      run: |
+        PUBLISH_DIR="$SRC_DIR/ControlR.Assist/bin/publish/${{ inputs.arch }}"
+        APP_BUNDLE="$PUBLISH_DIR/${BRAND_KEY}.Assist.app"
+        DOWNLOADS_DIR="$SRC_DIR/ControlR.Web.Server/wwwroot/downloads/${{ inputs.arch }}"
+        ASSIST_DMG="$DOWNLOADS_DIR/${BRAND_KEY}.Assist.dmg"
+        STAGING_DIR="$RUNNER_TEMP/assist-dmg/${{ inputs.arch }}"
+
+        shopt -s nullglob
+        for lib in "$APP_BUNDLE/Contents/MonoBundle/"*.dylib; do
+          codesign \
+            --force \
+            --options runtime \
+            --timestamp \
+            --keychain "$RUNNER_TEMP/build.keychain" \
+            --sign "$IDENTITY_HASH" \
+            "$lib"
+        done
+
+        echo "Code signing Assist bundle for macOS ${{ inputs.arch }}..."
+        codesign \
+          --force \
+          --options runtime \
+          --timestamp \
+          --entitlements "$SRC_DIR/ControlR.Assist/Entitlements.plist" \
+          --keychain "$RUNNER_TEMP/build.keychain" \
+          --sign "$IDENTITY_HASH" \
+          "$APP_BUNDLE"
+
+        echo "Verifying signed Assist bundle..."
+        codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+
+        # The customer drags the app out of the image, so the image holds the app and an
+        # Applications shortcut rather than a bare binary.
+        rm -rf "$STAGING_DIR"
+        mkdir -p "$STAGING_DIR"
+        cp -R "$APP_BUNDLE" "$STAGING_DIR/"
+        ln -s /Applications "$STAGING_DIR/Applications"
+
+        echo "Creating Assist disk image for macOS ${{ inputs.arch }}..."
+        mkdir -p "$DOWNLOADS_DIR"
+        rm -f "$ASSIST_DMG"
+        hdiutil create \
+          -volname "${BRAND_KEY} Assist" \
+          -srcfolder "$STAGING_DIR" \
+          -ov \
+          -format UDZO \
+          -o "$ASSIST_DMG"
+
+        hdiutil verify "$ASSIST_DMG"
+
+        # The image is signed first, then submitted, then stapled. Apple's notary service reviews
+        # the nested app, and the ticket it issues is keyed to the image's own signature, so a
+        # staple before the submission has nothing to attach.
+        echo "Code signing Assist disk image for macOS ${{ inputs.arch }}..."
+        codesign \
+          --force \
+          --timestamp \
+          --keychain "$RUNNER_TEMP/build.keychain" \
+          --sign "$IDENTITY_HASH" \
+          "$ASSIST_DMG"
+
+        if [ "${{ inputs.notarize }}" = "true" ]; then
+          API_KEY_PATH="$RUNNER_TEMP/apple_api_key_assist.p8"
+
+          trap 'rm -f "$API_KEY_PATH"' EXIT
+          echo "$APPLE_NOTARIZE_KEY_P8" | base64 --decode > "$API_KEY_PATH"
+          chmod 600 "$API_KEY_PATH"
+
+          echo "Submitting Assist disk image for notarization (${{ inputs.arch }})..."
+          xcrun notarytool submit "$ASSIST_DMG" \
+            --key "$API_KEY_PATH" \
+            --key-id "$APPLE_NOTARIZE_KEY_ID" \
+            --issuer "$APPLE_NOTARIZE_ISSUER_ID" \
+            --wait
+
+          echo "Stapling Assist notarization ticket..."
+          xcrun stapler staple "$ASSIST_DMG"
+          xcrun stapler validate "$ASSIST_DMG"
+
+          rm -f "$API_KEY_PATH"
+        fi
+
+        rm -rf "$STAGING_DIR"
+
+    - name: Cleanup Keychain And Secrets
       if: always()
       shell: bash
       run: |
+        # The per-step traps cover a failing command. This covers a cancelled or killed step, so no
+        # decoded certificate or notary key survives the job on a runner that gets reused.
+        rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/apple_api_key.p8" "$RUNNER_TEMP/apple_api_key_assist.p8"
+
         KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain"
         if [ -n "$ORIGINAL_KEYCHAINS" ]; then
           echo "Restoring original keychain search list..."

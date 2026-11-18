@@ -32,7 +32,7 @@ runs:
           'novnc/vnc.html'
         )
 
-        # Platform directories holding the agent installers users download.
+        # Platform directories holding the agent installers and Assist apps users download.
         $Platforms = @('win-x86', 'win-x64', 'linux-x64', 'osx-arm64', 'osx-x64')
 
         $RuntimeDirs = @(Get-ChildItem -Path $Payload -Directory)
@@ -59,11 +59,18 @@ runs:
             $Installers = @(Get-ChildItem -Path $DownloadDir -Filter '*.Agent.Installer*' -File -ErrorAction SilentlyContinue)
             $Bundles = @(Get-ChildItem -Path $DownloadDir -Filter '*.Agent.bundle.zip' -File -ErrorAction SilentlyContinue)
 
+            # The Assist app is a bare executable on Windows and Linux and a disk image on
+            # macOS, so one pattern covers all three shapes.
+            $AssistApps = @(Get-ChildItem -Path $DownloadDir -Filter '*.Assist*' -File -ErrorAction SilentlyContinue)
+
             if ($Installers.Count -eq 0) {
               $RuntimeFailures.Add("$Runtime is missing the $Platform agent installer.")
             }
             if ($Bundles.Count -eq 0) {
               $RuntimeFailures.Add("$Runtime is missing the $Platform agent bundle.")
+            }
+            if ($AssistApps.Count -eq 0) {
+              $RuntimeFailures.Add("$Runtime is missing the $Platform Assist app.")
             }
           }
 
