@@ -23,9 +23,9 @@ public class ScriptSchedulesController(
   IResourceDescriptorFactory resourceFactory,
   IScriptLibraryAccess libraryAccess) : ControllerBase
 {
+  private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
-  private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
 
   [HttpPost]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
@@ -186,6 +186,124 @@ public class ScriptSchedulesController(
     });
   }
 
+  [HttpGet("{scheduleId:guid}/runs/{runId:guid}/results")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+  [ProducesResponseType<ScriptRunResultsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptRunResultsResponseDto>> GetResults(
+    [FromServices] AppDb appDb,
+    [FromRoute] Guid scheduleId,
+    [FromRoute] Guid runId,
+    [FromQuery] Guid tenantId,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var run = await appDb.ScriptRuns
+      .AsNoTracking()
+      .FirstOrDefaultAsync(
+        x => x.Id == runId && x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId,
+        cancellationToken);
+
+    if (run is null)
+    {
+      return NotFound();
+    }
+
+    var results = await appDb.ScriptRunResults
+      .AsNoTracking()
+      .Where(x => x.RunId == runId && x.TenantId == resolvedTenantId)
+      .OrderBy(x => x.DeviceName)
+      .ToListAsync(cancellationToken);
+
+    var readable = await FilterReadableResults(appDb, resolvedTenantId, results, cancellationToken);
+
+    return Ok(new ScriptRunResultsResponseDto
+    {
+      Items = readable.Select(result => result.ToV1RunResultDto()).ToList(),
+    });
+  }
+
+  [HttpGet("{scheduleId:guid}/runs")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+  [ProducesResponseType<ScriptRunsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptRunsResponseDto>> GetRuns(
+    [FromServices] AppDb appDb,
+    [FromRoute] Guid scheduleId,
+    [FromQuery] Guid tenantId,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var scheduleExists = await appDb.ScriptSchedules
+      .AnyAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    if (!scheduleExists)
+    {
+      return NotFound();
+    }
+
+    var runs = await appDb.ScriptRuns
+      .AsNoTracking()
+      .Where(x => x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId)
+      .OrderByDescending(x => x.StartedAt)
+      .Take(ScriptRun.MaxReturnedRuns)
+      .ToListAsync(cancellationToken);
+
+    return Ok(new ScriptRunsResponseDto
+    {
+      Items = runs.Select(run => run.ToV1RunDto()).ToList(),
+    });
+  }
+
+  [HttpPost("{scheduleId:guid}/run")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
+  [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status202Accepted)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptScheduleDto>> RunNow(
+    [FromServices] AppDb appDb,
+    [FromRoute] Guid scheduleId,
+    [FromQuery] Guid tenantId,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var schedule = await appDb.ScriptSchedules
+      .Include(x => x.Targets)
+      .FirstOrDefaultAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    if (schedule is null)
+    {
+      return NotFound();
+    }
+
+    // The request only asks for a run. Whichever instance claims the schedule performs it, which is
+    // what keeps two instances from both acting on the same request.
+    schedule.RunOnDemand = true;
+    await appDb.SaveChangesAsync(cancellationToken);
+
+    return AcceptedAtAction(
+      nameof(Get),
+      new { scheduleId = schedule.Id, tenantId = resolvedTenantId },
+      schedule.ToV1ScheduleDto());
+  }
+
   [HttpPut("{scheduleId:guid}")]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
   [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status200OK)]
@@ -270,123 +388,18 @@ public class ScriptSchedulesController(
     return Ok(schedule.ToV1ScheduleDto());
   }
 
-  [HttpPost("{scheduleId:guid}/run")]
-  [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
-  [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status202Accepted)]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
-  public async Task<ActionResult<ScriptScheduleDto>> RunNow(
-    [FromServices] AppDb appDb,
-    [FromRoute] Guid scheduleId,
-    [FromQuery] Guid tenantId,
-    CancellationToken cancellationToken)
-  {
-    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
-    {
-      return Forbid();
-    }
-
-    var schedule = await appDb.ScriptSchedules
-      .Include(x => x.Targets)
-      .FirstOrDefaultAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
-
-    if (schedule is null)
-    {
-      return NotFound();
-    }
-
-    // The request only asks for a run. Whichever instance claims the schedule performs it, which is
-    // what keeps two instances from both acting on the same request.
-    schedule.RunOnDemand = true;
-    await appDb.SaveChangesAsync(cancellationToken);
-
-    return AcceptedAtAction(
-      nameof(Get),
-      new { scheduleId = schedule.Id, tenantId = resolvedTenantId },
-      schedule.ToV1ScheduleDto());
-  }
-
-  [HttpGet("{scheduleId:guid}/runs")]
-  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
-  [ProducesResponseType<ScriptRunsResponseDto>(StatusCodes.Status200OK)]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
-  public async Task<ActionResult<ScriptRunsResponseDto>> GetRuns(
-    [FromServices] AppDb appDb,
-    [FromRoute] Guid scheduleId,
-    [FromQuery] Guid tenantId,
-    CancellationToken cancellationToken)
-  {
-    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
-    {
-      return Forbid();
-    }
-
-    var scheduleExists = await appDb.ScriptSchedules
-      .AnyAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
-
-    if (!scheduleExists)
-    {
-      return NotFound();
-    }
-
-    var runs = await appDb.ScriptRuns
-      .AsNoTracking()
-      .Where(x => x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId)
-      .OrderByDescending(x => x.StartedAt)
-      .Take(ScriptRun.MaxReturnedRuns)
-      .ToListAsync(cancellationToken);
-
-    return Ok(new ScriptRunsResponseDto
-    {
-      Items = runs.Select(run => run.ToV1RunDto()).ToList(),
-    });
-  }
-
-  [HttpGet("{scheduleId:guid}/runs/{runId:guid}/results")]
-  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
-  [ProducesResponseType<ScriptRunResultsResponseDto>(StatusCodes.Status200OK)]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
-  public async Task<ActionResult<ScriptRunResultsResponseDto>> GetResults(
-    [FromServices] AppDb appDb,
-    [FromRoute] Guid scheduleId,
-    [FromRoute] Guid runId,
-    [FromQuery] Guid tenantId,
-    CancellationToken cancellationToken)
-  {
-    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
-    {
-      return Forbid();
-    }
-
-    var run = await appDb.ScriptRuns
-      .AsNoTracking()
-      .FirstOrDefaultAsync(
-        x => x.Id == runId && x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId,
-        cancellationToken);
-
-    if (run is null)
-    {
-      return NotFound();
-    }
-
-    var results = await appDb.ScriptRunResults
-      .AsNoTracking()
-      .Where(x => x.RunId == runId && x.TenantId == resolvedTenantId)
-      .OrderBy(x => x.DeviceName)
-      .ToListAsync(cancellationToken);
-
-    var readable = await FilterReadableResults(appDb, resolvedTenantId, results, cancellationToken);
-
-    return Ok(new ScriptRunResultsResponseDto
-    {
-      Items = readable.Select(result => result.ToV1RunResultDto()).ToList(),
-    });
-  }
+  private static Task<bool> IsNameTaken(
+    AppDb appDb,
+    Guid tenantId,
+    string name,
+    Guid? excludeScheduleId,
+    CancellationToken cancellationToken) =>
+    appDb.ScriptSchedules.AnyAsync(
+      x =>
+        x.TenantId == tenantId &&
+        x.Name == name &&
+        (excludeScheduleId == null || x.Id != excludeScheduleId),
+      cancellationToken);
 
   /// <summary>
   /// Run results are derived from device access, not granted with the schedule. A row is readable
@@ -450,19 +463,6 @@ public class ScriptSchedulesController(
       title: "Name in use",
       statusCode: StatusCodes.Status409Conflict);
 
-  private static Task<bool> IsNameTaken(
-    AppDb appDb,
-    Guid tenantId,
-    string name,
-    Guid? excludeScheduleId,
-    CancellationToken cancellationToken) =>
-    appDb.ScriptSchedules.AnyAsync(
-      x =>
-        x.TenantId == tenantId &&
-        x.Name == name &&
-        (excludeScheduleId == null || x.Id != excludeScheduleId),
-      cancellationToken);
-
   private async Task<ObjectResult?> ScriptExists(
     AppDb appDb,
     Guid tenantId,
@@ -497,6 +497,12 @@ public class ScriptSchedulesController(
 
     return null;
   }
+
+  private ObjectResult UnknownTarget(string kind) =>
+    Problem(
+      detail: $"A target {kind} was not found for this tenant.",
+      title: "Unknown target",
+      statusCode: StatusCodes.Status404NotFound);
 
   private ObjectResult? Validate(string name, int intervalMinutes, int timeoutSeconds)
   {
@@ -610,10 +616,4 @@ public class ScriptSchedulesController(
       return known == ids.Count ? null : UnknownTarget(kind);
     }
   }
-
-  private ObjectResult UnknownTarget(string kind) =>
-    Problem(
-      detail: $"A target {kind} was not found for this tenant.",
-      title: "Unknown target",
-      statusCode: StatusCodes.Status404NotFound);
 }

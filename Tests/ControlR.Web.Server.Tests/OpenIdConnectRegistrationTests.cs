@@ -92,6 +92,13 @@ public sealed class OpenIdConnectRegistrationTests
     Assert.False(relaxed.RequireHttpsMetadata);
   }
 
+  private static OpenIdConnectOptions ConfigureFromOptions(AppOptions? appOptions = null)
+  {
+    var options = new OpenIdConnectOptions();
+    OpenIdConnectRegistration.Configure(options, appOptions ?? CreateOptions());
+    return options;
+  }
+
   private static AppOptions CreateOptions(
     string? authority = "https://idp.example.com/realms/controlr",
     string? clientId = "controlr-client",
@@ -105,13 +112,6 @@ public sealed class OpenIdConnectRegistrationTests
       OidcDisplayName = ExpectedDisplayName,
       OidcRequireHttpsMetadata = requireHttpsMetadata,
     };
-
-  private static OpenIdConnectOptions ConfigureFromOptions(AppOptions? appOptions = null)
-  {
-    var options = new OpenIdConnectOptions();
-    OpenIdConnectRegistration.Configure(options, appOptions ?? CreateOptions());
-    return options;
-  }
 
   private static async Task<IReadOnlyList<AuthenticationScheme>> GetRegisteredSchemesAsync(AppOptions appOptions)
   {

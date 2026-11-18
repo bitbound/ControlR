@@ -9649,14 +9649,23 @@
         ]
       }
     },
-    "/api/v1/script-schedules/{scheduleId}/run": {
-      "post": {
+    "/api/v1/script-schedules/{scheduleId}/runs/{runId}/results": {
+      "get": {
         "tags": [
           "ScriptSchedules"
         ],
         "parameters": [
           {
             "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "runId",
             "in": "path",
             "required": true,
             "schema": {
@@ -9685,22 +9694,22 @@
           }
         ],
         "responses": {
-          "202": {
-            "description": "Accepted",
+          "200": {
+            "description": "OK",
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptScheduleDto"
+                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptScheduleDto"
+                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptScheduleDto"
+                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
                 }
               }
             }
@@ -9889,23 +9898,14 @@
         ]
       }
     },
-    "/api/v1/script-schedules/{scheduleId}/runs/{runId}/results": {
-      "get": {
+    "/api/v1/script-schedules/{scheduleId}/run": {
+      "post": {
         "tags": [
           "ScriptSchedules"
         ],
         "parameters": [
           {
             "name": "scheduleId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "runId",
             "in": "path",
             "required": true,
             "schema": {
@@ -9934,22 +9934,22 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK",
+          "202": {
+            "description": "Accepted",
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
+                  "$ref": "#/components/schemas/ScriptScheduleDto"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
+                  "$ref": "#/components/schemas/ScriptScheduleDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
+                  "$ref": "#/components/schemas/ScriptScheduleDto"
                 }
               }
             }

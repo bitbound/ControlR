@@ -414,23 +414,22 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
     return Ok(script.ToV1ResponseDto());
   }
 
-  private ObjectResult NameConflict(string name) =>
-    Problem(
-      detail: $"A script named '{name}' already exists in this folder.",
-      title: "Name in use",
-      statusCode: StatusCodes.Status409Conflict);
-
-  private ObjectResult OwnerMismatchProblem() =>
-    Problem(
-      detail: "A script cannot move into a folder owned by a different library.",
-      title: "Invalid move",
-      statusCode: StatusCodes.Status409Conflict);
-
-  private ObjectResult PersonalLibraryMismatchProblem() =>
-    Problem(
-      detail: "A personal script must be created at your personal root or in one of your own folders.",
-      title: "Invalid library",
-      statusCode: StatusCodes.Status400BadRequest);
+  private static Task<bool> IsNameTaken(
+    AppDb appDb,
+    Guid tenantId,
+    Guid? folderId,
+    Guid? ownerId,
+    string name,
+    Guid? excludeScriptId,
+    CancellationToken cancellationToken) =>
+    appDb.ScriptDefinitions.AnyAsync(
+      x =>
+        x.TenantId == tenantId &&
+        x.FolderId == folderId &&
+        x.OwnerUserId == ownerId &&
+        x.Name == name &&
+        (excludeScriptId == null || x.Id != excludeScriptId),
+      cancellationToken);
 
   private async Task<(ScriptFolder? Folder, ObjectResult? Problem)> LoadFolder(
     AppDb appDb,
@@ -456,22 +455,23 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       : (entity, null);
   }
 
-  private static Task<bool> IsNameTaken(
-    AppDb appDb,
-    Guid tenantId,
-    Guid? folderId,
-    Guid? ownerId,
-    string name,
-    Guid? excludeScriptId,
-    CancellationToken cancellationToken) =>
-    appDb.ScriptDefinitions.AnyAsync(
-      x =>
-        x.TenantId == tenantId &&
-        x.FolderId == folderId &&
-        x.OwnerUserId == ownerId &&
-        x.Name == name &&
-        (excludeScriptId == null || x.Id != excludeScriptId),
-      cancellationToken);
+  private ObjectResult NameConflict(string name) =>
+    Problem(
+      detail: $"A script named '{name}' already exists in this folder.",
+      title: "Name in use",
+      statusCode: StatusCodes.Status409Conflict);
+
+  private ObjectResult OwnerMismatchProblem() =>
+    Problem(
+      detail: "A script cannot move into a folder owned by a different library.",
+      title: "Invalid move",
+      statusCode: StatusCodes.Status409Conflict);
+
+  private ObjectResult PersonalLibraryMismatchProblem() =>
+    Problem(
+      detail: "A personal script must be created at your personal root or in one of your own folders.",
+      title: "Invalid library",
+      statusCode: StatusCodes.Status400BadRequest);
 
   private ObjectResult? Validate(string name, string? description, string content)
   {

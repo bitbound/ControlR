@@ -30,27 +30,28 @@ internal class AgentAuthenticator(
   TimeProvider timeProvider,
   ILogger<AgentAuthenticator> logger) : IAgentAuthenticator
 {
-  private readonly IDeviceInfoProvider _deviceDataGenerator = deviceDataGenerator;
-  private readonly IHubConnection<IAgentHub> _hubConnection = hubConnection;
-  private readonly IEd25519KeyProvider _keyProvider = keyProvider;
-  private readonly ILogger<AgentAuthenticator> _logger = logger;
-  private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
-  private readonly TimeProvider _timeProvider = timeProvider;
 
-  // Authenticate is reachable from connect, reconnect, the beat refusal path, and viewer refresh at
-  // once. Without a gate, two overlapping calls while the key is empty each generate a different
-  // keypair and overwrite the settings file, leaving the row and the stored key disagreeing.
-  private readonly SemaphoreSlim _authenticateGate = new(1, 1);
+  // A stuck handshake must not wedge the beat loop forever, so the gate wait is time-bounded.
+  private static readonly TimeSpan _gateTimeout = TimeSpan.FromSeconds(60);
 
   // A failed recovery handshake backs off briefly so a permanent refusal (clock skew, enrollment)
   // cannot re-run a full handshake on every fast debug tick, while a transient failure only suppresses
   // retries for this short window instead of a long one. A successful handshake clears it.
   private static readonly TimeSpan _reauthBackoff = TimeSpan.FromSeconds(30);
-  private readonly object _reauthLock = new();
-  private DateTimeOffset _nextReauthAt = DateTimeOffset.MinValue;
 
-  // A stuck handshake must not wedge the beat loop forever, so the gate wait is time-bounded.
-  private static readonly TimeSpan _gateTimeout = TimeSpan.FromSeconds(60);
+  // Authenticate is reachable from connect, reconnect, the beat refusal path, and viewer refresh at
+  // once. Without a gate, two overlapping calls while the key is empty each generate a different
+  // keypair and overwrite the settings file, leaving the row and the stored key disagreeing.
+  private readonly SemaphoreSlim _authenticateGate = new(1, 1);
+  private readonly IDeviceInfoProvider _deviceDataGenerator = deviceDataGenerator;
+  private readonly IHubConnection<IAgentHub> _hubConnection = hubConnection;
+  private readonly IEd25519KeyProvider _keyProvider = keyProvider;
+  private readonly ILogger<AgentAuthenticator> _logger = logger;
+  private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
+  private readonly object _reauthLock = new();
+  private readonly TimeProvider _timeProvider = timeProvider;
+
+  private DateTimeOffset _nextReauthAt = DateTimeOffset.MinValue;
 
   public async Task<bool> Authenticate(CancellationToken cancellationToken = default)
   {
@@ -69,79 +70,6 @@ internal class AgentAuthenticator(
     finally
     {
       _authenticateGate.Release();
-    }
-  }
-
-  private async Task<bool> AuthenticateCore(CancellationToken cancellationToken)
-  {
-    try
-    {
-      using var _ = _logger.BeginMemberScope();
-      cancellationToken.ThrowIfCancellationRequested();
-
-      if (!_hubConnection.IsConnected)
-      {
-        _logger.LogWarning("Not connected to the hub when trying to authenticate the agent.");
-        return false;
-      }
-
-      var device = await _deviceDataGenerator.GetDeviceInfo();
-      var dto = device.CloneAs<DeviceUpdateRequestDto>();
-
-      var privateKeyBase64 = _optionsAccessor.PrivateKey;
-      string? publicKeyBase64;
-
-      if (string.IsNullOrWhiteSpace(privateKeyBase64))
-      {
-        _logger.LogInformationDeduped("No private key found. Generating new Ed25519 keypair for identity bootstrapping.");
-        var keyPair = _keyProvider.GenerateKeyPair();
-        privateKeyBase64 = Convert.ToBase64String(keyPair.PrivateKey);
-        publicKeyBase64 = Convert.ToBase64String(keyPair.PublicKey);
-
-        await _optionsAccessor.UpdatePrivateKey(privateKeyBase64);
-
-        _logger.LogInformationDeduped("New keypair generated and saved.");
-      }
-      else
-      {
-        _logger.LogDebugDeduped("Private key found. Using existing key for authentication.");
-        publicKeyBase64 = _keyProvider.DerivePublicKeyBase64(privateKeyBase64);
-      }
-
-      var privateKey = Convert.FromBase64String(privateKeyBase64);
-      var signedDto = _keyProvider.Sign(dto, privateKey, publicKeyBase64);
-      var authResult = await _hubConnection.Server.AuthenticateAgent(signedDto);
-
-      if (!authResult.IsSuccess)
-      {
-        _logger.LogResult(authResult);
-        return false;
-      }
-
-      // A successful handshake clears any refusal backoff, so a later identity loss is answered
-      // immediately instead of being suppressed by a window set before this success.
-      lock (_reauthLock)
-      {
-        _nextReauthAt = DateTimeOffset.MinValue;
-      }
-
-      if (authResult.Value.Id != device.Id)
-      {
-        _logger.LogInformation("Device ID changed. Updating appsettings.");
-        await _optionsAccessor.UpdateId(authResult.Value.Id);
-      }
-
-      return true;
-    }
-    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-    {
-      // Shutdown asked us to stop; let it propagate rather than logging it as an error.
-      throw;
-    }
-    catch (Exception ex)
-    {
-      _logger.LogError(ex, "Error while authenticating the agent.");
-      return false;
     }
   }
 
@@ -225,5 +153,78 @@ internal class AgentAuthenticator(
     return result.Reason
       is AgentHubRejectionReasons.NotAuthenticated
       or AgentHubRejectionReasons.DeviceMismatch;
+  }
+
+  private async Task<bool> AuthenticateCore(CancellationToken cancellationToken)
+  {
+    try
+    {
+      using var _ = _logger.BeginMemberScope();
+      cancellationToken.ThrowIfCancellationRequested();
+
+      if (!_hubConnection.IsConnected)
+      {
+        _logger.LogWarning("Not connected to the hub when trying to authenticate the agent.");
+        return false;
+      }
+
+      var device = await _deviceDataGenerator.GetDeviceInfo();
+      var dto = device.CloneAs<DeviceUpdateRequestDto>();
+
+      var privateKeyBase64 = _optionsAccessor.PrivateKey;
+      string? publicKeyBase64;
+
+      if (string.IsNullOrWhiteSpace(privateKeyBase64))
+      {
+        _logger.LogInformationDeduped("No private key found. Generating new Ed25519 keypair for identity bootstrapping.");
+        var keyPair = _keyProvider.GenerateKeyPair();
+        privateKeyBase64 = Convert.ToBase64String(keyPair.PrivateKey);
+        publicKeyBase64 = Convert.ToBase64String(keyPair.PublicKey);
+
+        await _optionsAccessor.UpdatePrivateKey(privateKeyBase64);
+
+        _logger.LogInformationDeduped("New keypair generated and saved.");
+      }
+      else
+      {
+        _logger.LogDebugDeduped("Private key found. Using existing key for authentication.");
+        publicKeyBase64 = _keyProvider.DerivePublicKeyBase64(privateKeyBase64);
+      }
+
+      var privateKey = Convert.FromBase64String(privateKeyBase64);
+      var signedDto = _keyProvider.Sign(dto, privateKey, publicKeyBase64);
+      var authResult = await _hubConnection.Server.AuthenticateAgent(signedDto);
+
+      if (!authResult.IsSuccess)
+      {
+        _logger.LogResult(authResult);
+        return false;
+      }
+
+      // A successful handshake clears any refusal backoff, so a later identity loss is answered
+      // immediately instead of being suppressed by a window set before this success.
+      lock (_reauthLock)
+      {
+        _nextReauthAt = DateTimeOffset.MinValue;
+      }
+
+      if (authResult.Value.Id != device.Id)
+      {
+        _logger.LogInformation("Device ID changed. Updating appsettings.");
+        await _optionsAccessor.UpdateId(authResult.Value.Id);
+      }
+
+      return true;
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+      // Shutdown asked us to stop; let it propagate rather than logging it as an error.
+      throw;
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error while authenticating the agent.");
+      return false;
+    }
   }
 }

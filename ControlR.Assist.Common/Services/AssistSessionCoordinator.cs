@@ -125,7 +125,6 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   /// every joiner in their own round trip, so these describe the front entry rather than the only one.
   /// </summary>
   public string? PendingConsentEmail { get; private set; }
-
   public Guid? PendingConsentNonce { get; private set; }
   public Guid? PendingConsentViewerId { get; private set; }
   public string? PendingConsentViewerName { get; private set; }
@@ -381,6 +380,17 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
 
     return await ConnectAndCreateSession(serverUri, tenantId, cancellationToken).ConfigureAwait(false);
+  }
+
+  /// <summary>
+  /// Drops every queued prompt and every in-flight answer. Used when the session they belong to stops
+  /// existing.
+  /// </summary>
+  private void ClearConsentPrompts()
+  {
+    _consentPrompts.Clear();
+    _consentResponsesSent.Clear();
+    PromoteFrontPrompt();
   }
 
   private void ClearTenantChoice()
@@ -824,30 +834,6 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     RaiseStateChanged();
   }
 
-  private async Task HandleViewerEndedCore(AssistViewerEndedDto dto)
-  {
-    if (_activeSessionId != dto.SessionId)
-    {
-      return;
-    }
-
-    TryRemoveConsentPrompt(dto.ViewerId, out _);
-    await StopSessionHost(dto.ViewerId).ConfigureAwait(false);
-
-    // The last viewer leaving acknowledges the removal instead of leaving "Connected to {name}." on
-    // the idle screen. With others still up, their connected message stays.
-    if (_sessionHosts.IsEmpty)
-    {
-      StatusMessage = GetEndReasonMessage(dto.Reason);
-    }
-
-    // Settles like every other prompt-removal path. A responder still running keeps the session
-    // Active even when the retired viewer was the front prompt, so the modal does not strand over a
-    // live session with no joiner behind it.
-    SettleStateAfterPromptRemoved();
-    RaiseStateChanged();
-  }
-
   private async Task HandleSessionHostStoppedCore(Guid viewerId)
   {
     // Only that pairing ends. With other viewers still up the customer keeps the code and the
@@ -915,6 +901,30 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
         dto.ViewerDisplayName)).ConfigureAwait(false);
   }
 
+  private async Task HandleViewerEndedCore(AssistViewerEndedDto dto)
+  {
+    if (_activeSessionId != dto.SessionId)
+    {
+      return;
+    }
+
+    TryRemoveConsentPrompt(dto.ViewerId, out _);
+    await StopSessionHost(dto.ViewerId).ConfigureAwait(false);
+
+    // The last viewer leaving acknowledges the removal instead of leaving "Connected to {name}." on
+    // the idle screen. With others still up, their connected message stays.
+    if (_sessionHosts.IsEmpty)
+    {
+      StatusMessage = GetEndReasonMessage(dto.Reason);
+    }
+
+    // Settles like every other prompt-removal path. A responder still running keeps the session
+    // Active even when the retired viewer was the front prompt, so the modal does not strand over a
+    // live session with no joiner behind it.
+    SettleStateAfterPromptRemoved();
+    RaiseStateChanged();
+  }
+
   private async Task<THubResult> InvokeHub<THubResult>(
     Func<CancellationToken, Task<THubResult>> invoke,
     Func<THubResult> fallback)
@@ -954,7 +964,50 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
   }
 
+  /// <summary>
+  /// Points the prompt properties at whatever is now at the front of the queue, which may be nothing.
+  /// </summary>
+  private void PromoteFrontPrompt()
+  {
+    if (_consentPrompts.FirstOrDefault() is { } front)
+    {
+      PendingSessionId = _activeSessionId;
+      PendingConsentViewerId = front.ViewerId;
+      PendingConsentViewerName = front.ViewerName;
+      PendingConsentEmail = front.ViewerEmail;
+      PendingConsentNonce = front.ConsentNonce;
+      return;
+    }
+
+    PendingSessionId = null;
+    PendingConsentViewerId = null;
+    PendingConsentViewerName = null;
+    PendingConsentEmail = null;
+    PendingConsentNonce = null;
+  }
+
   private void RaiseStateChanged() => StateChanged?.Invoke();
+
+  private async Task RemoveViewerCore(Guid viewerId)
+  {
+    if (_activeSessionId is not Guid sessionId)
+    {
+      return;
+    }
+
+    var result = await InvokeHub(
+      ct => _hubConnection.Server.RemoveAssistViewer(new(sessionId, viewerId)),
+      () => HubResult.Fail(Localization.StatusUnreachable));
+    if (!result.IsSuccess)
+    {
+      StatusMessage = result.Reason ?? Localization.StatusUnreachable;
+      RaiseStateChanged();
+      return;
+    }
+
+    // The server answers a removal with AssistViewerEnded, which is what actually tears the responder
+    // down. Nothing to do here besides report a refusal.
+  }
 
   private async Task RespondToConsentCore(Guid viewerId, bool approved)
   {
@@ -995,61 +1048,17 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     RaiseStateChanged();
   }
 
-  /// <summary>
-  /// Drops every queued prompt and every in-flight answer. Used when the session they belong to stops
-  /// existing.
-  /// </summary>
-  private void ClearConsentPrompts()
+  private void SetState(AssistSessionState state, string? statusMessage = null)
   {
-    _consentPrompts.Clear();
-    _consentResponsesSent.Clear();
-    PromoteFrontPrompt();
-  }
-
-  /// <summary>
-  /// Removes one queued prompt. Only the front entry is on screen, so whether the removed prompt was
-  /// the front decides if the modal has to repaint.
-  /// </summary>
-  private bool TryRemoveConsentPrompt(Guid viewerId, out bool wasFront)
-  {
-    var index = _consentPrompts.FindIndex(x => x.ViewerId == viewerId);
-    _consentResponsesSent.Remove(viewerId);
-    if (index < 0)
+    // A null status means "keep the message the caller already set", so failure messages written
+    // before transitioning to Disconnected are not wiped out.
+    if (statusMessage is not null)
     {
-      wasFront = false;
-      return false;
+      StatusMessage = statusMessage;
     }
 
-    wasFront = index == 0;
-    _consentPrompts.RemoveAt(index);
-    if (wasFront)
-    {
-      PromoteFrontPrompt();
-    }
-
-    return true;
-  }
-
-  /// <summary>
-  /// Points the prompt properties at whatever is now at the front of the queue, which may be nothing.
-  /// </summary>
-  private void PromoteFrontPrompt()
-  {
-    if (_consentPrompts.FirstOrDefault() is { } front)
-    {
-      PendingSessionId = _activeSessionId;
-      PendingConsentViewerId = front.ViewerId;
-      PendingConsentViewerName = front.ViewerName;
-      PendingConsentEmail = front.ViewerEmail;
-      PendingConsentNonce = front.ConsentNonce;
-      return;
-    }
-
-    PendingSessionId = null;
-    PendingConsentViewerId = null;
-    PendingConsentViewerName = null;
-    PendingConsentEmail = null;
-    PendingConsentNonce = null;
+    State = state;
+    RaiseStateChanged();
   }
 
   /// <summary>
@@ -1065,19 +1074,6 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
 
     SetState(_sessionHosts.IsEmpty ? AssistSessionState.Ready : AssistSessionState.Active);
-  }
-
-  private void SetState(AssistSessionState state, string? statusMessage = null)
-  {
-    // A null status means "keep the message the caller already set", so failure messages written
-    // before transitioning to Disconnected are not wiped out.
-    if (statusMessage is not null)
-    {
-      StatusMessage = statusMessage;
-    }
-
-    State = state;
-    RaiseStateChanged();
   }
 
   private async Task StartSessionHost(Guid viewerId, string? viewerEmail, AssistSessionRequest request)
@@ -1139,6 +1135,14 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
   }
 
+  private async Task StopAllSessionHosts()
+  {
+    foreach (var viewerId in _sessionHosts.Keys.ToList())
+    {
+      await StopSessionHost(viewerId).ConfigureAwait(false);
+    }
+  }
+
   private async Task StopSessionHost(Guid viewerId)
   {
     if (!_sessionHosts.TryRemove(viewerId, out var responder))
@@ -1163,39 +1167,29 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     }
   }
 
-  private async Task StopAllSessionHosts()
-  {
-    foreach (var viewerId in _sessionHosts.Keys.ToList())
-    {
-      await StopSessionHost(viewerId).ConfigureAwait(false);
-    }
-  }
-
-  private async Task RemoveViewerCore(Guid viewerId)
-  {
-    if (_activeSessionId is not Guid sessionId)
-    {
-      return;
-    }
-
-    var result = await InvokeHub(
-      ct => _hubConnection.Server.RemoveAssistViewer(new(sessionId, viewerId)),
-      () => HubResult.Fail(Localization.StatusUnreachable));
-    if (!result.IsSuccess)
-    {
-      StatusMessage = result.Reason ?? Localization.StatusUnreachable;
-      RaiseStateChanged();
-      return;
-    }
-
-    // The server answers a removal with AssistViewerEnded, which is what actually tears the responder
-    // down. Nothing to do here besides report a refusal.
-  }
-
   /// <summary>
-  /// The responder host running for one viewer, plus what to show the customer about them.
+  /// Removes one queued prompt. Only the front entry is on screen, so whether the removed prompt was
+  /// the front decides if the modal has to repaint.
   /// </summary>
-  private sealed record SessionResponder(IHost Host, string? ViewerName, string? Email);
+  private bool TryRemoveConsentPrompt(Guid viewerId, out bool wasFront)
+  {
+    var index = _consentPrompts.FindIndex(x => x.ViewerId == viewerId);
+    _consentResponsesSent.Remove(viewerId);
+    if (index < 0)
+    {
+      wasFront = false;
+      return false;
+    }
+
+    wasFront = index == 0;
+    _consentPrompts.RemoveAt(index);
+    if (wasFront)
+    {
+      PromoteFrontPrompt();
+    }
+
+    return true;
+  }
 
   /// <summary>
   /// A viewer waiting on the customer's answer. The nonce is the one the server minted for this
@@ -1206,4 +1200,9 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     Guid? ConsentNonce,
     string? ViewerName,
     string? ViewerEmail);
+
+  /// <summary>
+  /// The responder host running for one viewer, plus what to show the customer about them.
+  /// </summary>
+  private sealed record SessionResponder(IHost Host, string? ViewerName, string? Email);
 }

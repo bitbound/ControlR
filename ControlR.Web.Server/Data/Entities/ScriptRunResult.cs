@@ -10,19 +10,19 @@ namespace ControlR.Web.Server.Data.Entities;
 /// </summary>
 public class ScriptRunResult : TenantEntityBase
 {
-  public int? ExitCode { get; set; }
-  public Guid? DeviceId { get; set; }
   public Device? Device { get; set; }
+  public Guid? DeviceId { get; set; }
   public string? DeviceName { get; set; }
+  public int? ExitCode { get; set; }
   public DateTimeOffset? FinishedAt { get; set; }
   public string? Reason { get; set; }
-  public Guid RunId { get; set; }
   public ScriptRun? Run { get; set; }
+  public Guid RunId { get; set; }
   public DateTimeOffset StartedAt { get; set; }
+  public ScriptRunResultStatus Status { get; set; }
   public string? Stderr { get; set; }
   public bool StderrTruncated { get; set; }
   public string? Stdout { get; set; }
   public bool StdoutTruncated { get; set; }
-  public ScriptRunResultStatus Status { get; set; }
   public bool TimedOut { get; set; }
 }

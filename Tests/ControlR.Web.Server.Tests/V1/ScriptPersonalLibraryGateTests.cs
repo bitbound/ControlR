@@ -21,59 +21,6 @@ public class ScriptPersonalLibraryGateTests(ITestOutputHelper testOutput)
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Fact]
-  public async Task CreatePersonalScript_WithoutSelfWrite_Forbidden()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptsController>(
-      "No Self Write Tenant",
-      "writer@test.local");
-    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsRead);
-    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsWrite);
-
-    var result = await controller.Create(
-      db,
-      tenant.Id,
-      new ScriptCreateRequestDto("Mine.ps1", null, "Write-Host 'hi'", null, Personal: true),
-      TestContext.Current.CancellationToken);
-
-    Assert.IsType<ForbidResult>(result.Result);
-    Assert.False(await db.ScriptDefinitions.AnyAsync(
-      x => x.TenantId == tenant.Id,
-      TestContext.Current.CancellationToken));
-  }
-
-  [Fact]
-  public async Task CreatePersonalScript_WithSelfWrite_OwnedByCaller()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptsController>(
-      "Self Write Tenant",
-      "owner@test.local");
-    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsSelfWrite);
-
-    var result = await controller.Create(
-      db,
-      tenant.Id,
-      new ScriptCreateRequestDto("Mine.ps1", null, "Write-Host 'hi'", null, Personal: true),
-      TestContext.Current.CancellationToken);
-
-    var created = Assert.IsType<CreatedAtActionResult>(result.Result);
-    var dto = Assert.IsType<ScriptResponseDto>(created.Value);
-    Assert.Equal(caller.Id, dto.OwnerUserId);
-
-    var stored = await db.ScriptDefinitions.AsNoTracking().FirstAsync(
-      x => x.Id == dto.Id,
-      TestContext.Current.CancellationToken);
-    Assert.Equal(caller.Id, stored.OwnerUserId);
-  }
-
-  [Fact]
   public async Task CreatePersonalFolder_WithoutSelfWrite_Forbidden()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -126,6 +73,59 @@ public class ScriptPersonalLibraryGateTests(ITestOutputHelper testOutput)
     Assert.False(await db.ScriptDefinitions.AnyAsync(
       x => x.TenantId == tenant.Id,
       TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task CreatePersonalScript_WithoutSelfWrite_Forbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "No Self Write Tenant",
+      "writer@test.local");
+    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsRead);
+    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsWrite);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptCreateRequestDto("Mine.ps1", null, "Write-Host 'hi'", null, Personal: true),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<ForbidResult>(result.Result);
+    Assert.False(await db.ScriptDefinitions.AnyAsync(
+      x => x.TenantId == tenant.Id,
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task CreatePersonalScript_WithSelfWrite_OwnedByCaller()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Self Write Tenant",
+      "owner@test.local");
+    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsSelfWrite);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptCreateRequestDto("Mine.ps1", null, "Write-Host 'hi'", null, Personal: true),
+      TestContext.Current.CancellationToken);
+
+    var created = Assert.IsType<CreatedAtActionResult>(result.Result);
+    var dto = Assert.IsType<ScriptResponseDto>(created.Value);
+    Assert.Equal(caller.Id, dto.OwnerUserId);
+
+    var stored = await db.ScriptDefinitions.AsNoTracking().FirstAsync(
+      x => x.Id == dto.Id,
+      TestContext.Current.CancellationToken);
+    Assert.Equal(caller.Id, stored.OwnerUserId);
   }
 
   private static async Task SeedTenantGrantAsync(

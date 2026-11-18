@@ -14,6 +14,14 @@ public sealed class ViewerHubConnection(
   ControlRHubConfig config,
   ILogger<ViewerHubConnection> logger) : BackgroundService
 {
+  public override async Task StopAsync(CancellationToken cancellationToken)
+  {
+    // base.StopAsync cancels the token Connect waits on, so it must run before the tokenless
+    // teardown inside DisposeAsync.
+    await base.StopAsync(cancellationToken);
+    await hubConnection.DisposeAsync();
+  }
+
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
     var hubUri = new Uri(config.BaseUrl, AppConstants.ViewerHubPath.TrimStart('/'));
@@ -51,13 +59,5 @@ public sealed class ViewerHubConnection(
     {
       // The host is shutting down while the connection loop was still waiting to connect.
     }
-  }
-
-  public override async Task StopAsync(CancellationToken cancellationToken)
-  {
-    // base.StopAsync cancels the token Connect waits on, so it must run before the tokenless
-    // teardown inside DisposeAsync.
-    await base.StopAsync(cancellationToken);
-    await hubConnection.DisposeAsync();
   }
 }

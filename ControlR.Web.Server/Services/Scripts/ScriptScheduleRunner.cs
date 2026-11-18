@@ -36,8 +36,8 @@ public sealed class ScriptScheduleRunner(
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<ScriptScheduleRunner> _logger = logger;
   private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
-  private readonly TimeProvider _timeProvider = timeProvider;
   private readonly IScriptScheduleTargetResolver _targetResolver = targetResolver;
+  private readonly TimeProvider _timeProvider = timeProvider;
 
   /// <inheritdoc/>
   public async Task<ScriptRun?> Run(
@@ -171,6 +171,164 @@ public sealed class ScriptScheduleRunner(
       _ => ScriptRunResultStatus.Unexpected,
     };
 
+  private async Task<ScriptRunStatus> DecideStatus(Guid runId, CancellationToken cancellationToken)
+  {
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+    var counters = await db.ScriptRuns
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Where(x => x.Id == runId)
+      .Select(x => new { x.TotalTargets, x.CompletedCount, x.FailedCount, x.SkippedCount })
+      .FirstOrDefaultAsync(cancellationToken);
+
+    if (counters is null)
+    {
+      return ScriptRunStatus.Failed;
+    }
+
+    // A run whose every device was offline, gone, or unreachable accomplished nothing. Calling that
+    // Completed would put a green chip next to the per-device rows that say otherwise.
+    if (counters.CompletedCount == 0)
+    {
+      return ScriptRunStatus.Failed;
+    }
+
+    return counters.FailedCount > 0 || counters.SkippedCount > 0 ?
+      ScriptRunStatus.PartiallyCompleted :
+      ScriptRunStatus.Completed;
+  }
+
+  /// <summary>
+  /// Turns off a schedule whose creator is gone for good. Otherwise it keeps firing every interval
+  /// only to record one Unauthorized row per device, with nothing in the tenant's list saying why.
+  /// A lockout is deliberately not treated this way, since it can end.
+  /// </summary>
+  private async Task DisableOrphanedSchedule(
+    AppDb db,
+    ScriptSchedule schedule,
+    CancellationToken cancellationToken)
+  {
+    await db.ScriptSchedules
+      .IgnoreQueryFilters()
+      .Where(x => x.Id == schedule.Id && x.ClaimToken == schedule.ClaimToken)
+      .ExecuteUpdateAsync(
+        setters => setters
+          .SetProperty(x => x.IsEnabled, false)
+          .SetProperty(x => x.NextRunAt, (DateTimeOffset?)null),
+        cancellationToken);
+  }
+
+  private async Task<(ScriptRunResultStatus Status, string? Reason, PwshExecuteResponseDto? Payload)> EvaluateAndDispatch(
+    ScriptScheduleContext context,
+    Device device,
+    CancellationToken cancellationToken)
+  {
+    if (context.Creator is null)
+    {
+      return (
+        ScriptRunResultStatus.Unauthorized,
+        "The schedule's creator no longer reaches this tenant.",
+        null);
+    }
+
+    using var scope = _scopeFactory.CreateScope();
+    var serviceProvider = scope.ServiceProvider;
+
+    var deviceAuthorization = serviceProvider.GetRequiredService<IDeviceAuthorizationService>();
+    var dispatcher = serviceProvider.GetRequiredService<IDevicePwshDispatcher>();
+
+    var decision = await deviceAuthorization.EvaluateScriptExecute(
+      context.Creator,
+      device,
+      "script-schedule",
+      cancellationToken);
+
+    if (!decision.Allowed)
+    {
+      // The evaluation's denial reason names permission sources and scopes, which belong in the
+      // server log rather than in a result row that schedule-read alone can display.
+      _logger.LogInformation(
+        "Schedule run on device {DeviceId} was denied: {Reason}",
+        device.Id,
+        decision.DenialReason);
+
+      return (
+        ScriptRunResultStatus.Unauthorized,
+        "The schedule's creator does not have permission to run commands on this device.",
+        null);
+    }
+
+    // Checked here as well as before dispatch so no dispatch path can reach a schedule whose script
+    // disappeared between the two.
+    if (context.ScriptContent is not { } scriptContent)
+    {
+      return (
+        ScriptRunResultStatus.Failed,
+        "The script the schedule points at no longer exists.",
+        null);
+    }
+
+    // The dispatcher reads the device again here rather than taking the row this run loaded at the
+    // start. A device that reconnected during a long run has to be reached on its current connection.
+    var outcome = await dispatcher.ExecuteWithoutAuthorization(
+      device.Id,
+      scriptContent,
+      context.TimeoutSeconds,
+      cancellationToken,
+      context.TenantId);
+
+    if (outcome is not { Succeeded: true, Value: { } payload })
+    {
+      return (MapFailure(outcome.Failure), outcome.Reason, null);
+    }
+
+    var status = payload.TimedOut ?
+      ScriptRunResultStatus.TimedOut :
+      payload.ExitCode == 0 ?
+        ScriptRunResultStatus.Succeeded :
+        ScriptRunResultStatus.Failed;
+
+    return (status, null, payload);
+  }
+
+  private async Task<ScriptRun?> FinalizeRun(
+    Guid scheduleId,
+    Guid runId,
+    string claimedBy,
+    long claimToken,
+    ScriptRunStatus status,
+    CancellationToken cancellationToken)
+  {
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+    var finishedAt = _timeProvider.GetUtcNow();
+
+    await db.ScriptRuns
+      .IgnoreQueryFilters()
+      .Where(x => x.Id == runId)
+      .ExecuteUpdateAsync(
+        setters => setters
+          .SetProperty(x => x.Status, status)
+          .SetProperty(x => x.FinishedAt, finishedAt),
+        cancellationToken);
+
+    // Guarded on the claim so a node that fell behind cannot release a lease another node now holds.
+    await db.ScriptSchedules
+      .IgnoreQueryFilters()
+      .Where(x => x.Id == scheduleId && x.ClaimedBy == claimedBy && x.ClaimToken == claimToken)
+      .ExecuteUpdateAsync(
+        setters => setters
+          .SetProperty(x => x.ClaimedBy, (string?)null)
+          .SetProperty(x => x.ClaimExpiresAt, (DateTimeOffset?)null),
+        cancellationToken);
+
+    return await db.ScriptRuns
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .FirstOrDefaultAsync(x => x.Id == runId, cancellationToken);
+  }
+
   private async Task<ScriptScheduleContext> LoadContext(
     AppDb db,
     ScriptSchedule schedule,
@@ -251,143 +409,6 @@ public sealed class ScriptScheduleRunner(
     return creator;
   }
 
-  /// <summary>
-  /// Turns off a schedule whose creator is gone for good. Otherwise it keeps firing every interval
-  /// only to record one Unauthorized row per device, with nothing in the tenant's list saying why.
-  /// A lockout is deliberately not treated this way, since it can end.
-  /// </summary>
-  private async Task DisableOrphanedSchedule(
-    AppDb db,
-    ScriptSchedule schedule,
-    CancellationToken cancellationToken)
-  {
-    await db.ScriptSchedules
-      .IgnoreQueryFilters()
-      .Where(x => x.Id == schedule.Id && x.ClaimToken == schedule.ClaimToken)
-      .ExecuteUpdateAsync(
-        setters => setters
-          .SetProperty(x => x.IsEnabled, false)
-          .SetProperty(x => x.NextRunAt, (DateTimeOffset?)null),
-        cancellationToken);
-  }
-
-  private async Task<ScriptRun?> FinalizeRun(
-    Guid scheduleId,
-    Guid runId,
-    string claimedBy,
-    long claimToken,
-    ScriptRunStatus status,
-    CancellationToken cancellationToken)
-  {
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-
-    var finishedAt = _timeProvider.GetUtcNow();
-
-    await db.ScriptRuns
-      .IgnoreQueryFilters()
-      .Where(x => x.Id == runId)
-      .ExecuteUpdateAsync(
-        setters => setters
-          .SetProperty(x => x.Status, status)
-          .SetProperty(x => x.FinishedAt, finishedAt),
-        cancellationToken);
-
-    // Guarded on the claim so a node that fell behind cannot release a lease another node now holds.
-    await db.ScriptSchedules
-      .IgnoreQueryFilters()
-      .Where(x => x.Id == scheduleId && x.ClaimedBy == claimedBy && x.ClaimToken == claimToken)
-      .ExecuteUpdateAsync(
-        setters => setters
-          .SetProperty(x => x.ClaimedBy, (string?)null)
-          .SetProperty(x => x.ClaimExpiresAt, (DateTimeOffset?)null),
-        cancellationToken);
-
-    return await db.ScriptRuns
-      .IgnoreQueryFilters()
-      .AsNoTracking()
-      .FirstOrDefaultAsync(x => x.Id == runId, cancellationToken);
-  }
-
-  private async Task TryFinalize(
-    Guid scheduleId,
-    Guid runId,
-    string claimedBy,
-    long claimToken,
-    ScriptRunStatus status)
-  {
-    try
-    {
-      // The caller's token may already be cancelled, and the cleanup still has to land. If it
-      // cannot, the sweep reconciles the run once the claim is gone.
-      await FinalizeRun(scheduleId, runId, claimedBy, claimToken, status, CancellationToken.None);
-    }
-    catch (Exception ex)
-    {
-      _logger.LogError(
-        ex,
-        "Unable to finalize run {RunId} for schedule {ScheduleId} after dispatch failed.",
-        runId,
-        scheduleId);
-    }
-  }
-
-  /// <summary>
-  /// Extends the lease for one more period, but only while this instance still holds it. Returning
-  /// false means somebody else owns the schedule now, so the caller must stop dispatching.
-  /// </summary>
-  /// <remarks>
-  /// Guarded on the holder and the token rather than on the expiry, so a node that paused past its lease
-  /// can heal its own claim but can never extend one another instance already took. A competing claim
-  /// and this renewal serialize on the row, and whichever lands first is the one that stands.
-  /// </remarks>
-  private async Task<bool> RenewClaim(
-    Guid scheduleId,
-    string claimedBy,
-    long claimToken,
-    CancellationToken cancellationToken)
-  {
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-
-    var rows = await db.ScriptSchedules
-      .IgnoreQueryFilters()
-      .Where(x => x.Id == scheduleId && x.ClaimedBy == claimedBy && x.ClaimToken == claimToken)
-      .ExecuteUpdateAsync(
-        setters => setters.SetProperty(
-          x => x.ClaimExpiresAt,
-          _timeProvider.GetUtcNow().Add(ScriptSchedule.LeaseDuration)),
-        cancellationToken);
-
-    return rows == 1;
-  }
-
-  private async Task<ScriptRunStatus> DecideStatus(Guid runId, CancellationToken cancellationToken)
-  {
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-
-    var counters = await db.ScriptRuns
-      .IgnoreQueryFilters()
-      .AsNoTracking()
-      .Where(x => x.Id == runId)
-      .Select(x => new { x.TotalTargets, x.CompletedCount, x.FailedCount, x.SkippedCount })
-      .FirstOrDefaultAsync(cancellationToken);
-
-    if (counters is null)
-    {
-      return ScriptRunStatus.Failed;
-    }
-
-    // A run whose every device was offline, gone, or unreachable accomplished nothing. Calling that
-    // Completed would put a green chip next to the per-device rows that say otherwise.
-    if (counters.CompletedCount == 0)
-    {
-      return ScriptRunStatus.Failed;
-    }
-
-    return counters.FailedCount > 0 || counters.SkippedCount > 0 ?
-      ScriptRunStatus.PartiallyCompleted :
-      ScriptRunStatus.Completed;
-  }
-
   private async Task RecordResult(
     ScriptRun run,
     ScriptScheduleContext context,
@@ -464,77 +485,56 @@ public sealed class ScriptScheduleRunner(
         cancellationToken);
   }
 
-  private async Task<(ScriptRunResultStatus Status, string? Reason, PwshExecuteResponseDto? Payload)> EvaluateAndDispatch(
-    ScriptScheduleContext context,
-    Device device,
+  /// <summary>
+  /// Extends the lease for one more period, but only while this instance still holds it. Returning
+  /// false means somebody else owns the schedule now, so the caller must stop dispatching.
+  /// </summary>
+  /// <remarks>
+  /// Guarded on the holder and the token rather than on the expiry, so a node that paused past its lease
+  /// can heal its own claim but can never extend one another instance already took. A competing claim
+  /// and this renewal serialize on the row, and whichever lands first is the one that stands.
+  /// </remarks>
+  private async Task<bool> RenewClaim(
+    Guid scheduleId,
+    string claimedBy,
+    long claimToken,
     CancellationToken cancellationToken)
   {
-    if (context.Creator is null)
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+    var rows = await db.ScriptSchedules
+      .IgnoreQueryFilters()
+      .Where(x => x.Id == scheduleId && x.ClaimedBy == claimedBy && x.ClaimToken == claimToken)
+      .ExecuteUpdateAsync(
+        setters => setters.SetProperty(
+          x => x.ClaimExpiresAt,
+          _timeProvider.GetUtcNow().Add(ScriptSchedule.LeaseDuration)),
+        cancellationToken);
+
+    return rows == 1;
+  }
+
+  private async Task TryFinalize(
+    Guid scheduleId,
+    Guid runId,
+    string claimedBy,
+    long claimToken,
+    ScriptRunStatus status)
+  {
+    try
     {
-      return (
-        ScriptRunResultStatus.Unauthorized,
-        "The schedule's creator no longer reaches this tenant.",
-        null);
+      // The caller's token may already be cancelled, and the cleanup still has to land. If it
+      // cannot, the sweep reconciles the run once the claim is gone.
+      await FinalizeRun(scheduleId, runId, claimedBy, claimToken, status, CancellationToken.None);
     }
-
-    using var scope = _scopeFactory.CreateScope();
-    var serviceProvider = scope.ServiceProvider;
-
-    var deviceAuthorization = serviceProvider.GetRequiredService<IDeviceAuthorizationService>();
-    var dispatcher = serviceProvider.GetRequiredService<IDevicePwshDispatcher>();
-
-    var decision = await deviceAuthorization.EvaluateScriptExecute(
-      context.Creator,
-      device,
-      "script-schedule",
-      cancellationToken);
-
-    if (!decision.Allowed)
+    catch (Exception ex)
     {
-      // The evaluation's denial reason names permission sources and scopes, which belong in the
-      // server log rather than in a result row that schedule-read alone can display.
-      _logger.LogInformation(
-        "Schedule run on device {DeviceId} was denied: {Reason}",
-        device.Id,
-        decision.DenialReason);
-
-      return (
-        ScriptRunResultStatus.Unauthorized,
-        "The schedule's creator does not have permission to run commands on this device.",
-        null);
+      _logger.LogError(
+        ex,
+        "Unable to finalize run {RunId} for schedule {ScheduleId} after dispatch failed.",
+        runId,
+        scheduleId);
     }
-
-    // Checked here as well as before dispatch so no dispatch path can reach a schedule whose script
-    // disappeared between the two.
-    if (context.ScriptContent is not { } scriptContent)
-    {
-      return (
-        ScriptRunResultStatus.Failed,
-        "The script the schedule points at no longer exists.",
-        null);
-    }
-
-    // The dispatcher reads the device again here rather than taking the row this run loaded at the
-    // start. A device that reconnected during a long run has to be reached on its current connection.
-    var outcome = await dispatcher.ExecuteWithoutAuthorization(
-      device.Id,
-      scriptContent,
-      context.TimeoutSeconds,
-      cancellationToken,
-      context.TenantId);
-
-    if (outcome is not { Succeeded: true, Value: { } payload })
-    {
-      return (MapFailure(outcome.Failure), outcome.Reason, null);
-    }
-
-    var status = payload.TimedOut ?
-      ScriptRunResultStatus.TimedOut :
-      payload.ExitCode == 0 ?
-        ScriptRunResultStatus.Succeeded :
-        ScriptRunResultStatus.Failed;
-
-    return (status, null, payload);
   }
 
   private sealed record ScriptScheduleContext(

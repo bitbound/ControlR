@@ -60,38 +60,23 @@ public class ViewerHubConnectionTests
       new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _connectStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public List<string> Calls { get; } = [];
-
-    public Task ConnectStarted => _connectStarted.Task;
-
-    public Uri? ConnectUri { get; private set; }
-
-    public Action<HttpConnectionOptions>? Configure { get; private set; }
-
-    public bool AutoRetry { get; private set; }
-
-    public bool Disposed { get; private set; }
-
-    public bool BlockConnect { get; init; }
-
-    public bool HasLifecycleHandlers => Reconnecting is not null && Reconnected is not null && Closed is not null;
-
-    public bool HasConnectThrewHandler => ConnectThrew is not null;
-
     public event Func<Exception?, Task>? Closed;
-
     public event Func<Exception, Task>? ConnectThrew;
-
     public event Func<string?, Task>? Reconnected;
-
     public event Func<Exception?, Task>? Reconnecting;
 
+    public bool AutoRetry { get; private set; }
+    public bool BlockConnect { get; init; }
+    public List<string> Calls { get; } = [];
+    public Action<HttpConnectionOptions>? Configure { get; private set; }
     public string? ConnectionId => "test-connection";
-
     public HubConnectionState ConnectionState => HubConnectionState.Disconnected;
-
+    public Task ConnectStarted => _connectStarted.Task;
+    public Uri? ConnectUri { get; private set; }
+    public bool Disposed { get; private set; }
+    public bool HasConnectThrewHandler => ConnectThrew is not null;
+    public bool HasLifecycleHandlers => Reconnecting is not null && Reconnected is not null && Closed is not null;
     public bool IsConnected => false;
-
     public IViewerHub Server => throw new NotSupportedException();
 
     public Task<bool> Connect(
@@ -119,6 +104,13 @@ public class ViewerHubConnectionTests
       return _connectReleased.Task;
     }
 
+    public ValueTask DisposeAsync()
+    {
+      Calls.Add("dispose");
+      Disposed = true;
+      return ValueTask.CompletedTask;
+    }
+
     public Task Send(string methodName, object?[] args, CancellationToken cancellationToken)
     {
       return Task.CompletedTask;
@@ -127,13 +119,6 @@ public class ViewerHubConnectionTests
     public Task WaitForConnected(CancellationToken cancellationToken)
     {
       return Task.CompletedTask;
-    }
-
-    public ValueTask DisposeAsync()
-    {
-      Calls.Add("dispose");
-      Disposed = true;
-      return ValueTask.CompletedTask;
     }
   }
 }

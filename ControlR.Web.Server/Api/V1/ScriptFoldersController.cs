@@ -276,6 +276,29 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
     return Ok(folder.ToV1ResponseDto());
   }
 
+  private static Task<bool> IsNameTaken(
+    AppDb appDb,
+    Guid tenantId,
+    Guid? parentId,
+    Guid? ownerId,
+    string name,
+    Guid? excludeFolderId,
+    CancellationToken cancellationToken) =>
+    appDb.ScriptFolders.AnyAsync(
+      x =>
+        x.TenantId == tenantId &&
+        x.ParentId == parentId &&
+        x.OwnerUserId == ownerId &&
+        x.Name == name &&
+        (excludeFolderId == null || x.Id != excludeFolderId),
+      cancellationToken);
+
+  private ObjectResult CycleProblem() =>
+    Problem(
+      detail: "A folder cannot be moved inside itself.",
+      title: "Invalid move",
+      statusCode: StatusCodes.Status409Conflict);
+
   private ObjectResult NameConflict(string name) =>
     Problem(
       detail: $"A folder named '{name}' already exists here.",
@@ -287,12 +310,6 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
       detail: "A folder cannot move under a parent owned by a different library.",
       title: "Invalid move",
       statusCode: StatusCodes.Status409Conflict);
-
-  private ObjectResult PersonalLibraryMismatchProblem() =>
-    Problem(
-      detail: "A personal folder must be created at your personal root or under one of your own folders.",
-      title: "Invalid library",
-      statusCode: StatusCodes.Status400BadRequest);
 
   /// <summary>
   /// Rejects a parent that is missing, is the folder itself, or sits below it, and reports the
@@ -356,28 +373,11 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
     return (null, parentNode.OwnerUserId);
   }
 
-  private ObjectResult CycleProblem() =>
+  private ObjectResult PersonalLibraryMismatchProblem() =>
     Problem(
-      detail: "A folder cannot be moved inside itself.",
-      title: "Invalid move",
-      statusCode: StatusCodes.Status409Conflict);
-
-  private static Task<bool> IsNameTaken(
-    AppDb appDb,
-    Guid tenantId,
-    Guid? parentId,
-    Guid? ownerId,
-    string name,
-    Guid? excludeFolderId,
-    CancellationToken cancellationToken) =>
-    appDb.ScriptFolders.AnyAsync(
-      x =>
-        x.TenantId == tenantId &&
-        x.ParentId == parentId &&
-        x.OwnerUserId == ownerId &&
-        x.Name == name &&
-        (excludeFolderId == null || x.Id != excludeFolderId),
-      cancellationToken);
+      detail: "A personal folder must be created at your personal root or under one of your own folders.",
+      title: "Invalid library",
+      statusCode: StatusCodes.Status400BadRequest);
 
   private ObjectResult? ValidateName(string name)
   {

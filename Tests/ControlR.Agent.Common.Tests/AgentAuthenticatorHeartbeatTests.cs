@@ -22,6 +22,20 @@ namespace ControlR.Agent.Common.Tests;
 /// </summary>
 public class AgentAuthenticatorHeartbeatTests
 {
+  [Fact]
+  public async Task SendHeartbeat_AcceptedBeat_DoesNotReHandshake()
+  {
+    var server = CreateServer(HubResult.Ok());
+    var sut = CreateSut(server.Object);
+
+    await sut.SendHeartbeat(TestContext.Current.CancellationToken);
+
+    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()), Times.Once);
+    server.Verify(
+      x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()),
+      Times.Never);
+  }
+
   [Theory]
   [InlineData(AgentHubRejectionReasons.NotAuthenticated, 1)]
   [InlineData(AgentHubRejectionReasons.DeviceMismatch, 1)]
@@ -44,31 +58,6 @@ public class AgentAuthenticatorHeartbeatTests
   }
 
   [Fact]
-  public async Task SendHeartbeat_AcceptedBeat_DoesNotReHandshake()
-  {
-    var server = CreateServer(HubResult.Ok());
-    var sut = CreateSut(server.Object);
-
-    await sut.SendHeartbeat(TestContext.Current.CancellationToken);
-
-    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()), Times.Once);
-    server.Verify(
-      x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()),
-      Times.Never);
-  }
-
-  [Fact]
-  public async Task SendHeartbeat_WhenNotConnected_DoesNotSend()
-  {
-    var server = CreateServer(HubResult.Ok());
-    var sut = CreateSut(server.Object, connected: false);
-
-    await sut.SendHeartbeat(TestContext.Current.CancellationToken);
-
-    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()), Times.Never);
-  }
-
-  [Fact]
   public async Task SendHeartbeat_UsesFailureCodeOverReasonText_WhenCodePresent()
   {
     // A superseded code must not re-handshake even if the sentence looks recoverable, and a recoverable
@@ -80,6 +69,17 @@ public class AgentAuthenticatorHeartbeatTests
     var recoverable = CreateServer(HubResult.Fail("some reworded sentence", OperationFailureCode.HeartbeatNotAuthenticated));
     await CreateSut(recoverable.Object).SendHeartbeat(TestContext.Current.CancellationToken);
     recoverable.Verify(x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task SendHeartbeat_WhenNotConnected_DoesNotSend()
+  {
+    var server = CreateServer(HubResult.Ok());
+    var sut = CreateSut(server.Object, connected: false);
+
+    await sut.SendHeartbeat(TestContext.Current.CancellationToken);
+
+    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()), Times.Never);
   }
 
   private static DeviceUpdateRequestDto CreateDeviceDto(Guid deviceId)

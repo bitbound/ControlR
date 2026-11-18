@@ -12,11 +12,11 @@ public interface IScriptsApi
   [ApiRoute($"{HttpConstants.V1.ScriptsEndpoint}/{{scriptId}}?tenantId={{tenantId}}", "DELETE")]
   Task<ApiResult> DeleteScript(Guid scriptId, Guid tenantId, CancellationToken cancellationToken = default);
 
-  [ApiRoute($"{HttpConstants.V1.ScriptsEndpoint}/{{scriptId}}?tenantId={{tenantId}}", "GET")]
-  Task<ApiResult<ScriptResponseDto>> GetScript(Guid scriptId, Guid tenantId, CancellationToken cancellationToken = default);
-
   [ApiRoute($"{HttpConstants.V1.ScriptsEndpoint}?tenantId={{tenantId}}", "GET")]
   Task<ApiResult<ScriptsResponseDto>> GetAllScripts(Guid tenantId, Guid? folderId = null, string? search = null, CancellationToken cancellationToken = default);
+
+  [ApiRoute($"{HttpConstants.V1.ScriptsEndpoint}/{{scriptId}}?tenantId={{tenantId}}", "GET")]
+  Task<ApiResult<ScriptResponseDto>> GetScript(Guid scriptId, Guid tenantId, CancellationToken cancellationToken = default);
 
   [ApiRoute($"{HttpConstants.V1.ScriptsEndpoint}/{{scriptId}}/folder?tenantId={{tenantId}}", "PUT")]
   Task<ApiResult> MoveScript(Guid scriptId, Guid tenantId, ScriptMoveRequestDto request, CancellationToken cancellationToken = default);

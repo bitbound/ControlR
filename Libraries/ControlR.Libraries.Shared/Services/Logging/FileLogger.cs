@@ -14,44 +14,8 @@ public class FileLogger(
   private static readonly ConcurrentStack<string> _scopeStack = new();
   private static readonly TimeSpan _writeInterval = TimeSpan.FromSeconds(3);
   private static readonly ConcurrentQueue<string> _writeQueue = new();
+
   private DateTimeOffset _lastLogCleanup;
-
-  public IDisposable? BeginScope<TState>(TState state)
-    where TState : notnull
-  {
-    _scopeStack.Push($"{state}");
-    return new NoopDisposable();
-  }
-
-  public bool IsEnabled(LogLevel logLevel)
-  {
-    return logLevel switch
-    {
-#if DEBUG
-      LogLevel.Trace or LogLevel.Debug => true,
-#endif
-      LogLevel.Information or LogLevel.Warning or LogLevel.Error or LogLevel.Critical => true,
-      _ => false
-    };
-  }
-
-  public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-    Func<TState, Exception?, string> formatter)
-  {
-    try
-    {
-      var message = FormatLogEntry(logLevel, categoryName, $"{state}", exception, [.. _scopeStack]);
-      _writeQueue.Enqueue(message);
-
-      DrainWriteQueue().Forget();
-    }
-    catch (Exception ex)
-    {
-      // Consumers log through this provider while stdout carries a protocol, so self-failure
-      // diagnostics go to stderr.
-      Console.Error.WriteLine($"Error queuing log entry: {ex.Message}");
-    }
-  }
 
   /// <summary>
   /// Writes everything queued so far to <paramref name="logPathFactory"/>, without the pause the
@@ -88,6 +52,43 @@ public class FileLogger(
     catch (Exception ex)
     {
       Console.Error.WriteLine($"Error while flushing the log queue.  Message: {ex.Message}");
+    }
+  }
+
+  public IDisposable? BeginScope<TState>(TState state)
+    where TState : notnull
+  {
+    _scopeStack.Push($"{state}");
+    return new NoopDisposable();
+  }
+
+  public bool IsEnabled(LogLevel logLevel)
+  {
+    return logLevel switch
+    {
+#if DEBUG
+      LogLevel.Trace or LogLevel.Debug => true,
+#endif
+      LogLevel.Information or LogLevel.Warning or LogLevel.Error or LogLevel.Critical => true,
+      _ => false
+    };
+  }
+
+  public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+    Func<TState, Exception?, string> formatter)
+  {
+    try
+    {
+      var message = FormatLogEntry(logLevel, categoryName, $"{state}", exception, [.. _scopeStack]);
+      _writeQueue.Enqueue(message);
+
+      DrainWriteQueue().Forget();
+    }
+    catch (Exception ex)
+    {
+      // Consumers log through this provider while stdout carries a protocol, so self-failure
+      // diagnostics go to stderr.
+      Console.Error.WriteLine($"Error queuing log entry: {ex.Message}");
     }
   }
 

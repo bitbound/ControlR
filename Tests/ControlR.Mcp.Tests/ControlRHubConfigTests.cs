@@ -3,15 +3,83 @@ namespace ControlR.Mcp.Tests;
 public class ControlRHubConfigTests
 {
   [Fact]
-  public void TryCreate_WhenEveryVariableIsMissing_NamesAllThree()
+  public void TryCreate_AcceptsHttpAndHttpsAndTrimsSurroundingWhitespace()
   {
-    using var env = new EnvironmentScope(tenantId: null);
+    using var env = new EnvironmentScope(baseUrl: "  http://hub.example.com  ", pat: "  token  ");
+
+    Assert.True(ControlRHubConfig.TryCreate(out var config, out var error));
+    Assert.Equal("http://hub.example.com/", config!.BaseUrl.ToString());
+    Assert.Equal("token", config.PersonalAccessToken);
+  }
+
+  [Fact]
+  public void TryCreate_NeverRepeatsTheCredentialInItsFailureText()
+  {
+    using var env = new EnvironmentScope(baseUrl: "not a url", pat: "super-secret-token");
+
+    Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
+    Assert.Null(config);
+    Assert.DoesNotContain("super-secret-token", error);
+  }
+
+  [Fact]
+  public void TryCreate_ParsesTheTenantIdFromTheEnvironment()
+  {
+    using var env = new EnvironmentScope(
+      baseUrl: "https://hub.example.com",
+      pat: "token",
+      tenantId: $"  {HubTestHost.TenantId.ToUpperInvariant()}  ");
+
+    Assert.True(ControlRHubConfig.TryCreate(out var config, out var error));
+    Assert.Equal(Guid.Parse(HubTestHost.TenantId), config!.TenantId);
+  }
+
+  [Theory]
+  [InlineData("not-a-url")]
+  [InlineData("ftp://hub.example.com")]
+  [InlineData("/relative/path")]
+  public void TryCreate_RejectsANonHttpAbsoluteUrl(string value)
+  {
+    using var env = new EnvironmentScope(baseUrl: value, pat: "token");
 
     Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
     Assert.Null(config);
     Assert.Contains("CONTROLR_BASE_URL", error);
-    Assert.Contains("CONTROLR_PAT", error);
+  }
+
+  [Theory]
+  [InlineData("not-a-guid")]
+  [InlineData("00000000-0000-0000-0000-000000000000")]
+  public void TryCreate_RejectsATenantIdTheHubWouldRefuse(string value)
+  {
+    using var env = new EnvironmentScope(
+      baseUrl: "https://hub.example.com",
+      pat: "token",
+      tenantId: value);
+
+    Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
+    Assert.Null(config);
     Assert.Contains("CONTROLR_TENANT_ID", error);
+  }
+
+  [Fact]
+  public void TryCreate_RejectsAUrlWithAPathBase()
+  {
+    using var env = new EnvironmentScope(baseUrl: "https://hub.example.com/controlr", pat: "token");
+
+    Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
+    Assert.Null(config);
+    Assert.Contains("CONTROLR_BASE_URL", error);
+  }
+
+  [Fact]
+  public void TryCreate_TreatsWhitespaceAsMissing()
+  {
+    using var env = new EnvironmentScope(baseUrl: "   ", pat: "\t");
+
+    Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
+    Assert.Null(config);
+    Assert.Contains("CONTROLR_BASE_URL", error);
   }
 
   [Fact]
@@ -24,6 +92,18 @@ public class ControlRHubConfigTests
     Assert.Contains("CONTROLR_BASE_URL", error);
     Assert.DoesNotContain("CONTROLR_PAT", error);
     Assert.DoesNotContain("CONTROLR_TENANT_ID", error);
+  }
+
+  [Fact]
+  public void TryCreate_WhenEveryVariableIsMissing_NamesAllThree()
+  {
+    using var env = new EnvironmentScope(tenantId: null);
+
+    Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
+    Assert.Null(config);
+    Assert.Contains("CONTROLR_BASE_URL", error);
+    Assert.Contains("CONTROLR_PAT", error);
+    Assert.Contains("CONTROLR_TENANT_ID", error);
   }
 
   [Fact]
@@ -51,86 +131,6 @@ public class ControlRHubConfigTests
     Assert.Contains("CONTROLR_TENANT_ID", error);
     Assert.DoesNotContain("CONTROLR_BASE_URL", error);
     Assert.DoesNotContain("CONTROLR_PAT", error);
-  }
-
-  [Theory]
-  [InlineData("not-a-guid")]
-  [InlineData("00000000-0000-0000-0000-000000000000")]
-  public void TryCreate_RejectsATenantIdTheHubWouldRefuse(string value)
-  {
-    using var env = new EnvironmentScope(
-      baseUrl: "https://hub.example.com",
-      pat: "token",
-      tenantId: value);
-
-    Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
-    Assert.Null(config);
-    Assert.Contains("CONTROLR_TENANT_ID", error);
-  }
-
-  [Fact]
-  public void TryCreate_ParsesTheTenantIdFromTheEnvironment()
-  {
-    using var env = new EnvironmentScope(
-      baseUrl: "https://hub.example.com",
-      pat: "token",
-      tenantId: $"  {HubTestHost.TenantId.ToUpperInvariant()}  ");
-
-    Assert.True(ControlRHubConfig.TryCreate(out var config, out var error));
-    Assert.Equal(Guid.Parse(HubTestHost.TenantId), config!.TenantId);
-  }
-
-  [Fact]
-  public void TryCreate_TreatsWhitespaceAsMissing()
-  {
-    using var env = new EnvironmentScope(baseUrl: "   ", pat: "\t");
-
-    Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
-    Assert.Null(config);
-    Assert.Contains("CONTROLR_BASE_URL", error);
-  }
-
-  [Fact]
-  public void TryCreate_NeverRepeatsTheCredentialInItsFailureText()
-  {
-    using var env = new EnvironmentScope(baseUrl: "not a url", pat: "super-secret-token");
-
-    Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
-    Assert.Null(config);
-    Assert.DoesNotContain("super-secret-token", error);
-  }
-
-  [Theory]
-  [InlineData("not-a-url")]
-  [InlineData("ftp://hub.example.com")]
-  [InlineData("/relative/path")]
-  public void TryCreate_RejectsANonHttpAbsoluteUrl(string value)
-  {
-    using var env = new EnvironmentScope(baseUrl: value, pat: "token");
-
-    Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
-    Assert.Null(config);
-    Assert.Contains("CONTROLR_BASE_URL", error);
-  }
-
-  [Fact]
-  public void TryCreate_RejectsAUrlWithAPathBase()
-  {
-    using var env = new EnvironmentScope(baseUrl: "https://hub.example.com/controlr", pat: "token");
-
-    Assert.False(ControlRHubConfig.TryCreate(out var config, out var error));
-    Assert.Null(config);
-    Assert.Contains("CONTROLR_BASE_URL", error);
-  }
-
-  [Fact]
-  public void TryCreate_AcceptsHttpAndHttpsAndTrimsSurroundingWhitespace()
-  {
-    using var env = new EnvironmentScope(baseUrl: "  http://hub.example.com  ", pat: "  token  ");
-
-    Assert.True(ControlRHubConfig.TryCreate(out var config, out var error));
-    Assert.Equal("http://hub.example.com/", config!.BaseUrl.ToString());
-    Assert.Equal("token", config.PersonalAccessToken);
   }
 
   [Fact]

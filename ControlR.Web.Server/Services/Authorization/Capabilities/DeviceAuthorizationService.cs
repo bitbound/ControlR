@@ -53,22 +53,22 @@ public interface IDeviceAuthorizationService
   Task<bool> CanInstallAgentOnDevice(ServiceAccount serviceAccount, Device device);
 
   /// <summary>
-  /// Evaluates <see cref="PermissionNames.DeviceTerminalUse"/> against the device for a caller that
+  /// Evaluates <see cref="PermissionNames.DeviceScriptExecute"/> against the device for a caller that
   /// holds no claims principal, such as a background job acting as the user it stores. The decision is
   /// returned rather than a bool so the caller can record why a device was not reached.
   /// </summary>
-  Task<PermissionEvaluationResult> EvaluateTerminalUse(
+  Task<PermissionEvaluationResult> EvaluateScriptExecute(
     AppUser user,
     Device device,
     string authMethod,
     CancellationToken cancellationToken);
 
   /// <summary>
-  /// Evaluates <see cref="PermissionNames.DeviceScriptExecute"/> against the device for a caller that
+  /// Evaluates <see cref="PermissionNames.DeviceTerminalUse"/> against the device for a caller that
   /// holds no claims principal, such as a background job acting as the user it stores. The decision is
   /// returned rather than a bool so the caller can record why a device was not reached.
   /// </summary>
-  Task<PermissionEvaluationResult> EvaluateScriptExecute(
+  Task<PermissionEvaluationResult> EvaluateTerminalUse(
     AppUser user,
     Device device,
     string authMethod,
@@ -161,6 +161,13 @@ public sealed class DeviceAuthorizationService(
     return await CanInstallAgentOnDevice(principal, device);
   }
 
+  public Task<PermissionEvaluationResult> EvaluateScriptExecute(
+    AppUser user,
+    Device device,
+    string authMethod,
+    CancellationToken cancellationToken) =>
+    EvaluateDevicePermission(user, device, authMethod, PermissionNames.DeviceScriptExecute, cancellationToken);
+
   public Task<PermissionEvaluationResult> EvaluateTerminalUse(
     AppUser user,
     Device device,
@@ -168,12 +175,26 @@ public sealed class DeviceAuthorizationService(
     CancellationToken cancellationToken) =>
     EvaluateDevicePermission(user, device, authMethod, PermissionNames.DeviceTerminalUse, cancellationToken);
 
-  public Task<PermissionEvaluationResult> EvaluateScriptExecute(
-    AppUser user,
-    Device device,
-    string authMethod,
-    CancellationToken cancellationToken) =>
-    EvaluateDevicePermission(user, device, authMethod, PermissionNames.DeviceScriptExecute, cancellationToken);
+  private static PrincipalDescriptor CreateServiceAccountPrincipal(ServiceAccount serviceAccount)
+    => new(
+      serviceAccount.Kind == ServiceAccountKind.Server
+        ? PrincipalType.ServerServiceAccount
+        : PrincipalType.TenantServiceAccount,
+      serviceAccount.Id,
+      serviceAccount.TenantId,
+      AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
+
+  private async Task<bool> CanAssignTagOnDevice(PrincipalDescriptor principal, Device device)
+    => await HasDevicePermission(principal, device, PermissionNames.DeviceTagsWrite);
+
+  /// <summary>
+  /// Evaluates <see cref="PermissionNames.AgentInstall"/> against the target device. Agent
+  /// installation is a provisioning action, so the permission is grantable only at tenant scope.
+  /// The device resource identifies which device the tenant grant is exercised against. It is not a
+  /// per-device override, because scope validation rejects a device-scoped row for this permission.
+  /// </summary>
+  private async Task<bool> CanInstallAgentOnDevice(PrincipalDescriptor principal, Device device)
+    => await HasDevicePermission(principal, device, PermissionNames.AgentInstall);
 
   private async Task<PermissionEvaluationResult> EvaluateDevicePermission(
     AppUser user,
@@ -196,27 +217,6 @@ public sealed class DeviceAuthorizationService(
       resource,
       cancellationToken);
   }
-
-  private static PrincipalDescriptor CreateServiceAccountPrincipal(ServiceAccount serviceAccount)
-    => new(
-      serviceAccount.Kind == ServiceAccountKind.Server
-        ? PrincipalType.ServerServiceAccount
-        : PrincipalType.TenantServiceAccount,
-      serviceAccount.Id,
-      serviceAccount.TenantId,
-      AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
-
-  private async Task<bool> CanAssignTagOnDevice(PrincipalDescriptor principal, Device device)
-    => await HasDevicePermission(principal, device, PermissionNames.DeviceTagsWrite);
-
-  /// <summary>
-  /// Evaluates <see cref="PermissionNames.AgentInstall"/> against the target device. Agent
-  /// installation is a provisioning action, so the permission is grantable only at tenant scope.
-  /// The device resource identifies which device the tenant grant is exercised against. It is not a
-  /// per-device override, because scope validation rejects a device-scoped row for this permission.
-  /// </summary>
-  private async Task<bool> CanInstallAgentOnDevice(PrincipalDescriptor principal, Device device)
-    => await HasDevicePermission(principal, device, PermissionNames.AgentInstall);
 
   private async Task<bool> HasDevicePermission(PrincipalDescriptor principal, Device device, string permissionName)
   {

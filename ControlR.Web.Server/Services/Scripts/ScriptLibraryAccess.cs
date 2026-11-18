@@ -11,9 +11,6 @@ namespace ControlR.Web.Server.Services.Scripts;
 /// </summary>
 public interface IScriptLibraryAccess
 {
-  Task<ScriptReadAccess> GetReadAccess(ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken);
-
-  Task<bool> CanRead(ClaimsPrincipal user, Guid tenantId, Guid? ownerId, CancellationToken cancellationToken);
 
   /// <summary>
   /// Whether the caller may mutate a row in the given library. Tenant rows need
@@ -26,6 +23,8 @@ public interface IScriptLibraryAccess
     Guid? ownerId,
     string tenantPermission,
     CancellationToken cancellationToken);
+  Task<bool> CanRead(ClaimsPrincipal user, Guid tenantId, Guid? ownerId, CancellationToken cancellationToken);
+  Task<ScriptReadAccess> GetReadAccess(ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -41,6 +40,42 @@ public sealed class ScriptLibraryAccess(
 {
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
+
+  public async Task<bool> CanMutate(
+    ClaimsPrincipal user,
+    Guid tenantId,
+    Guid? ownerId,
+    string tenantPermission,
+    CancellationToken cancellationToken)
+  {
+    if (ownerId is not null)
+    {
+      // Only the owner may mutate a personal row. A principal with no user id (a server or tenant
+      // service account) owns no personal library, so it cannot mutate one either.
+      if (!user.TryGetUserId(out var callerId) || ownerId != callerId)
+      {
+        return false;
+      }
+
+      return await HasTenantPermission(user, tenantId, PermissionNames.TenantScriptsSelfWrite, cancellationToken);
+    }
+
+    return await HasTenantPermission(user, tenantId, tenantPermission, cancellationToken);
+  }
+
+  public async Task<bool> CanRead(
+    ClaimsPrincipal user,
+    Guid tenantId,
+    Guid? ownerId,
+    CancellationToken cancellationToken)
+  {
+    var access = await GetReadAccess(user, tenantId, cancellationToken);
+    var callerId = user.TryGetUserId(out var userId) ? userId : Guid.Empty;
+
+    return ownerId is null
+      ? access.Tenant
+      : ownerId == callerId ? access.Own : access.Others;
+  }
 
   public async Task<ScriptReadAccess> GetReadAccess(
     ClaimsPrincipal user,
@@ -64,42 +99,6 @@ public sealed class ScriptLibraryAccess(
       decisions[PermissionNames.TenantScriptsRead].Allowed,
       decisions[PermissionNames.TenantScriptsSelfWrite].Allowed,
       decisions[PermissionNames.TenantScriptsOthersRead].Allowed);
-  }
-
-  public async Task<bool> CanRead(
-    ClaimsPrincipal user,
-    Guid tenantId,
-    Guid? ownerId,
-    CancellationToken cancellationToken)
-  {
-    var access = await GetReadAccess(user, tenantId, cancellationToken);
-    var callerId = user.TryGetUserId(out var userId) ? userId : Guid.Empty;
-
-    return ownerId is null
-      ? access.Tenant
-      : ownerId == callerId ? access.Own : access.Others;
-  }
-
-  public async Task<bool> CanMutate(
-    ClaimsPrincipal user,
-    Guid tenantId,
-    Guid? ownerId,
-    string tenantPermission,
-    CancellationToken cancellationToken)
-  {
-    if (ownerId is not null)
-    {
-      // Only the owner may mutate a personal row. A principal with no user id (a server or tenant
-      // service account) owns no personal library, so it cannot mutate one either.
-      if (!user.TryGetUserId(out var callerId) || ownerId != callerId)
-      {
-        return false;
-      }
-
-      return await HasTenantPermission(user, tenantId, PermissionNames.TenantScriptsSelfWrite, cancellationToken);
-    }
-
-    return await HasTenantPermission(user, tenantId, tenantPermission, cancellationToken);
   }
 
   private async Task<bool> HasTenantPermission(

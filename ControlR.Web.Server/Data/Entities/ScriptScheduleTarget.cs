@@ -9,13 +9,13 @@ namespace ControlR.Web.Server.Data.Entities;
 /// </summary>
 public class ScriptScheduleTarget : TenantEntityBase
 {
-  public Guid? DeviceGroupId { get; set; }
-  public DeviceGroup? DeviceGroup { get; set; }
-  public Guid? DeviceId { get; set; }
   public Device? Device { get; set; }
+  public DeviceGroup? DeviceGroup { get; set; }
+  public Guid? DeviceGroupId { get; set; }
+  public Guid? DeviceId { get; set; }
   public ScriptScheduleTargetKind Kind { get; set; }
-  public Guid ScheduleId { get; set; }
   public ScriptSchedule? Schedule { get; set; }
-  public Guid? TagId { get; set; }
+  public Guid ScheduleId { get; set; }
   public Tag? Tag { get; set; }
+  public Guid? TagId { get; set; }
 }

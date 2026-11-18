@@ -12,9 +12,32 @@ internal sealed class FakeHubHandler(params Func<HttpRequestMessage, HttpRespons
 {
   private readonly Queue<Func<HttpRequestMessage, HttpResponseMessage>> _responders = new(responders);
 
+  public IReadOnlyList<CapturedRequest> Captured => Requests;
   public List<CapturedRequest> Requests { get; } = [];
 
-  public IReadOnlyList<CapturedRequest> Captured => Requests;
+  public static HttpResponseMessage Bytes(byte[] payload, string contentType)
+  {
+    var response = new HttpResponseMessage(HttpStatusCode.OK)
+    {
+      Content = new ByteArrayContent(payload),
+    };
+
+    response.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+    return response;
+  }
+
+  public static HttpResponseMessage Json(string payload, HttpStatusCode statusCode = HttpStatusCode.OK)
+  {
+    return new HttpResponseMessage(statusCode)
+    {
+      Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+    };
+  }
+
+  public static HttpResponseMessage NoContent()
+  {
+    return new HttpResponseMessage(HttpStatusCode.NoContent);
+  }
 
   protected override async Task<HttpResponseMessage> SendAsync(
     HttpRequestMessage request,
@@ -43,30 +66,6 @@ internal sealed class FakeHubHandler(params Func<HttpRequestMessage, HttpRespons
     }
 
     return _responders.Dequeue()(request);
-  }
-
-  public static HttpResponseMessage Json(string payload, HttpStatusCode statusCode = HttpStatusCode.OK)
-  {
-    return new HttpResponseMessage(statusCode)
-    {
-      Content = new StringContent(payload, Encoding.UTF8, "application/json"),
-    };
-  }
-
-  public static HttpResponseMessage Bytes(byte[] payload, string contentType)
-  {
-    var response = new HttpResponseMessage(HttpStatusCode.OK)
-    {
-      Content = new ByteArrayContent(payload),
-    };
-
-    response.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
-    return response;
-  }
-
-  public static HttpResponseMessage NoContent()
-  {
-    return new HttpResponseMessage(HttpStatusCode.NoContent);
   }
 
   public sealed record CapturedRequest(

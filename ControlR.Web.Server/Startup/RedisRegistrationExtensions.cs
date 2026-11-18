@@ -10,9 +10,9 @@ public static class RedisRegistrationExtensions
   internal const string HealthCheckName = "redis";
   internal const string ReadyTag = "ready";
 
+  private const int AsyncTimeoutMilliseconds = 1000;
   private const int ConnectRetryCount = 1;
   private const int ConnectTimeoutMilliseconds = 1000;
-  private const int AsyncTimeoutMilliseconds = 1000;
 
   /// <summary>
   /// Registers this node's single connection multiplexer and the health check that reports on it,
