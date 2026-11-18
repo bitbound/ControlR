@@ -71,8 +71,6 @@ If you front your server with a browser-authentication proxy, the customer deskt
 | `/relay` | WebSockets | Streams screen captures and delivers input events during a remote control session, for both the desktop client on a managed device and the Flash Assist app. |
 | `/api/agent` | HTTP | REST endpoints called before anyone signs in: device registration, update metadata, and the tenant list the Flash Assist app shows when connecting. |
 | `/downloads` | HTTP | Agent bundles, installers, and `Version.txt` that the agent fetches when checking for and applying updates. |
-| `/api/agent-update` | HTTP | Legacy update bundle metadata. |
-| `/api/devices` | HTTP | Legacy device registration. |
 
 Configure your proxy to bypass authentication for these prefixes. Every other path should stay protected, including the web UI, the viewer SignalR hub (`/hubs/viewer`), and the rest of the internal and V1 API surfaces.
 
