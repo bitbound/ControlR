@@ -9,6 +9,15 @@ namespace ControlR.Web.Client.Tests;
 public class ScriptEditorLanguageTests
 {
   [Theory]
+  [InlineData("backup.sh")]
+  [InlineData("Backup.SH")]
+  [InlineData("install.bash")]
+  public void ForScriptName_WhenNameHasAShellExtension_ReturnsBash(string name)
+  {
+    Assert.Equal(CodeViewLanguage.Bash, ScriptEditorLanguage.ForScriptName(name));
+  }
+
+  [Theory]
   [InlineData("Cleanup.ps1")]
   [InlineData("module.psm1")]
   [InlineData("notes.txt")]
@@ -17,15 +26,6 @@ public class ScriptEditorLanguageTests
   public void ForScriptName_WhenNameIsNotAShellScript_ReturnsPowerShell(string name)
   {
     Assert.Equal(CodeViewLanguage.PowerShell, ScriptEditorLanguage.ForScriptName(name));
-  }
-
-  [Theory]
-  [InlineData("backup.sh")]
-  [InlineData("Backup.SH")]
-  [InlineData("install.bash")]
-  public void ForScriptName_WhenNameHasAShellExtension_ReturnsBash(string name)
-  {
-    Assert.Equal(CodeViewLanguage.Bash, ScriptEditorLanguage.ForScriptName(name));
   }
 
   /// <summary>

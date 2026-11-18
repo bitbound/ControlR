@@ -63,8 +63,6 @@ public static class PermissionNames
   public const string TenantPermissionsDeny = "tenant.permissions.deny";
   public const string TenantPermissionsRead = "tenant.permissions.read";
   public const string TenantPermissionsWrite = "tenant.permissions.write";
-  public const string TenantSettingsRead = "tenant.settings.read";
-  public const string TenantSettingsWrite = "tenant.settings.write";
   public const string TenantScriptSchedulesDelete = "tenant.script-schedules.delete";
   public const string TenantScriptSchedulesRead = "tenant.script-schedules.read";
   public const string TenantScriptSchedulesWrite = "tenant.script-schedules.write";
@@ -73,6 +71,8 @@ public static class PermissionNames
   public const string TenantScriptsRead = "tenant.scripts.read";
   public const string TenantScriptsSelfWrite = "tenant.scripts.self.write";
   public const string TenantScriptsWrite = "tenant.scripts.write";
+  public const string TenantSettingsRead = "tenant.settings.read";
+  public const string TenantSettingsWrite = "tenant.settings.write";
   public const string TenantTagsWrite = "tenant.tags.write";
   public const string TenantUserGroupsRead = "tenant.user-groups.read";
   public const string TenantUserGroupsWrite = "tenant.user-groups.write";

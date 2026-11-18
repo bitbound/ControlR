@@ -20,8 +20,8 @@ public interface IControlrV1Api
   IPersonalAccessTokensApi PersonalAccessTokens { get; }
   IPublicServerSettingsApi PublicServerSettings { get; }
   IScriptFoldersApi ScriptFolders { get; }
-  IScriptSchedulesApi ScriptSchedules { get; }
   IScriptsApi Scripts { get; }
+  IScriptSchedulesApi ScriptSchedules { get; }
   IServerAlertApi ServerAlert { get; }
   IServerLogsApi ServerLogs { get; }
   IServerServiceAccountsApi ServerServiceAccounts { get; }

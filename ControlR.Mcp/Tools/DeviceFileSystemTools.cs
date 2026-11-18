@@ -19,91 +19,6 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
   private readonly IFileSystem _fileSystem = fileSystem;
   private readonly Guid _tenantId = config.TenantId;
 
-  [McpServerTool(Name = "get_directory_contents", ReadOnly = true)]
-  [Description(
-    "Lists the entries of one directory on a device: name, full path, whether it is a directory, size, " +
-    "last modified, hidden flag, read and write access, and whether it has subfolders. The response " +
-    "also says whether the directory exists, which separates an empty directory from a missing one.")]
-  public Task<ApiResult<DeviceDirectoryContentsResponseDto>> GetDirectoryContents(
-    [Description("The device id, as returned by search_devices.")]
-    Guid deviceId,
-    [Description("The directory to list, in the device's own path syntax.")]
-    string directoryPath,
-    CancellationToken cancellationToken = default)
-  {
-    return _deviceFileSystem.GetDeviceDirectoryContents(
-      _tenantId,
-      new DeviceDirectoryContentsRequestDto(deviceId, directoryPath),
-      cancellationToken);
-  }
-
-  [McpServerTool(Name = "get_subdirectories", ReadOnly = true)]
-  [Description(
-    "Lists the immediate subdirectories of one directory on a device, without the files alongside them.")]
-  public Task<ApiResult<DeviceSubdirectoriesResponseDto>> GetSubdirectories(
-    [Description("The device id, as returned by search_devices.")]
-    Guid deviceId,
-    [Description("The directory whose children to list, in the device's own path syntax.")]
-    string directoryPath,
-    CancellationToken cancellationToken = default)
-  {
-    return _deviceFileSystem.GetDeviceSubdirectories(
-      _tenantId,
-      new DeviceSubdirectoriesRequestDto(deviceId, directoryPath),
-      cancellationToken);
-  }
-
-  [McpServerTool(Name = "get_root_drives", ReadOnly = true)]
-  [Description(
-    "Lists the entries at the roots of a device's file system: drive letters on Windows, a single root " +
-    "on Unix-like platforms. A good starting point before browsing deeper.")]
-  public Task<ApiResult<DeviceRootDrivesResponseDto>> GetRootDrives(
-    [Description("The device id, as returned by search_devices.")]
-    Guid deviceId,
-    CancellationToken cancellationToken = default)
-  {
-    return _deviceFileSystem.GetDeviceRootDrives(_tenantId, new DeviceRootDrivesRequestDto(deviceId), cancellationToken);
-  }
-
-  [McpServerTool(Name = "get_path_segments", ReadOnly = true)]
-  [Description(
-    "Asks a device how it would split a path on its own platform. Returns the segments, whether the " +
-    "path exists, whether the parse succeeded, and the device's own separator, which need not match " +
-    "the one sent. Use it to build paths in the target platform's syntax.")]
-  public Task<ApiResult<DevicePathSegmentsResponseDto>> GetPathSegments(
-    [Description("The device id, as returned by search_devices.")]
-    Guid deviceId,
-    [Description("The path to split, in any syntax the device can interpret.")]
-    string targetPath,
-    CancellationToken cancellationToken = default)
-  {
-    return _deviceFileSystem.GetDevicePathSegments(
-      _tenantId,
-      new DevicePathSegmentsRequestDto(deviceId, targetPath),
-      cancellationToken);
-  }
-
-  [McpServerTool(Name = "validate_path", ReadOnly = true)]
-  [Description(
-    "Asks a device whether a directory and a file name combine into a usable path. An answer that the " +
-    "path is not valid is still a successful result, so read isValid rather than treating the call as " +
-    "a failure.")]
-  public Task<ApiResult<DeviceFilePathValidationResponseDto>> ValidatePath(
-    [Description("The device id, as returned by search_devices.")]
-    Guid deviceId,
-    [Description("The directory part of the path to check.")]
-    string directoryPath,
-    [Description("The file name to combine with directoryPath.")]
-    string fileName,
-    CancellationToken cancellationToken = default)
-  {
-    return _deviceFileSystem.ValidateDeviceFilePath(
-      deviceId,
-      _tenantId,
-      new ValidateDeviceFilePathRequestDto(directoryPath, fileName),
-      cancellationToken);
-  }
-
   [McpServerTool(Name = "create_directory", ReadOnly = false)]
   [Description(
     "Creates one directory inside parentPath on a device. Succeeds once the agent has accepted the " +
@@ -142,6 +57,31 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
       cancellationToken);
   }
 
+  [McpServerTool(Name = "download_archive")]
+  [Description(
+    "Packs several paths on a device into one archive and writes it to a path on this machine, " +
+    "creating parent directories as needed and replacing any file already at that path. Returns " +
+    "where it landed.")]
+  public async Task<string> DownloadArchive(
+    [Description("The device id, as returned by search_devices.")]
+    Guid deviceId,
+    [Description("The file or directory paths to include, in the device's own path syntax.")]
+    IReadOnlyList<string> targetPaths,
+    [Description("The archive file name the device should give the result.")]
+    string archiveFileName,
+    [Description("The local path to write the archive to.")]
+    string localFilePath,
+    CancellationToken cancellationToken = default)
+  {
+    var result = await _deviceFileSystem.DownloadDeviceArchive(
+      deviceId,
+      _tenantId,
+      new DownloadDeviceArchiveRequestDto(archiveFileName, targetPaths),
+      cancellationToken);
+
+    return await SaveStream(result, localFilePath, cancellationToken);
+  }
+
   [McpServerTool(Name = "download_file")]
   [Description(
     "Downloads one file from a device and writes it to a path on this machine, creating parent " +
@@ -157,6 +97,119 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
   {
     var result = await _deviceFileSystem.DownloadDeviceFile(deviceId, _tenantId, filePath, cancellationToken);
     return await SaveStream(result, localFilePath, cancellationToken);
+  }
+
+  [McpServerTool(Name = "get_device_log_contents", ReadOnly = true)]
+  [Description(
+    "Reads one enumerated log file from a device as text. Enumerate first with list_device_logs to get " +
+    "the matching kind, file name, and username, which the hub uses to locate the file on disk.")]
+  public Task<ApiResult<string>> GetDeviceLogContents(
+    [Description("The device id, as returned by search_devices.")]
+    Guid deviceId,
+    [Description("The log source that wrote the file: Agent, Installer, or DesktopClient.")]
+    LogKind kind,
+    [Description("The file name to read, exactly as list_device_logs reported it.")]
+    string fileName,
+    [Description(
+      "The username from the log group, which the hub needs for DesktopClient logs and omits " +
+      "otherwise.")]
+    string? username = null,
+    CancellationToken cancellationToken = default)
+  {
+    return _deviceFileSystem.GetDeviceLogFileContents(
+      deviceId,
+      _tenantId,
+      kind,
+      fileName,
+      username,
+      cancellationToken);
+  }
+
+  [McpServerTool(Name = "get_directory_contents", ReadOnly = true)]
+  [Description(
+    "Lists the entries of one directory on a device: name, full path, whether it is a directory, size, " +
+    "last modified, hidden flag, read and write access, and whether it has subfolders. The response " +
+    "also says whether the directory exists, which separates an empty directory from a missing one.")]
+  public Task<ApiResult<DeviceDirectoryContentsResponseDto>> GetDirectoryContents(
+    [Description("The device id, as returned by search_devices.")]
+    Guid deviceId,
+    [Description("The directory to list, in the device's own path syntax.")]
+    string directoryPath,
+    CancellationToken cancellationToken = default)
+  {
+    return _deviceFileSystem.GetDeviceDirectoryContents(
+      _tenantId,
+      new DeviceDirectoryContentsRequestDto(deviceId, directoryPath),
+      cancellationToken);
+  }
+
+  [McpServerTool(Name = "get_path_segments", ReadOnly = true)]
+  [Description(
+    "Asks a device how it would split a path on its own platform. Returns the segments, whether the " +
+    "path exists, whether the parse succeeded, and the device's own separator, which need not match " +
+    "the one sent. Use it to build paths in the target platform's syntax.")]
+  public Task<ApiResult<DevicePathSegmentsResponseDto>> GetPathSegments(
+    [Description("The device id, as returned by search_devices.")]
+    Guid deviceId,
+    [Description("The path to split, in any syntax the device can interpret.")]
+    string targetPath,
+    CancellationToken cancellationToken = default)
+  {
+    return _deviceFileSystem.GetDevicePathSegments(
+      _tenantId,
+      new DevicePathSegmentsRequestDto(deviceId, targetPath),
+      cancellationToken);
+  }
+
+  [McpServerTool(Name = "get_root_drives", ReadOnly = true)]
+  [Description(
+    "Lists the entries at the roots of a device's file system: drive letters on Windows, a single root " +
+    "on Unix-like platforms. A good starting point before browsing deeper.")]
+  public Task<ApiResult<DeviceRootDrivesResponseDto>> GetRootDrives(
+    [Description("The device id, as returned by search_devices.")]
+    Guid deviceId,
+    CancellationToken cancellationToken = default)
+  {
+    return _deviceFileSystem.GetDeviceRootDrives(_tenantId, new DeviceRootDrivesRequestDto(deviceId), cancellationToken);
+  }
+
+  [McpServerTool(Name = "get_subdirectories", ReadOnly = true)]
+  [Description(
+    "Lists the immediate subdirectories of one directory on a device, without the files alongside them.")]
+  public Task<ApiResult<DeviceSubdirectoriesResponseDto>> GetSubdirectories(
+    [Description("The device id, as returned by search_devices.")]
+    Guid deviceId,
+    [Description("The directory whose children to list, in the device's own path syntax.")]
+    string directoryPath,
+    CancellationToken cancellationToken = default)
+  {
+    return _deviceFileSystem.GetDeviceSubdirectories(
+      _tenantId,
+      new DeviceSubdirectoriesRequestDto(deviceId, directoryPath),
+      cancellationToken);
+  }
+
+  [McpServerTool(Name = "list_device_logs", ReadOnly = true)]
+  [Description(
+    "Lists the log files the agent on a device has on disk, grouped by the source that wrote them. " +
+    "Each group carries a group name, its kind (Agent, Installer, or DesktopClient), an optional " +
+    "username, and the files under it. Pass a group's kind and file name to get_device_log_contents.")]
+  public async Task<ApiResult<IReadOnlyList<DeviceLogFileGroupDto>>> ListDeviceLogs(
+    [Description("The device id, as returned by search_devices.")]
+    Guid deviceId,
+    CancellationToken cancellationToken = default)
+  {
+    var result = await _deviceFileSystem.GetDeviceLogFiles(deviceId, _tenantId, cancellationToken);
+
+    // The hub wraps the groups in a single-property envelope, which carries nothing the caller needs.
+    return result.IsSuccess && result.Value is { } response
+      ? new ApiResult<IReadOnlyList<DeviceLogFileGroupDto>>(
+        response.LogFileGroups,
+        true,
+        result.StatusCode)
+      : ApiResult.Fail<IReadOnlyList<DeviceLogFileGroupDto>>(
+        result.Reason ?? "The hub returned no log file groups.",
+        result.StatusCode);
   }
 
   [McpServerTool(Name = "upload_file", ReadOnly = false)]
@@ -202,77 +255,24 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
     }
   }
 
-  [McpServerTool(Name = "download_archive")]
+  [McpServerTool(Name = "validate_path", ReadOnly = true)]
   [Description(
-    "Packs several paths on a device into one archive and writes it to a path on this machine, " +
-    "creating parent directories as needed and replacing any file already at that path. Returns " +
-    "where it landed.")]
-  public async Task<string> DownloadArchive(
+    "Asks a device whether a directory and a file name combine into a usable path. An answer that the " +
+    "path is not valid is still a successful result, so read isValid rather than treating the call as " +
+    "a failure.")]
+  public Task<ApiResult<DeviceFilePathValidationResponseDto>> ValidatePath(
     [Description("The device id, as returned by search_devices.")]
     Guid deviceId,
-    [Description("The file or directory paths to include, in the device's own path syntax.")]
-    IReadOnlyList<string> targetPaths,
-    [Description("The archive file name the device should give the result.")]
-    string archiveFileName,
-    [Description("The local path to write the archive to.")]
-    string localFilePath,
-    CancellationToken cancellationToken = default)
-  {
-    var result = await _deviceFileSystem.DownloadDeviceArchive(
-      deviceId,
-      _tenantId,
-      new DownloadDeviceArchiveRequestDto(archiveFileName, targetPaths),
-      cancellationToken);
-
-    return await SaveStream(result, localFilePath, cancellationToken);
-  }
-
-  [McpServerTool(Name = "list_device_logs", ReadOnly = true)]
-  [Description(
-    "Lists the log files the agent on a device has on disk, grouped by the source that wrote them. " +
-    "Each group carries a group name, its kind (Agent, Installer, or DesktopClient), an optional " +
-    "username, and the files under it. Pass a group's kind and file name to get_device_log_contents.")]
-  public async Task<ApiResult<IReadOnlyList<DeviceLogFileGroupDto>>> ListDeviceLogs(
-    [Description("The device id, as returned by search_devices.")]
-    Guid deviceId,
-    CancellationToken cancellationToken = default)
-  {
-    var result = await _deviceFileSystem.GetDeviceLogFiles(deviceId, _tenantId, cancellationToken);
-
-    // The hub wraps the groups in a single-property envelope, which carries nothing the caller needs.
-    return result.IsSuccess && result.Value is { } response
-      ? new ApiResult<IReadOnlyList<DeviceLogFileGroupDto>>(
-        response.LogFileGroups,
-        true,
-        result.StatusCode)
-      : ApiResult.Fail<IReadOnlyList<DeviceLogFileGroupDto>>(
-        result.Reason ?? "The hub returned no log file groups.",
-        result.StatusCode);
-  }
-
-  [McpServerTool(Name = "get_device_log_contents", ReadOnly = true)]
-  [Description(
-    "Reads one enumerated log file from a device as text. Enumerate first with list_device_logs to get " +
-    "the matching kind, file name, and username, which the hub uses to locate the file on disk.")]
-  public Task<ApiResult<string>> GetDeviceLogContents(
-    [Description("The device id, as returned by search_devices.")]
-    Guid deviceId,
-    [Description("The log source that wrote the file: Agent, Installer, or DesktopClient.")]
-    LogKind kind,
-    [Description("The file name to read, exactly as list_device_logs reported it.")]
+    [Description("The directory part of the path to check.")]
+    string directoryPath,
+    [Description("The file name to combine with directoryPath.")]
     string fileName,
-    [Description(
-      "The username from the log group, which the hub needs for DesktopClient logs and omits " +
-      "otherwise.")]
-    string? username = null,
     CancellationToken cancellationToken = default)
   {
-    return _deviceFileSystem.GetDeviceLogFileContents(
+    return _deviceFileSystem.ValidateDeviceFilePath(
       deviceId,
       _tenantId,
-      kind,
-      fileName,
-      username,
+      new ValidateDeviceFilePathRequestDto(directoryPath, fileName),
       cancellationToken);
   }
 

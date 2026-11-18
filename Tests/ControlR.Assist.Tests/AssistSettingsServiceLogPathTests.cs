@@ -14,17 +14,6 @@ public sealed class AssistSettingsServiceLogPathTests
     Assert.EndsWith("dev1", path);
   }
 
-  [Theory]
-  [InlineData(null)]
-  [InlineData("")]
-  [InlineData("   ")]
-  public void GetLogDirectoryPath_WithNoInstanceId_UsesTheDefault(string? instanceId)
-  {
-    var path = AssistSettingsService.GetLogDirectoryPath(instanceId);
-
-    Assert.EndsWith(AppConstants.DefaultInstanceId, path);
-  }
-
   // The id arrives on the command line, so traversal and illegal file name characters must land
   // on the default segment inside the settings directory, not somewhere else on disk.
   [Theory]
@@ -41,6 +30,17 @@ public sealed class AssistSettingsServiceLogPathTests
     var path = AssistSettingsService.GetLogDirectoryPath(instanceId);
 
     Assert.StartsWith(AssistSettingsService.AppDataDirectoryPath, path);
+    Assert.EndsWith(AppConstants.DefaultInstanceId, path);
+  }
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData("")]
+  [InlineData("   ")]
+  public void GetLogDirectoryPath_WithNoInstanceId_UsesTheDefault(string? instanceId)
+  {
+    var path = AssistSettingsService.GetLogDirectoryPath(instanceId);
+
     Assert.EndsWith(AppConstants.DefaultInstanceId, path);
   }
 

@@ -16,11 +16,11 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   private readonly ILogger<HomeViewModel> _logger;
   private readonly INavigationService _navigationService;
   private readonly IAssistSettingsService _settingsService;
+  private readonly Dictionary<Guid, AssistViewerRow> _viewerRows = [];
 
   private string? _activeViewerName;
   private bool _connectCancelledByUser;
   private CancellationTokenSource? _connectCts;
-  private readonly Dictionary<Guid, AssistViewerRow> _viewerRows = [];
 
   public HomeViewModel(
     AssistSessionCoordinator controller,
@@ -269,43 +269,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
   partial void OnUrlConfirmedChanged(bool value) => RaiseFlowPropertyChanges();
 
-  /// <summary>
-  /// Mirrors the coordinator's roster into the on-screen rows. Rows already present are reused and
-  /// only re-read their gate, so a view-only toggle repaints one switch instead of the whole list.
-  /// </summary>
-  private void SyncViewerRows()
-  {
-    var active = _controller.ActiveViewers;
-    var activeIds = active.Select(x => x.ViewerId).ToHashSet();
-
-    // Diff in place so surviving rows keep their positions. The roster projects a concurrent
-    // dictionary whose enumeration order is unspecified, so a clear-and-readd would reshuffle the
-    // rows under the customer's pointer on every join or leave and repaint the whole list.
-    for (var i = Viewers.Count - 1; i >= 0; i--)
-    {
-      if (!activeIds.Contains(Viewers[i].ViewerId))
-      {
-        _viewerRows.Remove(Viewers[i].ViewerId);
-        Viewers.RemoveAt(i);
-      }
-    }
-
-    foreach (var info in active)
-    {
-      if (!_viewerRows.ContainsKey(info.ViewerId))
-      {
-        var row = new AssistViewerRow(_controller, info);
-        _viewerRows[info.ViewerId] = row;
-        Viewers.Add(row);
-      }
-    }
-
-    foreach (var row in Viewers)
-    {
-      row.Refresh();
-    }
-  }
-
   private void RaiseFlowPropertyChanges()
   {
     OnPropertyChanged(nameof(ShowUrlEntry));
@@ -424,4 +387,41 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
   [RelayCommand]
   private void ShowSettings() => _navigationService.NavigateTo<SettingsViewModel>();
+
+  /// <summary>
+  /// Mirrors the coordinator's roster into the on-screen rows. Rows already present are reused and
+  /// only re-read their gate, so a view-only toggle repaints one switch instead of the whole list.
+  /// </summary>
+  private void SyncViewerRows()
+  {
+    var active = _controller.ActiveViewers;
+    var activeIds = active.Select(x => x.ViewerId).ToHashSet();
+
+    // Diff in place so surviving rows keep their positions. The roster projects a concurrent
+    // dictionary whose enumeration order is unspecified, so a clear-and-readd would reshuffle the
+    // rows under the customer's pointer on every join or leave and repaint the whole list.
+    for (var i = Viewers.Count - 1; i >= 0; i--)
+    {
+      if (!activeIds.Contains(Viewers[i].ViewerId))
+      {
+        _viewerRows.Remove(Viewers[i].ViewerId);
+        Viewers.RemoveAt(i);
+      }
+    }
+
+    foreach (var info in active)
+    {
+      if (!_viewerRows.ContainsKey(info.ViewerId))
+      {
+        var row = new AssistViewerRow(_controller, info);
+        _viewerRows[info.ViewerId] = row;
+        Viewers.Add(row);
+      }
+    }
+
+    foreach (var row in Viewers)
+    {
+      row.Refresh();
+    }
+  }
 }

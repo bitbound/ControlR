@@ -81,39 +81,6 @@ internal class SecureStorageWindows : ISecureStorage
         }
     }
 
-    public async Task RemoveAll()
-    {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await _fileLock.WaitAsync(cts.Token);
-        try
-        {
-            _logger.LogInformation("Removing all secure storage data from {StoragePath}", _storagePath);
-            if (File.Exists(_storagePath))
-            {
-                File.Delete(_storagePath);
-                _logger.LogInformation("Successfully removed all secure storage data from {StoragePath}", _storagePath);
-            }
-            else
-            {
-                _logger.LogDebug("No secure storage file exists at {StoragePath}", _storagePath);
-            }
-        }
-        catch (OperationCanceledException ex)
-        {
-            _logger.LogError(ex, "Timeout waiting for file lock while removing all data");
-            throw new SecureStorageException("Timeout waiting for file lock while removing all secure storage data.", ex);
-        }
-        catch (Exception ex) when (ex is not SecureStorageException)
-        {
-            _logger.LogError(ex, "Failed to remove all secure storage data from {StoragePath}", _storagePath);
-            throw new SecureStorageException($"Failed to remove all secure storage data from '{_storagePath}'.", ex);
-        }
-        finally
-        {
-            _fileLock.Release();
-        }
-    }
-
     public async Task<bool> Remove(string key)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
@@ -140,6 +107,39 @@ internal class SecureStorageWindows : ISecureStorage
         {
             _logger.LogError(ex, "Timeout waiting for file lock while removing key: {Key}", key);
             throw new SecureStorageException($"Timeout waiting for file lock while removing key '{key}'.", ex);
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+    }
+
+    public async Task RemoveAll()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await _fileLock.WaitAsync(cts.Token);
+        try
+        {
+            _logger.LogInformation("Removing all secure storage data from {StoragePath}", _storagePath);
+            if (File.Exists(_storagePath))
+            {
+                File.Delete(_storagePath);
+                _logger.LogInformation("Successfully removed all secure storage data from {StoragePath}", _storagePath);
+            }
+            else
+            {
+                _logger.LogDebug("No secure storage file exists at {StoragePath}", _storagePath);
+            }
+        }
+        catch (OperationCanceledException ex)
+        {
+            _logger.LogError(ex, "Timeout waiting for file lock while removing all data");
+            throw new SecureStorageException("Timeout waiting for file lock while removing all secure storage data.", ex);
+        }
+        catch (Exception ex) when (ex is not SecureStorageException)
+        {
+            _logger.LogError(ex, "Failed to remove all secure storage data from {StoragePath}", _storagePath);
+            throw new SecureStorageException($"Failed to remove all secure storage data from '{_storagePath}'.", ex);
         }
         finally
         {

@@ -10,32 +10,30 @@ namespace ControlR.Web.Server.Data.Entities;
 /// </summary>
 public class ScriptDefinition : TenantEntityBase
 {
-  public const int MaxNameLength = 200;
-  public const int MaxDescriptionLength = 1_000;
 
   /// <summary>
   /// Ceiling on the script body, enforced before binding rather than by the database. A Monaco
   /// buffer is free to type megabytes, and the server should refuse those before they reach Postgres.
   /// </summary>
   public const int MaxContentLength = 256 * 1024;
-
-  [StringLength(MaxNameLength)]
-  public required string Name { get; set; }
-
-  [StringLength(MaxDescriptionLength)]
-  public string? Description { get; set; }
+  public const int MaxDescriptionLength = 1_000;
+  public const int MaxNameLength = 200;
 
   public required string Content { get; set; }
 
-  public Guid? FolderId { get; set; }
+  [StringLength(MaxDescriptionLength)]
+  public string? Description { get; set; }
   public ScriptFolder? Folder { get; set; }
+  public Guid? FolderId { get; set; }
+
+  [StringLength(MaxNameLength)]
+  public required string Name { get; set; }
+  public AppUser? OwnerUser { get; set; }
 
   /// <summary>
   /// The user who owns this script, or null for the shared tenant library. A non-null value puts the
   /// script in that user's personal library.
   /// </summary>
   public Guid? OwnerUserId { get; set; }
-  public AppUser? OwnerUser { get; set; }
-
   public DateTimeOffset? UpdatedAt { get; set; }
 }

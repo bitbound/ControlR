@@ -22,6 +22,98 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Fact]
+  public async Task CreateFolder_TenantRoot_SameName_StillConflicts()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Tenant Collision Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    await CreateFolderAsync(controller, db, tenant.Id, "Ops");
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptFolderCreateRequestDto("Ops", null),
+      TestContext.Current.CancellationToken);
+
+    // Null owners stay not-distinct, so two tenant-library folders cannot share a name at the root.
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
+  }
+
+  [Fact]
+  public async Task CreateFolder_WhenNameContainsSlash_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Slash Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptFolderCreateRequestDto("Ops / Nightly", null),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+  }
+
+  [Fact]
+  public async Task CreateScript_WhenContentIsNull_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Null Content Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    // An explicit JSON null binds to the non-nullable parameter; the handler must refuse it.
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptCreateRequestDto("Run.ps1", null, null!, null),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+  }
+
+  [Fact]
+  public async Task CreateScript_WhenDescriptionTooLong_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Description Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    // The description column is varchar(1000); one character past it must be a 400, not a save.
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptCreateRequestDto("Run.ps1", new string('x', 1001), "Write-Host 'hi'", null),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+  }
+
+  [Fact]
   public async Task CreateScript_WhenFolderBelongsToAnotherTenant_ReturnsNotFound()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -76,6 +168,61 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task DeleteScript_WhenAScheduleReferencesIt_ReturnsConflict()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Script In Use Tenant",
+      "script-in-use@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Scheduled.ps1", null);
+
+    db.ScriptSchedules.Add(new ScriptSchedule
+    {
+      TenantId = tenant.Id,
+      CreatedById = user.Id,
+      ScriptId = scriptId,
+      Name = "Uses the script",
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.Delete(db, scriptId, tenant.Id, TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result);
+    Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
+
+    Assert.True(await db.ScriptDefinitions.AnyAsync(
+      x => x.Id == scriptId,
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task DeleteScript_WhenNoScheduleReferencesIt_RemovesScript()
+  {
+    // Relational on purpose: the in-memory provider takes the load-and-remove fallback and never
+    // translates the conditional delete's NOT EXISTS guard.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Script Delete Tenant",
+      "script-delete@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Unscheduled.ps1", null);
+
+    var result = await controller.Delete(db, scriptId, tenant.Id, TestContext.Current.CancellationToken);
+
+    Assert.IsType<NoContentResult>(result);
+    Assert.False(await db.ScriptDefinitions.AnyAsync(
+      x => x.Id == scriptId,
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task GetAllScripts_ReturnsOnlyTheCallingTenantsScripts()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -97,6 +244,60 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     Assert.Single(response.Items);
     Assert.Equal("Alpha.ps1", response.Items[0].Name);
+  }
+
+  [Fact]
+  public async Task GetAllScripts_WhenSearchContainsWildcard_MatchesLiterally()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Search Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+    await CreateScriptAsync(controller, db, tenant.Id, "Report100%.ps1", null);
+    await CreateScriptAsync(controller, db, tenant.Id, "Report100.ps1", null);
+
+    // '%' is user text, not a wildcard: only the name literally containing "100%" matches.
+    var result = await controller.GetAll(db, tenant.Id, null, "100%", TestContext.Current.CancellationToken);
+    var response = Assert.IsType<ScriptsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+
+    Assert.Single(response.Items);
+    Assert.Equal("Report100%.ps1", response.Items[0].Name);
+  }
+
+  [Fact]
+  public async Task GetScript_AnotherUsersPersonalScript_OnlyReadableWithOthersRead()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Personal Read Tenant",
+      "reader@test.local");
+    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsRead);
+
+    var owner = await scope.ServiceProvider.CreateTestUser(tenant.Id, "owner@test.local");
+    var script = new ScriptDefinition
+    {
+      TenantId = tenant.Id,
+      Name = "Private.ps1",
+      Content = "Write-Host 'secret'",
+      OwnerUserId = owner.Id,
+    };
+    db.ScriptDefinitions.Add(script);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    // scripts.read covers the tenant library, not another user's personal one.
+    var denied = await controller.Get(db, script.Id, tenant.Id, TestContext.Current.CancellationToken);
+    Assert.IsType<NotFoundResult>(denied.Result);
+
+    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsOthersRead);
+    var allowed = await controller.Get(db, script.Id, tenant.Id, TestContext.Current.CancellationToken);
+    Assert.IsType<OkObjectResult>(allowed.Result);
   }
 
   [Fact]
@@ -129,37 +330,6 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     var stored = await db.ScriptDefinitions.FindAsync([scriptId], TestContext.Current.CancellationToken);
     Assert.Equal(folderId, stored?.FolderId);
     Assert.Equal("Write-Host 'hi'", stored?.Content);
-  }
-
-  [Fact]
-  public async Task MoveScript_WhenNameTakenInTargetFolder_ReturnsConflict()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (folderController, tenant, user) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
-      "Move Tenant",
-      "owner@test.local",
-      PermissionPresets.TenantAdministrator);
-    var folderId = await CreateFolderAsync(folderController, db, tenant.Id, "Ops");
-
-    var scriptController = await scope.CreateControllerWithUser<ScriptsController>(user);
-    var rootScriptId = await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", null);
-    await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", folderId);
-
-    var result = await scriptController.Move(
-      db,
-      rootScriptId,
-      tenant.Id,
-      new ScriptMoveRequestDto(folderId),
-      TestContext.Current.CancellationToken);
-
-    var problem = Assert.IsType<ObjectResult>(result);
-    Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
-
-    var script = await db.ScriptDefinitions.FindAsync([rootScriptId], TestContext.Current.CancellationToken);
-    Assert.Null(script?.FolderId);
   }
 
   [Fact]
@@ -251,6 +421,37 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task MoveScript_WhenNameTakenInTargetFolder_ReturnsConflict()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (folderController, tenant, user) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Move Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+    var folderId = await CreateFolderAsync(folderController, db, tenant.Id, "Ops");
+
+    var scriptController = await scope.CreateControllerWithUser<ScriptsController>(user);
+    var rootScriptId = await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", null);
+    await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", folderId);
+
+    var result = await scriptController.Move(
+      db,
+      rootScriptId,
+      tenant.Id,
+      new ScriptMoveRequestDto(folderId),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result);
+    Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
+
+    var script = await db.ScriptDefinitions.FindAsync([rootScriptId], TestContext.Current.CancellationToken);
+    Assert.Null(script?.FolderId);
+  }
+
+  [Fact]
   public async Task MoveScript_WhenScriptBelongsToAnotherTenant_ReturnsNotFound()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -308,6 +509,28 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task PersonalRootFolders_TwoUsers_SameName_BothPersist()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenant = await scope.ServiceProvider.CreateTestTenant("Collision Tenant");
+    var first = await scope.ServiceProvider.CreateTestUser(tenant.Id, "first@test.local");
+    var second = await scope.ServiceProvider.CreateTestUser(tenant.Id, "second@test.local");
+
+    // Before the owner joined the unique key, the second insert collided with the first on
+    // (TenantId, ParentId, Name) even though the folders belong to different users.
+    db.ScriptFolders.Add(new ScriptFolder { TenantId = tenant.Id, Name = "Ops", OwnerUserId = first.Id });
+    db.ScriptFolders.Add(new ScriptFolder { TenantId = tenant.Id, Name = "Ops", OwnerUserId = second.Id });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(2, await db.ScriptFolders.CountAsync(
+      x => x.TenantId == tenant.Id && x.Name == "Ops",
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task UpdateFolder_WhenNewParentIsItsOwnDescendant_ReturnsConflict()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -334,248 +557,6 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var parent = await db.ScriptFolders.FindAsync([parentId], TestContext.Current.CancellationToken);
     Assert.Null(parent?.ParentId);
-  }
-
-  [Fact]
-  public async Task CreateFolder_WhenNameContainsSlash_ReturnsBadRequest()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
-      "Slash Tenant",
-      "owner@test.local",
-      PermissionPresets.TenantAdministrator);
-
-    var result = await controller.Create(
-      db,
-      tenant.Id,
-      new ScriptFolderCreateRequestDto("Ops / Nightly", null),
-      TestContext.Current.CancellationToken);
-
-    var problem = Assert.IsType<ObjectResult>(result.Result);
-    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
-  }
-
-  [Fact]
-  public async Task CreateScript_WhenDescriptionTooLong_ReturnsBadRequest()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
-      "Description Tenant",
-      "owner@test.local",
-      PermissionPresets.TenantAdministrator);
-
-    // The description column is varchar(1000); one character past it must be a 400, not a save.
-    var result = await controller.Create(
-      db,
-      tenant.Id,
-      new ScriptCreateRequestDto("Run.ps1", new string('x', 1001), "Write-Host 'hi'", null),
-      TestContext.Current.CancellationToken);
-
-    var problem = Assert.IsType<ObjectResult>(result.Result);
-    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
-  }
-
-  [Fact]
-  public async Task CreateScript_WhenContentIsNull_ReturnsBadRequest()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
-      "Null Content Tenant",
-      "owner@test.local",
-      PermissionPresets.TenantAdministrator);
-
-    // An explicit JSON null binds to the non-nullable parameter; the handler must refuse it.
-    var result = await controller.Create(
-      db,
-      tenant.Id,
-      new ScriptCreateRequestDto("Run.ps1", null, null!, null),
-      TestContext.Current.CancellationToken);
-
-    var problem = Assert.IsType<ObjectResult>(result.Result);
-    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
-  }
-
-  [Fact]
-  public async Task GetAllScripts_WhenSearchContainsWildcard_MatchesLiterally()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
-      "Search Tenant",
-      "owner@test.local",
-      PermissionPresets.TenantAdministrator);
-    await CreateScriptAsync(controller, db, tenant.Id, "Report100%.ps1", null);
-    await CreateScriptAsync(controller, db, tenant.Id, "Report100.ps1", null);
-
-    // '%' is user text, not a wildcard: only the name literally containing "100%" matches.
-    var result = await controller.GetAll(db, tenant.Id, null, "100%", TestContext.Current.CancellationToken);
-    var response = Assert.IsType<ScriptsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
-
-    Assert.Single(response.Items);
-    Assert.Equal("Report100%.ps1", response.Items[0].Name);
-  }
-
-  [Fact]
-  public async Task DeleteScript_WhenAScheduleReferencesIt_ReturnsConflict()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
-      "Script In Use Tenant",
-      "script-in-use@test.local",
-      PermissionPresets.TenantAdministrator);
-    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Scheduled.ps1", null);
-
-    db.ScriptSchedules.Add(new ScriptSchedule
-    {
-      TenantId = tenant.Id,
-      CreatedById = user.Id,
-      ScriptId = scriptId,
-      Name = "Uses the script",
-    });
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-    var result = await controller.Delete(db, scriptId, tenant.Id, TestContext.Current.CancellationToken);
-
-    var problem = Assert.IsType<ObjectResult>(result);
-    Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
-
-    Assert.True(await db.ScriptDefinitions.AnyAsync(
-      x => x.Id == scriptId,
-      TestContext.Current.CancellationToken));
-  }
-
-  [Fact]
-  public async Task DeleteScript_WhenNoScheduleReferencesIt_RemovesScript()
-  {
-    // Relational on purpose: the in-memory provider takes the load-and-remove fallback and never
-    // translates the conditional delete's NOT EXISTS guard.
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
-      "Script Delete Tenant",
-      "script-delete@test.local",
-      PermissionPresets.TenantAdministrator);
-    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Unscheduled.ps1", null);
-
-    var result = await controller.Delete(db, scriptId, tenant.Id, TestContext.Current.CancellationToken);
-
-    Assert.IsType<NoContentResult>(result);
-    Assert.False(await db.ScriptDefinitions.AnyAsync(
-      x => x.Id == scriptId,
-      TestContext.Current.CancellationToken));
-  }
-
-  [Fact]
-  public async Task GetScript_AnotherUsersPersonalScript_OnlyReadableWithOthersRead()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptsController>(
-      "Personal Read Tenant",
-      "reader@test.local");
-    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsRead);
-
-    var owner = await scope.ServiceProvider.CreateTestUser(tenant.Id, "owner@test.local");
-    var script = new ScriptDefinition
-    {
-      TenantId = tenant.Id,
-      Name = "Private.ps1",
-      Content = "Write-Host 'secret'",
-      OwnerUserId = owner.Id,
-    };
-    db.ScriptDefinitions.Add(script);
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-    // scripts.read covers the tenant library, not another user's personal one.
-    var denied = await controller.Get(db, script.Id, tenant.Id, TestContext.Current.CancellationToken);
-    Assert.IsType<NotFoundResult>(denied.Result);
-
-    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsOthersRead);
-    var allowed = await controller.Get(db, script.Id, tenant.Id, TestContext.Current.CancellationToken);
-    Assert.IsType<OkObjectResult>(allowed.Result);
-  }
-
-  [Fact]
-  public async Task PersonalRootFolders_TwoUsers_SameName_BothPersist()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var tenant = await scope.ServiceProvider.CreateTestTenant("Collision Tenant");
-    var first = await scope.ServiceProvider.CreateTestUser(tenant.Id, "first@test.local");
-    var second = await scope.ServiceProvider.CreateTestUser(tenant.Id, "second@test.local");
-
-    // Before the owner joined the unique key, the second insert collided with the first on
-    // (TenantId, ParentId, Name) even though the folders belong to different users.
-    db.ScriptFolders.Add(new ScriptFolder { TenantId = tenant.Id, Name = "Ops", OwnerUserId = first.Id });
-    db.ScriptFolders.Add(new ScriptFolder { TenantId = tenant.Id, Name = "Ops", OwnerUserId = second.Id });
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-    Assert.Equal(2, await db.ScriptFolders.CountAsync(
-      x => x.TenantId == tenant.Id && x.Name == "Ops",
-      TestContext.Current.CancellationToken));
-  }
-
-  [Fact]
-  public async Task CreateFolder_TenantRoot_SameName_StillConflicts()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
-      "Tenant Collision Tenant",
-      "owner@test.local",
-      PermissionPresets.TenantAdministrator);
-
-    await CreateFolderAsync(controller, db, tenant.Id, "Ops");
-    var result = await controller.Create(
-      db,
-      tenant.Id,
-      new ScriptFolderCreateRequestDto("Ops", null),
-      TestContext.Current.CancellationToken);
-
-    // Null owners stay not-distinct, so two tenant-library folders cannot share a name at the root.
-    var problem = Assert.IsType<ObjectResult>(result.Result);
-    Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
-  }
-
-  private static async Task SeedTenantGrantAsync(
-    IServiceScope scope,
-    Guid userId,
-    Guid tenantId,
-    string permissionName)
-  {
-    using var grantScope = scope.ServiceProvider.CreateScope();
-    await using var db = grantScope.ServiceProvider.GetRequiredService<AppDb>();
-    db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
-      PermissionPrincipalKind.User,
-      userId,
-      permissionName,
-      PermissionScopeKind.Tenant,
-      tenantId,
-      tenantId,
-      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 
   private static async Task<Guid> CreateFolderAsync(
@@ -610,5 +591,24 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var created = Assert.IsType<CreatedAtActionResult>(result.Result);
     return ((ScriptResponseDto)created.Value!).Id;
+  }
+
+  private static async Task SeedTenantGrantAsync(
+    IServiceScope scope,
+    Guid userId,
+    Guid tenantId,
+    string permissionName)
+  {
+    using var grantScope = scope.ServiceProvider.CreateScope();
+    await using var db = grantScope.ServiceProvider.GetRequiredService<AppDb>();
+    db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
+      PermissionPrincipalKind.User,
+      userId,
+      permissionName,
+      PermissionScopeKind.Tenant,
+      tenantId,
+      tenantId,
+      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 }

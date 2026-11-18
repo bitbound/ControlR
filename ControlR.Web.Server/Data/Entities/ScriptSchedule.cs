@@ -11,6 +11,22 @@ namespace ControlR.Web.Server.Data.Entities;
 /// </summary>
 public class ScriptSchedule : TenantEntityBase
 {
+
+  /// <summary>
+  /// A year in minutes. The interval is an int, and without a ceiling a schedule can be pushed out
+  /// past any window a reader would recognize as a schedule.
+  /// </summary>
+  public const int MaxIntervalMinutes = 525600;
+  public const int MaxNameLength = 200;
+
+  /// <summary>
+  /// Matches the ceiling the device PowerShell endpoint already enforces, so a schedule cannot ask for
+  /// a longer command timeout than a manual run could.
+  /// </summary>
+  public const int MaxTimeoutSeconds = 300;
+  public const int MinIntervalMinutes = 1;
+  public const int MinTimeoutSeconds = 1;
+
   /// <summary>
   /// How long a claim is held before another instance may take the schedule. The holder renews it while
   /// it is still working, so this only has to outlive the gap between renewals, not the whole run. It
@@ -19,32 +35,11 @@ public class ScriptSchedule : TenantEntityBase
   /// </summary>
   public static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(10);
 
-  public const int MaxNameLength = 200;
-
-  /// <summary>
-  /// Matches the ceiling the device PowerShell endpoint already enforces, so a schedule cannot ask for
-  /// a longer command timeout than a manual run could.
-  /// </summary>
-  public const int MaxTimeoutSeconds = 300;
-
-  /// <summary>
-  /// A year in minutes. The interval is an int, and without a ceiling a schedule can be pushed out
-  /// past any window a reader would recognize as a schedule.
-  /// </summary>
-  public const int MaxIntervalMinutes = 525600;
-
-  public const int MinIntervalMinutes = 1;
-  public const int MinTimeoutSeconds = 1;
-
-  public List<ScriptRun> Runs { get; set; } = [];
-  public List<ScriptScheduleTarget> Targets { get; set; } = [];
-
   /// <summary>
   /// The instance holding the claim, or null while free. A claim is only honoured while
   /// <see cref="ClaimExpiresAt"/> is still in the future.
   /// </summary>
   public string? ClaimedBy { get; set; }
-
   public DateTimeOffset? ClaimExpiresAt { get; set; }
 
   /// <summary>
@@ -59,16 +54,12 @@ public class ScriptSchedule : TenantEntityBase
   /// running on a grant that no longer exists.
   /// </summary>
   public Guid CreatedById { get; set; }
-
   public int IntervalMinutes { get; set; } = 60;
-
   public bool IsEnabled { get; set; } = true;
-
   public DateTimeOffset? LastRunAt { get; set; }
 
   [StringLength(MaxNameLength)]
   public required string Name { get; set; }
-
   public DateTimeOffset? NextRunAt { get; set; }
 
   /// <summary>
@@ -77,11 +68,10 @@ public class ScriptSchedule : TenantEntityBase
   /// was left on.
   /// </summary>
   public bool RunOnDemand { get; set; }
-
-  public Guid ScriptId { get; set; }
+  public List<ScriptRun> Runs { get; set; } = [];
   public ScriptDefinition? Script { get; set; }
-
+  public Guid ScriptId { get; set; }
+  public List<ScriptScheduleTarget> Targets { get; set; } = [];
   public int TimeoutSeconds { get; set; } = 120;
-
   public DateTimeOffset? UpdatedAt { get; set; }
 }

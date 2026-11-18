@@ -60,8 +60,8 @@ internal partial class V1Api(ControlrApi client) :
   public IPersonalAccessTokensApi PersonalAccessTokens => this;
   public IPublicServerSettingsApi PublicServerSettings => this;
   public IScriptFoldersApi ScriptFolders => this;
-  public IScriptSchedulesApi ScriptSchedules => this;
   public IScriptsApi Scripts => this;
+  public IScriptSchedulesApi ScriptSchedules => this;
   public IServerAlertApi ServerAlert => this;
   public IServerLogsApi ServerLogs => this;
   public IServerServiceAccountsApi ServerServiceAccounts => this;

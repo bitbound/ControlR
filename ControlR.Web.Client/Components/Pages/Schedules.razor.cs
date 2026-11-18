@@ -21,9 +21,9 @@ public partial class Schedules
   private List<ScriptRunResultDto> _results = [];
   private List<ScriptRunDto> _runs = [];
   private List<ScriptScheduleDto> _scheduleItems = [];
+  private IDisposable? _scriptChangeRegistration;
   private ScriptRunDto? _selectedRun;
   private ScriptScheduleDto? _selectedSchedule;
-  private IDisposable? _scriptChangeRegistration;
   private IDisposable? _tagChangeRegistration;
 
   [Inject]
@@ -33,20 +33,10 @@ public partial class Schedules
   public required IControlrApi ControlrApi { get; init; }
 
   [Inject]
-  public required IDialogService DialogService { get; init; }
-
-  [Inject]
-  public required ISnackbar Snackbar { get; init; }
-
-  [Inject]
   public required IDeviceStore DeviceStore { get; init; }
 
   [Inject]
-  public required IScriptStore ScriptStore { get; init; }
-
-  [Inject]
-  public required ITagStore TagStore { get; init; }
-
+  public required IDialogService DialogService { get; init; }
   public bool IsBusy
   {
     get => _isBusy;
@@ -56,7 +46,6 @@ public partial class Schedules
       StateHasChanged();
     }
   }
-
   public bool IsLoading
   {
     get => _isLoading;
@@ -67,6 +56,8 @@ public partial class Schedules
     }
   }
 
+  [Inject]
+  public required IScriptStore ScriptStore { get; init; }
   public ScriptScheduleDto? SelectedSchedule
   {
     get => _selectedSchedule;
@@ -77,12 +68,11 @@ public partial class Schedules
     }
   }
 
-  public void Dispose()
-  {
-    _deviceChangeRegistration?.Dispose();
-    _scriptChangeRegistration?.Dispose();
-    _tagChangeRegistration?.Dispose();
-  }
+  [Inject]
+  public required ISnackbar Snackbar { get; init; }
+
+  [Inject]
+  public required ITagStore TagStore { get; init; }
 
   private bool CanSave =>
     !IsBusy &&
@@ -90,7 +80,6 @@ public partial class Schedules
     !string.IsNullOrWhiteSpace(_editingName) &&
     _editingScriptId != Guid.Empty &&
     _editingTargets.Count > 0;
-
   private bool HasUnsavedChanges =>
     SelectedSchedule is { } schedule &&
     (_editingName != schedule.Name ||
@@ -99,6 +88,38 @@ public partial class Schedules
      _editingTimeoutSeconds != schedule.TimeoutSeconds ||
      _editingIsEnabled != schedule.IsEnabled ||
      !_editingTargets.SequenceEqual(schedule.Targets));
+
+  public void Dispose()
+  {
+    _deviceChangeRegistration?.Dispose();
+    _scriptChangeRegistration?.Dispose();
+    _tagChangeRegistration?.Dispose();
+  }
+
+  protected override async Task OnInitializedAsync()
+  {
+    _deviceChangeRegistration = DeviceStore.RegisterChangeHandler(this, OnTargetNamesChanged);
+    _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnScriptsChanged);
+    _tagChangeRegistration = TagStore.RegisterChangeHandler(this, OnTargetNamesChanged);
+    IsLoading = true;
+
+    try
+    {
+      await ScriptStore.Refresh();
+      await DeviceStore.Refresh();
+      await TagStore.Refresh();
+      await LoadSchedules();
+    }
+    finally
+    {
+      IsLoading = false;
+    }
+  }
+
+  private static string NameFor(IEnumerable<string> names)
+  {
+    return names.FirstOrDefault() ?? "Unknown";
+  }
 
   private void AddTarget()
   {
@@ -161,53 +182,6 @@ public partial class Schedules
     await OnScheduleSelected(draft);
   }
 
-  private string DescribeTarget(ScriptScheduleTargetDto target)
-  {
-    return target.Kind switch
-    {
-      ScriptScheduleTargetKind.Device => NameFor(DeviceStore.Items.Where(d => d.Id == target.DeviceId).Select(d => d.Name)),
-      ScriptScheduleTargetKind.DeviceGroup => NameFor(_deviceGroups.Where(g => g.Id == target.DeviceGroupId).Select(g => g.Name)),
-      _ => NameFor(TagStore.Items.Where(t => t.Id == target.TagId).Select(t => t.Name))
-    };
-  }
-
-  private List<(Guid Id, string Name)> TargetOptions()
-  {
-    return _newTargetKind switch
-    {
-      ScriptScheduleTargetKind.Device =>
-        DeviceStore.Items.Select(d => (d.Id, d.Name)).ToList(),
-      ScriptScheduleTargetKind.DeviceGroup =>
-        _deviceGroups.Select(g => (g.Id, g.Name)).ToList(),
-      _ => TagStore.Items.Select(t => (t.Id, t.Name)).ToList()
-    };
-  }
-
-  private Color RunColor(ScriptRunStatus status)
-  {
-    return status switch
-    {
-      ScriptRunStatus.Completed => Color.Success,
-      ScriptRunStatus.PartiallyCompleted => Color.Warning,
-      ScriptRunStatus.Failed => Color.Error,
-      ScriptRunStatus.Canceled => Color.Default,
-      _ => Color.Info
-    };
-  }
-
-  private Color ResultColor(ScriptRunResultStatus status)
-  {
-    return status switch
-    {
-      ScriptRunResultStatus.Succeeded => Color.Success,
-      ScriptRunResultStatus.TimedOut => Color.Warning,
-      ScriptRunResultStatus.DeviceOffline or ScriptRunResultStatus.NoResponse => Color.Warning,
-      ScriptRunResultStatus.Canceled => Color.Default,
-      ScriptRunResultStatus.Unauthorized or ScriptRunResultStatus.DeviceNotFound => Color.Error,
-      _ => Color.Error
-    };
-  }
-
   private async Task DeleteSchedule()
   {
     if (SelectedSchedule is not { } schedule)
@@ -255,6 +229,30 @@ public partial class Schedules
     }
   }
 
+  private string DescribeTarget(ScriptScheduleTargetDto target)
+  {
+    return target.Kind switch
+    {
+      ScriptScheduleTargetKind.Device => NameFor(DeviceStore.Items.Where(d => d.Id == target.DeviceId).Select(d => d.Name)),
+      ScriptScheduleTargetKind.DeviceGroup => NameFor(_deviceGroups.Where(g => g.Id == target.DeviceGroupId).Select(g => g.Name)),
+      _ => NameFor(TagStore.Items.Where(t => t.Id == target.TagId).Select(t => t.Name))
+    };
+  }
+
+  private async Task LoadDeviceGroups()
+  {
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    var result = await ControlrApi.V1.DeviceGroups.GetAllDeviceGroups(tenantId);
+    if (result.IsSuccess)
+    {
+      _deviceGroups = result.Value.Items.ToList();
+    }
+  }
+
   private void LoadEditor(ScriptScheduleDto schedule)
   {
     _editingName = schedule.Name;
@@ -272,20 +270,6 @@ public partial class Schedules
     _results = [];
     _selectedRun = null;
     StateHasChanged();
-  }
-
-  private async Task LoadDeviceGroups()
-  {
-    if (await AuthState.GetTenantId() is not { } tenantId)
-    {
-      return;
-    }
-
-    var result = await ControlrApi.V1.DeviceGroups.GetAllDeviceGroups(tenantId);
-    if (result.IsSuccess)
-    {
-      _deviceGroups = result.Value.Items.ToList();
-    }
   }
 
   private async Task LoadResults(ScriptRunDto run)
@@ -355,11 +339,6 @@ public partial class Schedules
     // not re-fetch them leaves a group created elsewhere permanently unselectable.
     await LoadDeviceGroups();
     StateHasChanged();
-  }
-
-  private static string NameFor(IEnumerable<string> names)
-  {
-    return names.FirstOrDefault() ?? "Unknown";
   }
 
   private Task OnEnabledChanged(bool value)
@@ -461,6 +440,12 @@ public partial class Schedules
     await LoadRuns();
   }
 
+  private Task OnScriptChanged(Guid value)
+  {
+    _editingScriptId = value;
+    return Task.CompletedTask;
+  }
+
   private async Task OnScriptsChanged()
   {
     if (_editingScriptId == Guid.Empty)
@@ -468,12 +453,6 @@ public partial class Schedules
       _editingScriptId = ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty;
       await InvokeAsync(StateHasChanged);
     }
-  }
-
-  private Task OnScriptChanged(Guid value)
-  {
-    _editingScriptId = value;
-    return Task.CompletedTask;
   }
 
   // Target chips and the picker's option list read device and tag names out of the stores at render
@@ -491,31 +470,36 @@ public partial class Schedules
     return Task.CompletedTask;
   }
 
-  protected override async Task OnInitializedAsync()
-  {
-    _deviceChangeRegistration = DeviceStore.RegisterChangeHandler(this, OnTargetNamesChanged);
-    _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnScriptsChanged);
-    _tagChangeRegistration = TagStore.RegisterChangeHandler(this, OnTargetNamesChanged);
-    IsLoading = true;
-
-    try
-    {
-      await ScriptStore.Refresh();
-      await DeviceStore.Refresh();
-      await TagStore.Refresh();
-      await LoadSchedules();
-    }
-    finally
-    {
-      IsLoading = false;
-    }
-  }
-
   private Task RemoveTarget(ScriptScheduleTargetDto target)
   {
     _editingTargets.Remove(target);
     StateHasChanged();
     return Task.CompletedTask;
+  }
+
+  private Color ResultColor(ScriptRunResultStatus status)
+  {
+    return status switch
+    {
+      ScriptRunResultStatus.Succeeded => Color.Success,
+      ScriptRunResultStatus.TimedOut => Color.Warning,
+      ScriptRunResultStatus.DeviceOffline or ScriptRunResultStatus.NoResponse => Color.Warning,
+      ScriptRunResultStatus.Canceled => Color.Default,
+      ScriptRunResultStatus.Unauthorized or ScriptRunResultStatus.DeviceNotFound => Color.Error,
+      _ => Color.Error
+    };
+  }
+
+  private Color RunColor(ScriptRunStatus status)
+  {
+    return status switch
+    {
+      ScriptRunStatus.Completed => Color.Success,
+      ScriptRunStatus.PartiallyCompleted => Color.Warning,
+      ScriptRunStatus.Failed => Color.Error,
+      ScriptRunStatus.Canceled => Color.Default,
+      _ => Color.Info
+    };
   }
 
   private async Task RunNow()
@@ -626,5 +610,17 @@ public partial class Schedules
     {
       IsBusy = false;
     }
+  }
+
+  private List<(Guid Id, string Name)> TargetOptions()
+  {
+    return _newTargetKind switch
+    {
+      ScriptScheduleTargetKind.Device =>
+        DeviceStore.Items.Select(d => (d.Id, d.Name)).ToList(),
+      ScriptScheduleTargetKind.DeviceGroup =>
+        _deviceGroups.Select(g => (g.Id, g.Name)).ToList(),
+      _ => TagStore.Items.Select(t => (t.Id, t.Name)).ToList()
+    };
   }
 }

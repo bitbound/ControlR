@@ -438,40 +438,6 @@ public class AssistSessionCacheTests
   }
 
   [Fact]
-  public async Task TryRemove_MatchingStatusAndTimestamp_RemovesSession()
-  {
-    var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
-
-    var removed = await _cache.TryRemove(
-      session.SessionId,
-      AssistSessionStatus.WaitingForViewer,
-      session.StatusChangedAt,
-      ct);
-
-    Assert.NotNull(removed);
-    Assert.Null(await _cache.TryGet(session.SessionId, _tenantId, ct));
-  }
-
-  [Fact]
-  public async Task TryRemove_SessionTransitionedSinceSnapshot_ReturnsNullAndKeepsSession()
-  {
-    var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
-    var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
-    _ = await _cache.TryActivate(session.SessionId, _tenantId, pending.ViewerId, pending.ConsentNonce!.Value, ct);
-
-    var removed = await _cache.TryRemove(
-      session.SessionId,
-      AssistSessionStatus.WaitingForViewer,
-      session.StatusChangedAt,
-      ct);
-
-    Assert.Null(removed);
-    Assert.Equal(AssistSessionStatus.Active, (await _cache.TryGet(session.SessionId, _tenantId, ct))?.Status);
-  }
-
-  [Fact]
   public async Task TryRemoveViewer_LastActiveViewer_PutsTheCodeBackToWaitingOnAFreshClock()
   {
     var ct = TestContext.Current.CancellationToken;
@@ -508,6 +474,39 @@ public class AssistSessionCacheTests
     Assert.Equal(AssistSessionStatus.Active, current?.Status);
   }
 
+  [Fact]
+  public async Task TryRemove_MatchingStatusAndTimestamp_RemovesSession()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+
+    var removed = await _cache.TryRemove(
+      session.SessionId,
+      AssistSessionStatus.WaitingForViewer,
+      session.StatusChangedAt,
+      ct);
+
+    Assert.NotNull(removed);
+    Assert.Null(await _cache.TryGet(session.SessionId, _tenantId, ct));
+  }
+
+  [Fact]
+  public async Task TryRemove_SessionTransitionedSinceSnapshot_ReturnsNullAndKeepsSession()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
+    _ = await _cache.TryActivate(session.SessionId, _tenantId, pending.ViewerId, pending.ConsentNonce!.Value, ct);
+
+    var removed = await _cache.TryRemove(
+      session.SessionId,
+      AssistSessionStatus.WaitingForViewer,
+      session.StatusChangedAt,
+      ct);
+
+    Assert.Null(removed);
+    Assert.Equal(AssistSessionStatus.Active, (await _cache.TryGet(session.SessionId, _tenantId, ct))?.Status);
+  }
 
   /// <summary>
   /// Pins that dropping one viewer leaves the others alone, which is what keeps a declined technician

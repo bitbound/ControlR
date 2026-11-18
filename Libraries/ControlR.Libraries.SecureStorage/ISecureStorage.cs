@@ -23,16 +23,6 @@ public interface ISecureStorage : IDisposable
     Task<string?> Get(string key);
 
     /// <summary>
-    /// Removes all values from secure storage.
-    /// </summary>
-    /// <exception cref="SecureStorageException">Thrown when an error occurs during removal.</exception>
-    /// <remarks>
-    /// On macOS, this operation may not be fully supported due to keychain limitations.
-    /// Individual items must be enumerated and removed separately.
-    /// </remarks>
-    Task RemoveAll();
-
-    /// <summary>
     /// Removes a value from secure storage for the given key.
     /// </summary>
     /// <param name="key">The storage key to remove. Cannot be null, empty, or whitespace.</param>
@@ -42,6 +32,16 @@ public interface ISecureStorage : IDisposable
     /// <exception cref="ArgumentException">Thrown when <paramref name="key"/> is null, empty, or whitespace.</exception>
     /// <exception cref="SecureStorageException">Thrown when an error occurs during removal.</exception>
     Task<bool> Remove(string key);
+
+    /// <summary>
+    /// Removes all values from secure storage.
+    /// </summary>
+    /// <exception cref="SecureStorageException">Thrown when an error occurs during removal.</exception>
+    /// <remarks>
+    /// On macOS, this operation may not be fully supported due to keychain limitations.
+    /// Individual items must be enumerated and removed separately.
+    /// </remarks>
+    Task RemoveAll();
 
     /// <summary>
     /// Sets a value in secure storage for the given key.

@@ -61,23 +61,11 @@ public sealed class AssistSettingsService(ILogger<AssistSettingsService> logger)
   /// </summary>
   public static string LogDirectoryPath =>
     GetLogDirectoryPath(ArgsParser.GetArgValue<string?>("instance-id", defaultValue: string.Empty));
-
   public static string LogFilePath =>
     Path.Combine(LogDirectoryPath, $"assist-{Environment.ProcessId}-.log");
 
   public static string GetLogDirectoryPath(string? instanceId) =>
     Path.Combine(_settingsDirectory, GetEffectiveInstanceId(instanceId));
-
-  // A command-line id that fails validation falls back to the default, so it cannot move the log
-  // outside the settings directory or crash the sink's directory creation.
-  private static string GetEffectiveInstanceId(string? instanceId)
-  {
-    var candidate = instanceId?.Trim();
-
-    return !string.IsNullOrWhiteSpace(candidate) && Validators.ValidateInstanceId(candidate) is null
-      ? candidate.SanitizeForFileSystem()
-      : AppConstants.DefaultInstanceId;
-  }
 
   /// <summary>
   /// Reads only the saved language, for the one caller that needs it before the app container and
@@ -152,6 +140,17 @@ public sealed class AssistSettingsService(ILogger<AssistSettingsService> logger)
     var settings = GetSettings();
     settings.Theme = mode;
     Save(settings);
+  }
+
+  // A command-line id that fails validation falls back to the default, so it cannot move the log
+  // outside the settings directory or crash the sink's directory creation.
+  private static string GetEffectiveInstanceId(string? instanceId)
+  {
+    var candidate = instanceId?.Trim();
+
+    return !string.IsNullOrWhiteSpace(candidate) && Validators.ValidateInstanceId(candidate) is null
+      ? candidate.SanitizeForFileSystem()
+      : AppConstants.DefaultInstanceId;
   }
 
   // The write is synchronous because the lock scope cannot span an await.

@@ -19,7 +19,8 @@ public class ScriptRun : TenantEntityBase
   public int CompletedCount { get; set; }
   public int FailedCount { get; set; }
   public DateTimeOffset? FinishedAt { get; set; }
-  public int SkippedCount { get; set; }
+  public List<ScriptRunResult> Results { get; set; } = [];
+  public ScriptSchedule? Schedule { get; set; }
 
   /// <summary>
   /// The claim token that was held when this run was created. The sweep compares it against the
@@ -27,11 +28,8 @@ public class ScriptRun : TenantEntityBase
   /// holder that died, and it traces each run back to the claim attempt that produced it.
   /// </summary>
   public long ScheduleClaimToken { get; set; }
-
   public Guid ScheduleId { get; set; }
-  public ScriptSchedule? Schedule { get; set; }
-
-  public List<ScriptRunResult> Results { get; set; } = [];
+  public int SkippedCount { get; set; }
   public DateTimeOffset StartedAt { get; set; }
   public ScriptRunStatus Status { get; set; }
   public int TotalTargets { get; set; }

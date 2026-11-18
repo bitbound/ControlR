@@ -113,6 +113,13 @@ public class HybridCacheDeviceConnectionRegistry(
 
   private static string Key(Guid deviceId) => $"device-connection:{deviceId}";
 
+  private static Result<string> ToResult(string? connectionId)
+  {
+    return string.IsNullOrWhiteSpace(connectionId)
+      ? Result.Fail<string>("No agent connection is registered for this device.")
+      : Result.Ok(connectionId);
+  }
+
   private async Task<string?> ReadCached(Guid deviceId, CancellationToken cancellationToken)
   {
     try
@@ -132,12 +139,5 @@ public class HybridCacheDeviceConnectionRegistry(
       // letting admission and forwarding fail with the L2. Cancellation propagates instead.
       return await _connectionSource.GetCurrentConnectionId(deviceId, cancellationToken);
     }
-  }
-
-  private static Result<string> ToResult(string? connectionId)
-  {
-    return string.IsNullOrWhiteSpace(connectionId)
-      ? Result.Fail<string>("No agent connection is registered for this device.")
-      : Result.Ok(connectionId);
   }
 }

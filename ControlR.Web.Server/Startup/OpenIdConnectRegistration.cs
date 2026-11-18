@@ -17,12 +17,6 @@ internal static class OpenIdConnectRegistration
 {
   internal const string Scheme = "ControlR.Oidc";
 
-  internal static bool IsConfigured(AppOptions appOptions) =>
-    !string.IsNullOrWhiteSpace(appOptions.OidcAuthority) &&
-    !string.IsNullOrWhiteSpace(appOptions.OidcClientId) &&
-    !string.IsNullOrWhiteSpace(appOptions.OidcClientSecret) &&
-    IsAuthorityValid(appOptions);
-
   internal static AuthenticationBuilder AddControlrOpenIdConnect(
     this AuthenticationBuilder builder,
     AppOptions appOptions)
@@ -63,6 +57,12 @@ internal static class OpenIdConnectRegistration
     options.ClaimActions.MapJsonKey(ClaimTypes.Name, "name");
     options.ClaimActions.MapJsonKey(ClaimTypes.NameIdentifier, "sub");
   }
+
+  internal static bool IsConfigured(AppOptions appOptions) =>
+    !string.IsNullOrWhiteSpace(appOptions.OidcAuthority) &&
+    !string.IsNullOrWhiteSpace(appOptions.OidcClientId) &&
+    !string.IsNullOrWhiteSpace(appOptions.OidcClientSecret) &&
+    IsAuthorityValid(appOptions);
 
   private static bool IsAuthorityValid(AppOptions appOptions) =>
     Uri.TryCreate(appOptions.OidcAuthority, UriKind.Absolute, out var uri) &&

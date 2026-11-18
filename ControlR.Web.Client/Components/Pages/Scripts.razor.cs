@@ -9,11 +9,13 @@ public partial class Scripts
   private const string MyScriptsLabel = "My scripts";
   private const string TenantLibraryLabel = "Tenant library";
 
+  private readonly List<ScriptViewModel> _scriptItems = [];
+
+  private Guid _callerId;
   private bool _canDeleteTenant;
   private bool _canPersonal;
   private bool _canReadTenant;
   private bool _canWriteTenant;
-  private Guid _callerId;
   private string? _editingContent;
   private string? _editingDescription;
   private string? _editingName;
@@ -23,7 +25,6 @@ public partial class Scripts
   private bool _isLoadingTree = true;
   private (Guid? FolderId, Guid? LibraryOwnerId)? _loadedNode;
   private IDisposable? _scriptChangeRegistration;
-  private readonly List<ScriptViewModel> _scriptItems = [];
   private ScriptFolderNode? _selectedFolderNode;
   private ScriptViewModel? _selectedScript;
 
@@ -31,20 +32,10 @@ public partial class Scripts
   public required AuthenticationStateProvider AuthState { get; init; }
 
   [Inject]
-  public required IDialogService DialogService { get; init; }
-
-  [Inject]
   public required IControlrApi ControlrApi { get; init; }
 
   [Inject]
-  public required ISnackbar Snackbar { get; init; }
-
-  [Inject]
-  public required IScriptFolderStore ScriptFolderStore { get; init; }
-
-  [Inject]
-  public required IScriptStore ScriptStore { get; init; }
-
+  public required IDialogService DialogService { get; init; }
   public string? EditingContent
   {
     get => _editingContent;
@@ -59,7 +50,6 @@ public partial class Scripts
       StateHasChanged();
     }
   }
-
   public string? EditingDescription
   {
     get => _editingDescription;
@@ -74,7 +64,6 @@ public partial class Scripts
       StateHasChanged();
     }
   }
-
   public string? EditingName
   {
     get => _editingName;
@@ -90,6 +79,9 @@ public partial class Scripts
     }
   }
 
+  // True only when the caller holds neither library permission. An empty tree on its own is not a
+  // permission signal, since a failed refresh also leaves the store empty.
+  public bool HasNoScriptLibrary => !_canReadTenant && !_canPersonal;
   public bool IsBusy
   {
     get => _isBusy;
@@ -99,7 +91,6 @@ public partial class Scripts
       StateHasChanged();
     }
   }
-
   public bool IsLoadingTree
   {
     get => _isLoadingTree;
@@ -110,8 +101,12 @@ public partial class Scripts
     }
   }
 
+  [Inject]
+  public required IScriptFolderStore ScriptFolderStore { get; init; }
   public List<ScriptViewModel> ScriptItems => _scriptItems;
 
+  [Inject]
+  public required IScriptStore ScriptStore { get; init; }
   public ScriptViewModel? SelectedScript
   {
     get => _selectedScript;
@@ -122,27 +117,30 @@ public partial class Scripts
     }
   }
 
-  public void Dispose()
-  {
-    _scriptChangeRegistration?.Dispose();
-    _folderChangeRegistration?.Dispose();
-  }
+  [Inject]
+  public required ISnackbar Snackbar { get; init; }
+
+  private bool CanDeleteSelectedScript =>
+    SelectedScript is { } script && CanDeleteLibrary(script.OwnerUserId);
 
   // A null body means the fetch has not landed (or failed); saving then would overwrite the stored
   // script with an empty buffer. An empty string is a real, saved body and stays savable.
   private bool CanSave =>
     !IsBusy && CanWriteSelectedScript && SelectedScript is not null &&
     !string.IsNullOrWhiteSpace(EditingName) && EditingContent is not null;
-
   private bool CanWriteSelectedLibrary =>
     SelectedFolderNode is { } node && CanWriteLibrary(node.LibraryOwnerId);
-
   private bool CanWriteSelectedScript =>
     SelectedScript is { } script && CanWriteLibrary(script.OwnerUserId);
 
-  private bool CanDeleteSelectedScript =>
-    SelectedScript is { } script && CanDeleteLibrary(script.OwnerUserId);
-
+  /// <summary>
+  /// The editor language follows the script name's extension, so a ".sh" script highlights as
+  /// shell and everything else stays PowerShell.
+  /// </summary>
+  private CodeViewLanguage EditorLanguage =>
+    SelectedScript is { } script
+      ? ScriptEditorLanguage.ForScriptName(script.Name)
+      : CodeViewLanguage.PowerShell;
   private List<TreeItemData<ScriptFolderNode>> FolderItems
   {
     get => _folderItems;
@@ -152,7 +150,6 @@ public partial class Scripts
       StateHasChanged();
     }
   }
-
   private ScriptFolderNode? SelectedFolderNode
   {
     get => _selectedFolderNode;
@@ -163,14 +160,8 @@ public partial class Scripts
     }
   }
 
-  /// <summary>
-  /// The editor language follows the script name's extension, so a ".sh" script highlights as
-  /// shell and everything else stays PowerShell.
-  /// </summary>
-  private CodeViewLanguage EditorLanguage =>
-    SelectedScript is { } script
-      ? ScriptEditorLanguage.ForScriptName(script.Name)
-      : CodeViewLanguage.PowerShell;
+  public bool CanDeleteLibrary(Guid? ownerId) =>
+    ownerId is null ? _canDeleteTenant : ownerId == _callerId && _canPersonal;
 
   /// <summary>
   /// Whether the caller may write in a library. The tenant library needs the tenant write
@@ -179,12 +170,11 @@ public partial class Scripts
   public bool CanWriteLibrary(Guid? ownerId) =>
     ownerId is null ? _canWriteTenant : ownerId == _callerId && _canPersonal;
 
-  public bool CanDeleteLibrary(Guid? ownerId) =>
-    ownerId is null ? _canDeleteTenant : ownerId == _callerId && _canPersonal;
-
-  // True only when the caller holds neither library permission. An empty tree on its own is not a
-  // permission signal, since a failed refresh also leaves the store empty.
-  public bool HasNoScriptLibrary => !_canReadTenant && !_canPersonal;
+  public void Dispose()
+  {
+    _scriptChangeRegistration?.Dispose();
+    _folderChangeRegistration?.Dispose();
+  }
 
   protected override async Task OnInitializedAsync()
   {
@@ -214,23 +204,25 @@ public partial class Scripts
     }
   }
 
-  // Prefer the tenant library root so the page opens on the shared library rather than an empty
-  // personal one. Falls back to the first root when the caller cannot read the tenant library.
-  private ScriptFolderNode? DefaultRootNode() =>
-    (FolderItems.FirstOrDefault(item => item.Value?.LibraryOwnerId is null) ?? FolderItems.FirstOrDefault())?.Value;
-
-  // Lands on a library root when nothing is selected and records it as the node on screen, so a
-  // later click on that same root is not mistaken for navigation and does not clear the editor.
-  private void EnsureNodeSelected()
+  // The server's unique index is case-sensitive, so match it here. A stale local list can still
+  // lose a race to another editor; the server then answers 409 and the page shows it.
+  private static string UniqueName(string baseName, IEnumerable<string> existingNames)
   {
-    // A folder deleted elsewhere disappears from the store on refresh; drop the stale selection.
-    if (SelectedFolderNode is { FolderId: { } folderId } && !ScriptFolderStore.TryGet(folderId, out _))
+    var taken = existingNames.ToHashSet(StringComparer.Ordinal);
+
+    if (!taken.Contains(baseName))
     {
-      SelectedFolderNode = null;
+      return baseName;
     }
 
-    SelectedFolderNode ??= DefaultRootNode();
-    _loadedNode = SelectedFolderNode is { } node ? (node.FolderId, node.LibraryOwnerId) : null;
+    for (var suffix = 2; ; suffix++)
+    {
+      var candidate = $"{baseName} {suffix}";
+      if (!taken.Contains(candidate))
+      {
+        return candidate;
+      }
+    }
   }
 
   /// <summary>
@@ -351,6 +343,11 @@ public partial class Scripts
     }
   }
 
+  // Prefer the tenant library root so the page opens on the shared library rather than an empty
+  // personal one. Falls back to the first root when the caller cannot read the tenant library.
+  private ScriptFolderNode? DefaultRootNode() =>
+    (FolderItems.FirstOrDefault(item => item.Value?.LibraryOwnerId is null) ?? FolderItems.FirstOrDefault())?.Value;
+
   private async Task DeleteFolder(Guid folderId)
   {
     if (!ScriptFolderStore.TryGet(folderId, out var folder))
@@ -441,6 +438,20 @@ public partial class Scripts
   private Task DeleteSelectedScript()
   {
     return SelectedScript is { } script ? DeleteScript(script) : Task.CompletedTask;
+  }
+
+  // Lands on a library root when nothing is selected and records it as the node on screen, so a
+  // later click on that same root is not mistaken for navigation and does not clear the editor.
+  private void EnsureNodeSelected()
+  {
+    // A folder deleted elsewhere disappears from the store on refresh; drop the stale selection.
+    if (SelectedFolderNode is { FolderId: { } folderId } && !ScriptFolderStore.TryGet(folderId, out _))
+    {
+      SelectedFolderNode = null;
+    }
+
+    SelectedFolderNode ??= DefaultRootNode();
+    _loadedNode = SelectedFolderNode is { } node ? (node.FolderId, node.LibraryOwnerId) : null;
   }
 
   private Task LoadScripts()
@@ -790,27 +801,6 @@ public partial class Scripts
     finally
     {
       IsBusy = false;
-    }
-  }
-
-  // The server's unique index is case-sensitive, so match it here. A stale local list can still
-  // lose a race to another editor; the server then answers 409 and the page shows it.
-  private static string UniqueName(string baseName, IEnumerable<string> existingNames)
-  {
-    var taken = existingNames.ToHashSet(StringComparer.Ordinal);
-
-    if (!taken.Contains(baseName))
-    {
-      return baseName;
-    }
-
-    for (var suffix = 2; ; suffix++)
-    {
-      var candidate = $"{baseName} {suffix}";
-      if (!taken.Contains(candidate))
-      {
-        return candidate;
-      }
     }
   }
 
