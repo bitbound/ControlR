@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
 using ControlR.Assist.Services;
-using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.PublicTenants;
+using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ControlR.Assist.Tests;
@@ -112,12 +112,13 @@ public class AssistTenantListServiceTests
     var service = CreateService(handler);
 
     // The saved server Uri carries a trailing slash, so naive concatenation asks for
-    // //api/v1/public-tenants and the server answers 404 for a list it does have.
+    // The saved server Uri carries a trailing slash, so naive concatenation asks for
+    // //api/agent/public-tenants and the server answers 404 for a list it does have.
     var result = await service.GetTenants(new Uri("https://server.example.com/"), CancellationToken.None);
 
     Assert.True(result.IsSuccess);
     Assert.Equal(HttpMethod.Get, handler.LastRequest!.Method);
-    Assert.Equal("https://server.example.com/api/v1/public-tenants", handler.LastRequest.RequestUri!.ToString());
+    Assert.Equal("https://server.example.com/api/agent/public-tenants", handler.LastRequest.RequestUri!.ToString());
   }
 
   private static AssistTenantListService CreateService(

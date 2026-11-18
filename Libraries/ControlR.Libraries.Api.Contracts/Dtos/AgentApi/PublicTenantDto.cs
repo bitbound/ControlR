@@ -1,4 +1,4 @@
-namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.PublicTenants;
+namespace ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 
 /// <summary>
 /// A tenant offered to an unauthenticated caller so it can pick which tenant to connect to. Only the

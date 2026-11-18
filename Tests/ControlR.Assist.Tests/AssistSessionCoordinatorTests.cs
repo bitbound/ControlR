@@ -1,7 +1,7 @@
 using ControlR.Assist.Services;
 using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
-using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.PublicTenants;
+using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Api.Contracts.Hubs;
 using ControlR.Libraries.Avalonia.Theming;
 using ControlR.Libraries.Shared.Primitives;

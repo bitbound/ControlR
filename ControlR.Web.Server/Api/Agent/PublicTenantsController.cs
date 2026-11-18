@@ -1,20 +1,19 @@
-using Asp.Versioning;
-using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.PublicTenants;
+using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.AspNetCore.RateLimiting;
 
-namespace ControlR.Web.Server.Api.V1;
+namespace ControlR.Web.Server.Api.Agent;
 
 /// <summary>
 /// The tenant list an unauthenticated client reads to choose which tenant to connect to, so the Assist
 /// app can offer a choice before anyone signs in. Exposes identifiers and display names and nothing else.
 /// </summary>
-[Route(HttpConstants.V1.PublicTenantsEndpoint)]
+[Route(HttpConstants.Agent.PublicTenantsEndpoint)]
 [ApiController]
 [AllowAnonymous]
+[EndpointGroupName(OpenApiConstants.InternalGroupName)]
 [OutputCache(Duration = 60)]
-[ApiVersion(ApiVersions.V1)]
 public class PublicTenantsController : ControllerBase
 {
   [HttpGet]

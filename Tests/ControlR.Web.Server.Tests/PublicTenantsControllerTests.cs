@@ -1,15 +1,15 @@
 using System.Net;
 using System.Reflection;
 using System.Text.Json;
-using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.PublicTenants;
-using ControlR.Web.Server.Api.V1;
+using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
+using ControlR.Web.Server.Api.Agent;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace ControlR.Web.Server.Tests.V1;
+namespace ControlR.Web.Server.Tests;
 
 public class PublicTenantsControllerTests(ITestOutputHelper testOutput)
 {
@@ -24,7 +24,7 @@ public class PublicTenantsControllerTests(ITestOutputHelper testOutput)
 
     using var httpClient = await testServer.GetHttpClient();
     var response = await httpClient.GetAsync(
-      HttpConstants.V1.PublicTenantsEndpoint,
+      HttpConstants.Agent.PublicTenantsEndpoint,
       TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);

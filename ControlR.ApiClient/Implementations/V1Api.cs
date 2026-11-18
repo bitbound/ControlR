@@ -21,7 +21,6 @@ internal partial class V1Api(ControlrApi client) :
   IPermissionAssignmentsApi,
   IPersonalAccessTokensApi,
   IPublicServerSettingsApi,
-  IPublicTenantsApi,
   IScriptFoldersApi,
   IScriptSchedulesApi,
   IScriptsApi,
@@ -60,7 +59,6 @@ internal partial class V1Api(ControlrApi client) :
   public IPermissionAssignmentsApi PermissionAssignments => this;
   public IPersonalAccessTokensApi PersonalAccessTokens => this;
   public IPublicServerSettingsApi PublicServerSettings => this;
-  public IPublicTenantsApi PublicTenants => this;
   public IScriptFoldersApi ScriptFolders => this;
   public IScriptSchedulesApi ScriptSchedules => this;
   public IScriptsApi Scripts => this;

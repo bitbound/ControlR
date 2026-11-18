@@ -1,4 +1,4 @@
-namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.PublicTenants;
+namespace ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 
 public class PublicTenantsResponseDto
 {

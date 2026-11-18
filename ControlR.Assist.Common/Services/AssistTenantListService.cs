@@ -1,7 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using ControlR.Libraries.Api.Contracts.Constants;
-using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.PublicTenants;
+using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Shared.Primitives;
 using Microsoft.Extensions.Logging;
 
@@ -39,7 +39,7 @@ public sealed class AssistTenantListService(
     try
     {
       // The endpoint path is rooted, so it replaces any path the server Uri happens to carry.
-      var requestUri = new Uri(serverUri, HttpConstants.V1.PublicTenantsEndpoint);
+      var requestUri = new Uri(serverUri, HttpConstants.Agent.PublicTenantsEndpoint);
       var response = await _httpClient.GetFromJsonAsync(
         requestUri,
         AssistTenantListJsonContext.Default.PublicTenantsResponseDto,

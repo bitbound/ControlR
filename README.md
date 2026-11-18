@@ -60,31 +60,21 @@ If your service is guaranteed to only receive traffic from a trusted reverse pro
 
 If the public IP for your connected devices is not showing correctly, the problem is likely due to a misconfiguration here.  If `ControlR_Logging__LogLevel__Microsoft.AspNetCore.HttpOverrides` is set to `Debug`, you will see internal logs from Microsoft's `ForwardedHeadersMiddleware` showing the IP that isn't being trusted.
 
-## Agent Route Allowlist (Cloudflare Access and Similar Proxies)
+## Unattended Client Route Allowlist (Cloudflare Access and Similar Proxies)
 
-If you front your server with a browser-authentication proxy such as Cloudflare Access, Tailscale Funnel, or Pomerium, you need to know which paths the unattended clients actually use. The agent runs unattended on managed devices and cannot complete a browser-based login flow, so the routes it calls must reach the server without going through the proxy's auth layer. Anything outside the tables below can stay behind it.
-
-The agent only touches these four route patterns:
+If you front your server with a browser-authentication proxy such as Cloudflare Access, Tailscale Funnel, or Pomerium, you need to know which paths the clients that run without a browser actually use. The agent and the Flash Assist app cannot complete a browser-based login flow, so the routes they call must reach the server without going through the proxy's auth layer. Anything outside this table can stay behind it.
 
 | Path | Transport | Purpose |
 |------|-----------|---------|
 | `/hubs/agent` | HTTP and WebSockets | SignalR connection between the agent and the server. Carries device registration, heartbeats, status updates, and command dispatch. |
-| `/relay` | WebSockets | Used by the desktop client on the target device to stream screen captures and receive input events during remote control sessions. |
-| `/api/agent` | HTTP | REST endpoints used by the agent (update metadata, device registration, etc.). |
+| `/hubs/assist` | HTTP and WebSockets | SignalR connection for a Flash Assist session. Carries session creation, the consent request the customer answers in the app, and viewer presence. |
+| `/relay` | WebSockets | Streams screen captures and delivers input events during a remote control session, for both the desktop client on a managed device and the Flash Assist app. |
+| `/api/agent` | HTTP | REST endpoints called before anyone signs in: device registration, update metadata, and the tenant list the Flash Assist app shows when connecting. |
 | `/downloads` | HTTP | Agent bundles, installers, and `Version.txt` that the agent fetches when checking for and applying updates. |
 
-Configure your proxy to bypass authentication for these four prefixes. Every other path the agent could reach should stay protected, including the web UI, the viewer SignalR hub (`/hubs/viewer`), and the internal and V1 API surfaces. The agent does not need access to any of them. Flash Assist adds two more routes, listed below.
+Configure your proxy to bypass authentication for these five prefixes. Every other path should stay protected, including the web UI, the viewer SignalR hub (`/hubs/viewer`), and the rest of the internal and V1 API surfaces. A technician working in a browser needs none of them, because a person at a browser can complete the proxy's login flow.
 
-### Flash Assist App Routes
-
-The Flash Assist app runs on the customer's machine and hits the same proxy, so it has the same problem: it cannot complete a browser-based login. It needs two routes of its own in addition to `/relay` from the table above.
-
-| Path | Transport | Purpose |
-|------|-----------|---------|
-| `/hubs/assist` | HTTP and WebSockets | SignalR connection for the assist session. Carries session creation, the consent request the customer answers in the app, and viewer presence. |
-| `/api/v1/public-tenants` | HTTP | The read-only tenant list the app shows when connecting, before a session exists and before anyone has signed in. |
-
-A browser-based page needs nothing here. The technician's own Flash Assist view reaches the server through the web UI and `/hubs/viewer`, and a person at a browser can complete the proxy's login flow, so those stay protected.
+A new route that an unattended app has to reach without signing in belongs under `/api/agent`, so this list does not have to grow again.
 
 ## Server Configuration:
 

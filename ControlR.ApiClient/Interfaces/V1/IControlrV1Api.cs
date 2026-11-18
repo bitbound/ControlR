@@ -19,7 +19,6 @@ public interface IControlrV1Api
   IPermissionAssignmentsApi PermissionAssignments { get; }
   IPersonalAccessTokensApi PersonalAccessTokens { get; }
   IPublicServerSettingsApi PublicServerSettings { get; }
-  IPublicTenantsApi PublicTenants { get; }
   IScriptFoldersApi ScriptFolders { get; }
   IScriptSchedulesApi ScriptSchedules { get; }
   IScriptsApi Scripts { get; }
