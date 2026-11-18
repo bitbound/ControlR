@@ -1,10 +1,8 @@
 using ControlR.Assist.Services;
 using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
-using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Api.Contracts.Hubs;
 using ControlR.Libraries.Avalonia.Theming;
-using ControlR.Libraries.Shared.Primitives;
 using ControlR.Libraries.Signalr.Client;
 using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -16,53 +14,6 @@ namespace ControlR.Assist.Tests;
 
 public class AssistSessionCoordinatorTests
 {
-  [Fact]
-  public async Task ChooseTenant_OfferedTenant_SavesItAndCreatesTheSession()
-  {
-    var acme = Guid.NewGuid();
-    var globex = Guid.NewGuid();
-    var hub = new FakeHubClient();
-    var settings = new FakeSettingsService();
-    var controller = CreateController(
-      hub,
-      new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(globex, "Globex")] },
-      settings);
-
-    Assert.False(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
-
-    var chosen = await RunWithinTimeout(controller.ChooseTenant(globex, CancellationToken.None));
-
-    Assert.True(chosen);
-    Assert.Equal(globex, hub.LastCreateTenantId);
-    Assert.Equal(globex, settings.SavedTenantId);
-    Assert.Equal(globex, controller.SelectedTenantId);
-    Assert.False(controller.RequiresTenantChoice);
-    Assert.Equal(AssistSessionState.Ready, controller.State);
-    await RunWithinTimeout(controller.DisposeAsync());
-  }
-
-  [Fact]
-  public async Task ChooseTenant_TenantNotOnTheOffer_FailsWithoutCreatingASession()
-  {
-    var acme = Guid.NewGuid();
-    var hub = new FakeHubClient();
-    var controller = CreateController(
-      hub,
-      new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(Guid.NewGuid(), "Globex")] });
-
-    Assert.False(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
-
-    var chosen = await RunWithinTimeout(controller.ChooseTenant(Guid.NewGuid(), CancellationToken.None));
-
-    // Only a tenant the server named may open a session, and the pick stays up so the customer can
-    // answer it correctly.
-    Assert.False(chosen);
-    Assert.Equal(0, hub.CreateSessionCallCount);
-    Assert.True(controller.RequiresTenantChoice);
-    Assert.Null(controller.SelectedTenantId);
-    await RunWithinTimeout(controller.DisposeAsync());
-  }
-
   [Fact]
   public async Task Connect_CallerCancelsDuringHandshake_ReturnsToDisconnected()
   {
@@ -82,88 +33,6 @@ public class AssistSessionCoordinatorTests
   }
 
   [Fact]
-  public async Task Connect_OneTenantOffered_CreatesTheSessionInItWithoutAsking()
-  {
-    var hub = new FakeHubClient();
-    var settings = new FakeSettingsService();
-    var controller = CreateController(hub, new FakeTenantListService(), settings);
-
-    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
-
-    // One tenant to pick is not a question worth asking, so the connect never parks on a choice.
-    Assert.False(controller.RequiresTenantChoice);
-    Assert.Equal(FakeTenantListService.DefaultTenantId, hub.LastCreateTenantId);
-    Assert.Equal(FakeTenantListService.DefaultTenantId, controller.SelectedTenantId);
-    Assert.Equal(FakeTenantListService.DefaultTenantId, settings.SavedTenantId);
-    await RunWithinTimeout(controller.DisposeAsync());
-  }
-
-  [Fact]
-  public async Task Connect_SavedTenantNoLongerOffered_AsksForAChoiceAndCreatesNothing()
-  {
-    var acme = Guid.NewGuid();
-    var globex = Guid.NewGuid();
-    var initech = Guid.NewGuid();
-    var settings = new FakeSettingsService();
-    var hub = new FakeHubClient();
-    var controller = CreateController(
-      hub,
-      new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(globex, "Globex")] },
-      settings);
-
-    Assert.False(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
-    Assert.True(await RunWithinTimeout(controller.ChooseTenant(globex, CancellationToken.None)));
-    await RunWithinTimeout(controller.DisposeAsync());
-    Assert.Equal(globex, settings.SavedTenantId);
-
-    // The server stopped offering the tenant that was chosen. Sending the saved id anyway would open
-    // a session no technician of that tenant can resolve, wasting the customer's waiting window.
-    var reconnectHub = new FakeHubClient();
-    var reconnect = CreateController(
-      reconnectHub,
-      new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(initech, "Initech")] },
-      settings);
-
-    var connected = await RunWithinTimeout(reconnect.Connect("server.example.com", CancellationToken.None));
-
-    Assert.False(connected);
-    Assert.True(reconnect.RequiresTenantChoice);
-    Assert.Null(reconnect.SelectedTenantId);
-    Assert.Equal(0, reconnectHub.CreateSessionCallCount);
-    await RunWithinTimeout(reconnect.DisposeAsync());
-  }
-
-  [Fact]
-  public async Task Connect_SavedTenantStillOffered_CreatesTheSessionWithoutAsking()
-  {
-    var acme = Guid.NewGuid();
-    var globex = Guid.NewGuid();
-    var settings = new FakeSettingsService();
-    var controller = CreateController(
-      hub: new FakeHubClient(),
-      tenants: new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(globex, "Globex")] },
-      settings: settings);
-
-    Assert.False(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
-    Assert.True(await RunWithinTimeout(controller.ChooseTenant(globex, CancellationToken.None)));
-    await RunWithinTimeout(controller.DisposeAsync());
-
-    // A second controller over the same saved settings is the app restarting against the same
-    // server. The tenant it stored has to come back off the settings, or every connect re-asks.
-    var reconnectHub = new FakeHubClient();
-    var reconnect = CreateController(
-      reconnectHub,
-      new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(globex, "Globex")] },
-      settings);
-
-    Assert.True(await RunWithinTimeout(reconnect.Connect("server.example.com", CancellationToken.None)));
-
-    Assert.False(reconnect.RequiresTenantChoice);
-    Assert.Equal(globex, reconnectHub.LastCreateTenantId);
-    await RunWithinTimeout(reconnect.DisposeAsync());
-  }
-
-  [Fact]
   public async Task Connect_ServerBaseAccepted_ConnectsToTheAssistHubPath()
   {
     var hub = new FakeHubClient();
@@ -175,82 +44,6 @@ public class AssistSessionCoordinatorTests
     // negotiation to the server root.
     Assert.Equal(new Uri("https://server.example.com/hubs/assist"), hub.LastHubEndpoint);
     await RunWithinTimeout(controller.DisposeAsync());
-  }
-
-  [Fact]
-  public async Task Connect_TenantListEmpty_EndsWithAStatusAndNoSession()
-  {
-    var hub = new FakeHubClient();
-    var controller = CreateController(hub, new FakeTenantListService { OfferedTenants = [] });
-
-    var connected = await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None));
-
-    Assert.False(connected);
-    Assert.Equal(Localization.StatusNoTenantsOffered, controller.StatusMessage);
-    Assert.Equal(AssistSessionState.Disconnected, controller.State);
-    Assert.Equal(0, hub.CreateSessionCallCount);
-    await RunWithinTimeout(controller.DisposeAsync());
-  }
-
-  [Fact]
-  public async Task Connect_TenantListUnavailable_EndsWithAStatusAndNoSession()
-  {
-    var hub = new FakeHubClient();
-    var controller = CreateController(hub, new FakeTenantListService { IsUnavailable = true });
-
-    var connected = await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None));
-
-    // The offer names the tenant a session is created in, so a server that will not answer for it
-    // has nothing to connect to. The shape matches an unreachable server: a message, no session.
-    Assert.False(connected);
-    Assert.Equal(Localization.StatusTenantListUnavailable, controller.StatusMessage);
-    Assert.Equal(AssistSessionState.Disconnected, controller.State);
-    Assert.Equal(0, hub.CreateSessionCallCount);
-    Assert.Null(hub.LastHubEndpoint);
-    await RunWithinTimeout(controller.DisposeAsync());
-  }
-
-  [Fact]
-  public async Task Connect_TwoTenantsAndNoSavedChoice_StopsBeforeConnectingAndAsksForOne()
-  {
-    var acme = Guid.NewGuid();
-    var globex = Guid.NewGuid();
-    var hub = new FakeHubClient();
-    var settings = new FakeSettingsService();
-    var controller = CreateController(
-      hub,
-      new FakeTenantListService { OfferedTenants = [new(acme, "Acme"), new(globex, "Globex")] },
-      settings);
-
-    var connected = await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None));
-
-    Assert.False(connected);
-    Assert.True(controller.RequiresTenantChoice);
-    Assert.Null(controller.SelectedTenantId);
-    Assert.Equal(2, controller.TenantOptions.Count);
-    Assert.Equal(0, hub.CreateSessionCallCount);
-
-    // Nothing connected yet, so a connect the customer still has to answer costs them nothing.
-    Assert.Null(hub.LastHubEndpoint);
-    Assert.Null(settings.SavedTenantId);
-    await RunWithinTimeout(controller.DisposeAsync());
-  }
-
-  [Fact]
-  public void DisplayText_NameBlankOrMissing_ShowsTheTenantId()
-  {
-    var tenantId = Guid.NewGuid();
-
-    // The server is not required to name a tenant, and an empty picker entry is worse than an
-    // unfriendly one.
-    Assert.Equal(tenantId.ToString(), new AssistTenantOption(tenantId, null).DisplayText);
-    Assert.Equal(tenantId.ToString(), new AssistTenantOption(tenantId, "   ").DisplayText);
-  }
-
-  [Fact]
-  public void DisplayText_NamePresent_ShowsTheName()
-  {
-    Assert.Equal("Acme", new AssistTenantOption(Guid.NewGuid(), "Acme").DisplayText);
   }
 
   [Fact]
@@ -660,30 +453,19 @@ public class AssistSessionCoordinatorTests
     new(sessionId, viewerId, name, email, nonce ?? Guid.NewGuid());
 
   private static AssistSessionCoordinator CreateController(FakeHubClient hub) =>
-    CreateController(hub, new FakeTenantListService(), new FakeSettingsService());
+    CreateController(hub, new FakeHostFactory(), new FakeSettingsService());
 
   private static AssistSessionCoordinator CreateController(FakeHubClient hub, IAssistSessionHostFactory hostFactory) =>
-    new(
-      hub,
-      hostFactory,
-      new FakeSettingsService(),
-      new FakeTenantListService(),
-      NullLogger<AssistSessionCoordinator>.Instance);
+    CreateController(hub, hostFactory, new FakeSettingsService());
 
   private static AssistSessionCoordinator CreateController(
     FakeHubClient hub,
-    FakeTenantListService tenants) =>
-    CreateController(hub, tenants, new FakeSettingsService());
-
-  private static AssistSessionCoordinator CreateController(
-    FakeHubClient hub,
-    FakeTenantListService tenants,
+    IAssistSessionHostFactory hostFactory,
     FakeSettingsService settings) =>
     new(
       hub,
-      new FakeHostFactory(),
+      hostFactory,
       settings,
-      tenants,
       NullLogger<AssistSessionCoordinator>.Instance);
 
   private static async Task RunWithinTimeout(Task task)
@@ -758,7 +540,6 @@ public class AssistSessionCoordinatorTests
     public bool IsConnected => true;
     public bool LastConsentApproved { get; private set; }
     public Guid LastConsentNonce { get; private set; }
-    public Guid LastCreateTenantId { get; private set; }
     public Uri? LastHubEndpoint { get; private set; }
     public Guid LastRemovedViewerId { get; private set; }
     public Guid LastSessionId => _lastSessionId;
@@ -786,11 +567,9 @@ public class AssistSessionCoordinatorTests
       return true;
     }
 
-    public async Task<HubResult<CreateAssistSessionResponseDto>> CreateAssistSession(
-      CreateAssistSessionRequestDto request)
+    public async Task<HubResult<CreateAssistSessionResponseDto>> CreateAssistSession()
     {
       CreateSessionCallCount++;
-      LastCreateTenantId = request.TenantId;
 
       if (HangCreateSession)
       {
@@ -839,15 +618,12 @@ public class AssistSessionCoordinatorTests
   }
 
   /// <summary>
-  /// Holds the settings between reads the way the saved file does, so a reconnect can be shown to
-  /// come back with the tenant the previous connect stored. Each read hands out a copy, matching the
-  /// real service, which deserializes a fresh object every time.
+  /// Holds the settings between reads the way the saved file does. Each read hands out a copy,
+  /// matching the real service, which deserializes a fresh object every time.
   /// </summary>
   private sealed class FakeSettingsService : IAssistSettingsService
   {
     private AssistAppSettings _settings = new();
-
-    public Guid? SavedTenantId => _settings.TenantId;
 
     public string? GetLanguage() => null;
 
@@ -874,34 +650,8 @@ public class AssistSessionCoordinatorTests
       {
         Language = source.Language,
         ServerUrl = source.ServerUrl,
-        TenantId = source.TenantId,
         Theme = source.Theme
       };
-  }
-
-  /// <summary>
-  /// Stands in for the tenant list the server publishes before a session exists. One tenant is
-  /// offered by default, which is the shape that keeps a connect prompt-free, so the tests that only
-  /// need a connected controller never have to name a tenant.
-  /// </summary>
-  private sealed class FakeTenantListService : IAssistTenantListService
-  {
-    public static readonly Guid DefaultTenantId = Guid.Parse("2c7f4a1e-8b3d-4f0a-9c6e-5d21b7a3e944");
-
-    /// <summary>
-    /// Answers the way an unreachable server or a failed response does, which the coordinator reports
-    /// differently from a server that offers nothing.
-    /// </summary>
-    public bool IsUnavailable { get; init; }
-
-    public IReadOnlyList<PublicTenantDto> OfferedTenants { get; init; } = [new(DefaultTenantId, "Acme")];
-
-    public Task<Result<IReadOnlyList<PublicTenantDto>>> GetTenants(
-      Uri serverUri,
-      CancellationToken cancellationToken) =>
-      Task.FromResult(IsUnavailable
-        ? Result.Fail<IReadOnlyList<PublicTenantDto>>("The server could not be reached.")
-        : Result.Ok(OfferedTenants));
   }
 
   /// <summary>

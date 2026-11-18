@@ -41,6 +41,8 @@ public sealed record AssistViewer(
 /// <summary>
 /// A customer's assist session. The code and the customer's own connection live here; everything
 /// about a technician lives in the viewers.
+/// <c>TenantId</c> is null until a technician joins, and the joining technician's own claim supplies
+/// it. The customer's app is anonymous and never names a tenant.
 /// <c>Status</c> is derived from the viewers rather than stored alongside them: Active while any
 /// viewer is Active, otherwise WaitingForViewer. It only moves when that boundary is crossed, which
 /// is what keeps a technician who keeps rejoining a pending session from resetting the code's waiting
@@ -48,7 +50,7 @@ public sealed record AssistViewer(
 /// </summary>
 public sealed record AssistSession(
   Guid SessionId,
-  Guid TenantId,
+  Guid? TenantId,
   string Code,
   string AssistConnectionId,
   AssistSessionStatus Status,
@@ -77,7 +79,9 @@ public sealed class AssistSessionCapacityExceededException : Exception
 /// null on a mismatch. A null there means the caller carries no tenant claim, so no tenant filter is
 /// applied, and it is reserved for anonymous assist-side callers and server principals. A caller
 /// whose principal does carry a tenant claim must pass that id, because null from one is how a
-/// technician reaches another tenant's session.
+/// technician reaches another tenant's session. A session that no technician has joined yet carries
+/// no tenant and matches any claim, which is what lets the first joiner reach it by code.
+/// <see cref="TryBeginConsent"/> binds that tenant, and every later read is filtered by it.
 /// </para>
 /// <para>
 /// Every viewer mutation is addressed by <c>viewerId</c> and resolved through its tenant-scoped
@@ -88,13 +92,11 @@ public sealed class AssistSessionCapacityExceededException : Exception
 public interface IAssistSessionCache
 {
   /// <summary>
-  /// Creates a waiting session owned by <paramref name="tenantId"/>, holding no viewers. Codes stay
-  /// unique across every tenant: the mint loop compares the candidate against every stored session,
-  /// never only the sessions of the tenant being created into, so a code minted in one tenant never
-  /// resolves from another.
+  /// Creates a waiting session holding no viewers and no tenant. The first technician to join binds
+  /// the tenant from their own claim. Codes stay unique across every session: the mint loop compares
+  /// the candidate against every stored session, so a code never resolves to two of them.
   /// </summary>
   Task<AssistSession> Create(
-    Guid tenantId,
     string assistConnectionId,
     CancellationToken cancellationToken = default);
 
@@ -120,9 +122,10 @@ public interface IAssistSessionCache
 
   /// <summary>
   /// Adds a viewer to a session and puts it in front of the customer. The code is reusable, so this
-  /// does not consume it, and a session that already holds viewers admits another. Returns null when
-  /// the session is gone, belongs to another tenant, already holds this user, or is at the
-  /// per-session viewer cap.
+  /// does not consume it, and a session that already holds viewers admits another. This is where a
+  /// session takes its tenant: the first joiner's <c>tenantId</c> becomes the session's, and a later
+  /// joiner from another tenant is refused. Returns null when the session is gone, belongs to another
+  /// tenant, already holds this user, or is at the per-session viewer cap.
   /// </summary>
   Task<AssistViewer?> TryBeginConsent(
     Guid sessionId,
@@ -230,7 +233,6 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
   private readonly TimeProvider _timeProvider = timeProvider;
 
   public Task<AssistSession> Create(
-    Guid tenantId,
     string assistConnectionId,
     CancellationToken cancellationToken = default)
   {
@@ -258,16 +260,16 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
       string code;
       do
       {
-        // Uniqueness stays global, never per-tenant. Two tenants could otherwise hold the same
-        // code, and a lookup that carries no tenant, which is what an anonymous assist-side caller
-        // or a server principal does, would then be free to land on the wrong tenant's session.
+        // Uniqueness stays global, never per-tenant. Two sessions could otherwise hold the same
+        // code, and the join lookup runs before a session has a tenant to filter on, so it would be
+        // free to land on the wrong one.
         code = _codeGenerator();
       }
       while (_sessions.Values.Any(x => x.Code == code));
 
       var session = new AssistSession(
         Guid.NewGuid(),
-        tenantId,
+        null,
         code,
         assistConnectionId,
         AssistSessionStatus.WaitingForViewer,
@@ -386,7 +388,13 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
         now,
         Guid.NewGuid());
 
-      _sessions[sessionId] = session with { Viewers = [.. session.Viewers, viewer] };
+      // The first technician to ask owns the session's tenant. Binding here rather than at create is
+      // what keeps an anonymous caller from naming the tenant a session belongs to.
+      _sessions[sessionId] = session with
+      {
+        TenantId = session.TenantId ?? tenantId,
+        Viewers = [.. session.Viewers, viewer]
+      };
       return Task.FromResult<AssistViewer?>(viewer);
     }
   }
@@ -498,7 +506,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
   }
 
   private static bool MatchesTenant(AssistSession session, Guid? tenantId) =>
-    tenantId is null || session.TenantId == tenantId;
+    tenantId is null || session.TenantId is null || session.TenantId == tenantId;
 
   private static IReadOnlyList<AssistViewer> ReplaceViewer(
     IReadOnlyList<AssistViewer> viewers,

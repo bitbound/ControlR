@@ -8,7 +8,6 @@ public static class HttpConstants
     public const string DevicesEndpoint = "/api/agent/devices";
     public const string LegacyDevicesEndpoint = "/api/devices";
     public const string LegacyUpdatesEndpoint = "/api/agent-update";
-    public const string PublicTenantsEndpoint = "/api/agent/public-tenants";
     public const string UpdatesEndpoint = "/api/agent/updates";
   }
   public static class Internal

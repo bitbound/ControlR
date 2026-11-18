@@ -34,7 +34,7 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_ActiveViewerAgedPerPeer_LateJoinerKeepsRunning()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var early = await BeginConsent(session.SessionId, "viewer-conn-1");
     _ = await _cache.TryActivate(session.SessionId, _tenantId, early.ViewerId, early.ConsentNonce!.Value, ct);
     _timeProvider.Advance(TimeSpan.FromHours(11));
@@ -64,7 +64,7 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_ActiveViewersExpired_AgesEachPeerAndReturnsTheCodeToWaiting()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var first = await BeginConsent(session.SessionId, "viewer-conn-1");
     _ = await _cache.TryActivate(session.SessionId, _tenantId, first.ViewerId, first.ConsentNonce!.Value, ct);
     var second = await BeginConsent(session.SessionId, "viewer-conn-2");
@@ -100,7 +100,7 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_ConsentExpired_NotifiesViewerAndAssistAndDropsTheViewer()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
     _timeProvider.Advance(TimeSpan.FromMinutes(2));
 
@@ -126,7 +126,7 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_ConsentNotYetExpired_KeepsTheViewerAndSendsNothing()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     _ = await BeginConsent(session.SessionId, "viewer-conn-1");
     _timeProvider.Advance(TimeSpan.FromSeconds(30));
 
@@ -149,7 +149,7 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_StalePromptBesideAnActiveViewer_AgesOnlyThePrompt()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var working = await BeginConsent(session.SessionId, "viewer-conn-1");
     _ = await _cache.TryActivate(session.SessionId, _tenantId, working.ViewerId, working.ConsentNonce!.Value, ct);
     var waitingTooLong = await BeginConsent(session.SessionId, "viewer-conn-2");
@@ -220,7 +220,7 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_WaitingExpired_NotifiesAssistEnded()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     _timeProvider.Advance(TimeSpan.FromMinutes(31));
 
     await RunCleanup();
@@ -271,7 +271,7 @@ public class AssistSessionCleanupServiceTests
   public async Task HandleElapsed_WaitingSessionWithALivePrompt_IsNotSwept()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     _timeProvider.Advance(TimeSpan.FromMinutes(29) + TimeSpan.FromSeconds(55));
     _ = await BeginConsent(session.SessionId, "viewer-conn-1");
     _timeProvider.Advance(TimeSpan.FromSeconds(10));

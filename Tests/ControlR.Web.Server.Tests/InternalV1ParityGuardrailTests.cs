@@ -51,7 +51,6 @@ public partial class InternalV1ParityGuardrailTests
     // versioned by agent-server compatibility rather than API version.
     ["POST /api/agent/devices"] = "Agent-facing device registration.",
     ["GET /api/agent/deployment-options"] = "Agent-facing deployment negotiation, scoped to the signing device's tenant.",
-    ["GET /api/agent/public-tenants"] = "Read by unattended desktop apps before any credential exists, so it lives under the route prefix those apps already whitelist rather than under the V1 contract.",
     ["POST /api/devices"] = "Legacy agent-registration alias for POST /api/agent/devices.",
     ["GET /api/agent/updates/get-bundle-metadata/{}"] = "Agent update-bundle negotiation.",
     ["GET /api/agent-update/get-bundle-metadata/{}"] = "Legacy agent update-bundle negotiation alias.",

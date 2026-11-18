@@ -11,7 +11,11 @@ namespace ControlR.Libraries.Api.Contracts.Hubs;
 public interface IAssistHub
 {
   Task<HubResult> CancelAssistConsent(CancelAssistConsentRequestDto request);
-  Task<HubResult<CreateAssistSessionResponseDto>> CreateAssistSession(CreateAssistSessionRequestDto request);
+  /// <summary>
+  /// Creates a session owned by no tenant yet. The first technician to join supplies the tenant from
+  /// their own claim, so the anonymous caller never names one.
+  /// </summary>
+  Task<HubResult<CreateAssistSessionResponseDto>> CreateAssistSession();
   Task<HubResult> EndAssistSession(EndAssistSessionRequestDto request);
   Task<HubResult<JoinAssistSessionResponseDto>> JoinAssistSession(JoinAssistSessionRequestDto request);
 

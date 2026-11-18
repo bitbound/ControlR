@@ -69,7 +69,7 @@ If you front your server with a browser-authentication proxy, the customer deskt
 | `/hubs/agent` | HTTP and WebSockets | SignalR connection between the agent and the server. Carries device registration, heartbeats, status updates, and command dispatch. |
 | `/hubs/assist` | HTTP and WebSockets | SignalR connections for a Flash Assist session. Carries session creation, the consent request the customer answers in the app, and viewer presence. |
 | `/relay` | WebSockets | Streams screen captures and delivers input events during a remote control session, for both the desktop client on a managed device and the Flash Assist app. |
-| `/api/agent` | HTTP | REST endpoints called before anyone signs in: device registration, update metadata, and the tenant list the Flash Assist app shows when connecting. |
+| `/api/agent` | HTTP | REST endpoints called before anyone signs in: device registration and update metadata. |
 | `/downloads` | HTTP | Agent bundles, installers, and `Version.txt` that the agent fetches when checking for and applying updates. |
 
 Configure your proxy to bypass authentication for these prefixes. Every other path should stay protected, including the web UI, the viewer SignalR hub (`/hubs/viewer`), and the rest of the internal and V1 API surfaces.

@@ -18,8 +18,8 @@ public class AssistSessionCacheTests
   public async Task Create_CalledTwiceForSameConnection_ReplacesPreviousSession()
   {
     var ct = TestContext.Current.CancellationToken;
-    var first = await _cache.Create(_tenantId, "assist-conn-1", ct);
-    var second = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var first = await _cache.Create("assist-conn-1", ct);
+    var second = await _cache.Create("assist-conn-1", ct);
 
     Assert.NotEqual(first.SessionId, second.SessionId);
     Assert.Null(await _cache.TryGet(first.SessionId, _tenantId, ct));
@@ -29,38 +29,19 @@ public class AssistSessionCacheTests
     Assert.Equal(second.SessionId, byConnection?.SessionId);
   }
 
-  /// <summary>
-  /// Pins that code uniqueness is global and never per-tenant. The generator hands out the same
-  /// candidate for the first two calls, so a mint loop scoped to the creating tenant would accept it
-  /// for the second tenant and mint a duplicate code.
-  /// </summary>
   [Fact]
-  public async Task Create_CodeGeneratorRepeatsCandidateAcrossTenants_MintsDistinctCodes()
+  public async Task Create_NewSession_ReturnsDigitCodeAndWaitingStatusWithNoTenant()
   {
-    var attempts = 0;
-    string NextCode() => ++attempts <= 2 ? "111111111" : "222222222";
-    var cache = new AssistSessionCache(_timeProvider, NextCode);
-    var ct = TestContext.Current.CancellationToken;
-    var tenantA = Guid.NewGuid();
-    var tenantB = Guid.NewGuid();
-
-    var first = await cache.Create(tenantA, "assist-conn-1", ct);
-    var second = await cache.Create(tenantB, "assist-conn-2", ct);
-
-    Assert.Equal("111111111", first.Code);
-    Assert.Equal("222222222", second.Code);
-    Assert.NotEqual(first.Code, second.Code);
-  }
-
-  [Fact]
-  public async Task Create_NewSession_ReturnsDigitCodeAndWaitingStatus()
-  {
-    var session = await _cache.Create(_tenantId, "assist-conn-1", TestContext.Current.CancellationToken);
+    var session = await _cache.Create("assist-conn-1", TestContext.Current.CancellationToken);
 
     Assert.Equal(AssistSessionStatus.WaitingForViewer, session.Status);
     Assert.Equal(AssistSessionCache.CodeLength, session.Code.Length);
     Assert.True(session.Code.All(char.IsDigit));
     Assert.Empty(session.Viewers);
+
+    // The anonymous caller never names a tenant, so the session carries none until a technician
+    // joins. A create that took one would put the choice back in the unauthenticated app's hands.
+    Assert.Null(session.TenantId);
   }
 
   [Fact]
@@ -71,8 +52,8 @@ public class AssistSessionCacheTests
     var cache = new AssistSessionCache(_timeProvider, NextCode);
     var ct = TestContext.Current.CancellationToken;
 
-    var first = await cache.Create(_tenantId, "assist-conn-1", ct);
-    var second = await cache.Create(_tenantId, "assist-conn-2", ct);
+    var first = await cache.Create("assist-conn-1", ct);
+    var second = await cache.Create("assist-conn-2", ct);
 
     Assert.Equal("111111111", first.Code);
     Assert.Equal("222222222", second.Code);
@@ -84,19 +65,19 @@ public class AssistSessionCacheTests
     var ct = TestContext.Current.CancellationToken;
     for (var i = 0; i < AssistSessionCache.MaxTrackedSessions; i++)
     {
-      _ = await _cache.Create(_tenantId, $"assist-conn-{i}", ct);
+      _ = await _cache.Create($"assist-conn-{i}", ct);
     }
 
     await Assert.ThrowsAsync<AssistSessionCapacityExceededException>(
-      () => _cache.Create(_tenantId, "assist-conn-overflow", ct));
+      () => _cache.Create("assist-conn-overflow", ct));
   }
 
   [Fact]
   public async Task RemoveByAssistConnectionId_WithMultipleSessions_RemovesOnlyMatchingSessions()
   {
     var ct = TestContext.Current.CancellationToken;
-    var mine = await _cache.Create(_tenantId, "assist-conn-1", ct);
-    var other = await _cache.Create(_tenantId, "assist-conn-2", ct);
+    var mine = await _cache.Create("assist-conn-1", ct);
+    var other = await _cache.Create("assist-conn-2", ct);
 
     var removed = await _cache.RemoveByAssistConnectionId("assist-conn-1", ct);
 
@@ -109,8 +90,8 @@ public class AssistSessionCacheTests
   public async Task Snapshot_ReturnsAllSessions()
   {
     var ct = TestContext.Current.CancellationToken;
-    _ = await _cache.Create(_tenantId, "assist-conn-1", ct);
-    _ = await _cache.Create(_tenantId, "assist-conn-2", ct);
+    _ = await _cache.Create("assist-conn-1", ct);
+    _ = await _cache.Create("assist-conn-2", ct);
 
     var snapshot = await _cache.Snapshot(ct);
 
@@ -125,7 +106,7 @@ public class AssistSessionCacheTests
   public async Task TryActivate_SecondViewer_LeavesTheSessionClockAtTheFirstActivation()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var first = await BeginConsent(session.SessionId, "viewer-conn-1");
     _ = await _cache.TryActivate(session.SessionId, _tenantId, first.ViewerId, first.ConsentNonce!.Value, ct);
     var afterFirst = await _cache.TryGet(session.SessionId, _tenantId, ct);
@@ -143,7 +124,7 @@ public class AssistSessionCacheTests
   public async Task TryActivate_TransitionsAdvanceTimestampFromTimeProvider()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     _timeProvider.Advance(TimeSpan.FromMinutes(5));
     var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
 
@@ -163,7 +144,7 @@ public class AssistSessionCacheTests
   public async Task TryActivate_WhenPendingConsent_TransitionsViewerAndSessionToActive()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
 
     var active = await _cache.TryActivate(
@@ -183,7 +164,7 @@ public class AssistSessionCacheTests
   public async Task TryActivate_WithAnotherTenantId_ReturnsNullAndKeepsTheViewer()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
 
     var activated = await _cache.TryActivate(
@@ -208,7 +189,7 @@ public class AssistSessionCacheTests
   public async Task TryActivate_WithAnotherViewersNonce_ReturnsNull()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var first = await BeginConsent(session.SessionId, "viewer-conn-1");
     var second = await BeginConsent(session.SessionId, "viewer-conn-2", userId: Guid.NewGuid());
 
@@ -223,7 +204,7 @@ public class AssistSessionCacheTests
   public async Task TryActivate_WithNoViewers_ReturnsNull()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
 
     Assert.Null(await _cache.TryActivate(session.SessionId, _tenantId, Guid.NewGuid(), Guid.NewGuid(), ct));
   }
@@ -232,7 +213,7 @@ public class AssistSessionCacheTests
   public async Task TryActivate_WithStaleConsentNonce_ReturnsNull()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
 
     Assert.Null(await _cache.TryActivate(session.SessionId, _tenantId, pending.ViewerId, Guid.NewGuid(), ct));
@@ -245,7 +226,7 @@ public class AssistSessionCacheTests
   public async Task TryBeginConsent_AfterRePromptMints_TheRetiredNonceCannotActivate()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var first = await BeginConsent(session.SessionId, "viewer-conn-1", "First");
     _ = await _cache.TryReturnViewerToWaiting(
       session.SessionId,
@@ -263,6 +244,25 @@ public class AssistSessionCacheTests
   }
 
   /// <summary>
+  /// Pins where a session takes its tenant. The first technician to ask supplies it from their own
+  /// claim, and a later joiner from another tenant is refused rather than sharing the session.
+  /// </summary>
+  [Fact]
+  public async Task TryBeginConsent_FirstJoiner_BindsTheSessionToTheirTenant()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    var session = await _cache.Create("assist-conn-1", ct);
+
+    // Before anyone joins, any tenant's code lookup reaches the session, which is what lets the
+    // first technician find it at all.
+    Assert.NotNull(await _cache.TryGetByCode(session.Code, Guid.NewGuid(), ct));
+
+    _ = await BeginConsent(session.SessionId, "viewer-conn-1");
+
+    Assert.Equal(_tenantId, (await _cache.TryGet(session.SessionId, _tenantId, ct))?.TenantId);
+  }
+
+  /// <summary>
   /// Pins the per-person dedupe. A second tab from the same account would otherwise give the customer
   /// two rows for one technician, each with its own input authority over the same machine.
   /// </summary>
@@ -270,7 +270,7 @@ public class AssistSessionCacheTests
   public async Task TryBeginConsent_SameUserAlreadyHeld_ReturnsNull()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var userId = Guid.NewGuid();
     _ = await BeginConsent(session.SessionId, "viewer-conn-1", "First", userId);
 
@@ -291,7 +291,7 @@ public class AssistSessionCacheTests
   public async Task TryBeginConsent_TwoViewers_GetDistinctRelayCredentials()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
 
     var first = await BeginConsent(session.SessionId, "viewer-conn-1");
     var second = await BeginConsent(session.SessionId, "viewer-conn-2");
@@ -306,7 +306,7 @@ public class AssistSessionCacheTests
   public async Task TryBeginConsent_WhenViewerCapReached_ReturnsNull()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     for (var i = 0; i < AssistSessionCache.MaxViewersPerSession; i++)
     {
       _ = await BeginConsent(session.SessionId, $"viewer-conn-{i}");
@@ -329,7 +329,7 @@ public class AssistSessionCacheTests
   public async Task TryBeginConsent_WhenWaitingForViewer_StoresViewerPendingWithItsOwnCredentials()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var viewerUserId = Guid.NewGuid();
 
     var pending = await _cache.TryBeginConsent(
@@ -359,7 +359,7 @@ public class AssistSessionCacheTests
   public async Task TryBeginConsent_WhileAnotherViewerIsPending_BothAreHeldAndSessionStillWaits()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var first = await BeginConsent(session.SessionId, "viewer-conn-1", "First");
     var second = await BeginConsent(session.SessionId, "viewer-conn-2", "Second");
 
@@ -376,32 +376,35 @@ public class AssistSessionCacheTests
   public async Task TryBeginConsent_WithAnotherTenantId_ReturnsNull()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
+    _ = await BeginConsent(session.SessionId, "viewer-conn-1");
 
     var pending = await _cache.TryBeginConsent(
       session.SessionId,
       Guid.NewGuid(),
-      "viewer-conn-1",
+      "viewer-conn-2",
       Guid.NewGuid(),
       "Jane",
       null,
       ct);
 
     Assert.Null(pending);
-    Assert.Empty((await _cache.TryGet(session.SessionId, _tenantId, ct))?.Viewers ?? []);
+    Assert.Single((await _cache.TryGet(session.SessionId, _tenantId, ct))?.Viewers ?? []);
   }
 
   /// <summary>
-  /// Pins the tenant filter on the code lookup: a code resolves for the tenant that owns the session
-  /// and not for any other, so a technician cannot enter another tenant's code.
+  /// Pins the tenant filter on the code lookup: once a session is bound, its code resolves for the
+  /// tenant that owns it and not for any other, so a technician cannot enter another tenant's code.
   /// </summary>
   [Fact]
-  public async Task TryGetByCode_CodeMintedInAnotherTenant_ReturnsNull()
+  public async Task TryGetByCode_SessionBoundToAnotherTenant_ReturnsNull()
   {
     var ct = TestContext.Current.CancellationToken;
     var tenantA = Guid.NewGuid();
     var tenantB = Guid.NewGuid();
-    var session = await _cache.Create(tenantA, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
+    _ = await _cache.TryBeginConsent(
+      session.SessionId, tenantA, "viewer-conn-1", Guid.NewGuid(), "Jane", null, ct);
 
     var ownTenant = await _cache.TryGetByCode(session.Code, tenantA, ct);
     var otherTenant = await _cache.TryGetByCode(session.Code, tenantB, ct);
@@ -414,7 +417,7 @@ public class AssistSessionCacheTests
   public async Task TryGetByCode_UnknownCode_ReturnsNull()
   {
     var ct = TestContext.Current.CancellationToken;
-    _ = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    _ = await _cache.Create("assist-conn-1", ct);
 
     Assert.Null(await _cache.TryGetByCode("000000000", _tenantId, ct));
   }
@@ -427,9 +430,9 @@ public class AssistSessionCacheTests
   public async Task TryGetByViewerConnectionId_HoldsThatViewer_ReturnsSession()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     _ = await BeginConsent(session.SessionId, "viewer-conn-1");
-    _ = await _cache.Create(_tenantId, "assist-conn-2", ct);
+    _ = await _cache.Create("assist-conn-2", ct);
 
     var found = await _cache.TryGetByViewerConnectionId("viewer-conn-1", ct);
 
@@ -441,7 +444,7 @@ public class AssistSessionCacheTests
   public async Task TryRemoveViewer_LastActiveViewer_PutsTheCodeBackToWaitingOnAFreshClock()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
     var active = await _cache.TryActivate(session.SessionId, _tenantId, pending.ViewerId, pending.ConsentNonce!.Value, ct);
     var activatedAt = (await _cache.TryGet(session.SessionId, _tenantId, ct))?.StatusChangedAt;
@@ -461,7 +464,7 @@ public class AssistSessionCacheTests
   public async Task TryRemoveViewer_WithOtherViewersStillActive_KeepsTheSessionActive()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var first = await BeginConsent(session.SessionId, "viewer-conn-1");
     _ = await _cache.TryActivate(session.SessionId, _tenantId, first.ViewerId, first.ConsentNonce!.Value, ct);
     var second = await BeginConsent(session.SessionId, "viewer-conn-2");
@@ -478,7 +481,7 @@ public class AssistSessionCacheTests
   public async Task TryRemove_MatchingStatusAndTimestamp_RemovesSession()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
 
     var removed = await _cache.TryRemove(
       session.SessionId,
@@ -494,7 +497,7 @@ public class AssistSessionCacheTests
   public async Task TryRemove_SessionTransitionedSinceSnapshot_ReturnsNullAndKeepsSession()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
     _ = await _cache.TryActivate(session.SessionId, _tenantId, pending.ViewerId, pending.ConsentNonce!.Value, ct);
 
@@ -516,7 +519,7 @@ public class AssistSessionCacheTests
   public async Task TryReturnViewerToWaiting_RemovesOnlyThatViewer()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var declined = await BeginConsent(session.SessionId, "viewer-conn-1", "Jane", email: "jane@example.com");
     var staying = await BeginConsent(session.SessionId, "viewer-conn-2", "Raj");
 
@@ -539,7 +542,7 @@ public class AssistSessionCacheTests
   public async Task TryReturnViewerToWaiting_WhenViewerAlreadyActive_ReturnsNull()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
     var active = await _cache.TryActivate(session.SessionId, _tenantId, pending.ViewerId, pending.ConsentNonce!.Value, ct);
 
@@ -558,7 +561,7 @@ public class AssistSessionCacheTests
   public async Task TryReturnViewerToWaiting_WithStaleConsentNonce_ReturnsNull()
   {
     var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create(_tenantId, "assist-conn-1", ct);
+    var session = await _cache.Create("assist-conn-1", ct);
     var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
 
     Assert.Null(await _cache.TryReturnViewerToWaiting(
