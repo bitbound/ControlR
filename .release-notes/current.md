@@ -4,7 +4,7 @@
 
 ## Enhancements
 
-None.
+- Flash Assist now ships a download for Windows, macOS, and Linux. The Flash Assist page shows the link for the customer's platform so a technician can send it.
 
 ## Fixes
 
