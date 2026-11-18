@@ -112,7 +112,6 @@ public class AssistTenantListServiceTests
     var service = CreateService(handler);
 
     // The saved server Uri carries a trailing slash, so naive concatenation asks for
-    // The saved server Uri carries a trailing slash, so naive concatenation asks for
     // //api/agent/public-tenants and the server answers 404 for a list it does have.
     var result = await service.GetTenants(new Uri("https://server.example.com/"), CancellationToken.None);
 
