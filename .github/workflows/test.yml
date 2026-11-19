@@ -18,8 +18,6 @@ on:
       - main
       - dev
   push:
-    # dev and feature branches are tested by their pull_request runs. Triggering on them here as well
-    # runs every leg twice for one commit.
     branches:
       - main
     paths-ignore:
@@ -28,8 +26,6 @@ on:
       - ".release-notes/**"
 
 concurrency:
-  # github.ref is refs/pull/N/merge for a pull request and refs/heads/<branch> for a push, so the two
-  # never share a group and a push cannot cancel a pull request's run.
   group: controlr-tests-${{ github.ref }}
   cancel-in-progress: true
 
