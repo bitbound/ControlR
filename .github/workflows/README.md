@@ -91,8 +91,33 @@ These are also called by the two orchestrators:
 | `build-sign-pack-nugets.yml` | Called by `build.yml` when `build_nugets` is set           |
 | `test.yml` (Tests)        | Unit tests on pull requests to `main`/`dev` and pushes to `main` |
 | `ui-tests.yml` (UI Tests) | Playwright UI tests, dispatch only                             |
-| `bitbound-bot.yml`        | Bot replies to review comments and pull requests               |
-| `auto-close-external-prs.yml` | Closes pull requests from external forks                   |
+| `open-code-review.yml` (Open Code Review) | Reviews pull requests with Open Code Review and posts the findings to the PR as the bot app. Runs only where `OCR_REVIEW_ENABLED` is `true` and the repository is private. |
+
+### Open Code Review
+
+`open-code-review.yml` calls the composite action published from
+`alibaba/open-code-review`. The `uses:` reference and the `ocr_version` input are pinned
+to the same release, so update them together. Dependabot tracks the `uses:` pin when the
+`# vX.Y.Z` comment beside the commit SHA is kept. The action installs the CLI with a
+global `npm install` on every run and refuses to start below v1.9.6, so the runner needs
+Node.js and npm.
+
+The review starts on `pull_request_target` and again on every push, on self-hosted Linux
+runners so that it costs no hosted minutes. `checkpoint_range` makes each later run cover
+only the commits since the previous run, and the marker for that lives in the sticky
+summary comment, so `sticky_summary` has to stay on.
+
+Findings are posted by the `bitbound-bot` GitHub App rather than `github-actions[bot]`.
+The App token is minted with `actions/create-github-app-token@v3` from `BBB_CLIENT_ID`
+and `BBB_PRIVATE_KEY` and handed to the action's `github_token` input, which is also why
+the job grants `GITHUB_TOKEN` no write scope. `publish-github.yml` and
+`sync-release-tag.yml` mint from the same App and are the reference for that step. The
+installation needs Pull requests and Issues read and write, because inline comments go
+through `pulls.createReview` and the summary through `issues.createComment`, plus
+Contents read-only.
+
+The job requires `OCR_REVIEW_ENABLED` and a private repository, so the variable alone
+cannot turn it on somewhere it is not wanted.
 
 ## Required Secrets and Variables
 
@@ -102,8 +127,8 @@ The full inventory lives in the Bitwarden secure note `controlr-github-secrets`,
 
 | Scope | Items |
 | ----- | ----- |
-| Repo secrets | `GH_VARIABLES_PAT`, `BBB_CLIENT_ID`, `BBB_PRIVATE_KEY`, `MACOS_SIGN_*`, `APPLE_NOTARIZE_*`, `DOCKER_USERNAME`, `DOCKER_PAT` |
-| Repo variables | `CURRENT_VERSION`, `ARTIFACT_HOST`, `ARTIFACT_BASE_PATH`, `ALLOWED_PR_AUTHORS` |
+| Repo secrets | `GH_VARIABLES_PAT`, `BBB_CLIENT_ID`, `BBB_PRIVATE_KEY`, `MACOS_SIGN_*`, `APPLE_NOTARIZE_*`, `DOCKER_USERNAME`, `DOCKER_PAT`, `OCR_LLM_URL`, `OCR_LLM_AUTH_TOKEN` |
+| Repo variables | `CURRENT_VERSION`, `ARTIFACT_HOST`, `ARTIFACT_BASE_PATH`, `OCR_LLM_MODEL`, `OCR_REVIEW_ENABLED` |
 | `production` / `development` envs | `CODESIGN_*` secrets, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `NUGET_USER`, `CODESIGN_DESCRIPTION_URL` variable |
 | `portal-publish-dev` / `portal-publish-prod` envs | `PORTAL_PUBLISH_AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` secrets; `ACR_LOGIN_SERVER`, `SLOT_ZIP_STORAGE_ACCOUNT` variables |
 
