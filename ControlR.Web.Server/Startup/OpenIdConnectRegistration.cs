@@ -11,7 +11,7 @@ namespace ControlR.Web.Server.Startup;
 /// Signing in an already-linked user works regardless of the public registration setting, because
 /// <c>SignInManager.ExternalLoginSignInAsync</c> runs before <c>UserCreator</c> consults it. A first
 /// sign-in from an address the server has never seen is a registration and is refused while public
-/// registration is off.
+/// registration is off, except during first-user bootstrap when the instance has no users yet.
 /// </summary>
 internal static class OpenIdConnectRegistration
 {
@@ -64,8 +64,18 @@ internal static class OpenIdConnectRegistration
     !string.IsNullOrWhiteSpace(appOptions.OidcClientSecret) &&
     IsAuthorityValid(appOptions);
 
+  // The handler builds the metadata address from the raw option string, while Uri.TryCreate trims
+  // whitespace and reports an empty Query or Fragment for a bare delimiter, so the raw value is
+  // checked before parsing.
   private static bool IsAuthorityValid(AppOptions appOptions) =>
-    Uri.TryCreate(appOptions.OidcAuthority, UriKind.Absolute, out var uri) &&
+    appOptions.OidcAuthority is { } authority &&
+    !authority.Any(char.IsWhiteSpace) &&
+    !authority.EndsWith('?') &&
+    !authority.EndsWith('#') &&
+    Uri.TryCreate(authority, UriKind.Absolute, out var uri) &&
+    !string.IsNullOrEmpty(uri.Host) &&
+    uri.Query.Length == 0 &&
+    uri.Fragment.Length == 0 &&
     (uri.Scheme == Uri.UriSchemeHttps ||
       (!appOptions.OidcRequireHttpsMetadata && uri.Scheme == Uri.UriSchemeHttp));
 }

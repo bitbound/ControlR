@@ -191,9 +191,10 @@ public static class HostExtensions
 
   /// <summary>
   /// Surfaces OIDC misconfiguration at startup instead of at first sign-in. Warns when the three
-  /// OIDC options are only partially set, when the authority is not a usable absolute URI, and when
-  /// SSO is configured but public registration is off, so new accounts cannot be created through
-  /// the provider on an ongoing basis.
+  /// OIDC options are only partially set, when the authority is not a usable absolute URI, when a
+  /// plain HTTP authority was accepted because OidcRequireHttpsMetadata is false, and when SSO is
+  /// configured but public registration is off, so new accounts cannot be created through the
+  /// provider on an ongoing basis.
   /// </summary>
   public static void LogOidcConfigurationWarnings(this IHost host)
   {
@@ -224,6 +225,15 @@ public static class HostExtensions
         "OIDC single sign-on is disabled because OidcAuthority '{Authority}' is not an absolute https URI (or http when OidcRequireHttpsMetadata is false).",
         appOptions.OidcAuthority);
       return;
+    }
+
+    if (!appOptions.OidcRequireHttpsMetadata &&
+      Uri.TryCreate(appOptions.OidcAuthority, UriKind.Absolute, out var authority) &&
+      authority.Scheme == Uri.UriSchemeHttp)
+    {
+      logger.LogWarning(
+        "OIDC single sign-on is using the plain HTTP authority '{Authority}' because OidcRequireHttpsMetadata is false. Sign-in traffic and tokens travel unencrypted.",
+        appOptions.OidcAuthority);
     }
 
     if (!appOptions.EnablePublicRegistration)
