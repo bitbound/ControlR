@@ -1,15 +1,14 @@
-using ControlR.DesktopClient.Common.Services;
 using ControlR.Libraries.NativeInterop.Mac;
 
 namespace ControlR.DesktopClient.Mac.Services;
 
 /// <summary>
-///   Asks the same CoreVideo call Avalonia makes to build its render timer, so readiness is decided
-///   by that call rather than by a guess about whether a display is awake.
+///   Makes the same CoreVideo call Avalonia uses to build its render timer, so readiness is that
+///   call's verdict rather than a guess about whether a display is awake.
 /// </summary>
-public sealed class CoreVideoRenderTimerReadinessProbe : IRenderTimerReadinessProbe
+public static class CoreVideoRenderTimerProbe
 {
-  public bool IsReady()
+  public static bool IsReady()
   {
     // Left at zero deliberately: CoreVideo does not write the handle when creation fails, and
     // releasing a garbage handle would fault instead of reporting the failure.
