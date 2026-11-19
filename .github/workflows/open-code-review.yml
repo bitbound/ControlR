@@ -1,0 +1,79 @@
+# Reviews pull requests with Open Code Review (https://open-codereview.ai).
+#
+# Comments are posted by the bitbound-bot GitHub App rather than github-actions[bot].
+# The credentials are the BBB_CLIENT_ID and BBB_PRIVATE_KEY pair that publish-github.yml
+# and sync-release-tag.yml mint tokens from, so those two are the precedent for
+# actions/create-github-app-token here.
+#
+# The App installation needs Pull requests: read and write, Issues: read and write,
+# Contents: read-only, and Metadata: read-only. Inline comments go through
+# pulls.createReview and the summary goes through issues.createComment, and an App
+# installation token needs both the pull-request and the issue grant to write them.
+#
+# Set in every repository that opts in, under
+# Settings -> Secrets and variables -> Actions:
+#   secret    OCR_LLM_URL            LLM API endpoint
+#   secret    OCR_LLM_AUTH_TOKEN     LLM auth token
+#   variable  OCR_LLM_MODEL          Model name
+#   variable  OCR_REVIEW_ENABLED     'true' turns this workflow on for the repository
+
+name: Open Code Review
+
+on:
+  # pull_request_target so a PR whose head branch lives outside this repository still
+  # reaches secrets. The action installs and runs only its own code; it reads the pull
+  # request out of git objects rather than executing it.
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  # The action checks out the base itself. Every write to the pull request goes through
+  # the App token below, so GITHUB_TOKEN needs no write scope here.
+  contents: read
+
+concurrency:
+  group: open-code-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review pull request
+    runs-on: ubuntu-latest
+    # Both operands fail closed. An unset OCR_REVIEW_ENABLED resolves to an empty string,
+    # and a missing repository object compares false against true. The public ControlR
+    # repository receives this file by mirror and keeps Copilot Code Review, on the PR
+    # author's credits, as its automated reviewer.
+    if: ${{ vars.OCR_REVIEW_ENABLED == 'true' && github.event.repository.private == true }}
+    # Comfortably inside the one-hour life of the installation token minted below.
+    timeout-minutes: 30
+    steps:
+      - name: Mint a token for the bot identity
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.BBB_CLIENT_ID }}
+          private-key: ${{ secrets.BBB_PRIVATE_KEY }}
+
+      - name: Review the pull request
+        uses: alibaba/open-code-review@445ad9dea3057346986197385858a1a281253cc9 # v1.13.13
+        with:
+          github_token: ${{ steps.app-token.outputs.token }}
+          llm_url: ${{ secrets.OCR_LLM_URL }}
+          llm_auth_token: ${{ secrets.OCR_LLM_AUTH_TOKEN }}
+          llm_model: ${{ vars.OCR_LLM_MODEL }}
+          # The action declares this required and the review endpoint is always
+          # OpenAI-compatible here, so the protocol never has to be configured.
+          llm_use_anthropic: 'false'
+          # Matches the pinned action reference, so the CLI does not drift ahead of it.
+          ocr_version: '1.13.13'
+          sticky_summary: 'true'
+          # Each push reviews only the commits since the head the last run covered, so a
+          # push does not re-post every earlier finding. Checkpointing reads its marker
+          # back out of the sticky summary, so the two must stay on together, and it
+          # falls back to the full range whenever the marker cannot be trusted.
+          #
+          # The action's other dedup, incremental, is deliberately left off. It decides
+          # which past comments are the bot's own by comparing authors against the login
+          # from GET /user, and an installation token cannot call that endpoint, so no
+          # comment written as the App is ever recognised as history.
+          checkpoint_range: 'true'
