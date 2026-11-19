@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace ControlR.Web.Server.Options;
 
 /// <summary>
@@ -27,4 +29,13 @@ public class ExperimentalFeatures
   /// Incomplete and off by default.
   /// </summary>
   public bool EnableScripting { get; init; }
+
+  /// <summary>
+  /// True when any feature flag is enabled. Reflects over the bool flag properties so adding or
+  /// removing a flag requires no change here or at the call sites.
+  /// </summary>
+  public bool AnyEnabled() =>
+    GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+      .Where(property => property.PropertyType == typeof(bool))
+      .Any(property => (bool)property.GetValue(this)!);
 }

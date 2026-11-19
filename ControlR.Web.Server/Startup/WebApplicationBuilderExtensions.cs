@@ -108,10 +108,10 @@ public static class WebApplicationBuilderExtensions
     var experimentalFeatures = builder.Configuration
       .GetSection(ExperimentalFeatures.SectionKey)
       .Get<ExperimentalFeatures>();
-    if (experimentalFeatures?.EnableScripting == true || experimentalFeatures?.EnableFlashAssist == true)
+    if (experimentalFeatures?.AnyEnabled() == true)
     {
       Console.WriteLine(
-        "ExperimentalFeatures: an incomplete feature is enabled (EnableScripting or EnableFlashAssist). " +
+        "ExperimentalFeatures: one or more incomplete features are enabled. " +
         "Experimental features may not work yet and are not a supported production configuration. " +
         "Enable them only to try or develop the feature.");
     }
