@@ -18,19 +18,19 @@ on:
       - main
       - dev
   push:
+    # dev and feature branches are tested by their pull_request runs. Triggering on them here as well
+    # runs every leg twice for one commit.
     branches:
       - main
-      - dev
     paths-ignore:
       - "README.md"
       - ".github/**"
       - ".release-notes/**"
 
 concurrency:
-  # github.head_ref is set only on pull_request, where it is the source branch. On push it is empty, so the
-  # expression falls through to the pushed branch. Both name the same branch, so a push already covered by an
-  # open pull request lands in that pull request's group instead of running the suite a second time.
-  group: controlr-tests-${{ github.head_ref || github.ref_name }}
+  # github.ref is refs/pull/N/merge for a pull request and refs/heads/<branch> for a push, so the two
+  # never share a group and a push cannot cancel a pull request's run.
+  group: controlr-tests-${{ github.ref }}
   cancel-in-progress: true
 
 env:
