@@ -69,12 +69,7 @@ else
 // the pipeline with a status code and no body.
 app.UseMiddleware<ApiProblemDetailsMiddleware>();
 
-// Agent and Assist payloads are copied into the published wwwroot after dotnet publish has produced the
-// static asset routes, so they reach the server with no route of their own. The agent executable and the
-// Linux Flash Assist app end in .Installer and .Assist, which no content type provider maps, so an agent
-// updating against a running server got a 404 for bytes that were on disk. Serving the folder as its own
-// path makes a file that exists a file that downloads. ServeUnknownFileTypes keeps a payload name added
-// later from failing the same silent way.
+// Required for extensionless Linux executables and other "unknown" file types in the downloads folder.
 var downloadsContentTypeProvider = new FileExtensionContentTypeProvider();
 downloadsContentTypeProvider.Mappings[".Installer"] = "application/octet-stream";
 downloadsContentTypeProvider.Mappings[".Assist"] = "application/octet-stream";
