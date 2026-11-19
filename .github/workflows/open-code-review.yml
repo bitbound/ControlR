@@ -33,6 +33,7 @@ jobs:
           llm_url: ${{ secrets.OCR_LLM_URL }}
           llm_auth_token: ${{ secrets.OCR_LLM_AUTH_TOKEN }}
           llm_model: ${{ vars.OCR_LLM_MODEL }}
+          llm_timeout: 3600
           # Required by the action, and the endpoint is always OpenAI-compatible here.
           llm_use_anthropic: 'false'
           ocr_version: '1.13.13'
