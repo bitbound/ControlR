@@ -96,9 +96,12 @@ public partial class PermissionAssignmentDialog : ComponentBase
 
       if (_selectedPermission is null)
       {
-        Snackbar.Add($"The permission '{existing.PermissionName}' no longer exists in the catalog.", Severity.Warning);
-        _scopeKind = PermissionScopeKind.Tenant;
-        _scopeId = null;
+        // Keep the grant's scope. The permission may be hidden by a disabled feature rather than
+        // deleted, and resetting to tenant-wide here would silently widen it. The server re-validates
+        // the preserved scope against the full catalog on save.
+        Snackbar.Add($"The permission '{existing.PermissionName}' is not currently listed in the catalog. Its existing scope is preserved.", Severity.Warning);
+        _scopeKind = existing.ScopeKind;
+        _scopeId = existing.ScopeId;
       }
       else if (!AvailableScopeKinds(_selectedPermission).Contains(existing.ScopeKind))
       {

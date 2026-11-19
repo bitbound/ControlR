@@ -118,6 +118,45 @@ public class ClientPolicyGrantTests(ITestOutputHelper testOutput)
     Assert.Contains(PolicyNames.RequireAssistSessionsConnect, result);
   }
 
+  [Theory]
+  [InlineData(true, false)]
+  [InlineData(false, true)]
+  public async Task GetGrantedPolicies_MixedExperimentalFlagsHideOnlyTheDisabledFeature(
+    bool enableScripting, bool enableFlashAssist)
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?>
+      {
+        ["ExperimentalFeatures:EnableScripting"] = enableScripting ? "true" : "false",
+        ["ExperimentalFeatures:EnableFlashAssist"] = enableFlashAssist ? "true" : "false",
+      });
+    var tenant = await testApp.App.Services.CreateTestTenant();
+    await SeedFirstUser(testApp, tenant.Id);
+    var user = await testApp.App.Services.CreateTestUser(tenant.Id, presets: PermissionPresets.TenantAdministrator);
+
+    await SeedAssignment(testApp, new PermissionAssignment
+    {
+      PrincipalKind = PermissionPrincipalKind.User,
+      PrincipalId = user.Id,
+      PermissionName = PermissionNames.AssistSessionsConnect,
+      Effect = PermissionEffect.Allow,
+      ScopeKind = PermissionScopeKind.Tenant,
+      ScopeId = tenant.Id,
+      OwningTenantId = tenant.Id,
+      IsEnabled = true
+    });
+
+    var evaluator = GetEvaluator(testApp);
+    var principal = CreateUserPrincipal(user.Id, tenant.Id);
+
+    var result = await evaluator.GetGrantedPolicies(principal, TestContext.Current.CancellationToken);
+
+    // Each feature's policies project only when its own flag is on, independent of the other flag.
+    Assert.Equal(enableScripting, result.Contains(PolicyNames.RequireScriptsAnyRead));
+    Assert.Equal(enableFlashAssist, result.Contains(PolicyNames.RequireAssistSessionsConnect));
+  }
+
   [Fact]
   public async Task GetGrantedPolicies_NormalUserGetsNoUnrelatedPolicies()
   {

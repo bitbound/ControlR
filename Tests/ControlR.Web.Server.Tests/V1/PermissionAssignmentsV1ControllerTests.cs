@@ -229,6 +229,10 @@ public class PermissionAssignmentsV1ControllerTests(ITestOutputHelper testOutput
     Assert.NotEmpty(response.Items);
     Assert.Contains(response.Items, x => x.Name == PermissionNames.DeviceRead);
 
+    // The Testing environment enables both experimental flags, so their permissions must be served.
+    Assert.Contains(response.Items, x => x.Name == PermissionNames.TenantScriptsRead);
+    Assert.Contains(response.Items, x => x.Name == PermissionNames.AssistSessionsConnect);
+
     // The picker renders a header per category label, so every served entry needs one.
     Assert.All(response.Items, x => Assert.False(string.IsNullOrWhiteSpace(x.CategoryLabel)));
     Assert.Equal(
