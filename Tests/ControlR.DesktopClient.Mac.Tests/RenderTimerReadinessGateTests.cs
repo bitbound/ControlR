@@ -1,14 +1,15 @@
 using System.Diagnostics;
-using ControlR.DesktopClient.Services;
+using ControlR.DesktopClient.Mac.RenderReadiness;
+using ControlR.Libraries.TestingUtilities;
 using Microsoft.Extensions.Time.Testing;
 
-namespace ControlR.DesktopClient.Tests;
+namespace ControlR.DesktopClient.Mac.Tests;
 
 public class RenderTimerReadinessGateTests
 {
   private const int DrainTimeoutSeconds = 30;
 
-  [Theory]
+  [MacOnlyTheory]
   [InlineData(0L)]
   [InlineData(-1L)]
   public void Constructor_RejectsNonPositiveDurations(long ticks)
@@ -17,12 +18,13 @@ public class RenderTimerReadinessGateTests
     var probe = new ProbeStub(readyAfterAttempts: 1);
     var time = new FakeTimeProvider();
 
-    Assert.Throws<ArgumentOutOfRangeException>(() => CreateGate(probe.IsReady, time, initialDelay: bad));
-    Assert.Throws<ArgumentOutOfRangeException>(() => CreateGate(probe.IsReady, time, maxDelay: bad));
-    Assert.Throws<ArgumentOutOfRangeException>(() => CreateGate(probe.IsReady, time, maxWait: bad));
+    Assert.Throws<ArgumentOutOfRangeException>(() => CreateGate(time, initialDelay: bad));
+    Assert.Throws<ArgumentOutOfRangeException>(() => CreateGate(time, maxDelay: bad));
+    Assert.Throws<ArgumentOutOfRangeException>(() => CreateGate(time, maxWait: bad));
+    Assert.Equal(0, probe.Calls);
   }
 
-  [Fact]
+  [MacOnlyFact]
   public async Task WaitUntilReady_DoublesTheDelayUpToTheCeiling_AndNumbersAttemptsFromOne()
   {
     var probe = new ProbeStub(readyAfterAttempts: 6);
@@ -30,8 +32,8 @@ public class RenderTimerReadinessGateTests
     var waits = new List<(TimeSpan Delay, int Attempt)>();
 
     var outcome = await DrainAsync(
-      CreateGate(probe.IsReady, time, initialDelay: TimeSpan.FromMilliseconds(100), maxDelay: TimeSpan.FromMilliseconds(800))
-        .WaitUntilReady((delay, attempt) => waits.Add((delay, attempt)), TestContext.Current.CancellationToken),
+      CreateGate(time, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(800))
+        .WaitUntilReady(probe.IsReady, (delay, attempt) => waits.Add((delay, attempt)), TestContext.Current.CancellationToken),
       time,
       TimeSpan.FromMilliseconds(50));
 
@@ -43,14 +45,14 @@ public class RenderTimerReadinessGateTests
     Assert.Equal(new[] { 1, 2, 3, 4, 5 }, waits.Select(x => x.Attempt));
   }
 
-  [Fact]
+  [MacOnlyFact]
   public async Task WaitUntilReady_KeepsAskingUntilTheProbeStopsFailing()
   {
     var probe = new ProbeStub(readyAfterAttempts: 3);
     var time = new FakeTimeProvider();
 
     var outcome = await DrainAsync(
-      CreateGate(probe.IsReady, time).WaitUntilReady(cancellationToken: TestContext.Current.CancellationToken),
+      CreateGate(time).WaitUntilReady(probe.IsReady, cancellationToken: TestContext.Current.CancellationToken),
       time,
       TimeSpan.FromMilliseconds(500));
 
@@ -59,20 +61,15 @@ public class RenderTimerReadinessGateTests
     Assert.Equal(3, probe.Calls);
   }
 
-  [Fact]
+  [MacOnlyFact]
   public async Task WaitUntilReady_ReportsNotReady_OnceTheWaitLimitIsReached()
   {
     var probe = new ProbeStub(readyAfterAttempts: int.MaxValue);
     var time = new FakeTimeProvider();
 
     var outcome = await DrainAsync(
-      CreateGate(
-          probe.IsReady,
-          time,
-          initialDelay: TimeSpan.FromMilliseconds(100),
-          maxDelay: TimeSpan.FromMilliseconds(200),
-          maxWait: TimeSpan.FromSeconds(2))
-        .WaitUntilReady(cancellationToken: TestContext.Current.CancellationToken),
+      CreateGate(time, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(2))
+        .WaitUntilReady(probe.IsReady, cancellationToken: TestContext.Current.CancellationToken),
       time,
       TimeSpan.FromMilliseconds(100));
 
@@ -82,13 +79,13 @@ public class RenderTimerReadinessGateTests
     Assert.Equal(outcome.Attempts, probe.Calls);
   }
 
-  [Fact]
+  [MacOnlyFact]
   public async Task WaitUntilReady_ReturnsAtOnce_WhenTheTimerCanBeCreatedImmediately()
   {
     var probe = new ProbeStub(readyAfterAttempts: 1);
 
-    var outcome = await CreateGate(probe.IsReady, new FakeTimeProvider())
-      .WaitUntilReady(cancellationToken: TestContext.Current.CancellationToken);
+    var outcome = await CreateGate(new FakeTimeProvider())
+      .WaitUntilReady(probe.IsReady, cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.True(outcome.Ready);
     Assert.Equal(1, outcome.Attempts);
@@ -97,13 +94,11 @@ public class RenderTimerReadinessGateTests
   }
 
   private static RenderTimerReadinessGate CreateGate(
-    Func<bool> probe,
     FakeTimeProvider time,
     TimeSpan? initialDelay = null,
     TimeSpan? maxDelay = null,
     TimeSpan? maxWait = null) =>
     new(
-      probe,
       time,
       initialDelay ?? TimeSpan.FromMilliseconds(100),
       maxDelay ?? TimeSpan.FromSeconds(1),

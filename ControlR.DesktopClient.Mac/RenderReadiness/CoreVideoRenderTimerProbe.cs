@@ -1,6 +1,6 @@
 using ControlR.Libraries.NativeInterop.Mac;
 
-namespace ControlR.DesktopClient.Mac.Services;
+namespace ControlR.DesktopClient.Mac.RenderReadiness;
 
 /// <summary>
 ///   Makes the same CoreVideo call Avalonia uses to build its render timer, so readiness is that

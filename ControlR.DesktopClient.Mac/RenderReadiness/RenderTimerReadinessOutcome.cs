@@ -1,4 +1,4 @@
-namespace ControlR.DesktopClient.Services;
+namespace ControlR.DesktopClient.Mac.RenderReadiness;
 
 /// <summary>
 ///   Outcome of a wait. <c>Ready</c> is false only when the wait limit was reached with the probe

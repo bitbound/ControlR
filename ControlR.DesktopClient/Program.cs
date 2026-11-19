@@ -54,8 +54,7 @@ internal sealed class Program
     UseBootstrapLogger();
     UsePersistedCulture();
     UseLinuxDisplayGuard(x11Available, waylandAvailable);
-
-    WaitForRenderTimer();
+    UseMacRenderReadinessGate();
 
     try
     {
@@ -152,38 +151,12 @@ internal sealed class Program
   }
 
   /// <summary>
-  ///   Applies the saved language before Avalonia loads any XAML, since localized text binds once at load.
-  /// </summary>
-  private static void UsePersistedCulture()
-  {
-    try
-    {
-      var instanceId = ArgsParser.GetArgValue<string?>("instance-id", defaultValue: string.Empty);
-      using var provider = StaticServiceProvider.CreateTemporaryProvider(instanceId);
-      var language = provider.GetRequiredService<IDesktopSettingsStore>().Current.Language;
-
-      if (string.IsNullOrWhiteSpace(language))
-      {
-        return;
-      }
-
-      Localization.SetCulture(language);
-    }
-    catch (Exception ex)
-    {
-      // Runs before Avalonia and before the real log path is known. Starting in the system language
-      // is better than not starting, and the store reads the same file again once the real log exists.
-      Log.Warning(ex, "Unable to apply the saved language.");
-    }
-  }
-
-  /// <summary>
   ///   Parks until a render timer could be created. Avalonia's macOS setup calls
   ///   <c>CVDisplayLinkCreateWithActiveCGDisplays</c>, which fails with native code -6661 while no
   ///   display is active, and that failure cannot be undone in this process. Waiting here keeps a
   ///   transient condition from costing a startup attempt and a service restart.
   /// </summary>
-  private static void WaitForRenderTimer()
+  private static void UseMacRenderReadinessGate()
   {
 #if IS_MACOS
     if (!OperatingSystem.IsMacOS())
@@ -191,15 +164,14 @@ internal sealed class Program
       return;
     }
 
-    var gate = new RenderTimerReadinessGate(
-      ControlR.DesktopClient.Mac.Services.CoreVideoRenderTimerProbe.IsReady,
-      TimeProvider.System);
+    var gate = new RenderTimerReadinessGate(TimeProvider.System);
 
     RenderTimerReadinessOutcome outcome;
     try
     {
       outcome = gate
         .WaitUntilReady(
+          CoreVideoRenderTimerProbe.IsReady,
           (delay, attempt) =>
           {
             if (attempt == 1)
@@ -238,5 +210,31 @@ internal sealed class Program
         outcome.Elapsed);
     }
 #endif
+  }
+
+  /// <summary>
+  ///   Applies the saved language before Avalonia loads any XAML, since localized text binds once at load.
+  /// </summary>
+  private static void UsePersistedCulture()
+  {
+    try
+    {
+      var instanceId = ArgsParser.GetArgValue<string?>("instance-id", defaultValue: string.Empty);
+      using var provider = StaticServiceProvider.CreateTemporaryProvider(instanceId);
+      var language = provider.GetRequiredService<IDesktopSettingsStore>().Current.Language;
+
+      if (string.IsNullOrWhiteSpace(language))
+      {
+        return;
+      }
+
+      Localization.SetCulture(language);
+    }
+    catch (Exception ex)
+    {
+      // Runs before Avalonia and before the real log path is known. Starting in the system language
+      // is better than not starting, and the store reads the same file again once the real log exists.
+      Log.Warning(ex, "Unable to apply the saved language.");
+    }
   }
 }

@@ -1,4 +1,4 @@
-namespace ControlR.DesktopClient.Services;
+namespace ControlR.DesktopClient.Mac.RenderReadiness;
 
 /// <summary>
 ///   Polls a probe with exponential backoff until it reports ready or the wait limit is reached.
@@ -10,7 +10,6 @@ namespace ControlR.DesktopClient.Services;
 ///   failure as fatal and exit.
 /// </remarks>
 public sealed class RenderTimerReadinessGate(
-  Func<bool> probe,
   TimeProvider timeProvider,
   TimeSpan? initialDelay = null,
   TimeSpan? maxDelay = null,
@@ -29,6 +28,7 @@ public sealed class RenderTimerReadinessGate(
   ///   the attempt number that just failed.
   /// </summary>
   public async Task<RenderTimerReadinessOutcome> WaitUntilReady(
+    Func<bool> probe,
     Action<TimeSpan, int>? onWaiting = null,
     CancellationToken cancellationToken = default)
   {
