@@ -63,8 +63,13 @@ public sealed class OpenIdConnectRegistrationTests
     // authority itself is carried into that request and the discovery fails.
     var withQuery = CreateOptions(authority: "https://idp.example.com/realms/controlr?tenant=1");
     var withFragment = CreateOptions(authority: "https://idp.example.com/realms/controlr#realm");
+    // The handler consumes the raw option string, while Uri.TryCreate trims whitespace and reports an
+    // empty Query or Fragment for a bare delimiter, so these three parse yet break metadata discovery.
+    var padded = CreateOptions(authority: " https://idp.example.com/realms/controlr ");
+    var bareQuery = CreateOptions(authority: "https://idp.example.com/realms/controlr?");
+    var bareFragment = CreateOptions(authority: "https://idp.example.com/realms/controlr#");
 
-    foreach (var appOptions in new[] { schemeless, relative, withQuery, withFragment })
+    foreach (var appOptions in new[] { schemeless, relative, withQuery, withFragment, padded, bareQuery, bareFragment })
     {
       var schemes = await GetRegisteredSchemesAsync(appOptions);
       Assert.DoesNotContain(schemes, x => x.Name == OpenIdConnectRegistration.Scheme);
