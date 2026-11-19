@@ -45,10 +45,6 @@ public static class AssistCoreServiceCollectionExtensions
     services.AddSingleton<IAssistSettingsService, AssistSettingsService>();
     services.AddSingleton<IAssistSessionHostFactory, AssistSessionHostFactory>();
 
-    // The tenant list is read before anything signs in, so it gets its own client rather than the
-    // API client the authenticated surfaces use.
-    services.AddHttpClient<IAssistTenantListService, AssistTenantListService>();
-
     // The session host cannot build its platform services without these, and they live in the app
     // container for every app that starts one.
     services.AddSingleton<IAsyncLock, KeyedLock>();
@@ -62,7 +58,6 @@ public static class AssistCoreServiceCollectionExtensions
         provider.GetRequiredService<IHubConnection<IAssistHub>>(),
         provider.GetRequiredService<IAssistSessionHostFactory>(),
         provider.GetRequiredService<IAssistSettingsService>(),
-        provider.GetRequiredService<IAssistTenantListService>(),
         provider.GetRequiredService<ILogger<AssistSessionCoordinator>>());
 
       var connection = provider.GetRequiredService<IHubConnection<IAssistHub>>();

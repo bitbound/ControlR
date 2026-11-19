@@ -5,6 +5,7 @@ using ControlR.Web.Server.Components.Account;
 using ControlR.Web.Server.Middleware;
 using ControlR.Web.Server.Startup;
 using ControlR.Web.ServiceDefaults;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 using Scalar.AspNetCore;
 using System.Reflection;
@@ -67,6 +68,23 @@ else
 // Errors that never reach a controller, such as an unmatched route or a missing credential, leave
 // the pipeline with a status code and no body.
 app.UseMiddleware<ApiProblemDetailsMiddleware>();
+
+// Required for extensionless Linux executables and other "unknown" file types in the downloads folder.
+var downloadsContentTypeProvider = new FileExtensionContentTypeProvider();
+downloadsContentTypeProvider.Mappings[".Installer"] = "application/octet-stream";
+downloadsContentTypeProvider.Mappings[".Assist"] = "application/octet-stream";
+
+var downloadsRoot = Path.Combine(builder.Environment.WebRootPath, "downloads");
+if (Directory.Exists(downloadsRoot))
+{
+  app.UseStaticFiles(new StaticFileOptions
+  {
+    FileProvider = new PhysicalFileProvider(downloadsRoot),
+    RequestPath = "/downloads",
+    ContentTypeProvider = downloadsContentTypeProvider,
+    ServeUnknownFileTypes = true
+  });
+}
 
 app.MapStaticAssets();
 app.UseStaticFiles();

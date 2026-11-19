@@ -1,0 +1,44 @@
+name: Open Code Review
+
+on:
+  # pull_request_target so a PR from outside this repository still reaches secrets.
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: open-code-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review pull request
+    runs-on: [self-hosted, Linux]
+    if: ${{ vars.OCR_REVIEW_ENABLED == 'true' && github.event.repository.private == true }}
+    timeout-minutes: 30
+    steps:
+      - name: Mint a token for the bot identity
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.BBB_CLIENT_ID }}
+          private-key: ${{ secrets.BBB_PRIVATE_KEY }}
+
+      - name: Review the pull request
+        uses: alibaba/open-code-review@445ad9dea3057346986197385858a1a281253cc9 # v1.13.13
+        with:
+          github_token: ${{ steps.app-token.outputs.token }}
+          llm_url: ${{ secrets.OCR_LLM_URL }}
+          llm_auth_token: ${{ secrets.OCR_LLM_AUTH_TOKEN }}
+          llm_model: ${{ vars.OCR_LLM_MODEL }}
+          llm_timeout: 3600
+          # Required by the action, and the endpoint is always OpenAI-compatible here.
+          llm_use_anthropic: 'false'
+          ocr_version: '1.13.13'
+          sticky_summary: 'true'
+          # The incremental input also dedups, but it recognises the bot's own past
+          # comments by the author from GET /user, which an installation token cannot
+          # call, so nothing written as the App ever counts as history.
+          checkpoint_range: 'true'

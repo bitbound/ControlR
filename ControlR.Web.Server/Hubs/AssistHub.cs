@@ -99,8 +99,7 @@ public class AssistHub(
     }
   }
 
-  public async Task<HubResult<CreateAssistSessionResponseDto>> CreateAssistSession(
-    CreateAssistSessionRequestDto request)
+  public async Task<HubResult<CreateAssistSessionResponseDto>> CreateAssistSession()
   {
     try
     {
@@ -121,7 +120,6 @@ public class AssistHub(
       }
 
       var session = await _sessionCache.Create(
-        request.TenantId,
         Context.ConnectionId,
         Context.ConnectionAborted);
 

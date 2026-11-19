@@ -20,17 +20,13 @@ on:
   push:
     branches:
       - main
-      - dev
     paths-ignore:
       - "README.md"
       - ".github/**"
       - ".release-notes/**"
 
 concurrency:
-  # github.head_ref is set only on pull_request, where it is the source branch. On push it is empty, so the
-  # expression falls through to the pushed branch. Both name the same branch, so a push already covered by an
-  # open pull request lands in that pull request's group instead of running the suite a second time.
-  group: controlr-tests-${{ github.head_ref || github.ref_name }}
+  group: controlr-tests-${{ github.ref }}
   cancel-in-progress: true
 
 env:

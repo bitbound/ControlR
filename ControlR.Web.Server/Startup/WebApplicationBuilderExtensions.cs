@@ -1,6 +1,4 @@
 ﻿using ControlR.Web.ServiceDefaults;
-using ControlR.Libraries.DataRedaction;
-using ControlR.Libraries.Serilog;
 using ControlR.Libraries.Shared.Services.Buffers;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.FileProviders;
@@ -87,16 +85,15 @@ public static class WebApplicationBuilderExtensions
     builder.Services.Configure<BootstrapOptions>(
       builder.Configuration.GetSection(BootstrapOptions.SectionKey));
 
-    builder.Services.Configure<ServerLoggingOptions>(
-      builder.Configuration.GetSection(ServerLoggingOptions.SectionKey));
-
     var appOptions = builder.Configuration
       .GetSection(AppOptions.SectionKey)
       .Get<AppOptions>() ?? new AppOptions();
 
-    if (builder.Configuration
-          .GetSection(DeveloperOptions.SectionKey)
-          .Get<DeveloperOptions>()?.AllowAgentsToSelfBootstrap == true)
+    var developerOptions = builder.Configuration
+      .GetSection(DeveloperOptions.SectionKey)
+      .Get<DeveloperOptions>() ?? new DeveloperOptions();
+
+    if (developerOptions.AllowAgentsToSelfBootstrap == true)
     {
       Console.WriteLine(
         "DeveloperOptions:AllowAgentsToSelfBootstrap is enabled. Agents can register without an installer " +
@@ -124,27 +121,7 @@ public static class WebApplicationBuilderExtensions
         "refused until it is set to this server's public URL.");
     }
 
-    // Configure logging.
-    builder.Logging.AddConfiguration(builder.Configuration.GetSection("Logging"));
-    builder.Services.AddStarRedactor();
-
-    // The file sink has to reach the disk through the Microsoft.Extensions.Logging pipeline, which is
-    // what BootstrapSerilog does. UseSerilog() instead would replace ILoggerFactory, and the option
-    // values that AddStarRedactor classifies would be written to disk in the clear.
-    var serverLoggingOptions = builder.Configuration
-      .GetSection(ServerLoggingOptions.SectionKey)
-      .Get<ServerLoggingOptions>() ?? new ServerLoggingOptions();
-
-    if (!string.IsNullOrWhiteSpace(serverLoggingOptions.LogDirectory))
-    {
-      // ASP.NET Core already writes every log event to the console, so the shared console sink is
-      // turned off to keep each event on stdout exactly once.
-      builder.Services.BootstrapSerilog(
-        builder.Configuration,
-        Path.Combine(serverLoggingOptions.LogDirectory, "LogFile.log"),
-        serverLoggingOptions.LogRetention,
-        writeConsoleSink: false);
-    }
+    builder.AddControlrLogging();
 
     if (!builder.Environment.IsEnvironment("Testing"))
     {
