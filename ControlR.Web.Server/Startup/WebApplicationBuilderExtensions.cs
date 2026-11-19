@@ -91,9 +91,11 @@ public static class WebApplicationBuilderExtensions
       .GetSection(AppOptions.SectionKey)
       .Get<AppOptions>() ?? new AppOptions();
 
-    if (builder.Configuration
-          .GetSection(DeveloperOptions.SectionKey)
-          .Get<DeveloperOptions>()?.AllowAgentsToSelfBootstrap == true)
+    var developerOptions = builder.Configuration
+      .GetSection(DeveloperOptions.SectionKey)
+      .Get<DeveloperOptions>() ?? new DeveloperOptions();
+
+    if (developerOptions.AllowAgentsToSelfBootstrap == true)
     {
       Console.WriteLine(
         "DeveloperOptions:AllowAgentsToSelfBootstrap is enabled. Agents can register without an installer " +
