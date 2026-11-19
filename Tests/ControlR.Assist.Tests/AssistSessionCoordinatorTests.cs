@@ -279,7 +279,11 @@ public class AssistSessionCoordinatorTests
     await RunWithinTimeout(controller.RespondToConsent(approved: true));
     await RunWithinTimeout(controller.HandleViewerEnded(
       new(sessionId, retiredId, AssistSessionEndedReason.PeerDisconnected)));
-    await WaitFor(() => controller.PendingConsentCount == 0);
+
+    // The viewer-ended push only posts to the work queue, and its item empties the prompt list before
+    // it settles the state, so polling either one can land on that transient. Drain the queue with a
+    // benign removal so the assertions see the settled state.
+    await RunWithinTimeout(controller.RemoveViewer(Guid.NewGuid()));
 
     // The modal must not strand over a live session with no joiner behind it.
     Assert.Equal(AssistSessionState.Active, controller.State);
