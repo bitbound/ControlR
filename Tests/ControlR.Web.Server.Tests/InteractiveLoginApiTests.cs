@@ -93,7 +93,7 @@ public class InteractiveLoginApiTests(ITestOutputHelper testOutput)
     var controller = new AuthController();
 
     // Either switch alone closes the endpoint, so a desktop client cannot fall back to a password
-    // once the operator has made the IdP the only interactive sign-in method.
+    // once the operator has refused local credentials.
     foreach (var options in new[]
     {
       new AppOptions { EnableInteractiveBearerLogin = false },

@@ -315,9 +315,9 @@ services:
       #ControlR_AppOptions__OidcClientId: ""
       #ControlR_AppOptions__OidcClientSecret: ""
 
-      # Make the OIDC provider the only interactive sign-in method. Local passwords, passkeys
-      # and registration are refused, and GitHub and Microsoft are not registered. Configure the
-      # authority above first, because recovery means setting this back to false and restarting.
+      # Refuse local passwords, passkeys and registration, leaving the configured external
+      # providers as the only interactive sign-in methods. Configure the authority above first,
+      # because recovery means setting this back to false and restarting.
       #ControlR_AppOptions__DisableLocalAuth: false
 
       # Bootstrap an admin user on first startup (only when no users exist).

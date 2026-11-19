@@ -178,11 +178,11 @@ public interface IUserCreator
       }
 
       // A local registration signs the new user in directly, so it is a sign-in path of its own. The
-      // external login path stays open, because that is the one method DisableLocalAuth leaves.
+      // external login path stays open, because DisableLocalAuth refuses local credentials only.
       if (externalLoginInfo is null && _appOptions.CurrentValue.DisableLocalAuth)
       {
         _logger.LogWarning(
-          "Local registration blocked for {Email}. DisableLocalAuth leaves the OIDC provider as the only sign-in method.",
+          "Local registration blocked for {Email}. DisableLocalAuth refuses local credentials, so sign-in goes through a configured external provider.",
           emailAddress);
 
         return new CreateUserResult(

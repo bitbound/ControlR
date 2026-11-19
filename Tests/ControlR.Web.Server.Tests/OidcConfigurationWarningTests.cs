@@ -15,7 +15,7 @@ namespace ControlR.Web.Server.Tests;
 public sealed class OidcConfigurationWarningTests
 {
   [Fact]
-  public void LogOidcConfigurationWarnings_WithLocalAuthDisabledAndNoProvider_WarnsNoSignInRemains()
+  public void LogOidcConfigurationWarnings_WithLocalAuthDisabledAndNoProvider_WarnsLocalSignInIsRefused()
   {
     var logs = RunWarnings(CreateOptions(
       authority: null,
@@ -24,7 +24,7 @@ public sealed class OidcConfigurationWarningTests
       disableLocalAuth: true));
 
     var warning = Assert.Single(logs);
-    Assert.Contains("no interactive sign-in method remains", warning.Message);
+    Assert.Contains("local sign-in is refused", warning.Message);
 
     Assert.Empty(RunWarnings(CreateOptions(disableLocalAuth: true)));
   }
