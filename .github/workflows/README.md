@@ -98,21 +98,26 @@ These are also called by the two orchestrators:
 `open-code-review.yml` calls the composite action published from
 `alibaba/open-code-review`. The `uses:` reference and the `ocr_version` input are pinned
 to the same release, so update them together. Dependabot tracks the `uses:` pin when the
-`# vX.Y.Z` comment beside the commit SHA is kept.
+`# vX.Y.Z` comment beside the commit SHA is kept. The action installs the CLI with a
+global `npm install` on every run and refuses to start below v1.9.6, so the runner needs
+Node.js and npm.
 
-The review starts on `pull_request_target` and again on every push. `checkpoint_range`
-makes each later run cover only the commits since the previous run, and the marker for
-that lives in the sticky summary comment, so `sticky_summary` has to stay on.
+The review starts on `pull_request_target` and again on every push, on self-hosted Linux
+runners so that it costs no hosted minutes. `checkpoint_range` makes each later run cover
+only the commits since the previous run, and the marker for that lives in the sticky
+summary comment, so `sticky_summary` has to stay on.
 
 Findings are posted by the `bitbound-bot` GitHub App rather than `github-actions[bot]`.
 The App token is minted with `actions/create-github-app-token@v3` from `BBB_CLIENT_ID`
-and `BBB_PRIVATE_KEY` and handed to the action's `github_token` input.
-`publish-github.yml` and `sync-release-tag.yml` mint from the same App and are the
-reference for that step.
+and `BBB_PRIVATE_KEY` and handed to the action's `github_token` input, which is also why
+the job grants `GITHUB_TOKEN` no write scope. `publish-github.yml` and
+`sync-release-tag.yml` mint from the same App and are the reference for that step. The
+installation needs Pull requests and Issues read and write, because inline comments go
+through `pulls.createReview` and the summary through `issues.createComment`, plus
+Contents read-only.
 
-The public repository is excluded on purpose and keeps Copilot Code Review, which bills
-the PR author rather than the repository owner. Setting `OCR_REVIEW_ENABLED` there is
-harmless because the job also requires the repository to be private.
+The job requires `OCR_REVIEW_ENABLED` and a private repository, so the variable alone
+cannot turn it on somewhere it is not wanted.
 
 ## Required Secrets and Variables
 
