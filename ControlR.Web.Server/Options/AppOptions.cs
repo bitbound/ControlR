@@ -238,7 +238,9 @@ public class AppOptions
   /// Its well-known configuration must be reachable by the server. Set together with
   /// <see cref="OidcClientId"/> and <see cref="OidcClientSecret"/> to enable single sign-on.
   /// A first sign-in from an account the server has never seen is a registration, and is refused
-  /// unless <see cref="EnablePublicRegistration"/> is enabled.
+  /// while <see cref="EnablePublicRegistration"/> is off. The exception is first-user bootstrap,
+  /// which allows registration while the instance has no users and
+  /// <see cref="DisableFirstUserSelfRegistration"/> is off.
   /// </summary>
   public string? OidcAuthority { get; init; }
 

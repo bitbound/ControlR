@@ -59,8 +59,12 @@ public sealed class OpenIdConnectRegistrationTests
     // metadata, so the gate rejects it instead of rendering a button that fails on first click.
     var schemeless = CreateOptions(authority: "keycloak.example.com/realms/controlr");
     var relative = CreateOptions(authority: "/realms/controlr");
+    // The metadata document lives at a fixed path under the authority, so a query or fragment on the
+    // authority itself is carried into that request and the discovery fails.
+    var withQuery = CreateOptions(authority: "https://idp.example.com/realms/controlr?tenant=1");
+    var withFragment = CreateOptions(authority: "https://idp.example.com/realms/controlr#realm");
 
-    foreach (var appOptions in new[] { schemeless, relative })
+    foreach (var appOptions in new[] { schemeless, relative, withQuery, withFragment })
     {
       var schemes = await GetRegisteredSchemesAsync(appOptions);
       Assert.DoesNotContain(schemes, x => x.Name == OpenIdConnectRegistration.Scheme);
