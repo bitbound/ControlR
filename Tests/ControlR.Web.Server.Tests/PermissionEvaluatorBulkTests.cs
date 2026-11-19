@@ -1,5 +1,7 @@
 using ControlR.Web.Server.Authz.Permissions;
+using ControlR.Web.Server.Options;
 using ControlR.Web.Server.Services.Authorization;
+using Microsoft.Extensions.Options;
 using Moq;
 
 namespace ControlR.Web.Server.Tests;
@@ -12,7 +14,8 @@ public class PermissionEvaluatorBulkTests
     var contextLoader = new Mock<IPermissionEvaluationContextLoader>();
     var evaluator = new PermissionEvaluator(
       contextLoader.Object,
-      Mock.Of<IResourceDescriptorFactory>());
+      Mock.Of<IResourceDescriptorFactory>(),
+      Mock.Of<IOptionsMonitor<ExperimentalFeatures>>());
     var principal = CreatePrincipal();
     var resource = new ResourceDescriptor(PermissionScopeKind.Server);
 
@@ -42,7 +45,7 @@ public class PermissionEvaluatorBulkTests
     contextLoader
       .Setup(loader => loader.Load(principal, It.IsAny<CancellationToken>()))
       .ReturnsAsync(context);
-    var evaluator = new PermissionEvaluator(contextLoader.Object, Mock.Of<IResourceDescriptorFactory>());
+    var evaluator = new PermissionEvaluator(contextLoader.Object, Mock.Of<IResourceDescriptorFactory>(), Mock.Of<IOptionsMonitor<ExperimentalFeatures>>());
     var requests = new[]
     {
       new PermissionEvaluationRequest(
@@ -74,7 +77,7 @@ public class PermissionEvaluatorBulkTests
     contextLoader
       .Setup(loader => loader.Load(principal, It.IsAny<CancellationToken>()))
       .ReturnsAsync(context);
-    var evaluator = new PermissionEvaluator(contextLoader.Object, Mock.Of<IResourceDescriptorFactory>());
+    var evaluator = new PermissionEvaluator(contextLoader.Object, Mock.Of<IResourceDescriptorFactory>(), Mock.Of<IOptionsMonitor<ExperimentalFeatures>>());
 
     var results = await evaluator.EvaluateMany(
       principal,
