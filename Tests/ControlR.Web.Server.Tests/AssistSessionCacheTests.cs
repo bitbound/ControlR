@@ -440,6 +440,25 @@ public class AssistSessionCacheTests
     Assert.Null(await _cache.TryGetByViewerConnectionId("viewer-conn-none", ct));
   }
 
+  /// <summary>
+  /// Pins that an approval makes the tenant permanent. Once the customer has let someone in, the
+  /// code stays with that organization even after everyone leaves, so a second organization cannot
+  /// take over a support call that already happened.
+  /// </summary>
+  [Fact]
+  public async Task TryRemoveViewer_AfterAnApproval_KeepsTheTenant()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    var session = await _cache.Create("assist-conn-1", ct);
+    var pending = await BeginConsent(session.SessionId, "viewer-conn-1");
+    var active = await _cache.TryActivate(session.SessionId, _tenantId, pending.ViewerId, pending.ConsentNonce!.Value, ct);
+
+    _ = await _cache.TryRemoveViewer(session.SessionId, _tenantId, active!.ViewerId, ct);
+
+    Assert.Equal(_tenantId, (await _cache.TryGet(session.SessionId, _tenantId, ct))?.TenantId);
+    Assert.Null(await _cache.TryGetByCode(session.Code, Guid.NewGuid(), ct));
+  }
+
   [Fact]
   public async Task TryRemoveViewer_LastActiveViewer_PutsTheCodeBackToWaitingOnAFreshClock()
   {
@@ -509,6 +528,26 @@ public class AssistSessionCacheTests
 
     Assert.Null(removed);
     Assert.Equal(AssistSessionStatus.Active, (await _cache.TryGet(session.SessionId, _tenantId, ct))?.Status);
+  }
+
+  /// <summary>
+  /// Pins that a requester who never got in does not own the customer's code. The customer may have
+  /// read it to the wrong organization, or the prompt may have expired, and the technician they
+  /// actually meant has to be able to use the same code.
+  /// </summary>
+  [Fact]
+  public async Task TryReturnViewerToWaiting_LastPendingViewer_ReleasesTheTenant()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    var session = await _cache.Create("assist-conn-1", ct);
+    var declined = await BeginConsent(session.SessionId, "viewer-conn-1");
+
+    _ = await _cache.TryReturnViewerToWaiting(
+      session.SessionId, _tenantId, declined.ViewerId, declined.ConsentNonce!.Value, ct);
+
+    var current = await _cache.TryGet(session.SessionId, _tenantId, ct);
+    Assert.Null(current?.TenantId);
+    Assert.NotNull(await _cache.TryGetByCode(session.Code, Guid.NewGuid(), ct));
   }
 
   /// <summary>

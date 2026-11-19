@@ -42,7 +42,10 @@ public sealed record AssistViewer(
 /// A customer's assist session. The code and the customer's own connection live here; everything
 /// about a technician lives in the viewers.
 /// <c>TenantId</c> is null until a technician joins, and the joining technician's own claim supplies
-/// it. The customer's app is anonymous and never names a tenant.
+/// it. The customer's app is anonymous and never names a tenant. The binding is provisional while
+/// nobody has been approved: a requester who is declined, cancels, or expires leaves the code free
+/// for the technician the customer actually meant. <c>HasApprovedViewer</c> is what makes it
+/// permanent, so a session the customer let someone into keeps its tenant after everyone leaves.
 /// <c>Status</c> is derived from the viewers rather than stored alongside them: Active while any
 /// viewer is Active, otherwise WaitingForViewer. It only moves when that boundary is crossed, which
 /// is what keeps a technician who keeps rejoining a pending session from resetting the code's waiting
@@ -56,7 +59,8 @@ public sealed record AssistSession(
   AssistSessionStatus Status,
   DateTimeOffset CreatedAt,
   DateTimeOffset StatusChangedAt,
-  IReadOnlyList<AssistViewer> Viewers);
+  IReadOnlyList<AssistViewer> Viewers,
+  bool HasApprovedViewer = false);
 
 /// <summary>
 /// Thrown by <see cref="IAssistSessionCache.Create"/> when the global session cap is hit.
@@ -81,7 +85,9 @@ public sealed class AssistSessionCapacityExceededException : Exception
 /// whose principal does carry a tenant claim must pass that id, because null from one is how a
 /// technician reaches another tenant's session. A session that no technician has joined yet carries
 /// no tenant and matches any claim, which is what lets the first joiner reach it by code.
-/// <see cref="TryBeginConsent"/> binds that tenant, and every later read is filtered by it.
+/// <see cref="TryBeginConsent"/> binds that tenant, and every later read is filtered by it. The
+/// binding is released again if the session empties without an approval, so a declined or expired
+/// request does not own the customer's code.
 /// </para>
 /// <para>
 /// Every viewer mutation is addressed by <c>viewerId</c> and resolved through its tenant-scoped
@@ -124,8 +130,10 @@ public interface IAssistSessionCache
   /// Adds a viewer to a session and puts it in front of the customer. The code is reusable, so this
   /// does not consume it, and a session that already holds viewers admits another. This is where a
   /// session takes its tenant: the first joiner's <c>tenantId</c> becomes the session's, and a later
-  /// joiner from another tenant is refused. Returns null when the session is gone, belongs to another
-  /// tenant, already holds this user, or is at the per-session viewer cap.
+  /// joiner from another tenant is refused. That binding is provisional until
+  /// <see cref="TryActivate"/> approves someone, and an empty unapproved session releases it.
+  /// Returns null when the session is gone, belongs to another tenant, already holds this user, or
+  /// is at the per-session viewer cap.
   /// </summary>
   Task<AssistViewer?> TryBeginConsent(
     Guid sessionId,
@@ -335,12 +343,13 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
         // viewer onto an already-Active session leaves the timestamp alone, so the sweep's cap on a
         // running session still counts from the first activation rather than the last.
         var nextSession = session.Status == AssistSessionStatus.Active
-          ? session with { Viewers = ReplaceViewer(session.Viewers, activated) }
+          ? session with { Viewers = ReplaceViewer(session.Viewers, activated), HasApprovedViewer = true }
           : session with
           {
             Viewers = ReplaceViewer(session.Viewers, activated),
             Status = AssistSessionStatus.Active,
-            StatusChangedAt = activated.StatusChangedAt
+            StatusChangedAt = activated.StatusChangedAt,
+            HasApprovedViewer = true
           };
 
         return (nextSession, activated);
@@ -565,13 +574,21 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     var remaining = session.Viewers.Where(x => x.ViewerId != viewerId).ToList();
     var stillActive = remaining.Any(x => x.Status == AssistViewerStatus.Active);
 
+    // An empty session nobody was ever approved into gives its tenant back. Otherwise the first
+    // requester owns the code for good, and a customer who read it to the wrong organization, or
+    // whose prompt expired, could never reach the technician they meant without minting a new code.
+    var releasedTenantId = remaining.Count == 0 && !session.HasApprovedViewer
+      ? null
+      : session.TenantId;
+
     // Losing the last active viewer puts the code back in front of the customer as waiting, and the
     // waiting clock starts here rather than at the original mint.
     return session.Status != AssistSessionStatus.Active || stillActive
-      ? session with { Viewers = remaining }
+      ? session with { Viewers = remaining, TenantId = releasedTenantId }
       : session with
       {
         Viewers = remaining,
+        TenantId = releasedTenantId,
         Status = AssistSessionStatus.WaitingForViewer,
         StatusChangedAt = _timeProvider.GetUtcNow()
       };
