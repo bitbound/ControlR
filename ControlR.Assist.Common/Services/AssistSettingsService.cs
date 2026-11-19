@@ -19,12 +19,6 @@ public class AssistAppSettings
   /// </summary>
   public string? ServerUrl { get; set; }
 
-  /// <summary>
-  /// The tenant chosen for <see cref="ServerUrl"/>, saved beside it so reconnecting to the same
-  /// server does not ask again while that tenant is still offered.
-  /// </summary>
-  public Guid? TenantId { get; set; }
-
   public AvaloniaThemeMode Theme { get; set; } = AvaloniaThemeMode.System;
 }
 

@@ -53,7 +53,6 @@ public static class HttpConstants
     public const string PermissionAssignmentsEndpoint = "/api/v1/permission-assignments";
     public const string PersonalAccessTokensEndpoint = "/api/v1/personal-access-tokens";
     public const string PublicServerSettingsEndpoint = "/api/v1/public-server-settings";
-    public const string PublicTenantsEndpoint = "/api/v1/public-tenants";
     public const string ScriptFoldersEndpoint = "/api/v1/script-folders";
     public const string ScriptSchedulesEndpoint = "/api/v1/script-schedules";
     public const string ScriptsEndpoint = "/api/v1/scripts";
