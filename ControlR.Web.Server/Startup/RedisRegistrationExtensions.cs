@@ -235,6 +235,7 @@ internal sealed class RedisHealthCheck(IConnectionMultiplexer multiplexer) : IHe
 /// A Redis that is down stays a degraded deployment; the health check reports it and the multiplexer
 /// reconnects on its own.
 /// </summary>
+// TODO: Move to a dedicated namespace and file.  Also, use BackgroundService instead of task discard.
 internal sealed class RedisConnectionWarmup(
   IServiceProvider serviceProvider,
   ILogger<RedisConnectionWarmup> logger) : IHostedService
