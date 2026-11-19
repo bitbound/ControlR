@@ -15,13 +15,11 @@ public class RenderTimerReadinessGateTests
   public void Constructor_RejectsNonPositiveDurations(long ticks)
   {
     var bad = TimeSpan.FromTicks(ticks);
-    var probe = new ProbeStub(readyAfterAttempts: 1);
     var time = new FakeTimeProvider();
 
     Assert.Throws<ArgumentOutOfRangeException>(() => CreateGate(time, initialDelay: bad));
     Assert.Throws<ArgumentOutOfRangeException>(() => CreateGate(time, maxDelay: bad));
     Assert.Throws<ArgumentOutOfRangeException>(() => CreateGate(time, maxWait: bad));
-    Assert.Equal(0, probe.Calls);
   }
 
   [MacOnlyFact]
