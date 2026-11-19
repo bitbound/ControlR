@@ -10,12 +10,15 @@
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
 @inject IPublicServerSettingsProvider ServerSettings
+@inject IOptionsMonitor<AppOptions> AppOptions
 
 <PageTitle>Log in</PageTitle>
 
 <MudText Typo="Typo.h3" GutterBottom="true">Log in</MudText>
 
 <MudGrid>
+  @if (!AppOptions.CurrentValue.DisableLocalAuth)
+  {
   <MudItem md="6">
     <StatusMessage Message="@_errorMessage" />
     <EditForm EditContext="_editContext" method="post" OnSubmit="LoginUser" FormName="login">
@@ -73,7 +76,8 @@
       </MudItem>
     </MudGrid>
   </MudItem>
-  <MudItem md="6">
+  }
+  <MudItem md="@(AppOptions.CurrentValue.DisableLocalAuth ? 12 : 6)">
     <MudText Typo="Typo.body1" Color="Color.Secondary" GutterBottom="true">
       Log in with an external provider.
     </MudText>
@@ -111,6 +115,13 @@
 
   public async Task LoginUser()
   {
+    // The form is not rendered when local auth is off, so this refuses a hand-built post as well.
+    if (AppOptions.CurrentValue.DisableLocalAuth)
+    {
+      _errorMessage = "Error: Local sign-in is disabled on this instance.";
+      return;
+    }
+
     if (!string.IsNullOrEmpty(Input.Passkey?.Error))
     {
       _errorMessage = $"Error: {Input.Passkey.Error}";

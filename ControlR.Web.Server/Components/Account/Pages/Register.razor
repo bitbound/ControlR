@@ -9,6 +9,7 @@
 @inject IdentityRedirectManager RedirectManager
 @inject TimeProvider TimeProvider
 @inject IPublicServerSettingsProvider ServerSettings
+@inject IOptionsMonitor<AppOptions> AppOptions
 
 <PageTitle>Register</PageTitle>
 
@@ -118,7 +119,8 @@
   protected override async Task OnInitializedAsync()
   {
     Input ??= new();
-    if (!(await ServerSettings.GetPublicServerSettings()).IsPublicRegistrationEnabled)
+    if (AppOptions.CurrentValue.DisableLocalAuth ||
+        !(await ServerSettings.GetPublicServerSettings()).IsPublicRegistrationEnabled)
     {
       RedirectManager.RedirectTo("/");
       return;

@@ -181,6 +181,54 @@ public class UserCreatorTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task CreateUser_PublicRegistrationWithLocalAuthDisabled_Fails()
+    {
+        var config = new Dictionary<string, string?>
+        {
+            ["AppOptions:DisableLocalAuth"] = "true",
+            ["AppOptions:EnablePublicRegistration"] = "true"
+        };
+
+        await using var testApp = await TestAppBuilder.CreateTestApp(output, extraConfiguration: config);
+        using var scope = testApp.CreateScope();
+        var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
+
+        var result = await userCreator.CreateUser(
+            "local-sso-only@example.com", "Password123!", null,
+            isPublicRegistration: true, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(result.IdentityResult.Errors, e => e.Code == UserCreator.RegistrationDisabledErrorCode);
+    }
+
+    [Fact]
+    public async Task CreateUser_WithExternalLoginAndLocalAuthDisabled_Succeeds()
+    {
+        var config = new Dictionary<string, string?>
+        {
+            ["AppOptions:DisableLocalAuth"] = "true",
+            ["AppOptions:EnablePublicRegistration"] = "true"
+        };
+
+        await using var testApp = await TestAppBuilder.CreateTestApp(output, extraConfiguration: config);
+        using var scope = testApp.CreateScope();
+        var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
+
+        var loginInfo = new ExternalLoginInfo(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "456")], "TestAuth")),
+            "TestProvider",
+            "456",
+            "SSO User");
+
+        var result = await userCreator.CreateUser(
+            "sso-only@example.com", loginInfo, null,
+            isPublicRegistration: true, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("sso-only@example.com", result.User!.Email);
+    }
+
+    [Fact]
     public async Task CreateUser_WithExternalLogin_Succeeds()
     {
         await using var testApp = await TestAppBuilder.CreateTestApp(output);

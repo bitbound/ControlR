@@ -177,6 +177,23 @@ public interface IUserCreator
           }));
       }
 
+      // A local registration signs the new user in directly, so it is a sign-in path of its own. The
+      // external login path stays open, because that is the one method DisableLocalAuth leaves.
+      if (externalLoginInfo is null && _appOptions.CurrentValue.DisableLocalAuth)
+      {
+        _logger.LogWarning(
+          "Local registration blocked for {Email}. DisableLocalAuth leaves the OIDC provider as the only sign-in method.",
+          emailAddress);
+
+        return new CreateUserResult(
+          false,
+          IdentityResult.Failed(new IdentityError
+          {
+            Code = RegistrationDisabledErrorCode,
+            Description = "Local registration is disabled on this instance."
+          }));
+      }
+
       return await CreateUserInternal(
         emailAddress, password, externalLoginInfo, returnUrl,
         tenantId, cancellationToken);

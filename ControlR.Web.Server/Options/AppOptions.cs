@@ -85,6 +85,14 @@ public class AppOptions
   public bool DisableFirstUserSelfRegistration { get; init; }
 
   /// <summary>
+  /// Makes the OIDC provider the only interactive sign-in method. Local passwords and passkeys are
+  /// refused, local registration is refused, and the GitHub and Microsoft providers are not registered.
+  /// Personal access tokens, logon tokens, service accounts and agent signatures are unaffected.
+  /// Recovery from an unreachable authority is to set this back to <c>false</c> and restart.
+  /// </summary>
+  public bool DisableLocalAuth { get; init; }
+
+  /// <summary>
   /// When enabled, only the device access pages remain visible. All other UI routes, including
   /// the Identity account pages, render a not-found view. API endpoints are unaffected.
   /// Use this on instances where an external application manages the server through the API.

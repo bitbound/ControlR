@@ -194,12 +194,18 @@ public static class HostExtensions
   /// OIDC options are only partially set, when the authority is not a usable absolute URI, when a
   /// plain HTTP authority was accepted because OidcRequireHttpsMetadata is false, and when SSO is
   /// configured but public registration is off, so new accounts cannot be created through the
-  /// provider on an ongoing basis.
+  /// provider on an ongoing basis. Also warns when DisableLocalAuth leaves no sign-in method at all.
   /// </summary>
   public static void LogOidcConfigurationWarnings(this IHost host)
   {
     var appOptions = host.Services.GetRequiredService<IOptions<AppOptions>>().Value;
     var logger = host.Services.GetRequiredService<ILogger<Program>>();
+
+    if (appOptions.DisableLocalAuth && !OpenIdConnectRegistration.IsConfigured(appOptions))
+    {
+      logger.LogWarning(
+        "DisableLocalAuth is true but no usable OIDC provider is configured, so no interactive sign-in method remains. Set DisableLocalAuth to false or complete the OIDC configuration.");
+    }
 
     var hasAuthority = !string.IsNullOrWhiteSpace(appOptions.OidcAuthority);
     var hasClientId = !string.IsNullOrWhiteSpace(appOptions.OidcClientId);

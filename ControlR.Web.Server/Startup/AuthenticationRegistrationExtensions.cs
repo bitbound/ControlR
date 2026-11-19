@@ -76,7 +76,8 @@ public static class AuthenticationRegistrationExtensions
         };
       });
 
-    if (!string.IsNullOrWhiteSpace(appOptions.MicrosoftClientId) &&
+    if (!appOptions.DisableLocalAuth &&
+        !string.IsNullOrWhiteSpace(appOptions.MicrosoftClientId) &&
         !string.IsNullOrWhiteSpace(appOptions.MicrosoftClientSecret))
     {
       authBuilder.AddMicrosoftAccount(microsoftOptions =>
@@ -86,7 +87,8 @@ public static class AuthenticationRegistrationExtensions
       });
     }
 
-    if (!string.IsNullOrWhiteSpace(appOptions.GitHubClientId) &&
+    if (!appOptions.DisableLocalAuth &&
+        !string.IsNullOrWhiteSpace(appOptions.GitHubClientId) &&
         !string.IsNullOrWhiteSpace(appOptions.GitHubClientSecret))
     {
       authBuilder.AddGitHub(options =>
