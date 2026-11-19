@@ -272,6 +272,11 @@ services:
       # including the Identity account pages, render a not-found view. API endpoints are unaffected.
       ControlR_AppOptions__DisableMainUi: false
 
+      # Experimental features are incomplete and hidden by default. Enabling one is an explicit
+      # opt-in to a feature that may not work yet, not a supported production configuration.
+      ControlR_ExperimentalFeatures__EnableScripting: false
+      ControlR_ExperimentalFeatures__EnableFlashAssist: false
+
       # SMTP settings are used for sending account-related emails, such as
       # account confirmation and password reset emails.  As of this writing,
       # emails are only used for Microsoft's Identity system.

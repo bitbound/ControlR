@@ -81,6 +81,9 @@ public static class WebApplicationBuilderExtensions
     builder.Services.Configure<DeveloperOptions>(
       builder.Configuration.GetSection(DeveloperOptions.SectionKey));
 
+    builder.Services.Configure<ExperimentalFeatures>(
+      builder.Configuration.GetSection(ExperimentalFeatures.SectionKey));
+
     builder.Services.Configure<BootstrapOptions>(
       builder.Configuration.GetSection(BootstrapOptions.SectionKey));
 
@@ -100,6 +103,17 @@ public static class WebApplicationBuilderExtensions
         "key, which drops the requirement that a device prove it holds the key already stored for it. " +
         "This setting is for development and load testing only and must not be enabled on a server that " +
         "users can reach.");
+    }
+
+    var experimentalFeatures = builder.Configuration
+      .GetSection(ExperimentalFeatures.SectionKey)
+      .Get<ExperimentalFeatures>();
+    if (experimentalFeatures?.EnableScripting == true || experimentalFeatures?.EnableFlashAssist == true)
+    {
+      Console.WriteLine(
+        "ExperimentalFeatures: an incomplete feature is enabled (EnableScripting or EnableFlashAssist). " +
+        "Experimental features may not work yet and are not a supported production configuration. " +
+        "Enable them only to try or develop the feature.");
     }
 
     if (PublicBaseUrlValidator.TryNormalize(appOptions.PublicBaseUrl, out var publicBaseUrlRejection) is null)

@@ -28,9 +28,11 @@ public interface IPermissionEvaluator
 
 public sealed class PermissionEvaluator(
   IPermissionEvaluationContextLoader contextLoader,
-  IResourceDescriptorFactory resourceDescriptorFactory) : IPermissionEvaluator
+  IResourceDescriptorFactory resourceDescriptorFactory,
+  IOptionsMonitor<ExperimentalFeatures> experimentalFeatures) : IPermissionEvaluator
 {
   private readonly IPermissionEvaluationContextLoader _contextLoader = contextLoader;
+  private readonly IOptionsMonitor<ExperimentalFeatures> _experimentalFeatures = experimentalFeatures;
   private readonly IResourceDescriptorFactory _resourceDescriptorFactory = resourceDescriptorFactory;
 
   public async Task<PermissionEvaluationResult> Evaluate(
@@ -95,8 +97,17 @@ public sealed class PermissionEvaluator(
     var tenantEntries = new List<KeyValuePair<string, PermissionPolicyDefinition>>();
     var serverEntries = new List<KeyValuePair<string, PermissionPolicyDefinition>>();
 
+    var hiddenPermissions = ExperimentalPermissions.GetHiddenPermissions(_experimentalFeatures.CurrentValue);
+
     foreach (var entry in clientDefinitions)
     {
+      // A policy backed only by permissions hidden behind a disabled experimental feature is not
+      // projected, so the client's nav and page gates hide the feature.
+      if (entry.Value.PermissionNames.All(hiddenPermissions.Contains))
+      {
+        continue;
+      }
+
       switch (entry.Value.ResourceScopeKind)
       {
         case PermissionScopeKind.Tenant:

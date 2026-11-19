@@ -16,8 +16,10 @@ namespace ControlR.Web.Server.Api.V1;
 [Authorize]
 [ApiVersion(ApiVersions.V1)]
 public class PermissionAssignmentsController(
-  IPermissionAssignmentManager permissionAssignmentManager) : ControllerBase
+  IPermissionAssignmentManager permissionAssignmentManager,
+  IOptionsMonitor<ExperimentalFeatures> experimentalFeatures) : ControllerBase
 {
+  private readonly IOptionsMonitor<ExperimentalFeatures> _experimentalFeatures = experimentalFeatures;
   private readonly IPermissionAssignmentManager _permissionAssignmentManager = permissionAssignmentManager;
 
   [HttpPost("presets/apply")]
@@ -286,7 +288,10 @@ public class PermissionAssignmentsController(
         title: V1ProblemTitles.InvalidRequest);
     }
 
+    var hiddenPermissions = ExperimentalPermissions.GetHiddenPermissions(_experimentalFeatures.CurrentValue);
+
     var entries = PermissionCatalog.All.Values
+      .Where(x => !hiddenPermissions.Contains(x.Name))
       .Select(x => new PermissionCatalogEntryDto(
         x.Name, x.DisplayName, x.CategoryLabel, x.Description, x.AllowedScopeKinds, x.SelfRemovable))
       .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)

@@ -185,6 +185,33 @@ public class PermissionAssignmentsV1ControllerTests(ITestOutputHelper testOutput
   }
 
   [Fact]
+  public async Task GetCatalog_DisabledExperimentalFlagsHideExperimentalPermissions()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?>
+      {
+        ["ExperimentalFeatures:EnableScripting"] = "false",
+        ["ExperimentalFeatures:EnableFlashAssist"] = "false",
+      });
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<PermissionAssignmentsController>(
+      "Catalog Tenant",
+      "cataloger@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var result = await controller.GetCatalog(tenant.Id, TestContext.Current.CancellationToken);
+
+    var response = Assert.IsType<PermissionCatalogResponseDto>(
+      Assert.IsType<OkObjectResult>(result.Result!).Value);
+    Assert.DoesNotContain(response.Items, x => x.Name == PermissionNames.TenantScriptsRead);
+    Assert.DoesNotContain(response.Items, x => x.Name == PermissionNames.DeviceScriptExecute);
+    Assert.DoesNotContain(response.Items, x => x.Name == PermissionNames.AssistSessionsConnect);
+    Assert.Contains(response.Items, x => x.Name == PermissionNames.DeviceRead);
+  }
+
+  [Fact]
   public async Task GetCatalog_ReturnsCatalogEntries()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
