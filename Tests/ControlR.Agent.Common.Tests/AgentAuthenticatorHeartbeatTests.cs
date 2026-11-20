@@ -23,6 +23,47 @@ namespace ControlR.Agent.Common.Tests;
 public class AgentAuthenticatorHeartbeatTests
 {
   [Fact]
+  public async Task Authenticate_CanceledMidHandshake_KeepsGateUntilHandshakeSettles()
+  {
+    var firstHandshake = new TaskCompletionSource<HubResult<DeviceResponseDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var inFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var calls = 0;
+    var secondCallAfterFirstSettled = false;
+
+    var server = new Mock<IAgentHub>();
+    server
+      .Setup(x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()))
+      .Returns(() =>
+      {
+        calls++;
+        if (calls == 1)
+        {
+          inFlight.SetResult();
+          return firstHandshake.Task;
+        }
+
+        secondCallAfterFirstSettled = firstHandshake.Task.IsCompleted;
+        return Task.FromResult(HubResult.Fail<DeviceResponseDto>("unused"));
+      });
+
+    var sut = CreateSut(server.Object);
+
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+    var first = sut.Authenticate(cts.Token);
+    await inFlight.Task;
+
+    cts.Cancel();
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+    var second = sut.Authenticate(TestContext.Current.CancellationToken);
+    firstHandshake.SetResult(HubResult.Fail<DeviceResponseDto>("settled"));
+    await second;
+
+    Assert.Equal(2, calls);
+    Assert.True(secondCallAfterFirstSettled);
+  }
+
+  [Fact]
   public async Task SendHeartbeat_AcceptedBeat_DoesNotReHandshake()
   {
     var server = CreateServer(HubResult.Ok());
