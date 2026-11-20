@@ -52,8 +52,14 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         HttpContext context,
         [FromServices] UserManager<AppUser> userManager,
         [FromServices] SignInManager<AppUser> signInManager,
-        [FromServices] IAntiforgery antiforgery) =>
+        [FromServices] IAntiforgery antiforgery,
+        [FromServices] IOptionsMonitor<AppOptions> appOptions) =>
     {
+      if (appOptions.CurrentValue.DisableLocalAuth)
+      {
+        return Results.NotFound();
+      }
+
       await antiforgery.ValidateRequestAsync(context);
 
       var user = await userManager.GetUserAsync(context.User);
@@ -78,8 +84,14 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         [FromServices] UserManager<AppUser> userManager,
         [FromServices] SignInManager<AppUser> signInManager,
         [FromServices] IAntiforgery antiforgery,
+        [FromServices] IOptionsMonitor<AppOptions> appOptions,
         [FromQuery] string? username) =>
     {
+      if (appOptions.CurrentValue.DisableLocalAuth)
+      {
+        return Results.NotFound();
+      }
+
       await antiforgery.ValidateRequestAsync(context);
 
       var user = string.IsNullOrEmpty(username) ? null : await userManager.FindByNameAsync(username);

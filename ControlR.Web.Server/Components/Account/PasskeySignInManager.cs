@@ -17,6 +17,11 @@ public class PasskeySignInManager(
   {
     ArgumentException.ThrowIfNullOrEmpty(credentialJson);
 
+    if (appOptions.CurrentValue.DisableLocalAuth)
+    {
+      return SignInResult.Failed;
+    }
+
     var assertionResult = await PerformPasskeyAssertionAsync(credentialJson);
     if (!assertionResult.Succeeded)
     {

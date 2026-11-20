@@ -15,6 +15,21 @@ namespace ControlR.Web.Server.Tests;
 public sealed class OidcConfigurationWarningTests
 {
   [Fact]
+  public void LogOidcConfigurationWarnings_WithLocalAuthDisabledAndNoProvider_WarnsLocalSignInIsRefused()
+  {
+    var logs = RunWarnings(CreateOptions(
+      authority: null,
+      clientId: null,
+      clientSecret: null,
+      disableLocalAuth: true));
+
+    var warning = Assert.Single(logs);
+    Assert.Contains("local sign-in is refused", warning.Message);
+
+    Assert.Empty(RunWarnings(CreateOptions(disableLocalAuth: true)));
+  }
+
+  [Fact]
   public void LogOidcConfigurationWarnings_WithNoOidcOptions_LogsNothing()
   {
     var logs = RunWarnings(new AppOptions());
@@ -67,7 +82,8 @@ public sealed class OidcConfigurationWarningTests
     string? clientId = "controlr-client",
     string? clientSecret = "s3cret",
     bool requireHttpsMetadata = true,
-    bool enablePublicRegistration = true) =>
+    bool enablePublicRegistration = true,
+    bool disableLocalAuth = false) =>
     new()
     {
       OidcAuthority = authority,
@@ -75,6 +91,7 @@ public sealed class OidcConfigurationWarningTests
       OidcClientSecret = clientSecret,
       OidcRequireHttpsMetadata = requireHttpsMetadata,
       EnablePublicRegistration = enablePublicRegistration,
+      DisableLocalAuth = disableLocalAuth,
     };
 
   private static IReadOnlyList<CapturedLog> RunWarnings(AppOptions appOptions)

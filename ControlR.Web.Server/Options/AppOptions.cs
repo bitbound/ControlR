@@ -85,6 +85,14 @@ public class AppOptions
   public bool DisableFirstUserSelfRegistration { get; init; }
 
   /// <summary>
+  /// Refuses local passwords, passkeys and local registration, leaving the configured external
+  /// providers as the only interactive sign-in methods. Personal access tokens, logon tokens, service
+  /// accounts and agent signatures are unaffected, and recovery from an unreachable provider is to
+  /// set this back to <c>false</c> and restart.
+  /// </summary>
+  public bool DisableLocalAuth { get; init; }
+
+  /// <summary>
   /// When enabled, only the device access pages remain visible. All other UI routes, including
   /// the Identity account pages, render a not-found view. API endpoints are unaffected.
   /// Use this on instances where an external application manages the server through the API.

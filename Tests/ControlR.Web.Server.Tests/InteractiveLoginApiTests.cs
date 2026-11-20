@@ -89,21 +89,30 @@ public class InteractiveLoginApiTests(ITestOutputHelper testOutput)
       Mock.Of<IAuthenticationSchemeProvider>(),
       Mock.Of<IUserConfirmation<AppUser>>());
 
-    var appOptions = new Mock<IOptionsMonitor<AppOptions>>();
-    appOptions.SetupGet(x => x.CurrentValue).Returns(new AppOptions { EnableInteractiveBearerLogin = false });
-
     var bearerTokenOptions = new Mock<IOptionsMonitor<BearerTokenOptions>>();
     var controller = new AuthController();
 
-    var result = await controller.InteractiveLogin(
-      signInManager.Object,
-      userManager.Object,
-      TimeProvider.System,
-      appOptions.Object,
-      bearerTokenOptions.Object,
-      new InternalDtos.LoginRequestDto("user@example.com", "T3stP@ssw0rd!"));
+    // Either switch alone closes the endpoint, so a desktop client cannot fall back to a password
+    // once the operator has refused local credentials.
+    foreach (var options in new[]
+    {
+      new AppOptions { EnableInteractiveBearerLogin = false },
+      new AppOptions { EnableInteractiveBearerLogin = true, DisableLocalAuth = true }
+    })
+    {
+      var appOptions = new Mock<IOptionsMonitor<AppOptions>>();
+      appOptions.SetupGet(x => x.CurrentValue).Returns(options);
 
-    Assert.IsType<NotFoundResult>(result.Result);
+      var result = await controller.InteractiveLogin(
+        signInManager.Object,
+        userManager.Object,
+        TimeProvider.System,
+        appOptions.Object,
+        bearerTokenOptions.Object,
+        new InternalDtos.LoginRequestDto("user@example.com", "T3stP@ssw0rd!"));
+
+      Assert.IsType<NotFoundResult>(result.Result);
+    }
   }
 
   [Fact]

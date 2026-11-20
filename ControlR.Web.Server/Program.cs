@@ -122,7 +122,8 @@ if (appOptions.EnableInteractiveBearerLogin || isOpenApiBuild)
 
   authGroup
     .MapIdentityApi<AppUser>()
-    .AddEndpointFilter<IEndpointConventionBuilder, IdentityApiRegisterFilter>();
+    .AddEndpointFilter<IEndpointConventionBuilder, IdentityApiRegisterFilter>()
+    .AddEndpointFilter<IEndpointConventionBuilder, IdentityApiLoginFilter>();
 }
 
 app.UseWhen(

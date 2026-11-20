@@ -159,7 +159,7 @@ public class AuthController : ControllerBase
     [FromServices] IOptionsMonitor<BearerTokenOptions> bearerTokenOptions,
     [FromBody] InternalDtos.LoginRequestDto request)
   {
-    if (!appOptions.CurrentValue.EnableInteractiveBearerLogin)
+    if (!appOptions.CurrentValue.EnableInteractiveBearerLogin || appOptions.CurrentValue.DisableLocalAuth)
     {
       return NotFound();
     }
