@@ -1,7 +1,9 @@
+using System.Security.Claims;
 using ControlR.Web.Server.Options;
 using ControlR.Web.Server.Startup;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -101,6 +103,63 @@ public sealed class OpenIdConnectRegistrationTests
     Assert.False(relaxed.RequireHttpsMetadata);
   }
 
+  [Fact]
+  public async Task Configure_WithNoRequiredGroups_AdmitsIdentityWithoutGroups()
+  {
+    var context = await RunTicketReceivedAsync(CreateOptions(), PrincipalWithGroups());
+
+    Assert.Null(context.Result);
+    Assert.Equal(0, context.HttpContext.Response.Headers.Location.Count);
+  }
+
+  [Fact]
+  public async Task Configure_WithRequiredGroups_AdmitsIdentityInGroup()
+  {
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["controlr-users"]),
+      PrincipalWithGroups("controlr-users"));
+
+    Assert.Null(context.Result);
+    Assert.Equal(0, context.HttpContext.Response.Headers.Location.Count);
+  }
+
+  [Fact]
+  public async Task Configure_WithRequiredGroups_AdmitsWhenAnyGroupMatches()
+  {
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["controlr-users", "controlr-admins"]),
+      PrincipalWithGroups("other-team", "controlr-admins"));
+
+    Assert.Null(context.Result);
+    Assert.Equal(0, context.HttpContext.Response.Headers.Location.Count);
+  }
+
+  [Fact]
+  public async Task Configure_WithRequiredGroups_RefusesIdentityOutsideGroup()
+  {
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["controlr-users"]),
+      PrincipalWithGroups("other-team"));
+
+    Assert.NotNull(context.Result);
+    Assert.True(context.Result.Handled);
+    var location = context.HttpContext.Response.Headers.Location.ToString();
+    Assert.StartsWith("/Account/ExternalLogin", location, StringComparison.Ordinal);
+    Assert.Contains("RemoteError", location, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task Configure_WithRequiredGroups_RefusesIdentityWithNoGroups()
+  {
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["controlr-users"]),
+      PrincipalWithGroups());
+
+    Assert.NotNull(context.Result);
+    Assert.True(context.Result.Handled);
+    Assert.Contains("RemoteError", context.HttpContext.Response.Headers.Location.ToString(), StringComparison.Ordinal);
+  }
+
   private static OpenIdConnectOptions ConfigureFromOptions(AppOptions? appOptions = null)
   {
     var options = new OpenIdConnectOptions();
@@ -112,7 +171,8 @@ public sealed class OpenIdConnectRegistrationTests
     string? authority = "https://idp.example.com/realms/controlr",
     string? clientId = "controlr-client",
     string? clientSecret = "s3cret",
-    bool requireHttpsMetadata = true) =>
+    bool requireHttpsMetadata = true,
+    string[]? requiredGroups = null) =>
     new()
     {
       OidcAuthority = authority,
@@ -120,6 +180,7 @@ public sealed class OpenIdConnectRegistrationTests
       OidcClientSecret = clientSecret,
       OidcDisplayName = ExpectedDisplayName,
       OidcRequireHttpsMetadata = requireHttpsMetadata,
+      OidcRequiredGroups = requiredGroups ?? [],
     };
 
   private static async Task<IReadOnlyList<AuthenticationScheme>> GetRegisteredSchemesAsync(AppOptions appOptions)
@@ -130,5 +191,26 @@ public sealed class OpenIdConnectRegistrationTests
 
     var provider = services.BuildServiceProvider();
     return (await provider.GetRequiredService<IAuthenticationSchemeProvider>().GetAllSchemesAsync()).ToList();
+  }
+
+  private static ClaimsPrincipal PrincipalWithGroups(params string[] groups)
+  {
+    var claims = groups.Select(group => new Claim(OpenIdConnectRegistration.GroupClaimType, group)).ToList();
+    claims.Add(new Claim(ClaimTypes.NameIdentifier, "subject-123"));
+    return new ClaimsPrincipal(new ClaimsIdentity(claims, "oidc"));
+  }
+
+  private static async Task<TicketReceivedContext> RunTicketReceivedAsync(AppOptions appOptions, ClaimsPrincipal principal)
+  {
+    var options = ConfigureFromOptions(appOptions);
+    var scheme = new AuthenticationScheme(OpenIdConnectRegistration.Scheme, null, typeof(OpenIdConnectHandler));
+    var ticket = new AuthenticationTicket(principal, new AuthenticationProperties(), OpenIdConnectRegistration.Scheme);
+    var context = new TicketReceivedContext(new DefaultHttpContext(), scheme, options, ticket)
+    {
+      ReturnUri = "/Account/ExternalLogin?ReturnUrl=%2F&Action=LoginCallback",
+    };
+
+    await options.Events.TicketReceived(context);
+    return context;
   }
 }

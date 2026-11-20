@@ -4,6 +4,7 @@
 @inject SignInManager<AppUser> SignInManager
 @inject IdentityRedirectManager RedirectManager
 @inject ILogger<Passkeys> Logger
+@inject IOptionsMonitor<AppOptions> AppOptions
 
 <PageTitle>Manage passkeys</PageTitle>
 
@@ -85,6 +86,11 @@ else
   protected override async Task OnInitializedAsync()
   {
     Input ??= new();
+    if (AppOptions.CurrentValue.DisableLocalAuth)
+    {
+      RedirectManager.RedirectTo("Account/Manage");
+      return;
+    }
     _user = await UserManager.GetUserAsync(HttpContext.User);
     if (_user is null)
     {
@@ -96,6 +102,11 @@ else
 
   private async Task AddPasskey()
   {
+    if (AppOptions.CurrentValue.DisableLocalAuth)
+    {
+      RedirectManager.RedirectTo("Account/Manage");
+      return;
+    }
     if (_user is null)
     {
       RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);
@@ -138,6 +149,11 @@ else
 
   private async Task DeletePasskey(byte[] credentialId)
   {
+    if (AppOptions.CurrentValue.DisableLocalAuth)
+    {
+      RedirectManager.RedirectTo("Account/Manage");
+      return;
+    }
     if (_user is null)
     {
       RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);

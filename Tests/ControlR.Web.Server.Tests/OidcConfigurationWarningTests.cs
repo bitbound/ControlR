@@ -1,6 +1,9 @@
 using ControlR.Libraries.TestingUtilities.Logging;
+using ControlR.Web.Server.Data;
+using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Options;
 using ControlR.Web.Server.Startup;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -15,9 +18,55 @@ namespace ControlR.Web.Server.Tests;
 public sealed class OidcConfigurationWarningTests
 {
   [Fact]
-  public void LogOidcConfigurationWarnings_WithLocalAuthDisabledAndNoProvider_WarnsLocalSignInIsRefused()
+  public async Task LogOidcConfigurationWarnings_WithBootstrapStillEnabled_DoesNotWarnNoInteractivePath()
   {
-    var logs = RunWarnings(CreateOptions(
+    var logs = await RunWarnings(CreateOptions(
+      disableLocalAuth: true,
+      disableFirstUserSelfRegistration: false,
+      enablePublicRegistration: false));
+
+    Assert.DoesNotContain(logs, x => x.Message.Contains("no interactive sign-in path"));
+  }
+
+  [Fact]
+  public async Task LogOidcConfigurationWarnings_WithExternalRegistrationStillOpen_DoesNotWarnNoInteractivePath()
+  {
+    // Ongoing SSO signup is a way in even when the first-user bootstrap is disabled, so the
+    // locked-out warning must not fire while a provider can still register accounts.
+    var logs = await RunWarnings(CreateOptions(
+      disableLocalAuth: true,
+      disableFirstUserSelfRegistration: true,
+      enablePublicRegistration: true));
+
+    Assert.DoesNotContain(logs, x => x.Message.Contains("no interactive sign-in path"));
+  }
+
+  [Fact]
+  public async Task LogOidcConfigurationWarnings_WithLocalAuthAndBootstrapDisabledAndNoUsers_WarnsNoInteractivePath()
+  {
+    var logs = await RunWarnings(CreateOptions(
+      disableLocalAuth: true,
+      disableFirstUserSelfRegistration: true,
+      enablePublicRegistration: false));
+
+    Assert.Contains(logs, x => x.Message.Contains("no interactive sign-in path"));
+  }
+
+  [Fact]
+  public async Task LogOidcConfigurationWarnings_WithLocalAuthAndBootstrapDisabledButUsersExist_DoesNotWarnNoInteractivePath()
+  {
+    var logs = await RunWarnings(CreateOptions(
+      disableLocalAuth: true,
+      disableFirstUserSelfRegistration: true,
+      enablePublicRegistration: false), seedUser: true);
+
+    Assert.DoesNotContain(logs, x => x.Message.Contains("no interactive sign-in path"));
+  }
+
+  [Fact]
+  public async Task LogOidcConfigurationWarnings_WithLocalAuthDisabledAndNoProvider_WarnsLocalSignInIsRefused()
+  {
+    var logs = await RunWarnings(CreateOptions(
       authority: null,
       clientId: null,
       clientSecret: null,
@@ -26,21 +75,21 @@ public sealed class OidcConfigurationWarningTests
     var warning = Assert.Single(logs);
     Assert.Contains("local sign-in is refused", warning.Message);
 
-    Assert.Empty(RunWarnings(CreateOptions(disableLocalAuth: true)));
+    Assert.Empty(await RunWarnings(CreateOptions(disableLocalAuth: true)));
   }
 
   [Fact]
-  public void LogOidcConfigurationWarnings_WithNoOidcOptions_LogsNothing()
+  public async Task LogOidcConfigurationWarnings_WithNoOidcOptions_LogsNothing()
   {
-    var logs = RunWarnings(new AppOptions());
+    var logs = await RunWarnings(new AppOptions());
 
     Assert.Empty(logs);
   }
 
   [Fact]
-  public void LogOidcConfigurationWarnings_WithPartialOptions_NamesTheMissingOnes()
+  public async Task LogOidcConfigurationWarnings_WithPartialOptions_NamesTheMissingOnes()
   {
-    var logs = RunWarnings(CreateOptions(clientSecret: null));
+    var logs = await RunWarnings(CreateOptions(clientSecret: null));
 
     var warning = Assert.Single(logs);
     Assert.Equal(LogLevel.Warning, warning.LogLevel);
@@ -49,29 +98,29 @@ public sealed class OidcConfigurationWarningTests
   }
 
   [Fact]
-  public void LogOidcConfigurationWarnings_WithPlainHttpAuthority_WarnsOnlyWhenHttpsIsRelaxed()
+  public async Task LogOidcConfigurationWarnings_WithPlainHttpAuthority_WarnsOnlyWhenHttpsIsRelaxed()
   {
-    var relaxed = RunWarnings(CreateOptions(
+    var relaxed = await RunWarnings(CreateOptions(
       authority: "http://keycloak.lan/realms/controlr",
       requireHttpsMetadata: false));
     Assert.Contains(relaxed, x => x.Message.Contains("plain HTTP authority"));
 
-    Assert.Empty(RunWarnings(CreateOptions()));
+    Assert.Empty(await RunWarnings(CreateOptions()));
   }
 
   [Fact]
-  public void LogOidcConfigurationWarnings_WithPublicRegistrationOff_WarnsNewAccountsAreRefused()
+  public async Task LogOidcConfigurationWarnings_WithPublicRegistrationOff_WarnsNewAccountsAreRefused()
   {
-    var logs = RunWarnings(CreateOptions(enablePublicRegistration: false));
+    var logs = await RunWarnings(CreateOptions(enablePublicRegistration: false));
 
     var warning = Assert.Single(logs);
     Assert.Contains("EnablePublicRegistration is false", warning.Message);
   }
 
   [Fact]
-  public void LogOidcConfigurationWarnings_WithUnusableAuthority_ReportsSsoDisabled()
+  public async Task LogOidcConfigurationWarnings_WithUnusableAuthority_ReportsSsoDisabled()
   {
-    var logs = RunWarnings(CreateOptions(authority: "keycloak.example.com/realms/controlr"));
+    var logs = await RunWarnings(CreateOptions(authority: "keycloak.example.com/realms/controlr"));
 
     var warning = Assert.Single(logs);
     Assert.Contains("is not an absolute https URI", warning.Message);
@@ -83,7 +132,8 @@ public sealed class OidcConfigurationWarningTests
     string? clientSecret = "s3cret",
     bool requireHttpsMetadata = true,
     bool enablePublicRegistration = true,
-    bool disableLocalAuth = false) =>
+    bool disableLocalAuth = false,
+    bool disableFirstUserSelfRegistration = false) =>
     new()
     {
       OidcAuthority = authority,
@@ -92,17 +142,36 @@ public sealed class OidcConfigurationWarningTests
       OidcRequireHttpsMetadata = requireHttpsMetadata,
       EnablePublicRegistration = enablePublicRegistration,
       DisableLocalAuth = disableLocalAuth,
+      DisableFirstUserSelfRegistration = disableFirstUserSelfRegistration,
     };
 
-  private static IReadOnlyList<CapturedLog> RunWarnings(AppOptions appOptions)
+  private static async Task<IReadOnlyList<CapturedLog>> RunWarnings(AppOptions appOptions, bool seedUser = false)
   {
     var provider = new CapturingLoggerProvider();
     var builder = Host.CreateEmptyApplicationBuilder(null);
     builder.Services.AddSingleton<IOptions<AppOptions>>(new OptionsWrapper<AppOptions>(appOptions));
+    builder.Services.AddDbContextFactory<AppDb>(options => options.UseInMemoryDatabase($"oidc-warnings-{Guid.NewGuid()}"));
     builder.Logging.AddProvider(provider);
 
     using var host = builder.Build();
-    host.LogOidcConfigurationWarnings();
+
+    if (seedUser)
+    {
+      await using var scope = host.Services.CreateAsyncScope();
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var tenant = new Tenant { Id = Guid.NewGuid(), Name = "Seed Tenant" };
+      db.Tenants.Add(tenant);
+      db.Users.Add(new AppUser
+      {
+        Id = Guid.NewGuid(),
+        UserName = "seed@test.local",
+        Email = "seed@test.local",
+        TenantId = tenant.Id,
+      });
+      await db.SaveChangesAsync();
+    }
+
+    await host.LogOidcConfigurationWarnings();
 
     return provider.Logs;
   }

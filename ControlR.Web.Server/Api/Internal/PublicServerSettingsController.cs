@@ -18,6 +18,7 @@ public class PublicServerSettingsController(
     var settings = await serverSettings.GetPublicServerSettings();
     return new InternalDtos.PublicServerSettings(
       settings.IsPublicRegistrationEnabled,
+      settings.IsLocalRegistrationEnabled,
       settings.DisableDesktopPreview,
       settings.PublicBaseUrl);
   }

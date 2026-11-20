@@ -26,6 +26,7 @@ internal class PublicServerSettingsProviderServer(
 
       return new PublicServerSettings(
         IsPublicRegistrationEnabled: registrationEnabled,
+        IsLocalRegistrationEnabled: registrationEnabled && !appOpts.DisableLocalAuth,
         DisableDesktopPreview: appOpts.DisableDesktopPreview,
         PublicBaseUrl: _publicUrlProvider.TryGetBaseUrl());
     }
@@ -34,6 +35,7 @@ internal class PublicServerSettingsProviderServer(
       _logger.LogError(ex, "Error while getting public server settings.");
       return new PublicServerSettings(
         IsPublicRegistrationEnabled: false,
+        IsLocalRegistrationEnabled: false,
         DisableDesktopPreview: _appOptions.CurrentValue.DisableDesktopPreview,
         PublicBaseUrl: _publicUrlProvider.TryGetBaseUrl());
     }

@@ -320,6 +320,10 @@ services:
       #ControlR_AppOptions__OidcClientId: ""
       #ControlR_AppOptions__OidcClientSecret: ""
 
+      # Restrict OIDC sign-in to identities whose groups claim lists at least one of these
+      # values. Configure the groups at the identity provider. Empty admits everyone.
+      #ControlR_AppOptions__OidcRequiredGroups__0: "controlr-users"
+
       # Refuse local passwords, passkeys and registration, leaving the configured external
       # providers as the only interactive sign-in methods. Configure the authority above first,
       # because recovery means setting this back to false and restarting.

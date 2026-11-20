@@ -8,44 +8,47 @@
 }
 else
 {
-  @foreach (var provider in _externalLogins)
-  {
-    <form class="form-horizontal" action="Account/PerformExternalLogin" method="post">
-      <div class="mt-3">
-        <AntiforgeryToken/>
-        <input type="hidden" name="ReturnUrl" value="@ReturnUrl"/>
-        <p>
-          <input type="hidden" name="provider" value="@provider.Name"/>
+  <div class="d-flex flex-column gap-3" style="max-width: 400px;">
+    @foreach (var provider in _externalLogins)
+    {
+      <form action="Account/PerformExternalLogin" method="post">
+        <AntiforgeryToken />
+        <input type="hidden" name="ReturnUrl" value="@ReturnUrl" />
+        <input type="hidden" name="provider" value="@provider.Name" />
 
-          @switch (provider.Name)
-          {
-            case "Microsoft":
-              <button type="submit">
-                <img src="images/sign-in-microsoft.svg" alt="Sign in with Microsoft"/>
-              </button>
-              break;
-            case "GitHub":
-              <MudButton ButtonType="ButtonType.Submit"
-                         Color="Color.Info"
-                         StartIcon="@(Icons.Custom.Brands.GitHub)"
-                         Variant="Variant.Outlined">
-                Sign in with GitHub
-              </MudButton>
-              break;
-            default:
-              <MudButton Variant="Variant.Outlined"
-                         Color="Color.Info"
-                         ButtonType="ButtonType.Submit">
-                @provider.DisplayName
-              </MudButton>
-              break;
-          }
-
-        </p>
-      </div>
-    </form>
-  }
-  
+        @switch (provider.Name)
+        {
+          case "Microsoft":
+            <button type="submit" aria-label="Sign in with Microsoft"
+                    style="padding: 0; border: none; background: transparent; cursor: pointer;">
+              <img src="images/sign-in-microsoft.svg" alt="Sign in with Microsoft"
+                   style="height: 48px; width: auto; display: block;" />
+            </button>
+            break;
+          case "GitHub":
+            <MudButton ButtonType="ButtonType.Submit"
+                       Color="Color.Info"
+                       Variant="Variant.Outlined"
+                       Size="Size.Large"
+                       FullWidth="true"
+                       StartIcon="@(Icons.Custom.Brands.GitHub)">
+              Sign in with GitHub
+            </MudButton>
+            break;
+          default:
+            <MudButton ButtonType="ButtonType.Submit"
+                       Color="Color.Info"
+                       Variant="Variant.Outlined"
+                       Size="Size.Large"
+                       FullWidth="true"
+                       StartIcon="@Icons.Material.Filled.Login">
+              Sign in with @provider.DisplayName
+            </MudButton>
+            break;
+        }
+      </form>
+    }
+  </div>
 }
 
 @code {

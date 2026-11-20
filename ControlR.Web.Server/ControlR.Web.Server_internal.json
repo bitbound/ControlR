@@ -8250,11 +8250,15 @@
       "PublicServerSettings": {
         "required": [
           "isPublicRegistrationEnabled",
+          "isLocalRegistrationEnabled",
           "disableDesktopPreview"
         ],
         "type": "object",
         "properties": {
           "isPublicRegistrationEnabled": {
+            "type": "boolean"
+          },
+          "isLocalRegistrationEnabled": {
             "type": "boolean"
           },
           "disableDesktopPreview": {
