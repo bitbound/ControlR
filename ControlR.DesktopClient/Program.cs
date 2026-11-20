@@ -43,8 +43,8 @@ internal sealed class Program
       });
   }
 
-// Initialization code. Don't use Avalonia, third-party APIs, or SynchronizationContext-reliant code
-// before Main starts the classic desktop lifetime. Its static state is not ready before then.
+  // Initialization code. Don't use Avalonia, third-party APIs, or SynchronizationContext-reliant code
+  // before Main starts the classic desktop lifetime. Its static state is not ready before then.
   [STAThread]
   public static void Main(string[] args)
   {

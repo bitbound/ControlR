@@ -11,7 +11,7 @@ internal sealed class Program
           .WithInterFont()
           .LogToTrace();
 
-// SynchronizationContext-reliant code before the desktop lifetime starts: things aren't
+  // SynchronizationContext-reliant code before the desktop lifetime starts: things aren't
   [STAThread]
   public static void Main(string[] args)
   {

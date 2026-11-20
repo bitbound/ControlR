@@ -74,7 +74,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   public string? Code { get; private set; }
 
   /// <summary>
-/// How many joiners are queued, including the one on screen.
+  /// How many joiners are queued, including the one on screen.
   /// </summary>
   public int PendingConsentCount => _consentPrompts.Count;
 

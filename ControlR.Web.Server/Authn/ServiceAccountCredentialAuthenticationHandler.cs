@@ -44,7 +44,7 @@ public class ServiceAccountCredentialAuthenticationHandler(
       var failureLimit = appOptions.CurrentValue.ServiceAccountAuthFailureLimit;
       var failureWindow = TimeSpan.FromMinutes(appOptions.CurrentValue.ServiceAccountAuthFailureWindowMinutes);
 
-// from one IP to bypass the limit. Independent keys per axis let each axis
+      // from one IP to bypass the limit. Independent keys per axis let each axis
       if (memoryCache.TryGetValue<int>(ipFailureKey, out var ipFailures) && ipFailures >= failureLimit)
       {
         return AuthenticateResult.Fail("Too many failed authentication attempts from this source. Try again later.");

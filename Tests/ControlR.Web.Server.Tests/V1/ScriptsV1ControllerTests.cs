@@ -569,7 +569,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     var first = await scope.ServiceProvider.CreateTestUser(tenant.Id, "first@test.local");
     var second = await scope.ServiceProvider.CreateTestUser(tenant.Id, "second@test.local");
 
-// OwnerUserId is part of the unique key, so two users in one tenant can each own a root folder named Ops.
+    // OwnerUserId is part of the unique key, so two users in one tenant can each own a root folder named Ops.
     db.ScriptFolders.Add(new ScriptFolder { TenantId = tenant.Id, Name = "Ops", OwnerUserId = first.Id });
     db.ScriptFolders.Add(new ScriptFolder { TenantId = tenant.Id, Name = "Ops", OwnerUserId = second.Id });
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);

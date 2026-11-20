@@ -143,7 +143,7 @@ public class DeviceSearchWildcardEscapingTests(ITestOutputHelper testOutput)
     var deviceManager = services.GetRequiredService<IDeviceManager>();
 
     await AddDevice(deviceManager, tenant.Id, "host_1");
-// The decoys differ from host_1 only where "_" acts as a wildcard, so a wildcard match pulls them in.
+    // The decoys differ from host_1 only where "_" acts as a wildcard, so a wildcard match pulls them in.
     await AddDevice(deviceManager, tenant.Id, "hostX1");
     await AddDevice(deviceManager, tenant.Id, "hostZ1");
 

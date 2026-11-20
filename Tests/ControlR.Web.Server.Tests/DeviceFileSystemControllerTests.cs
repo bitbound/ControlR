@@ -1399,7 +1399,7 @@ public class DeviceFileSystemControllerTests(ITestOutputHelper testOutput)
   }
 
   /// <remarks>
-/// The agent never answered, so there is no verdict to report and the answer is a bad gateway.
+  /// The agent never answered, so there is no verdict to report and the answer is a bad gateway.
   /// </remarks>
   [Fact]
   public async Task ValidateFilePath_WhenHubCallReturnsNull_ReturnsBadGateway()
@@ -1562,7 +1562,7 @@ public class DeviceFileSystemControllerTests(ITestOutputHelper testOutput)
     public Device Device { get; } = device;
 
     /// <summary>
-/// The extracted service over the same dependencies the actions still take as [FromServices]
+    /// The extracted service over the same dependencies the actions still take as [FromServices]
     /// </summary>
     public IDeviceFileSystemService DeviceFileSystem => CreateDeviceFileSystem(AgentHub.Object);
     public IHubStreamStore HubStreamStore { get; } = hubStreamStore;

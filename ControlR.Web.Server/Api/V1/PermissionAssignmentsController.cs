@@ -454,7 +454,7 @@ public class PermissionAssignmentsController(
       source.CreatedAt);
   }
 
-// Manager failures pass through verbatim.
+  // Manager failures pass through verbatim.
   // The manager's Forbidden results are caller-authorization refusals (missing server-scope or
   // deny-effect grants, server service account targets), never cross-tenant probes. Collapsing
   // them to NotFound would hide actionable authorization feedback. Cross-tenant access is

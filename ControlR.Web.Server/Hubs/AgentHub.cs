@@ -496,7 +496,7 @@ public partial class AgentHub(
   }
 
   /// <summary>
-///   Maps the disconnect payload from the stored row. The beat path does not refresh the DTO cached
+  ///   Maps the disconnect payload from the stored row. The beat path does not refresh the DTO cached
   ///   CPU, memory, and disk as current in the one payload viewers treat as authoritative. Returns null
   ///   when the row is gone, in which case there is nothing to announce.
   /// </summary>

@@ -27,7 +27,7 @@ public class AssistHub(
   : HubWithItems<IAssistHubClient>, IAssistHub
 {
   /// <summary>
-/// Several technicians join with one code, so every rejection on the join
+  /// Several technicians join with one code, so every rejection on the join
   /// path answers the same way. Telling a caller that a code exists but is full is what turns a
   /// nine digit code into an existence oracle.
   /// </summary>

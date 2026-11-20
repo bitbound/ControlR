@@ -101,7 +101,7 @@ public class OperationFailureCodeSerializationTests
   }
 
   /// <summary>
-/// The hub result shape a peer sends when it has no FailureCode key. The ErrorCode member is present.
+  /// The hub result shape a peer sends when it has no FailureCode key. The ErrorCode member is present.
   /// </summary>
   [MessagePackObject(keyAsPropertyName: true, AllowPrivate = true)]
   internal sealed record LegacyHubResultPayload(bool IsSuccess, string? Reason, Guid? ErrorCode);

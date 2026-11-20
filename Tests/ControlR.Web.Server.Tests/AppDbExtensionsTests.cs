@@ -404,9 +404,9 @@ public class AppDbExtensionsTests(ITestOutputHelper testOutput)
     // sees the creator's own preferences, so the guest's row is invisible to queries.
     await using var creatorDb = CreateClaimsScopedAppDb(connectionString, tenant.Id, creator.Id);
 
-// Upserting the guest's preference must update the existing row. The claims filter keeps the row
-// hidden from both the existence check and the conflict re-check, so this path has to recover
-// through the unique-index conflict rather than throwing.
+    // Upserting the guest's preference must update the existing row. The claims filter keeps the row
+    // hidden from both the existence check and the conflict re-check, so this path has to recover
+    // through the unique-index conflict rather than throwing.
     var saved = await creatorDb.AddOrUpdate(
       new UserPreference
       {

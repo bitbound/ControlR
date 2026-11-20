@@ -62,7 +62,7 @@ public class ControlrApiClientFactoryIntegrationTests(ITestOutputHelper testOutp
     var beforeIdle = await client.Internal.Auth.GetManageInfo(TestContext.Current.CancellationToken);
     Assert.True(beforeIdle.IsSuccess, beforeIdle.ToString());
 
-// Its background token refresh does not count as use, so a still-good login survives the sweep.
+    // Its background token refresh does not count as use, so a still-good login survives the sweep.
     testServer.TimeProvider.Advance(TimeSpan.FromMinutes(31));
     factory.SweepIdleClients();
 

@@ -160,7 +160,7 @@ public class ChatMessageKindHubSerializationTests
   }
 
   /// <summary>
-/// The viewer-facing message shape a peer sends when it has no Kind member. Same keys, no Kind.
+  /// The viewer-facing message shape a peer sends when it has no Kind member. Same keys, no Kind.
   /// </summary>
   [MessagePackObject(keyAsPropertyName: true, AllowPrivate = true)]
   internal sealed record LegacyChatMessageHubPayload(
@@ -175,7 +175,7 @@ public class ChatMessageKindHubSerializationTests
     string ViewerConnectionId);
 
   /// <summary>
-/// The viewer-facing response shape a peer sends when it has no Kind member. Same keys, no Kind.
+  /// The viewer-facing response shape a peer sends when it has no Kind member. Same keys, no Kind.
   /// </summary>
   [MessagePackObject(keyAsPropertyName: true, AllowPrivate = true)]
   internal sealed record LegacyChatResponseHubPayload(

@@ -149,7 +149,7 @@ public class V1DtoLimitsTests
   }
 
   /// <summary>
-/// Pins the actual DataAnnotations behavior for the scope list.
+  /// Pins the actual DataAnnotations behavior for the scope list.
   /// whose Count property exceeds the limit (string, ICollection, or a Count property), so
   /// [MaxLength(PermissionsMaxLength)] on the V1 DTO's read-only string permission list IS
   /// enforced by ASP.NET model binding. The service guard protects the internal LogonTokenRequestDto

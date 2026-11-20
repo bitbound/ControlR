@@ -28,7 +28,7 @@ public static class RedisRegistrationExtensions
   /// keeps taking traffic and an operator still sees why it is unhappy.
   /// </para>
   /// <para>
-/// consumers, such as the distributed locks and pub/sub, arrive later, and each gets its
+  /// consumers, such as the distributed locks and pub/sub, arrive later, and each gets its
   /// </para>
   /// </remarks>
   public static IHostApplicationBuilder AddControlrRedis(this IHostApplicationBuilder builder)

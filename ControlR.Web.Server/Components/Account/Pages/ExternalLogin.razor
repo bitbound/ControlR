@@ -181,7 +181,7 @@
       return;
     }
 
-// If account confirmation is required, send the user to the confirmation page.
+    // If account confirmation is required, send the user to the confirmation page.
     if (UserManager.Options.SignIn.RequireConfirmedAccount)
     {
       RedirectManager.RedirectTo("Account/RegisterConfirmation", new Dictionary<string, object?> { ["email"] = Input.Email });

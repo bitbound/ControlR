@@ -11,7 +11,7 @@ public class UserGroupManagerTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task AddMembers_WithDuplicateUserIds_Succeeds()
   {
-// Duplicates inside one request are deduplicated before the validity count, so the same user listed twice is not reported as missing from the tenant.
+    // Duplicates inside one request are deduplicated before the validity count, so the same user listed twice is not reported as missing from the tenant.
     await using var testApp = await TestAppBuilder.CreateTestApp(testOutput);
     var tenant = await testApp.App.Services.CreateTestTenant();
 

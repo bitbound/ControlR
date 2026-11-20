@@ -143,7 +143,7 @@ public static class PermissionPresets
       ],
 
       // Baseline every interactive user gets: managing their own personal access tokens.
-// Baseline every interactive user gets: managing their own personal access tokens.
+      // Baseline every interactive user gets: managing their own personal access tokens.
       [SelfService] =
       [
         PermissionNames.PersonalAccessTokenSelfRead,

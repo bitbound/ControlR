@@ -151,7 +151,7 @@ public class DeviceManager(
 
     // Every caller of this method turns the returned entity into a response DTO, and
     // ToInternalResponseDto reads Tags to fill TagIds, so the collection has to be loaded. The tenant
-// navigation is read by nothing.
+    // navigation is read by nothing.
     await entry.Collection(x => x.Tags!).LoadAsync();
 
     // A device's tenant is immutable once assigned. Reject any attempt to re-home an

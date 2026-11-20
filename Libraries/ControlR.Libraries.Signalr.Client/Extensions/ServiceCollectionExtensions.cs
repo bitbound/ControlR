@@ -7,10 +7,10 @@ public static class ServiceCollectionExtensions
 {
   /// <summary>
   /// <para>
-///   Registers <typeparamref name="TClientImpl"/> as <typeparamref name="TClient"/> using the supplied lifetime.
+  ///   Registers <typeparamref name="TClientImpl"/> as <typeparamref name="TClient"/> using the supplied lifetime.
   /// </para>
   /// <para>
-///   Registers <see cref="IHubConnection{THub}"/> using the supplied lifetime.
+  ///   Registers <see cref="IHubConnection{THub}"/> using the supplied lifetime.
   /// </para>
   /// <para>
   ///   Consumers should use the <see cref="IHubConnection{THub}"/> interface for

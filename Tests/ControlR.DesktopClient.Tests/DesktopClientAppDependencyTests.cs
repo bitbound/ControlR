@@ -51,7 +51,7 @@ public class DesktopClientAppDependencyTests
       {
         if (descriptor.ServiceType.IsGenericType)
         {
-// Any generic service type is skipped, since one cannot be resolved directly from its definition.
+          // Any generic service type is skipped, since one cannot be resolved directly from its definition.
           continue;
         }
 

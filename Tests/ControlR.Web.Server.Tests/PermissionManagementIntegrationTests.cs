@@ -661,7 +661,7 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task PermissionAssignment_Update_EffectOntoExistingTwin_ReturnsConflict()
   {
-// ignores the unique index, so a twin violation (an unhandled DbUpdateException, 500)
+    // ignores the unique index, so a twin violation (an unhandled DbUpdateException, 500)
     var (testServer, client, tenantId, _) = await CreateAuthenticatedServer(useInMemoryDatabase: false);
     using var _ = testServer;
 

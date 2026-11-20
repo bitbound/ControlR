@@ -44,7 +44,7 @@ public class AgentMaintenanceServiceTests
     var startInfo = fixture.MacInstallerStartInfo;
     Assert.NotNull(startInfo);
 
-// downloaded. Nothing reads a job definition written by the install already on disk.
+    // downloaded. Nothing reads a job definition written by the install already on disk.
     Assert.Equal(fixture.MacInstallerDownloadPath, startInfo.FileName);
     Assert.Equal(
       new[]
@@ -65,7 +65,7 @@ public class AgentMaintenanceServiceTests
     Assert.False(startInfo.RedirectStandardOutput);
     Assert.False(startInfo.RedirectStandardError);
 
-// This installer boots the agent out, so waiting on it is waiting on this process's own death.
+    // This installer boots the agent out, so waiting on it is waiting on this process's own death.
     fixture.ProcessManager.Verify(
       x => x.StartAndWaitForExit(It.IsAny<ProcessStartInfo>(), It.IsAny<TimeSpan>()),
       Times.Never);

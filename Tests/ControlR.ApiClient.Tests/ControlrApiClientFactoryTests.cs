@@ -864,7 +864,7 @@ public sealed class ControlrApiClientFactoryTests
 
     Assert.True(factory.TryRemoveClient("a"));
 
-// The caller is still holding this reference and the factory told them not to dispose it.
+    // The caller is still holding this reference and the factory told them not to dispose it.
     Assert.Equal(ControlrAuthSessionState.Disposed, session.State);
     Assert.False(session.IsAuthenticated);
     Assert.Contains(ControlrAuthSessionState.Disposed, raised);

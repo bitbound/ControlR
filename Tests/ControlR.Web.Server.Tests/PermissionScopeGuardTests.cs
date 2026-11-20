@@ -251,7 +251,7 @@ public class PermissionScopeGuardTests(ITestOutputHelper testOutput)
   [Fact]
   public void PermissionScopeKinds_GetBroadestTenantLegalScope_ExcludesServer()
   {
-// Device permissions include Server in their allowed scope kinds. The
+    // Device permissions include Server in their allowed scope kinds. The
     // tenant-bound variant must resolve to the broadest non-Server kind so tenant-facing UI
     // defaults and preset seeding never pre-select a cross-tenant server grant.
     var deviceKinds = new[]

@@ -210,8 +210,8 @@ public class IpcClientAuthenticatorTests
     var startupDir = "/Applications/ControlR";
     _systemEnvironment.Setup(x => x.IsDebug).Returns(false);
     _systemEnvironment.Setup(x => x.StartupDirectory).Returns(startupDir);
-// The expected path is whatever the mocked path provider returns, and GetExpectedPath builds it
-// for the host the test runs on.
+    // The expected path is whatever the mocked path provider returns, and GetExpectedPath builds it
+    // for the host the test runs on.
     var expectedPath = GetExpectedPath(startupDir);
     _pathProvider.Setup(x => x.GetDesktopExecutablePath()).Returns(expectedPath);
     var credentials = new IpcClientCredentials(12345, expectedPath);

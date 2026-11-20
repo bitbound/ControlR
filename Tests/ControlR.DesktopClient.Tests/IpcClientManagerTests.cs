@@ -141,7 +141,7 @@ public class IpcClientManagerTests : IAsyncLifetime
   {
     // This is the shape of a client left behind by a previous build. The agent accepts the pipe before
     // it authenticates, so the connect succeeds, then the path check fails and the connection is closed
-// almost immediately.
+    // almost immediately.
     var (manager, appLifetime, fakeTime) = CreateMockedManager(TimeSpan.Zero);
     var shutdownCalled = false;
     appLifetime.Setup(x => x.Shutdown(It.IsAny<int>())).Callback(() => shutdownCalled = true);

@@ -157,7 +157,7 @@ public class HeadlessServerDetectorTests
   public async Task IsHeadlessServer_WhenProbeEmitsNoneMarker_ReturnsHeadless()
   {
     // The clean negative: the probe ran and found no DISPLAY anywhere, so the host is headless.
-// dpkg must not be invoked at all.
+    // dpkg must not be invoked at all.
     var (detector, processManager) = CreateDetectorWithProbeResult(Result.Ok("cr-display-none"));
 
     var isHeadless = await detector.IsHeadlessServer();
