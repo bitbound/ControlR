@@ -1,3 +1,4 @@
+using ControlR.Web.Server.Services.Caching;
 using ControlR.Web.Server.Startup;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
