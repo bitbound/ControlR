@@ -68,10 +68,19 @@ public static class AuthorizationRegistrationExtensions
 
     foreach (var (policyName, definition) in PermissionPolicies.Definitions)
     {
-      authorizationBuilder.AddPolicy(policyName, policy => policy
-        .AddAuthenticationSchemes(CustomSchemes.Dynamic)
-        .RequireAuthenticatedUser()
-        .RequireAnyPermission(definition.PermissionNames, definition.ResourceScopeKind));
+      authorizationBuilder.AddPolicy(policyName, policy =>
+      {
+        policy
+          .AddAuthenticationSchemes(CustomSchemes.Dynamic)
+          .RequireAuthenticatedUser();
+
+        if (PermissionPolicies.ClientDefinitions.ContainsKey(policyName))
+        {
+          policy.Requirements.Add(new ClientPolicyGrantRequirement(policyName));
+        }
+
+        policy.RequireAnyPermission(definition.PermissionNames, definition.ResourceScopeKind);
+      });
     }
 
     foreach (var (policyName, permissionName) in DeviceResourcePolicies.PolicyToPermission)
@@ -90,6 +99,7 @@ public static class AuthorizationRegistrationExtensions
       .RequireAuthenticatedUser());
 
     hostBuilder.Services.AddScoped<IAuthorizationHandler, PermissionRequirementHandler>();
+    hostBuilder.Services.AddScoped<IAuthorizationHandler, ClientPolicyGrantHandler>();
     hostBuilder.Services.AddScoped<IDeviceAccessScopeResolver, DeviceAccessScopeResolver>();
     hostBuilder.Services.AddSingleton<IDesktopSessionAccessAuthorizer, DesktopSessionAccessAuthorizer>();
     hostBuilder.Services.AddScoped<IResourceDescriptorFactory, ResourceDescriptorFactory>();
