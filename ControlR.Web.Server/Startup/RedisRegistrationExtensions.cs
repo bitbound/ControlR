@@ -1,5 +1,4 @@
 using System.Net;
-using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using StackExchange.Redis;
 
@@ -114,7 +113,7 @@ public static class RedisRegistrationExtensions
     // gets a Redis L2 without a second pool. When Redis is disabled the disabled branch above
     // registers an in-process L2 instead, which is the single-instance shape.
     builder.Services.AddStackExchangeRedisCache(_ => { });
-    builder.Services.AddOptions<RedisCacheOptions>()
+    builder.Services.AddOptions<Microsoft.Extensions.Caching.StackExchangeRedis.RedisCacheOptions>()
       .Configure<IConnectionMultiplexer>((options, multiplexer) =>
         options.ConnectionMultiplexerFactory = () => Task.FromResult(multiplexer));
 
