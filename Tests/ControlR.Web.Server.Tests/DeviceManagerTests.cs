@@ -249,7 +249,8 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
       LastSeen: DateTimeOffset.Now,
       IsOnline: true);
 
-    // assignment. UpdateDevice does not accept tagIds, since beats reach the database only through the sink.
+    // AddOrUpdate accepts tagIds, so this case keeps pinning tag assignment. UpdateDevice does not
+    // accept tagIds, since beats reach the database only through the sink.
     var updatedDevice = await deviceManager.AddOrUpdate(deviceDto, connectionContext, tagIds);
 
     Assert.Equal(deviceId, updatedDevice.Id);

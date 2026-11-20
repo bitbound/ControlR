@@ -8,6 +8,7 @@ namespace ControlR.Agent.Shared.Tests;
 
 /// <summary>
 /// Pins the split: only an active session gets a desktop client launched, but every
+/// logged-in user (active or not) gets one stopped, so a backgrounded session is not orphaned.
 /// </summary>
 public class DesktopClientSessionPolicyTests
 {

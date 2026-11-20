@@ -44,6 +44,7 @@ public class AgentMaintenanceServiceTests
     var startInfo = fixture.MacInstallerStartInfo;
     Assert.NotNull(startInfo);
 
+    // The installer leaves the agent's process group on its own, so the agent launches the file it
     // downloaded. Nothing reads a job definition written by the install already on disk.
     Assert.Equal(fixture.MacInstallerDownloadPath, startInfo.FileName);
     Assert.Equal(

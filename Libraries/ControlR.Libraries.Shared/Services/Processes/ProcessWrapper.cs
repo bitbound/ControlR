@@ -9,8 +9,6 @@ namespace ControlR.Libraries.Shared.Services.Processes;
 ///   Use <see cref="ProcessWrapper"/> for a concrete implementation.
 /// </para>
 /// <para>
-/// </para>
-/// <para>
 ///   Add members as needed.
 /// </para>
 /// </summary>

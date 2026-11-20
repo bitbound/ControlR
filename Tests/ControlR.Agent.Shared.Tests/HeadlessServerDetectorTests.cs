@@ -12,12 +12,10 @@ namespace ControlR.Agent.Shared.Tests;
 /// <summary>
 /// Pins the DISPLAY probe in headless detection. It also pins the boot-default short-circuit,
 /// where multi-user.target is conclusive and graphical.target is not. The probe greps DISPLAY from
-/// /proc/[0-9]*/environ and prints a self-reporting marker, so a probe that
-/// could not run is distinguishable from one that ran and found no display.
-/// could not run is distinguishable from one that ran and found no display. The marker literals
-/// below are written out instead of referencing detector constants on purpose: they are the wire
-/// contract between the probe script and the branching logic, and the tests must fail if the two
-/// sides ever diverge.
+/// /proc/[0-9]*/environ and prints a self-reporting marker, so a probe that could not run is
+/// distinguishable from one that ran and found no display. The marker literals below are written
+/// out instead of referencing detector constants on purpose. They are the wire contract between
+/// the probe script and the branching logic, and the tests must fail if the two sides ever diverge.
 /// </summary>
 public class HeadlessServerDetectorTests
 {

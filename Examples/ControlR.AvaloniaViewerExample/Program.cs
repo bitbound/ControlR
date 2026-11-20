@@ -11,11 +11,11 @@ internal sealed class Program
           .WithInterFont()
           .LogToTrace();
 
-  // SynchronizationContext-reliant code before the desktop lifetime starts: things aren't
+  // Don't use Avalonia, third-party APIs, or SynchronizationContext-reliant code before the desktop
+  // lifetime starts. Things aren't initialized yet and might break.
   [STAThread]
   public static void Main(string[] args)
   {
-
     BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
   }
 }

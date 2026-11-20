@@ -22,7 +22,10 @@ namespace ControlR.Web.Server.Options;
 /// keeps a down or slow Redis from spending the whole /health request timeout.
 /// </para>
 /// <para>
-/// <c>SetAllUsersOffline</c>, so a second node would undo the first one's view of the fleet.
+/// Enabling this does not make the server safe to run behind two nodes. The per-process hub stream
+/// store, assist session cache, and device connection registry are still node-local, and startup marks
+/// every device and user offline through <c>SetAllDevicesOffline</c> and <c>SetAllUsersOffline</c>, so a
+/// second node would undo the first one's view of the fleet.
 /// </para>
 /// </remarks>
 public class RedisOptions

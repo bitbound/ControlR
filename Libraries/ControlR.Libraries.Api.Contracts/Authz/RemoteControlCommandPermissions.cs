@@ -2,8 +2,11 @@ using ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 
 namespace ControlR.Libraries.Api.Contracts.Authz;
 
+/// <summary>
+/// Map from a viewer command to the device permission it requires. No product code reads this
 /// yet. The UI checks the same permissions per control, and the planned enforcement will read
 /// this map so the two cannot drift from the grant model.
+/// </summary>
 public static class RemoteControlCommandPermissions
 {
   public static string GetRequiredPermission(RemoteControlDtoType dtoType) => dtoType switch

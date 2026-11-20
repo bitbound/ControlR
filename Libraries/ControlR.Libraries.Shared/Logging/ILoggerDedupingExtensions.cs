@@ -143,7 +143,7 @@ public static class ILoggerDedupingExtensions
       ? string.Join("|", args.Select(a => a?.ToString() ?? "<null>"))
       : string.Empty;
 
-    // call-site a unique key.
+    // Caller info is compiler-supplied at the call site, giving each call-site a unique key.
     var key = $"{callerFilePath}:{callerLineNumber}:{callerMemberName}:{template}:{argsKey}";
 
     var entryOptions = new MemoryCacheEntryOptions
