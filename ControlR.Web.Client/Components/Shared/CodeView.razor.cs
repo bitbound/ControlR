@@ -1,4 +1,4 @@
-﻿using Microsoft.JSInterop;
+using Microsoft.JSInterop;
 
 namespace ControlR.Web.Client.Components.Shared;
 
@@ -135,27 +135,4 @@ public partial class CodeView : JsInteropableComponent
 
     await JsModule.InvokeVoidAsync("updateMonacoTheme", message.ThemeMode);
   }
-}
-
-public enum CodeViewLanguage
-{
-  None,
-  CSharp,
-  PowerShell,
-  Bash,
-  Log
-}
-
-/// <summary>
-/// Chooses the editor language from the script name's extension. A ".sh" or ".bash" name highlights
-/// as shell; everything else stays PowerShell, which is what the library has always held. This
-/// drives colorization only; script execution still runs PowerShell regardless of name.
-/// </summary>
-public static class ScriptEditorLanguage
-{
-  public static CodeViewLanguage ForScriptName(string scriptName) =>
-    scriptName.EndsWith(".sh", StringComparison.OrdinalIgnoreCase) ||
-    scriptName.EndsWith(".bash", StringComparison.OrdinalIgnoreCase)
-      ? CodeViewLanguage.Bash
-      : CodeViewLanguage.PowerShell;
 }

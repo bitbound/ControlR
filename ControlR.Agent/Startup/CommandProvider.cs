@@ -1,7 +1,6 @@
-﻿using System.CommandLine;
+using System.CommandLine;
 using System.CommandLine.Parsing;
 using System.Diagnostics;
-using ControlR.Agent.Common.Models;
 using ControlR.Agent.Common.Startup;
 using ControlR.Agent.Shared.Interfaces;
 using ControlR.Libraries.Branding;

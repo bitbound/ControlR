@@ -104,11 +104,12 @@ await viewerHub.StartRemoteControl(session.DeviceId, session.ControlMode);
 The library is organized as follows:
 
 - `Enums/` - Enumeration definitions
-- `Models/` - Data models
-  - `Messages/` - Message models
+- `Messages/` - Message models
 - `Options/` - Configuration options
 - `Services/` - Service implementations
 - `State/` - State management classes
+- `LogContentFilter.cs` - Remote log filtering
+- `RemoteControlSession.cs` - Remote control session state
 - `ViewerRemoteControlStream.cs` - Stream handling
 
 ## Integration with Messenger

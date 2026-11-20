@@ -7,7 +7,7 @@
              xmlns:cava="using:ControlR.Libraries.Avalonia.Controls"
              xmlns:converters="using:ControlR.Viewer.Avalonia.Converters"
              xmlns:assets="using:ControlR.Viewer.Avalonia.Assets"
-             xmlns:models="using:ControlR.Libraries.Viewer.Common.Models.Messages"
+             xmlns:messages="using:ControlR.Libraries.Viewer.Common.Messages"
              xmlns:enums="using:ControlR.Libraries.Viewer.Common.Enums"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
              x:Class="ControlR.Viewer.Avalonia.Views.ChatView"
@@ -166,7 +166,7 @@
             <!-- Message list -->
             <ItemsControl ItemsSource="{Binding ChatMessages}">
               <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="models:ChatMessage">
+                <DataTemplate DataType="messages:ChatMessage">
                   <Panel>
                     <!-- System event: muted inline text between hairline rules -->
                     <Grid Margin="0, 8" ColumnDefinitions="1*,Auto,1*" ColumnSpacing="12"

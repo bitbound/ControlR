@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using ControlR.Agent.Common.Models;
 using ControlR.Agent.Common.Services;
 using ControlR.Agent.Common.Startup;
 using ControlR.Libraries.Shared.Helpers;
@@ -10,7 +9,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Serilog;
-using ControlR.Agent.LoadTester.Helpers;
 using ControlR.Agent.Shared.Interfaces;
 using ControlR.Agent.Shared.Services;
 

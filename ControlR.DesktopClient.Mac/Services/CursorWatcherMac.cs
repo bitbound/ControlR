@@ -2,7 +2,6 @@ using Bitbound.SimpleMessenger;
 using ControlR.DesktopClient.Common.Messages;
 using ControlR.DesktopClient.Common.ServiceInterfaces;
 using ControlR.DesktopClient.Common.Services;
-using ControlR.DesktopClient.Mac.Helpers;
 using ControlR.Libraries.Avalonia.Services;
 using ControlR.Libraries.Hosting;
 using ControlR.Libraries.NativeInterop.Mac;

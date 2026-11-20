@@ -6,10 +6,3 @@ public interface IDesktopEnvironmentDetector
   bool IsWayland();
   bool IsX11();
 }
-
-public enum DesktopEnvironmentType
-{
-  Unknown,
-  X11,
-  Wayland
-}

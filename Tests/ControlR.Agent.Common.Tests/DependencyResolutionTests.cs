@@ -1,4 +1,3 @@
-using ControlR.Agent.Common.Models;
 using ControlR.Agent.Common.Startup;
 using Microsoft.Extensions.Hosting;
 

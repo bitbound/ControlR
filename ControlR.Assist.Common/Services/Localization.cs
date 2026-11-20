@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ControlR.Assist.Services;
 using ControlR.Libraries.Branding;
 
 namespace ControlR.Assist;
@@ -194,5 +195,3 @@ public static class Localization
   ReadCommentHandling = JsonCommentHandling.Skip)]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 internal partial class StringsJsonContext : JsonSerializerContext;
-
-public record LocalizationLanguage(string Culture, string DisplayName);

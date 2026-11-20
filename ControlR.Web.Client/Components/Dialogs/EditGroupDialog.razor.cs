@@ -1,7 +1,5 @@
 namespace ControlR.Web.Client.Components.Dialogs;
 
-public sealed record EditGroupDialogResult(string Name, string? Description);
-
 public partial class EditGroupDialog : ComponentBase
 {
   private string _description = string.Empty;

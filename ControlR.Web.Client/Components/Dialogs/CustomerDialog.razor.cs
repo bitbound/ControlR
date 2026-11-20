@@ -1,7 +1,5 @@
 namespace ControlR.Web.Client.Components.Dialogs;
 
-public sealed record CustomerDialogResult(string Name, string? Description, string? Notes);
-
 public partial class CustomerDialog : ComponentBase
 {
   private string _description = string.Empty;

@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Threading.Channels;
 using ControlR.Agent.Common.Interfaces;
-using ControlR.Agent.Common.Models.Messages;
+using ControlR.Agent.Common.Messages;
 using ControlR.Agent.Common.Services.FileManager;
 using ControlR.Agent.Common.Services.Pwsh;
 using ControlR.Agent.Common.Services.Terminal;

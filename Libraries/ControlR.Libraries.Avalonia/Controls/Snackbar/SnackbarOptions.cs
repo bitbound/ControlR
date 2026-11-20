@@ -7,13 +7,3 @@ public sealed class SnackbarOptions
   public SnackbarPosition Position { get; set; } = SnackbarPosition.BottomRight;
   public TimeSpan VisibleStateDuration { get; set; } = TimeSpan.FromSeconds(2);
 }
-
-public enum SnackbarPosition
-{
-  TopLeft,
-  TopCenter,
-  TopRight,
-  BottomLeft,
-  BottomCenter,
-  BottomRight,
-}

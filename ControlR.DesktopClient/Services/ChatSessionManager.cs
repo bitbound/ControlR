@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using Avalonia.Controls;
-using ControlR.DesktopClient.Models;
 using ControlR.Libraries.Api.Contracts.Dtos.IpcDtos;
 using ControlR.Libraries.Api.Contracts.Enums;
 using ControlR.Libraries.Shared.Services;

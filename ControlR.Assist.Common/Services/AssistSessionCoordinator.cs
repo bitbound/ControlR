@@ -11,28 +11,6 @@ using Microsoft.Extensions.Logging;
 
 namespace ControlR.Assist.Services;
 
-public enum AssistSessionState
-{
-  Disconnected,
-  Connecting,
-  Ready,
-  PendingConsent,
-  Active
-}
-
-/// <summary>
-/// A viewer this app is currently serving, for the list the customer manages.
-/// </summary>
-/// <param name="ViewerId">The id the server issued for this join, which also keys the relay pair.</param>
-/// <param name="DisplayName">What the viewer's account carries as a name, which may be missing.</param>
-/// <param name="Email">The viewer's email, which the server falls back to for display.</param>
-/// <param name="IsViewOnly">Whether the customer has this viewer pinned to watching only.</param>
-public sealed record AssistViewerInfo(
-  Guid ViewerId,
-  string? DisplayName,
-  string? Email,
-  bool IsViewOnly);
-
 /// <summary>
 /// Drives the assist lifecycle: hub connection, one-time code, consent, and the per-session
 /// capture host. All state mutations run serially on a single background work queue, and hub

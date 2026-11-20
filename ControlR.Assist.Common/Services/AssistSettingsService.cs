@@ -10,18 +10,6 @@ using Microsoft.Extensions.Logging;
 
 namespace ControlR.Assist.Services;
 
-public class AssistAppSettings
-{
-  public string? Language { get; set; }
-
-  /// <summary>
-  /// The last server the app connected to, in scheme://host[:port] form.
-  /// </summary>
-  public string? ServerUrl { get; set; }
-
-  public AvaloniaThemeMode Theme { get; set; } = AvaloniaThemeMode.System;
-}
-
 public interface IAssistSettingsService
 {
   string? GetLanguage();

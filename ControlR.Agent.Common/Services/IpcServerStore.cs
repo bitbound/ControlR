@@ -102,4 +102,3 @@ internal class IpcServerStore(ILogger<IpcServerStore> logger) : IIpcServerStore
     return _ipcServers.TryRemove(processId, out serverRecord);
   }
 }
-public record IpcServerRecord(IProcess Process, IIpcServer Server);

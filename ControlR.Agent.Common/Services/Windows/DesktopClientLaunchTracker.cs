@@ -1,6 +1,5 @@
 
 using System.Collections.Concurrent;
-using ControlR.Agent.Common.Services.Windows.Internals;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 using ControlR.Libraries.Shared.Services.Processes;
 

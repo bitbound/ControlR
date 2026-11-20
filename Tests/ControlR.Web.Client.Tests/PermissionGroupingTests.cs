@@ -1,7 +1,7 @@
 using ControlR.Libraries.Api.Contracts.Authz;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.PermissionAssignments;
 using ControlR.Libraries.Api.Contracts.Enums;
-using ControlR.Web.Client.Helpers;
+using ControlR.Web.Client.Components.Dialogs;
 
 namespace ControlR.Web.Client.Tests;
 

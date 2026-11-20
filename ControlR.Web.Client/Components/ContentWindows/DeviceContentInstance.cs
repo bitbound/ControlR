@@ -1,4 +1,4 @@
-﻿namespace ControlR.Web.Client.Components.ContentWindows;
+namespace ControlR.Web.Client.Components.ContentWindows;
 
 public class DeviceContentInstance(DeviceViewModel device, RenderFragment content, DeviceContentInstanceType contentType)
 {
@@ -21,11 +21,4 @@ public class DeviceContentInstance(DeviceViewModel device, RenderFragment conten
 
   public DeviceViewModel DeviceUpdate { get; } = device;
   public Guid WindowId { get; } = Guid.NewGuid();
-}
-
-public enum DeviceContentInstanceType
-{
-  RemoteControl,
-  Terminal,
-  VncFrame
 }
