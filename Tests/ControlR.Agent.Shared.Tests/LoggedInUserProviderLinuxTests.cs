@@ -7,8 +7,7 @@ using Moq;
 namespace ControlR.Agent.Shared.Tests;
 
 /// <summary>
-/// Pins that the provider returns each logged-in user with the facts callers need, without
-/// deciding launch-vs-stop policy itself (#157).
+/// deciding launch-vs-stop policy itself.
 /// </summary>
 public class LoggedInUserProviderLinuxTests
 {

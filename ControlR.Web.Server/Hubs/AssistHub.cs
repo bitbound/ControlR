@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace ControlR.Web.Server.Hubs;
 
 /// <summary>
-/// Control plane for ad-hoc remote control of unmanaged devices (issue 407). The assist app side
+/// Control plane for ad-hoc remote control of unmanaged devices. The assist app side
 /// joins anonymously and is authorized by possession of the session id it created. The technician
 /// side must additionally be a signed-in user holding the Flash Assist connect permission. Media
 /// and input DTOs never pass through this hub. They ride the WebSocket relay, whose middleware
@@ -27,7 +27,7 @@ public class AssistHub(
   : HubWithItems<IAssistHubClient>, IAssistHub
 {
   /// <summary>
-  /// A code is reusable now that several technicians join with one, so every rejection on the join
+/// Several technicians join with one code, so every rejection on the join
   /// path answers the same way. Telling a caller that a code exists but is full is what turns a
   /// nine digit code into an existence oracle.
   /// </summary>

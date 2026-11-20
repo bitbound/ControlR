@@ -9,7 +9,7 @@ using Moq;
 namespace ControlR.Agent.Common.Tests;
 
 /// <summary>
-/// Pins the machine-readable failure code the agent attaches to each file-system refusal (#247).
+/// Pins the machine-readable failure code the agent attaches to each file-system refusal.
 /// </summary>
 public class FileManagerFailureCodesTests
 {

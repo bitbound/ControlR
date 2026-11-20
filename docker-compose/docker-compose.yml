@@ -66,7 +66,6 @@ services:
 
       # Redis for state that has to be shared between server processes. Nothing reads it yet, and
       # running two nodes stays unsupported until the per-process hub stream store, assist session
-      # cache, and device connection registry move (#428, #429, #432), because this server marks
       # every device and user offline at startup. Leave this false until that work lands.
       ControlR_RedisOptions__Enabled: false
 
@@ -364,7 +363,6 @@ services:
   # OPTIONAL REDIS.  Uncomment this and the ControlR_RedisOptions__* block above to give the server
   # a store for state that has to outlive one process.  Nothing reads it yet, and running two
   # server nodes stays unsupported until the per-process hub stream store, assist session cache,
-  # and device connection registry move (#428, #429, #432), because the server marks every device
   # and user offline at startup.
   #
   # Set ControlR_REDIS_PASSWORD in the host environment or .env first.  The :?error below makes

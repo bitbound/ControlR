@@ -66,14 +66,12 @@ internal class LoggedInUserProviderLinux(
 
         var sessionInfo = ParseSessionInfo(sessionInfoResult.Value);
 
-        // Skip sessions that are closing.
         if (sessionInfo.TryGetValue("State", out var sessionState) &&
             sessionState?.Equals("closing", StringComparison.OrdinalIgnoreCase) == true)
         {
           continue;
         }
 
-        // Skip sessions that are display manager sessions.
         if (sessionInfo.TryGetValue("User", out var userValue) &&
             IsDisplayManagerUser(userValue))
         {
@@ -101,7 +99,7 @@ internal class LoggedInUserProviderLinux(
 
         // Whether the session is the active one at its seat is a fact returned to callers.
         // Launching a client requires an active seat; tearing one down does not, so the two
-        // policies cannot live in the provider. See #157.
+        // policies cannot live in the provider.
         sessionInfo.TryGetValue("Active", out var activeValue);
         var isActive = string.Equals(activeValue, "yes", StringComparison.OrdinalIgnoreCase);
 
@@ -127,10 +125,8 @@ internal class LoggedInUserProviderLinux(
 
   private static bool IsDisplayManagerUser(string userValue)
   {
-    // List of common display manager usernames
     string[] displayManagerUsers = { "gdm", "lightdm", "sddm" };
 
-    // Check if userValue is in the list of displayManagerUsers
     return displayManagerUsers.Any(user => string.Equals(userValue, user, StringComparison.OrdinalIgnoreCase));
   }
 

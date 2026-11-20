@@ -17,7 +17,7 @@ using MudBlazor;
 namespace ControlR.Web.Server.Tests;
 
 /// <summary>
-/// End-to-end coverage, against real PostgreSQL, for issue #224: search text and column-filter
+/// End-to-end coverage, against real PostgreSQL, for search text and column-filter
 /// values containing <c>%</c> or <c>_</c> must be matched literally rather than being interpreted
 /// as <c>LIKE</c> wildcards.
 /// </summary>
@@ -143,7 +143,7 @@ public class DeviceSearchWildcardEscapingTests(ITestOutputHelper testOutput)
     var deviceManager = services.GetRequiredService<IDeviceManager>();
 
     await AddDevice(deviceManager, tenant.Id, "host_1");
-    // Before the fix "_" was a single-character wildcard, so both of these also matched "host_1".
+// The decoys differ from host_1 only where "_" acts as a wildcard, so a wildcard match pulls them in.
     await AddDevice(deviceManager, tenant.Id, "hostX1");
     await AddDevice(deviceManager, tenant.Id, "hostZ1");
 

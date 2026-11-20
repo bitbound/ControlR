@@ -164,7 +164,7 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .IsUnique()
       .AreNullsDistinct(false);
 
-    // Persistence invariants (P2-3). ScopeKind is stored as its string name (HasConversion<string>()).
+    // Persistence invariants. ScopeKind is stored as its string name (HasConversion<string>()).
     // These constraints reject invalid scope/ownership combinations at the DB boundary, so a row
     // that bypasses the manager cannot be persisted in a state the evaluator would misauthorize.
     // ScopeKind: 'Server' = server scope (null ScopeId/OwningTenantId); 'Tenant' = tenant; the
@@ -660,7 +660,6 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
 
   private void ConfigureTenant(ModelBuilder builder)
   {
-    // Configure cascade delete for all related entities
     builder.Entity<Tenant>()
       .HasMany(t => t.Devices)
       .WithOne(d => d.Tenant)

@@ -43,7 +43,7 @@ internal class DesktopEnvironmentDetectorAgent(
       if (greeterLookup.Session is not { } greeterSession)
       {
         // A display server that no logind session owns (a container's virtual X server,
-        // for example) is not a login screen. See #154.
+        // for example) is not a login screen.
         info.IsLoginScreen = false;
         return info;
       }
@@ -63,7 +63,6 @@ internal class DesktopEnvironmentDetectorAgent(
         return info;
       }
 
-      // Fall back to X11 detection
       info.DisplayManager = await DetectDisplayManager();
       info.XAuthPath = await DetectCurrentXAuthPath(info.DisplayManager);
       info.Display = await DetectCurrentDisplay();
@@ -108,7 +107,6 @@ internal class DesktopEnvironmentDetectorAgent(
   {
     try
     {
-      // Check for the active X11 displays
       var displays = new[] { ":0", ":1", ":10" };
 
       foreach (var display in displays)
@@ -119,7 +117,6 @@ internal class DesktopEnvironmentDetectorAgent(
         }
       }
 
-      // Fall back to the environment variable or a default
       return Task.FromResult(Environment.GetEnvironmentVariable("DISPLAY") ?? ":0");
     }
     catch (Exception ex)
@@ -267,7 +264,6 @@ internal class DesktopEnvironmentDetectorAgent(
 
       var sessionId = parts[0];
 
-      // Get detailed session info
       var sessionInfoResult = await _processManager.GetProcessOutputStrict("loginctl", $"show-session {sessionId}", 3000);
       if (!sessionInfoResult.IsSuccess)
       {
@@ -358,7 +354,6 @@ internal class DesktopEnvironmentDetectorAgent(
 
         var sessionId = parts[0];
 
-        // Get the detailed session info using show-session (key-value format)
         var sessionInfoResult = await _processManager.GetProcessOutput("loginctl", $"show-session {sessionId}", 3000);
         if (!sessionInfoResult.IsSuccess || string.IsNullOrWhiteSpace(sessionInfoResult.Value))
         {
@@ -367,7 +362,6 @@ internal class DesktopEnvironmentDetectorAgent(
 
         var sessionInfo = ParseSessionInfo(sessionInfoResult.Value);
 
-        // Session is closing OR it's an active display manager session (login screen)
         if (sessionInfo.TryGetValue("State", out var sessionState) &&
             sessionInfo.TryGetValue("User", out var userValue) &&
             (sessionState?.Equals("closing", StringComparison.OrdinalIgnoreCase) == true ||
@@ -377,7 +371,6 @@ internal class DesktopEnvironmentDetectorAgent(
           continue;
         }
 
-        // Check if this is an active session with a regular user UID (≥1000)
         if (sessionInfo.TryGetValue("Active", out var activeValue) &&
             sessionInfo.TryGetValue("User", out userValue) &&
             string.Equals(activeValue, "yes", StringComparison.OrdinalIgnoreCase) &&
