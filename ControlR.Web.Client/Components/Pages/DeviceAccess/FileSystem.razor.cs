@@ -137,7 +137,6 @@ public partial class FileSystem : JsInteropableComponent
         return false;
       }
 
-      // Build the tree hierarchy using the path segments from the agent
       var segments = responseDto.PathSegments;
       if (segments.Count == 0)
       {
@@ -146,16 +145,13 @@ public partial class FileSystem : JsInteropableComponent
         return false;
       }
 
-      // Build the path progressively and ensure each level exists in the tree
       var currentPath = segments[0]; // Start with root
       IReadOnlyCollection<ITreeItemData<string>> currentItems = InitialTreeItems;
 
-      // Navigate through each segment, expanding the tree as needed
       for (var i = 1; i < segments.Count; i++)
       {
         var segmentToFind = segments[i];
 
-        // Find the parent item that contains our next segment
         var parentItem = FindTreeItem(currentItems, currentPath);
         if (parentItem is null)
         {
@@ -166,7 +162,6 @@ public partial class FileSystem : JsInteropableComponent
 
         parentItem.Expanded = true;
 
-        // If children aren't loaded yet, load them
         if (parentItem.Children is not { Count: > 0 })
         {
           var children = await LoadServerData(parentItem.Value);
@@ -475,7 +470,6 @@ public partial class FileSystem : JsInteropableComponent
       await Task.WhenAll(deleteTasks);
       Snackbar.Add($"Successfully deleted {SelectedItems.Count} item(s)", Severity.Success);
 
-      // Clear selection and refresh directory contents
       SelectedItems.Clear();
       if (string.IsNullOrEmpty(SelectedPath))
       {
@@ -579,7 +573,6 @@ public partial class FileSystem : JsInteropableComponent
 
       await Task.WhenAll(uploadTasks);
 
-      // Refresh directory contents
       await LoadDirectoryContents(SelectedPath);
     }
     catch (Exception ex)
@@ -617,7 +610,6 @@ public partial class FileSystem : JsInteropableComponent
       IsNewFolderInProgress = true;
       StateHasChanged();
 
-      // Create the directory using the new API structure
       var request = new InternalDtos.CreateDirectoryRequestDto(DeviceId, SelectedPath, folderName);
       var result = await ControlrApi.Internal.DeviceFileSystem.CreateDirectory(request);
       if (result.IsSuccess)
@@ -707,7 +699,6 @@ public partial class FileSystem : JsInteropableComponent
         return;
       }
 
-      // Get the parent path by removing the last segment
       var segments = responseDto.PathSegments;
       if (segments.Count <= 1)
       {
@@ -722,7 +713,6 @@ public partial class FileSystem : JsInteropableComponent
         parentPath = CombinePaths(parentPath, segments[i], responseDto.PathSeparator);
       }
 
-      // Build the tree to the parent path and navigate
       var buildResult = await BuildTreeToPath(parentPath);
       if (buildResult)
       {
@@ -743,13 +733,11 @@ public partial class FileSystem : JsInteropableComponent
     {
       Guard.IsNotNull(SelectedPath);
 
-      // Check if the file already exists in current directory contents
       var existingFile = DirectoryContents.FirstOrDefault(f =>
         !f.IsDirectory && string.Equals(f.Name, file.Name, StringComparison.OrdinalIgnoreCase));
 
       if (existingFile != null)
       {
-        // Show the confirmation dialog for overwriting
         var confirmed = await DialogService.ShowMessageBoxAsync(
           "File Already Exists",
           $"The file '{file.Name}' already exists in the selected directory. Do you want to overwrite it?",
@@ -758,7 +746,6 @@ public partial class FileSystem : JsInteropableComponent
 
         if (confirmed != true)
         {
-          // User cancelled, don't upload
           Logger.LogInformation("User cancelled overwrite for file {FileName}", file.Name);
           return;
         }
@@ -827,7 +814,6 @@ public partial class FileSystem : JsInteropableComponent
 
       var channel = Channel.CreateBounded<byte[]>(10);
 
-      // Write file chunks to channel in the background
       var writeTask = Task.Run(async () =>
       {
         try
@@ -858,7 +844,6 @@ public partial class FileSystem : JsInteropableComponent
         .UploadFile(metadata, channel.Reader)
         .WaitAsync(cts.Token);
 
-      // Wait for the write task to complete
       try
       {
         await writeTask;

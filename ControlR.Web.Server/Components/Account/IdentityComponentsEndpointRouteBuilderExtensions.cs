@@ -135,8 +135,8 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
       var userId = await userManager.GetUserIdAsync(user);
       downloadLogger.LogInformation("User with ID '{UserId}' asked for their personal data.", userId);
 
-      // Only include personal data for download. Values are nullable because the authenticator key
-      // is absent for users who never enabled two-factor authentication.
+      // Values are nullable because the authenticator key is absent for users who never enabled
+      // two-factor authentication.
       var personalData = new Dictionary<string, string?>();
       var personalDataProps = typeof(AppUser).GetProperties().Where(
                prop => Attribute.IsDefined(prop, typeof(PersonalDataAttribute)));

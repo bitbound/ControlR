@@ -30,7 +30,6 @@ public class Toaster(ILogger<Toaster> logger) : IToaster
     try
     {
       var timeout = closeAfter ?? TimeSpan.FromSeconds(10);
-      // Ensure we're on the UI thread
       if (Dispatcher.UIThread.CheckAccess())
       {
         await ToastWindow.Show(title, message, toastIcon, onClick, timeout);

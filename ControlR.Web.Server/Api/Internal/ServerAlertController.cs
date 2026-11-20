@@ -55,7 +55,6 @@ public class ServerAlertController(AppDb appDb) : ControllerBase
     }
     else
     {
-      // Update existing
       alert.Message = request.Message;
       alert.Severity = request.Severity;
       alert.IsDismissable = request.IsDismissable;

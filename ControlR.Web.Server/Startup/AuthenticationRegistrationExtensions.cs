@@ -57,7 +57,6 @@ public static class AuthenticationRegistrationExtensions
             return IdentityConstants.BearerScheme;
           }
 
-          // If the request has a Personal Access Token header, use PAT authentication
           if (context.Request.Headers.ContainsKey(PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName))
           {
             return PersonalAccessTokenAuthenticationSchemeOptions.DefaultScheme;
@@ -100,12 +99,10 @@ public static class AuthenticationRegistrationExtensions
     // until all three OIDC options are present, so an instance without an IdP is unchanged.
     authBuilder.AddControlrOpenIdConnect(appOptions);
 
-    // Add personal access token authentication.
     authBuilder.AddScheme<PersonalAccessTokenAuthenticationSchemeOptions, PersonalAccessTokenAuthenticationHandler>(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultScheme,
       _ => { });
 
-    // Add logon token authentication.
     authBuilder.AddScheme<LogonTokenAuthenticationSchemeOptions, LogonTokenAuthenticationHandler>(
       LogonTokenAuthenticationSchemeOptions.DefaultScheme,
       _ => { });

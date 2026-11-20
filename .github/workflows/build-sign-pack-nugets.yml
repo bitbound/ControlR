@@ -94,7 +94,6 @@ jobs:
             exit 1
           }
 
-          # Create a single flat output directory for all packages
           $flatOutputDir = Join-Path (Get-Location) 'nuget-packages'
           New-Item -Path $flatOutputDir -ItemType Directory -Force | Out-Null
 
@@ -104,7 +103,6 @@ jobs:
             $projectName = [System.IO.Path]::GetFileNameWithoutExtension($projectFullPath)
             $packageOutputDir = Join-Path (Join-Path (Join-Path $projectDir 'bin') 'Release') 'packages'
 
-            # Determine package version
             $PackageVersion = $env:VERSION
             if ($env:PRERELEASE -eq "true") {
               $PackageVersion += "-dev"
@@ -112,7 +110,6 @@ jobs:
 
             Write-Host "Processing $projectName..."
 
-            # Sign the DLL
             $signPattern = Join-Path (Join-Path (Join-Path (Join-Path $projectDir 'bin') 'Release') '**') "$projectName.dll"
             dnx azuresigntool --yes sign `
               --du="$env:CODESIGN_DESCRIPTION_URL" `
@@ -130,10 +127,8 @@ jobs:
               exit $LASTEXITCODE
             }
 
-            # Create package output directory
             New-Item -Path $packageOutputDir -ItemType Directory -Force | Out-Null
 
-            # Pack the NuGet package
             dotnet pack $projectFullPath -c Release --no-build `
               -p:FileVersion="$env:VERSION" `
               -p:AssemblyVersion="$env:VERSION" `
@@ -145,7 +140,6 @@ jobs:
               exit $LASTEXITCODE
             }
 
-            # Copy packages to flat output directory
             Copy-Item -Path (Join-Path $packageOutputDir '*.nupkg') -Destination $flatOutputDir -Force
             Copy-Item -Path (Join-Path $packageOutputDir '*.snupkg') -Destination $flatOutputDir -Force
 

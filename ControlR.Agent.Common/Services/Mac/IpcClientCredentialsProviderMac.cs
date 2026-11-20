@@ -20,7 +20,6 @@ internal class IpcClientCredentialsProviderMac : IIpcClientCredentialsProvider
       return Result.Fail<IpcClientCredentials>(nativeResult.Reason);
     }
 
-    // Convert native ClientCredentials to common ClientCredentials
     return Result.Ok(new IpcClientCredentials(
       nativeResult.Value.ProcessId,
       nativeResult.Value.ExecutablePath));

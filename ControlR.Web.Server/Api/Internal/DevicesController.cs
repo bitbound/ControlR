@@ -110,7 +110,6 @@ public class DevicesController(
 
     if (deletedCount == authorizedIdSet.Count)
     {
-      // All authorized devices were deleted.
       return new InternalDtos.DeleteManyDevicesResponseDto(
         SuccessIds: [.. authorizedIdSet],
         FailureIds: [.. requestDto.DeviceIds.Except(authorizedIdSet)]);

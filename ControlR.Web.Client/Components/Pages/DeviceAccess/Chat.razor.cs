@@ -155,7 +155,6 @@ public partial class Chat : ComponentBase, IDisposable
   }
   private async Task HandleChatStateChanged()
   {
-    // Update the UI
     await InvokeAsync(StateHasChanged);
     await JsInterop.ScrollToEnd(_chatMessagesContainer);
   }
@@ -243,10 +242,8 @@ public partial class Chat : ComponentBase, IDisposable
 
       ChatState.ChatMessages.Add(chatMessage);
 
-      // Clear the input
       ChatState.NewMessage = string.Empty;
 
-      // Send to the device
       var result = await ViewerHub.Server.SendChatMessage2(chatDto);
       if (!result.IsSuccess)
       {
@@ -257,7 +254,6 @@ public partial class Chat : ComponentBase, IDisposable
       }
 
       await InvokeAsync(StateHasChanged);
-      // Focus back to input
       await _chatInputElement.FocusAsync();
       await JsInterop.ScrollToEnd(_chatMessagesContainer);
     }
@@ -285,7 +281,6 @@ public partial class Chat : ComponentBase, IDisposable
       _alertMessage = null;
       await InvokeAsync(StateHasChanged);
 
-      // Focus the message input
       await Task.Delay(100);
       await _chatInputElement.FocusAsync();
     }

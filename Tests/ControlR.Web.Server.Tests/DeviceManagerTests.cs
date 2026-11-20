@@ -33,7 +33,6 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
     var tenantId = tenant.Id;
     var tagIds = new[] { Guid.NewGuid(), Guid.NewGuid() };
 
-    // Create test tags
     foreach (var tagId in tagIds)
     {
       db.Tags.Add(new Tag { Id = tagId, Name = $"Tag {tagId}", TenantId = tenantId });
@@ -97,7 +96,6 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
     Assert.Single(result.Drives);
     Assert.Equal("C:", result.Drives[0].Name);
 
-    // Verify tags are associated
     Assert.NotNull(result.Tags);
     Assert.Equal(2, result.Tags.Count);
     Assert.All(result.Tags, tag => Assert.Contains(tag.Id, tagIds));
@@ -105,7 +103,6 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
     // Verify Alias isn't updated (DeviceDto.Alias shouldn't update the entity)
     Assert.Equal(string.Empty, result.Alias);
 
-    // Test update of existing device
     var updatedDto = deviceDto with
     {
       Name = "Updated Device",
@@ -208,13 +205,11 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
     var tenantId = tenant.Id;
     var tagIds = new[] { Guid.NewGuid(), Guid.NewGuid() };
 
-    // Create test tags
     foreach (var tagId in tagIds)
     {
       db.Tags.Add(new Tag { Id = tagId, Name = $"Tag {tagId}", TenantId = tenantId });
     }
 
-    // Create a device in the database first
     var device = new Device
     {
       Id = deviceId,
@@ -254,8 +249,7 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
       LastSeen: DateTimeOffset.Now,
       IsOnline: true);
 
-    // Act. AddOrUpdate is the call that still accepts tagIds, so this case keeps pinning tag
-    // assignment. UpdateDevice no longer does, since beats reach the database only through the sink.
+// assignment. UpdateDevice does not accept tagIds, since beats reach the database only through the sink.
     var updatedDevice = await deviceManager.AddOrUpdate(deviceDto, connectionContext, tagIds);
 
     Assert.Equal(deviceId, updatedDevice.Id);
@@ -272,7 +266,6 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
     Assert.Equal(tenantId, updatedDevice.TenantId);
     Assert.Equal("updated-device.contoso.local", updatedDevice.DnsHostName);
 
-    // Verify tags are associated
     Assert.NotNull(updatedDevice.Tags);
     Assert.Equal(2, updatedDevice.Tags.Count);
     Assert.All(updatedDevice.Tags, tag => Assert.Contains(tag.Id, tagIds));
@@ -301,9 +294,7 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
     _ = await testApp.Services.CreateTestDevice(tenant.Id, deviceId);
     var lastSeen = DateTimeOffset.UtcNow;
 
-    // A disconnect for a connection the agent already gave up must not take a live row offline. The write
-    // used to be unconditional, so a slow disconnect clobbered a reconnect that had already claimed the row
-    // and stored a connected agent as offline, with nothing to recover it until the agent reconnected.
+    // A disconnect for a connection the agent already gave up must not take a live row offline.
     var staleResult = await deviceManager.MarkDeviceOffline(deviceId, "the-replaced-connection", lastSeen);
     Assert.False(staleResult.IsSuccess);
 

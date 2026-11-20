@@ -141,7 +141,6 @@ public partial class AgentHub(
 
     _logger.LogInformation("Agent is starting to read file upload stream for: {FileName}", dto.FileName);
 
-    // Create a background task to log completion
     _ = Task.Run(async () =>
     {
       try
@@ -166,9 +165,9 @@ public partial class AgentHub(
       {
         var lastSeen = _timeProvider.GetLocalNow();
 
-        // The manager's write is conditioned on this connection still owning the row, which replaces
-        // the read-then-write that used to sit here. Reading first left a window where a handshake that
-        // landed in between was clobbered and a connected agent was stored as offline.
+        // The manager's write is conditioned on this connection still owning the row. A read before
+        // the write would leave a window where a handshake that landed in between was clobbered and a
+        // connected agent stored as offline.
         var offlineResult = await _deviceManager.MarkDeviceOffline(
           cachedDeviceDto.Id,
           Context.ConnectionId,
@@ -497,8 +496,7 @@ public partial class AgentHub(
   }
 
   /// <summary>
-  ///   Maps the disconnect payload from the stored row. The beat path no longer refreshes the DTO cached
-  ///   on the connection, so mapping the offline broadcast from that cache would republish connect-time
+///   Maps the disconnect payload from the stored row. The beat path does not refresh the DTO cached
   ///   CPU, memory, and disk as current in the one payload viewers treat as authoritative. Returns null
   ///   when the row is gone, in which case there is nothing to announce.
   /// </summary>
@@ -666,7 +664,6 @@ public partial class AgentHub(
       return HubResult.Fail<AuthenticatedAgentUpdate>("Timestamp expired.");
     }
 
-    // Handle decommissioning if enabled.
     if (_serverOptions.Value.DecommissionServer)
     {
       await HandleAgentUpdateForDecommission(agentDto, device);

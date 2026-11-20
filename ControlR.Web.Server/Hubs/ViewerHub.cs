@@ -220,7 +220,6 @@ public partial class ViewerHub(
         return HubResult.Fail<PwshCompletionsResponseDto>("Forbidden.");
       }
 
-      // Create a new request with ViewerConnectionId
       var requestWithViewerConnection = request with { ViewerConnectionId = Context.ConnectionId };
 
       return await _agentHub.Clients
@@ -433,7 +432,6 @@ public partial class ViewerHub(
       var user = await GetRequiredUser(q => q.Include(u => u.UserPreferences));
       var displayName = await GetDisplayName(user);
 
-      // Log the chat message being sent
       _logger.LogInformation(
         "Chat message sent by user {SenderName} ({SenderEmail}) to device {DeviceId} for session {SessionId}",
         displayName,
@@ -497,7 +495,6 @@ public partial class ViewerHub(
         return HubResult.Fail("Unauthorized.");
       }
 
-      // Create a new DTO with ViewerConnectionId
       var dtoWithViewerConnection = request.Input with { ViewerConnectionId = Context.ConnectionId };
 
       var sendResult = await _agentHub.Clients
@@ -756,7 +753,6 @@ public partial class ViewerHub(
       // Asynchronously write the client's stream to the channel.
       var writeTask = signaler.WriteFromChannelReader(fileStream, Context.ConnectionAborted);
 
-      // Notify the agent about the incoming upload
       var receiveResult = await _agentHub.Clients
         .Client(device.ConnectionId)
         .DownloadFileFromViewer(uploadRequest)

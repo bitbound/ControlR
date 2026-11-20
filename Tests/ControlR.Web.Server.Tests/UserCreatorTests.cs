@@ -142,7 +142,6 @@ public class UserCreatorTests(ITestOutputHelper output)
         Assert.False(result.Succeeded);
         Assert.Contains(result.IdentityResult.Errors, e => e.Code == UserCreator.PresetsNotFoundErrorCode);
 
-        // Verify user was deleted
         var user = await appDb.Users.FirstOrDefaultAsync(u => u.Email == "fail@example.com", TestContext.Current.CancellationToken);
         Assert.Null(user);
     }
@@ -276,7 +275,6 @@ public class UserCreatorTests(ITestOutputHelper output)
         var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
         await using var appDb = scope.ServiceProvider.GetRequiredService<AppDb>();
 
-        // Create tenant
         var tenant = new Tenant { Name = "Test Tenant" };
         appDb.Tenants.Add(tenant);
         await appDb.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -293,7 +291,6 @@ public class UserCreatorTests(ITestOutputHelper output)
         var user = result.User;
         Assert.NotNull(user);
 
-        // Verify the preset's permissions were assigned.
         var hasDeviceRead = await appDb.PermissionAssignments.AnyAsync(
             x => x.PrincipalId == user.Id && x.PermissionName == PermissionNames.DeviceRead,
             TestContext.Current.CancellationToken);
@@ -308,7 +305,6 @@ public class UserCreatorTests(ITestOutputHelper output)
         var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
         await using var appDb = scope.ServiceProvider.GetRequiredService<AppDb>();
 
-        // Create a tenant first
         var tenant = new Tenant { Name = "Test Tenant" };
         appDb.Tenants.Add(tenant);
         await appDb.SaveChangesAsync(TestContext.Current.CancellationToken);

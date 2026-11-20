@@ -299,7 +299,6 @@ internal class AgentHubClient(
 
       var targetPath = Path.Join(dto.TargetDirectoryPath, dto.FileName);
 
-      // Check if the file already exists and overwrite is not allowed
       if (_fileSystem.FileExists(targetPath) && !dto.Overwrite)
       {
         _logger.LogWarning("File already exists and overwrite is not allowed: {FilePath}", targetPath);
@@ -310,7 +309,6 @@ internal class AgentHubClient(
       var channelReader = _hubConnection.Server.GetFileStreamFromViewer(dto);
       await foreach (var chunk in channelReader.ReadAllAsync())
       {
-        // Process each chunk (e.g., write to file, buffer, etc.)
         await fs.WriteAsync(chunk);
       }
 

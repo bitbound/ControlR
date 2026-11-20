@@ -56,9 +56,9 @@ public class DesktopPreviewProvider(
     await using var screenGrabber = _screenGrabberFactory.CreateNew();
     try
     {
-      // Ensure screen grabber is initialized (idempotent)
       using var held = await _captureLock.AcquireLockAsync(cts.Token);
 
+      // Ensure screen grabber is initialized (idempotent)
       await screenGrabber.Initialize(cts.Token);
 
       var result = await screenGrabber.CaptureAllDisplays(captureCursor: true);

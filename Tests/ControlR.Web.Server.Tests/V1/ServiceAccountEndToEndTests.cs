@@ -55,7 +55,6 @@ public class ServiceAccountEndToEndTests(ITestOutputHelper testOutput)
     var services = testServer.Services;
     var saManager = services.GetRequiredService<IServiceAccountManager>();
 
-    // Verify the bootstrapped account exists.
     var saAccounts = await saManager.GetAllForServer(TestContext.Current.CancellationToken);
     var sa = saAccounts.First(s => s.Name == saName);
     Assert.Equal(bootstrapAccountId, sa.Id);

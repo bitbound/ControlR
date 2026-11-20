@@ -206,7 +206,6 @@ public static class DeviceQueryExtensions
     var parameter = propertySelector.Parameters[0];
     var propertyExpression = propertySelector.Body;
 
-    // Create the comparison expression
     var comparisonExpression = expectedValue
       ? propertyExpression
       : Expression.Not(propertyExpression);
@@ -236,7 +235,6 @@ public static class DeviceQueryExtensions
     var propertyExpression = propertySelector.Body;
     var conditionBody = condition.Body;
 
-    // Replace the parameter in the condition with the property expression
     var visitor = new ParameterReplacerVisitor(condition.Parameters[0], propertyExpression);
     var replacedCondition = visitor.Visit(conditionBody);
 
@@ -252,7 +250,6 @@ public static class DeviceQueryExtensions
     var propertyExpression = propertySelector.Body;
     var conditionBody = condition.Body;
 
-    // Replace the parameter in the condition with the property expression
     var visitor = new ParameterReplacerVisitor(condition.Parameters[0], propertyExpression);
     var replacedCondition = visitor.Visit(conditionBody);
 
@@ -281,7 +278,6 @@ public static class DeviceQueryExtensions
     Expression<Func<Device, bool>> propertySelector,
     ILogger logger)
   {
-    // Parse the filter value to boolean
     if (!bool.TryParse(filterValue, out var boolValue))
     {
       // If not a valid boolean, return query unchanged
@@ -305,7 +301,6 @@ public static class DeviceQueryExtensions
     Expression<Func<Device, double?>> propertySelector,
     ILogger logger)
   {
-    // Parse the filter value to double
     if (!double.TryParse(filterValue, out var doubleValue))
     {
       switch (filterOperator)

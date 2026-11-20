@@ -127,7 +127,6 @@ public class UsersControllerTests(ITestOutputHelper testOutput)
     // Assert
     Assert.IsType<CreatedAtActionResult>(result.Result);
 
-    // Verify user exists and has the preset's permissions.
     var createdUser = await db.Users
       .FirstOrDefaultAsync(u => u.Email == "newuser@t.local", TestContext.Current.CancellationToken);
 

@@ -27,7 +27,6 @@ public class DeviceAuthorizationServiceTests(ITestOutputHelper testOutput)
     var tenantId = tenant.Id;
     var otherTenantId = otherTenant.Id;
 
-    // Create a test device
     var device = new Device
     {
       Id = Guid.NewGuid(),
@@ -36,7 +35,6 @@ public class DeviceAuthorizationServiceTests(ITestOutputHelper testOutput)
     };
     db.Devices.Add(device);
 
-    // Create users with different permissions
     var installerUser = new AppUser
     {
       Id = Guid.NewGuid(),

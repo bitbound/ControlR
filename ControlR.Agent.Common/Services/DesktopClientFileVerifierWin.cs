@@ -30,7 +30,6 @@ public class DesktopClientFileVerifierWin(
     {
       var agentExePath = _systemEnvironment.StartupExePath;
 
-      // Get certificate from the agent executable
       var agentCertificate = GetCodeSigningCertificate(agentExePath);
 
       // If agent is not signed, skip certificate validation
@@ -42,7 +41,6 @@ public class DesktopClientFileVerifierWin(
         return Result.Ok();
       }
 
-      // Get certificate from the client executable
       var clientCertificate = GetCodeSigningCertificate(executablePath);
 
       if (clientCertificate is null)
@@ -52,7 +50,6 @@ public class DesktopClientFileVerifierWin(
           "Both must be signed with the same certificate.");
       }
 
-      // Compare certificate thumbprints
       if (!agentCertificate.Thumbprint.Equals(clientCertificate.Thumbprint, StringComparison.OrdinalIgnoreCase))
       {
         _logger.LogCritical(

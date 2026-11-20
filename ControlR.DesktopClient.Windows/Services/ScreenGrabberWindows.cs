@@ -319,7 +319,6 @@ internal sealed class ScreenGrabberWindows : IScreenGrabber
       var cursorVisible = cursorInfo?.flags.HasFlag(CURSORINFO_FLAGS.CURSOR_SHOWING) ?? false;
       var cursorHandle = cursorInfo?.hCursor ?? IntPtr.Zero;
 
-      // Convert to SKBitmap once, then cache/modify as needed.
       var skBitmap = bitmap.ToSkBitmap();
 
       if (cursorInfo.HasValue)
@@ -337,7 +336,6 @@ internal sealed class ScreenGrabberWindows : IScreenGrabber
         // Cache the clean (cursor-free) frame for use in cursor-only updates.
         dxOutput.SetLastCapturedSkBitmap(skBitmap.CopyEx());
 
-        // Draw cursor directly on the result SKBitmap.
         using var canvas = new SKCanvas(skBitmap);
         dirtyRects = [.. dirtyRects, .. DrawCursorAndGetDirtyRects(canvas, dxOutput, display.LayoutBounds, cursorInfo)];
       }
@@ -447,7 +445,6 @@ internal sealed class ScreenGrabberWindows : IScreenGrabber
     var cursorVisible = cursorInfo?.flags.HasFlag(CURSORINFO_FLAGS.CURSOR_SHOWING) ?? false;
     var cursorHandle = cursorInfo?.hCursor ?? IntPtr.Zero;
 
-    // Check if cursor state changed (position, visibility, or shape)
     var cursorStateChanged = cursorScreenPos != dxOutput.LastCursorPosition ||
                              cursorVisible != dxOutput.LastCursorVisible ||
                              cursorHandle != dxOutput.LastCursorHandle;
@@ -457,7 +454,6 @@ internal sealed class ScreenGrabberWindows : IScreenGrabber
       return CaptureResult.NoChanges(captureMode: DirectXCaptureMode);
     }
 
-    // Update tracked cursor state
     dxOutput.LastCursorVisible = cursorVisible;
     dxOutput.LastCursorHandle = cursorHandle;
     dxOutput.LastCursorPosition = cursorScreenPos;

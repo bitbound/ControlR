@@ -115,7 +115,6 @@ internal class TerminalStore(
     Guid terminalId,
     string viewerConnectionId)
   {
-    // First try to get existing session
     if (_sessionCache.TryGetValue(terminalId, out var cachedItem) &&
         cachedItem is TerminalSession existingSession &&
         !existingSession.IsDisposed)
@@ -123,13 +122,11 @@ internal class TerminalStore(
       return Result.Ok<ITerminalSession>(existingSession);
     }
 
-    // Clean up any invalid cached item
     if (cachedItem is not null)
     {
       _sessionCache.Remove(terminalId);
     }
 
-    // Create new session using factory
     try
     {
       var sessionResult = await sessionFactory.CreateSession(terminalId, viewerConnectionId);

@@ -6,7 +6,6 @@ public class UserInteractionService(IDialogProvider dialogProvider) : IUserInter
 
   public async Task<bool> ShowConsentDialog(string requesterName, CancellationToken cancellationToken)
   {
-    // Ensure we are on the UI thread
     return await Dispatcher.UIThread.InvokeAsync(async () =>
     {
       var result = await _dialogProvider.ShowMessageBox(

@@ -147,11 +147,9 @@ runs:
     - name: Package and Prepare DesktopClient (${{ inputs.arch }})
       shell: pwsh
       run: |
-        # Create staging directory
         $stagingDir = Join-Path $env:RUNNER_TEMP "staging-desktop/${{ inputs.arch }}"
         New-Item -Path $stagingDir -ItemType Directory -Force | Out-Null
 
-        # Create ZIP
         Compress-Archive -Path "$env:SRC_DIR\ControlR.DesktopClient\bin\publish\${{ inputs.arch }}\*" -DestinationPath (Join-Path $stagingDir "$env:BRAND_KEY.DesktopClient.zip") -Force
 
     - name: Create Bundle ZIP (${{ inputs.arch }})

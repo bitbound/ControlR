@@ -176,7 +176,6 @@ internal class DesktopClientWatcherWin(
   {
     try
     {
-      // Get all IPC servers grouped by session ID
       var serversBySession = new Dictionary<int, List<IpcServerRecord>>();
 
       foreach (var serverRecord in _ipcServerStore.Servers.Values)
@@ -200,7 +199,6 @@ internal class DesktopClientWatcherWin(
         serversInSession.Add(serverRecord);
       }
 
-      // For each session with active clients, find and dispose duplicates
       foreach (var activeClient in activeClients)
       {
         if (!serversBySession.TryGetValue(activeClient.SystemSessionId, out var serversInSession))
@@ -226,7 +224,6 @@ internal class DesktopClientWatcherWin(
           activeClient.ProcessId,
           string.Join(", ", duplicates.Select(d => d.Process.Id)));
 
-        // Send shutdown command to each duplicate and remove from store
         foreach (var duplicate in duplicates)
         {
           try
@@ -239,10 +236,8 @@ internal class DesktopClientWatcherWin(
             var shutdownDto = new ShutdownCommandDto("Duplicate client detected");
             await duplicate.Server.Client.ShutdownDesktopClient(shutdownDto);
 
-            // Remove from store
             _ipcServerStore.TryRemove(duplicate.Process.Id, out _);
 
-            // Dispose the server and process
             Disposer.DisposeAll(duplicate.Process, duplicate.Server);
           }
           catch (Exception ex)

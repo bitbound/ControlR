@@ -55,7 +55,6 @@ internal class IpcServerInitializerMac(
 
     try
     {
-      // Check current permissions
       var currentMode = File.GetUnixFileMode(pipePath);
       var requiredMode = UnixFileMode.UserRead | UnixFileMode.UserWrite |
                         UnixFileMode.GroupRead | UnixFileMode.GroupWrite;
@@ -67,11 +66,9 @@ internal class IpcServerInitializerMac(
           requiredMode,
           currentMode);
 
-        // Set the required permissions
         _fileSystem.SetUnixFileMode(pipePath, requiredMode);
       }
 
-      // Check and set group ownership to staff group if needed
       try
       {
         var currentGroup = _fileSystemUnix.GetFileGroup(pipePath);
@@ -79,7 +76,6 @@ internal class IpcServerInitializerMac(
 
         if (string.Equals(currentGroup, "staff", StringComparison.OrdinalIgnoreCase))
         {
-          // Already owned by staff group, no need to change
           Logger.LogInformation("Pipe {PipePath} is already owned by staff group", pipePath);
         }
         else

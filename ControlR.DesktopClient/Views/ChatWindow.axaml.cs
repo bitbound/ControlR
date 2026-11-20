@@ -25,7 +25,6 @@ public partial class ChatWindow : Window
 
   private void HandleMessagesChanged(object? sender, EventArgs e)
   {
-    // Scroll to the bottom when a new message is added
     _messagesScrollViewer.ScrollToEnd();
   }
 
@@ -42,7 +41,6 @@ public partial class ChatWindow : Window
         return; // Let the TextBox handle Shift+Enter for new line
       }
 
-      // If only Enter is pressed, send the message
       e.Handled = true;
       await ViewModel.SendMessage();
     }

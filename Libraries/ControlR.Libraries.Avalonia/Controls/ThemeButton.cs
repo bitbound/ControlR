@@ -46,7 +46,6 @@ public class ThemeButton : Button
 
   private static void OnColorPropertyChanged(ThemeButton sender, AvaloniaPropertyChangedEventArgs e)
   {
-    // Safely extract old/new values with fallback to current property on the instance
     var oldValue = e.OldValue is ThemeColor vold ? vold : sender.Color;
     var newValue = e.NewValue is ThemeColor vnew ? vnew : sender.Color;
     sender.OnColorChanged(oldValue, newValue);

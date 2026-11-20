@@ -46,7 +46,6 @@ internal abstract class IpcServerInitializerBase(
         "Incoming IPC connection accepted after {ElapsedMs} ms.",
         acceptStopwatch.ElapsedMilliseconds);
 
-      // Authenticate the connection
       var authenticationStopwatch = Stopwatch.StartNew();
       var authResult = await IpcAuthenticator.AuthenticateConnection(server);
       if (!authResult.IsSuccess)

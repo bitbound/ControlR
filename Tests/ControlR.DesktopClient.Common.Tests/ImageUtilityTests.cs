@@ -207,11 +207,9 @@ public class ImageUtilityTests(ITestOutputHelper testOutput)
         Assert.True(result.IsSuccess);
         Assert.Equal(4, result.Value.Length);
 
-        // area1 should produce two clamped rectangles in the top row.
         Assert.Equal(new SKRect(100, 100, sectionWidth, 300), result.Value[0]);
         Assert.Equal(new SKRect(sectionWidth, 100, 600, 300), result.Value[1]);
 
-        // area2 should produce one clamped rectangle in the top-right section and one in the bottom-right section.
         Assert.Equal(new SKRect(1800, 500, 1920, sectionHeight), result.Value[2]);
         Assert.Equal(new SKRect(1800, sectionHeight, 1920, 1080), result.Value[3]);
     }
@@ -235,7 +233,6 @@ public class ImageUtilityTests(ITestOutputHelper testOutput)
 
         Assert.True(result.IsSuccess);
 
-        // spanningArea should produce 4 areas (2 columns x 2 rows)
         var expectedSpanning = new[]
         {
             new SKRect(400, 100, sectionWidth, 540),

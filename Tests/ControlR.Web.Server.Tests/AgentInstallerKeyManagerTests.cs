@@ -623,14 +623,12 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Test Key");
 
-    // ValidateKey should not consume usage, so we can call it multiple times
     for (var i = 0; i < 5; i++)
     {
       var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
       Assert.True(validateResult.IsSuccess);
     }
 
-    // Key should still be valid because we haven't consumed any usage
     var finalResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.True(finalResult.IsSuccess);
   }
@@ -693,8 +691,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.True(validateResult.IsSuccess);
 
-    // Advance time 50 minutes, in increments of 10 minutes.
-    // Key should be valid at each point in time.
     for (var i = 0; i < 5; i++)
     {
       _timeProvider.Advance(TimeSpan.FromMinutes(10));
@@ -702,7 +698,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
       Assert.True(validateResult.IsSuccess);
     }
 
-    // Advance time 1 hour. Key should now be expired.
     _timeProvider.Advance(TimeSpan.FromHours(1));
     validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(validateResult.IsSuccess);
@@ -737,7 +732,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: _timeProvider.GetLocalNow().AddHours(1),
         friendlyName: "Test Key");
 
-    // Advance time past expiration
     _timeProvider.Advance(TimeSpan.FromHours(2));
 
     var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);

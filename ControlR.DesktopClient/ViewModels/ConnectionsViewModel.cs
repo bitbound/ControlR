@@ -46,7 +46,6 @@ internal partial class ConnectionsViewModel(
 
     RefreshSessions();
 
-    // Initialize current status from IPC accessor
     IsAgentConnected = _ipcAccessor.TryGetClient(out var client) && client?.IsConnected == true;
   }
 
@@ -103,7 +102,6 @@ internal partial class ConnectionsViewModel(
 
   private Task HandleIpcConnectionChanged(object subscriber, IpcConnectionChangedMessage message)
   {
-    // Ensure UI update happens on UI thread
     Dispatcher.UIThread.Invoke(() =>
     {
       IsAgentConnected = message.IsConnected;

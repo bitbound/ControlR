@@ -177,7 +177,6 @@ internal class DisplayManagerWayland(
 
   /// <summary>
   /// Gets the PipeWire NodeId for a given display device name.
-  /// This is useful for mapping displays to their corresponding PipeWire streams.
   /// </summary>
   public async Task<Result<uint>> TryGetNodeId(string deviceName)
   {
