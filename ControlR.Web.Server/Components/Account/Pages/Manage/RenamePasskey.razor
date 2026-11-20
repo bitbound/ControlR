@@ -2,6 +2,7 @@
 
 @inject UserManager<AppUser> UserManager
 @inject IdentityRedirectManager RedirectManager
+@inject IOptionsMonitor<AppOptions> AppOptions
 
 <PageTitle>Rename passkey</PageTitle>
 
@@ -71,6 +72,12 @@ else
   {
     Input ??= new();
 
+    if (AppOptions.CurrentValue.DisableLocalAuth)
+    {
+      RedirectManager.RedirectTo("Account/Manage");
+      return;
+    }
+
     if (string.IsNullOrEmpty(CredentialIdBase64))
     {
       return;
@@ -101,12 +108,18 @@ else
 
   private async Task RenamePasskeySubmit()
   {
+    if (AppOptions.CurrentValue.DisableLocalAuth)
+    {
+      RedirectManager.RedirectTo("Account/Manage");
+      return;
+    }
+
     if (_user is null)
     {
       RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);
       return;
     }
-    
+
     if (_passkey is null || _credentialId is null)
     {
       return;

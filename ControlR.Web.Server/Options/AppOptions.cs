@@ -270,6 +270,15 @@ public class AppOptions
   public string? OidcDisplayName { get; init; } = "Single Sign-On";
 
   /// <summary>
+  /// Restricts OIDC sign-in to identities whose <c>groups</c> claim contains at least one of these
+  /// values. The matching groups are configured at the identity provider, and the values here must
+  /// match what the authority emits. An empty list admits every identity the authority authenticates.
+  /// The restriction covers sign-in, first-time registration and account linking, and a refused
+  /// identity creates no account. Clear the list and restart to admit everyone again.
+  /// </summary>
+  public string[] OidcRequiredGroups { get; init; } = [];
+
+  /// <summary>
   /// Whether the OIDC authority's metadata endpoint must use HTTPS. Defaults to true.
   /// Set to false only for a LAN-only authority served over plain HTTP.
   /// </summary>

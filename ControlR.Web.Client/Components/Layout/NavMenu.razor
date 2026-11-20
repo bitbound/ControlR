@@ -190,7 +190,7 @@
       }
     </Authorized>
     <NotAuthorized>
-      @if (_isPublicRegistrationEnabled)
+      @if (_isLocalRegistrationEnabled)
       {
         <MudNavLink Href="Account/Register" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Person">
           Register
@@ -233,7 +233,7 @@
 
   private string? _currentUrl;
   private bool _isAuthenticated;
-  private bool _isPublicRegistrationEnabled;
+  private bool _isLocalRegistrationEnabled;
   private bool _canSeeTenantAdmin;
   private bool _canSeeServerAdmin;
   private bool _canSeeServerAuthorizationLogs;
@@ -250,7 +250,7 @@
   {
     await base.OnInitializedAsync();
 
-    _isPublicRegistrationEnabled = (await PublicRegistingsProvider.GetPublicServerSettings()).IsPublicRegistrationEnabled;
+    _isLocalRegistrationEnabled = (await PublicRegistingsProvider.GetPublicServerSettings()).IsLocalRegistrationEnabled;
 
     var state = await AuthState.GetAuthenticationStateAsync();
     _isAuthenticated = state.User.IsAuthenticated();

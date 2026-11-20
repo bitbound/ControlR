@@ -11,5 +11,6 @@ namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.Internal;
 /// </remarks>
 public record PublicServerSettings(
   bool IsPublicRegistrationEnabled,
+  bool IsLocalRegistrationEnabled,
   bool DisableDesktopPreview,
   string? PublicBaseUrl = null);

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Http.Extensions;
 
 namespace ControlR.Web.Server.Startup;
 
@@ -15,6 +16,11 @@ namespace ControlR.Web.Server.Startup;
 /// </summary>
 internal static class OpenIdConnectRegistration
 {
+  internal const string AdmissionRefusedMessage =
+    "This account is not a member of any group authorized to sign in to this server. Contact your administrator.";
+
+  internal const string GroupClaimType = "groups";
+
   internal const string Scheme = "ControlR.Oidc";
 
   internal static AuthenticationBuilder AddControlrOpenIdConnect(
@@ -56,6 +62,36 @@ internal static class OpenIdConnectRegistration
     options.ClaimActions.MapJsonKey(ClaimTypes.Email, "email");
     options.ClaimActions.MapJsonKey(ClaimTypes.Name, "name");
     options.ClaimActions.MapJsonKey(ClaimTypes.NameIdentifier, "sub");
+    options.ClaimActions.MapJsonKey(GroupClaimType, "groups");
+
+    // TicketReceived is the last event before the external cookie is written, and by then the
+    // principal carries both the id_token claims and the userinfo claims. Refusing here covers
+    // sign-in, registration and account linking with one gate, because all three challenge this
+    // same scheme, and it leaves no cookie behind for a later page to consume.
+    options.Events.OnTicketReceived = context =>
+    {
+      if (IsAdmitted(context.Principal, appOptions))
+      {
+        return Task.CompletedTask;
+      }
+
+      context.HandleResponse();
+      var query = QueryString.Create("RemoteError", AdmissionRefusedMessage);
+      context.Response.Redirect(UriHelper.BuildRelative(
+        context.Request.PathBase, "/Account/ExternalLogin", query));
+      return Task.CompletedTask;
+    };
+  }
+
+  internal static bool IsAdmitted(ClaimsPrincipal? principal, AppOptions appOptions)
+  {
+    if (appOptions.OidcRequiredGroups.Length == 0)
+    {
+      return true;
+    }
+
+    return principal is not null &&
+      principal.FindAll(GroupClaimType).Any(claim => appOptions.OidcRequiredGroups.Contains(claim.Value));
   }
 
   internal static bool IsConfigured(AppOptions appOptions) =>

@@ -7,5 +7,6 @@ namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.PublicServerSetting
 /// </summary>
 public record PublicServerSettingsDto(
   bool IsPublicRegistrationEnabled,
+  bool IsLocalRegistrationEnabled,
   bool DisableDesktopPreview,
   string? PublicBaseUrl = null);

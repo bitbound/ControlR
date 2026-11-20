@@ -195,9 +195,10 @@ public static class HostExtensions
   /// plain HTTP authority was accepted because OidcRequireHttpsMetadata is false, and when SSO is
   /// configured but public registration is off, so new accounts cannot be created through the
   /// provider on an ongoing basis. Also warns when DisableLocalAuth refuses local sign-in while no
-  /// usable OIDC provider is configured.
+  /// usable OIDC provider is configured, and when DisableLocalAuth together with
+  /// DisableFirstUserSelfRegistration leaves an instance with no users and no interactive sign-in path.
   /// </summary>
-  public static void LogOidcConfigurationWarnings(this IHost host)
+  public static async Task LogOidcConfigurationWarnings(this IHost host)
   {
     var appOptions = host.Services.GetRequiredService<IOptions<AppOptions>>().Value;
     var logger = host.Services.GetRequiredService<ILogger<Program>>();
@@ -206,6 +207,24 @@ public static class HostExtensions
     {
       logger.LogWarning(
         "DisableLocalAuth is true but no usable OIDC provider is configured, so local sign-in is refused and no OIDC provider is available. Set DisableLocalAuth to false or complete the OIDC configuration.");
+    }
+
+    if (appOptions.DisableLocalAuth && appOptions.DisableFirstUserSelfRegistration)
+    {
+      await using var scope = host.Services.CreateAsyncScope();
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var hasUsers = await db.Users.AnyAsync();
+
+      var externalRegistrationOpen = appOptions.EnablePublicRegistration &&
+        (OpenIdConnectRegistration.IsConfigured(appOptions) ||
+          (!string.IsNullOrWhiteSpace(appOptions.GitHubClientId) && !string.IsNullOrWhiteSpace(appOptions.GitHubClientSecret)) ||
+          (!string.IsNullOrWhiteSpace(appOptions.MicrosoftClientId) && !string.IsNullOrWhiteSpace(appOptions.MicrosoftClientSecret)));
+
+      if (!hasUsers && !externalRegistrationOpen)
+      {
+        logger.LogWarning(
+          "DisableLocalAuth and DisableFirstUserSelfRegistration are both true and this instance has no users, so no interactive sign-in path remains. Set Bootstrap:AdminEmail and Bootstrap:AdminPassword to create an admin, or enable EnablePublicRegistration with a configured external provider.");
+      }
     }
 
     var hasAuthority = !string.IsNullOrWhiteSpace(appOptions.OidcAuthority);

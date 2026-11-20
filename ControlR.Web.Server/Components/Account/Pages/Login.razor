@@ -64,7 +64,7 @@
     <MudGrid Class="mt-4">
       <MudItem xs="12">
         <MudLink Href="Account/ForgotPassword">Forgot your password?</MudLink><br />
-        @if (_isPublicRegistrationEnabled)
+        @if (_isLocalRegistrationEnabled)
         {
           <MudLink
             Href="@(NavigationManager.GetUriWithQueryParameters("Account/Register", new Dictionary<string, object?> { ["ReturnUrl"] = ReturnUrl }))">
@@ -87,7 +87,7 @@
 
 @code {
   private string? _errorMessage;
-  private bool _isPublicRegistrationEnabled;
+  private bool _isLocalRegistrationEnabled;
   private EditContext _editContext = default!;
 
   [CascadingParameter]
@@ -110,7 +110,7 @@
       await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
     }
 
-   _isPublicRegistrationEnabled = (await ServerSettings.GetPublicServerSettings()).IsPublicRegistrationEnabled;
+   _isLocalRegistrationEnabled = (await ServerSettings.GetPublicServerSettings()).IsLocalRegistrationEnabled;
   }
 
   public async Task LoginUser()

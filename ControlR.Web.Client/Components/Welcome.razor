@@ -26,7 +26,7 @@
         Login
       </MudButton>
 
-      @if (_isPublicRegistrationEnabled)
+      @if (_isLocalRegistrationEnabled)
       {
         <MudButton Color="Color.Secondary" Size="Size.Large" Href="/Account/Register" Variant="Variant.Outlined"
                    Class="action-button">
@@ -58,14 +58,14 @@
 </div>
 
 @code {
-  private bool _isPublicRegistrationEnabled;
+  private bool _isLocalRegistrationEnabled;
 
   protected override async Task OnInitializedAsync()
   {
     var settingsResults = await ServerSettingsApi.V1.PublicServerSettings.GetPublicServerSettings();
     if (settingsResults.IsSuccess)
     {
-      _isPublicRegistrationEnabled = settingsResults.Value.IsPublicRegistrationEnabled;
+      _isLocalRegistrationEnabled = settingsResults.Value.IsLocalRegistrationEnabled;
     }
   }
 }
