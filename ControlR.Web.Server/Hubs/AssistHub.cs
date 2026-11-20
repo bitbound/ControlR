@@ -58,6 +58,13 @@ public class AssistHub(
         return HubResult.Ok();
       }
 
+      // Mirrors the guard in the respond path. A cancel from an app that predates ViewerId decodes to
+      // Guid.Empty, which would otherwise match no viewer and read as a harmless no-op.
+      if (request.ViewerId == Guid.Empty)
+      {
+        return HubResult.Fail("This assist app is out of date. Update it to answer consent requests.");
+      }
+
       var viewer = session.Viewers.FirstOrDefault(x => x.ViewerId == request.ViewerId);
       if (viewer is null)
       {
