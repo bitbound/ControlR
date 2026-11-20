@@ -250,7 +250,9 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
   {
     // Use a high-entropy key stored in a protected location
     // Generate and store the key on first use, or load existing key
-    var keyPath = Path.Combine(Path.GetDirectoryName(_storagePath)!, ".encryption_key");
+    var storageDirectory = Path.GetDirectoryName(_storagePath)
+      ?? throw new InvalidOperationException($"Secure storage path '{_storagePath}' has no directory.");
+    var keyPath = Path.Combine(storageDirectory, ".encryption_key");
 
     byte[] key;
     if (File.Exists(keyPath))

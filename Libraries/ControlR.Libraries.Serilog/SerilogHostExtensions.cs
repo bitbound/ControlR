@@ -152,9 +152,9 @@ public static class SerilogHostExtensions
         return true;
       }
 
-      if (createParentDirectory)
+      if (createParentDirectory && selfLogFile.DirectoryName is { } parentDirectory)
       {
-        Directory.CreateDirectory(selfLogFile.DirectoryName!);
+        Directory.CreateDirectory(parentDirectory);
       }
 
       File.AppendAllText(selfLogPath, $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} {message}{Environment.NewLine}");

@@ -170,7 +170,15 @@ public sealed class ControlrApiClientFactory : IControlrApiClientFactory
 
     // Periodic timer firing SweepIdleClients on the configured interval.
     _sweeperTimer = timeProvider.CreateTimer(
-      static state => ((ControlrApiClientFactory)state!).SweepIdleClients(),
+      static state =>
+        {
+          if (state is not ControlrApiClientFactory factory)
+          {
+            throw new InvalidOperationException("The idle sweeper timer fired without its owning factory.");
+          }
+
+          factory.SweepIdleClients();
+        },
       this,
       options.SweeperInterval,
       options.SweeperInterval);

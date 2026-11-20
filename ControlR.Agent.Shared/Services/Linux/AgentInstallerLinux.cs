@@ -130,8 +130,10 @@ internal class AgentInstallerLinux(
       var desktopServiceFilePath = GetDesktopServiceFilePath();
 
       // Ensure service directories exist
-      _fileSystem.CreateDirectory(Path.GetDirectoryName(serviceFilePath)!);
-      _fileSystem.CreateDirectory(Path.GetDirectoryName(desktopServiceFilePath)!);
+      _fileSystem.CreateDirectory(Path.GetDirectoryName(serviceFilePath)
+        ?? throw new DirectoryNotFoundException($"Unable to determine the directory for {serviceFilePath}."));
+      _fileSystem.CreateDirectory(Path.GetDirectoryName(desktopServiceFilePath)
+        ?? throw new DirectoryNotFoundException($"Unable to determine the directory for {desktopServiceFilePath}."));
 
       // TODO: Temporary migration code for v0.31.x
       // The unit files name the install directory, so replacing them is what moves the unit. Their previous
@@ -279,7 +281,8 @@ internal class AgentInstallerLinux(
       ReplaceDesktopClientDirectory(stageDirectory, installDir);
 
       var desktopServiceFile = (await GetDesktopServiceFile()).Trim();
-      _fileSystem.CreateDirectory(Path.GetDirectoryName(GetDesktopServiceFilePath())!);
+      _fileSystem.CreateDirectory(Path.GetDirectoryName(GetDesktopServiceFilePath())
+        ?? throw new DirectoryNotFoundException("Unable to determine the desktop service file directory."));
       await WriteFileIfChanged(GetDesktopServiceFilePath(), desktopServiceFile);
       await WriteBundleHashFile(request.BundleSha256);
 

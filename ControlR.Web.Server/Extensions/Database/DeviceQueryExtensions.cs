@@ -240,7 +240,8 @@ public static class DeviceQueryExtensions
     var visitor = new ParameterReplacerVisitor(condition.Parameters[0], propertyExpression);
     var replacedCondition = visitor.Visit(conditionBody);
 
-    return Expression.Lambda<Func<Device, bool>>(replacedCondition!, parameter);
+    ArgumentNullException.ThrowIfNull(replacedCondition);
+    return Expression.Lambda<Func<Device, bool>>(replacedCondition, parameter);
   }
 
   private static Expression<Func<Device, bool>> BuildStringExpression(
@@ -255,7 +256,8 @@ public static class DeviceQueryExtensions
     var visitor = new ParameterReplacerVisitor(condition.Parameters[0], propertyExpression);
     var replacedCondition = visitor.Visit(conditionBody);
 
-    return Expression.Lambda<Func<Device, bool>>(replacedCondition!, parameter);
+    ArgumentNullException.ThrowIfNull(replacedCondition);
+    return Expression.Lambda<Func<Device, bool>>(replacedCondition, parameter);
   }
 
   private static Expression<Func<Device, bool>> BuildTagMatchPredicate(
