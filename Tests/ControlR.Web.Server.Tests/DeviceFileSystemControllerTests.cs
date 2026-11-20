@@ -1399,8 +1399,7 @@ public class DeviceFileSystemControllerTests(ITestOutputHelper testOutput)
   }
 
   /// <remarks>
-  /// The agent never answered, so there is no verdict to report and this is a bad gateway rather than
-  /// the 500 this endpoint used to answer.
+/// The agent never answered, so there is no verdict to report and the answer is a bad gateway.
   /// </remarks>
   [Fact]
   public async Task ValidateFilePath_WhenHubCallReturnsNull_ReturnsBadGateway()
@@ -1563,9 +1562,7 @@ public class DeviceFileSystemControllerTests(ITestOutputHelper testOutput)
     public Device Device { get; } = device;
 
     /// <summary>
-    /// The extracted service over the same dependencies the actions used to take as [FromServices]
-    /// arguments, built here because the hub context each test arms is this harness's mock rather
-    /// than something the container hands out.
+/// The extracted service over the same dependencies the actions still take as [FromServices]
     /// </summary>
     public IDeviceFileSystemService DeviceFileSystem => CreateDeviceFileSystem(AgentHub.Object);
     public IHubStreamStore HubStreamStore { get; } = hubStreamStore;

@@ -352,8 +352,7 @@ public class AssistSessionCacheTests
   }
 
   /// <summary>
-  /// The whole point of the change: a code already holding a technician admits another one, and the
-  /// first viewer is untouched.
+/// A code already holding a technician admits another one, and the first viewer is untouched.
   /// </summary>
   [Fact]
   public async Task TryBeginConsent_WhileAnotherViewerIsPending_BothAreHeldAndSessionStillWaits()

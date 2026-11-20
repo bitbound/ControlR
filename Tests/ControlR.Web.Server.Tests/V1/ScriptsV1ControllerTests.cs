@@ -569,8 +569,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     var first = await scope.ServiceProvider.CreateTestUser(tenant.Id, "first@test.local");
     var second = await scope.ServiceProvider.CreateTestUser(tenant.Id, "second@test.local");
 
-    // Before the owner joined the unique key, the second insert collided with the first on
-    // (TenantId, ParentId, Name) even though the folders belong to different users.
+// OwnerUserId is part of the unique key, so two users in one tenant can each own a root folder named Ops.
     db.ScriptFolders.Add(new ScriptFolder { TenantId = tenant.Id, Name = "Ops", OwnerUserId = first.Id });
     db.ScriptFolders.Add(new ScriptFolder { TenantId = tenant.Id, Name = "Ops", OwnerUserId = second.Id });
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);

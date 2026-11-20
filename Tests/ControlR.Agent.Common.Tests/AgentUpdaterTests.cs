@@ -44,9 +44,7 @@ public class AgentMaintenanceServiceTests
     var startInfo = fixture.MacInstallerStartInfo;
     Assert.NotNull(startInfo);
 
-    // The installer leaves the agent's process group on its own, so the agent launches the file it
-    // downloaded. Nothing reads a job definition written by the install already on disk, which is what
-    // let the old launchd path exec a path the download never wrote to.
+// downloaded. Nothing reads a job definition written by the install already on disk.
     Assert.Equal(fixture.MacInstallerDownloadPath, startInfo.FileName);
     Assert.Equal(
       new[]
@@ -67,8 +65,7 @@ public class AgentMaintenanceServiceTests
     Assert.False(startInfo.RedirectStandardOutput);
     Assert.False(startInfo.RedirectStandardError);
 
-    // This installer boots the agent out, so waiting on it is waiting on this process's own death. No
-    // launchctl call remains now that no job is involved.
+// This installer boots the agent out, so waiting on it is waiting on this process's own death.
     fixture.ProcessManager.Verify(
       x => x.StartAndWaitForExit(It.IsAny<ProcessStartInfo>(), It.IsAny<TimeSpan>()),
       Times.Never);

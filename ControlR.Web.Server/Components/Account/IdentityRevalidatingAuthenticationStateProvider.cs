@@ -53,7 +53,7 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
   /// Those claims are a server-side decision, so they exist nowhere on the cookie principal. Without
   /// this, a statically rendered page sees a signed-in principal carrying no grants, and every
   /// <c>HasClientPolicy</c> call in a server-rendered component answers false. Identity pages render
-  /// this way on purpose, which is what hid the tenant and server admin nav sections on them.
+  /// this way on purpose.
   /// The projection hooks SetAuthenticationState because the static SSR renderer pushes the cookie
   /// principal through it and notifies the cascading state from there. Projecting only in
   /// GetAuthenticationStateAsync would leave AuthorizeView on the unprojected principal.

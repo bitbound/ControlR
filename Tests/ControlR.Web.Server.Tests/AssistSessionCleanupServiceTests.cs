@@ -142,8 +142,7 @@ public class AssistSessionCleanupServiceTests
 
   /// <summary>
   /// Pins the split clocks. A joiner nobody answers ages out on the minute consent clock, while the
-  /// technician already working keeps running on the session clock. Before the split, one stale prompt
-  /// decided the fate of the whole session.
+  /// technician already working keeps running on the session clock.
   /// </summary>
   [Fact]
   public async Task HandleElapsed_StalePromptBesideAnActiveViewer_AgesOnlyThePrompt()

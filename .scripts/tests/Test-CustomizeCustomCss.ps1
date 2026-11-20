@@ -82,8 +82,8 @@ finally {
 }
 Assert-Equal -Expected $sponsorCss -Actual (Get-CustomCssContent -Root $repo) -TestName "Invoke-Customize.ps1 passes customCss from the payload"
 
-# Payload without a customCss property at all (portal deployed before the feature)
-# must not trip Set-StrictMode and must keep the placeholder.
+# A payload with no customCss property at all must not trip Set-StrictMode and must keep
+# the placeholder.
 $repo = New-FakeRepo -Name "legacy"
 $payload = [ordered]@{ brandName = "Acme"; publisher = "Acme Inc."; version = "1.2.3.4"; colors = $null; images = $null } | ConvertTo-Json
 Set-Content -Path (Join-Path $repo "config.json") -Value $payload -Encoding UTF8

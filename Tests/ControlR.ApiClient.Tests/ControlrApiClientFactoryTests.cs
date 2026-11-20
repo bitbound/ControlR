@@ -20,8 +20,6 @@ public sealed class ControlrApiClientFactoryTests
     var zero = new ControlrApiClientFactoryOptions { MaxTrackedClients = 0 };
     var negative = new ControlrApiClientFactoryOptions { MaxTrackedClients = -5 };
 
-    // A value below one used to mean "no limit", the opposite of what an operator setting a cap
-    // intends, and nothing rejected it.
     Assert.Throws<ArgumentOutOfRangeException>(
       () => new ControlrApiClientFactory(zero, TimeProvider.System, NullLoggerFactory.Instance));
     Assert.Throws<ArgumentOutOfRangeException>(
@@ -866,8 +864,7 @@ public sealed class ControlrApiClientFactoryTests
 
     Assert.True(factory.TryRemoveClient("a"));
 
-    // The caller is still holding this reference and the factory told them not to dispose it. It used
-    // to keep reporting Authenticated with no event, so nothing observable said the target was gone.
+// The caller is still holding this reference and the factory told them not to dispose it.
     Assert.Equal(ControlrAuthSessionState.Disposed, session.State);
     Assert.False(session.IsAuthenticated);
     Assert.Contains(ControlrAuthSessionState.Disposed, raised);

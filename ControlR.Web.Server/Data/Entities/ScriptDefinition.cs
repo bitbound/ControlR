@@ -5,8 +5,7 @@ namespace ControlR.Web.Server.Data.Entities;
 
 /// <summary>
 /// A PowerShell script stored for a tenant and edited in the browser. A null
-/// <see cref="FolderId"/> puts the script at the tree root. Nothing here has run yet; execution and
-/// scheduling arrive with their own entities.
+/// <see cref="FolderId"/> puts the script at the tree root.
 /// </summary>
 public class ScriptDefinition : TenantEntityBase
 {

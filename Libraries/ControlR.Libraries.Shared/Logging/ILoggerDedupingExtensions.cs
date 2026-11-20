@@ -108,7 +108,6 @@ public static class ILoggerDedupingExtensions
 
   private static TimeSpan DefaultDuration()
   {
-    // Mirrors the per-instance behavior from the old LogDeduplicationContext.
     return SystemEnvironment.Instance.IsDebug
       ? TimeSpan.FromSeconds(10)
       : TimeSpan.FromHours(1);
@@ -144,8 +143,7 @@ public static class ILoggerDedupingExtensions
       ? string.Join("|", args.Select(a => a?.ToString() ?? "<null>"))
       : string.Empty;
 
-    // Caller info is auto-filled by the compiler at the call site, giving each
-    // call-site a unique key, exactly like the old per-instance context.
+// call-site a unique key.
     var key = $"{callerFilePath}:{callerLineNumber}:{callerMemberName}:{template}:{argsKey}";
 
     var entryOptions = new MemoryCacheEntryOptions

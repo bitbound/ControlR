@@ -56,36 +56,8 @@ public class ThemeProvider(IDesktopSettingsStore settingsStore) : IThemeProvider
     };
   }
 
-  // I ran into issues with system theme detection on Windows and Wayland, so this is disabled for now.
-  // On Windows, it's due to how we're launching via cloning winlogon token.
-  //private static ThemeVariant GetSystemTheme()
-  //{
-  //  // On Windows and Linux, theme detection isn't working yet. Default to Dark.
-  //  if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
-  //  {
-  //    return ThemeVariant.Dark;
-  //  }
-
-  //  try
-  //  {
-  //    var platformSettings = Application.Current?.PlatformSettings;
-  //    if (platformSettings is not null)
-  //    {
-  //      var colorScheme = platformSettings.GetColorValues();
-  //      // Convert PlatformThemeVariant enum to ThemeVariant class
-  //      return colorScheme.ThemeVariant == PlatformThemeVariant.Dark
-  //        ? ThemeVariant.Dark
-  //        : ThemeVariant.Light;
-  //    }
-  //  }
-  //  catch
-  //  {
-  //    // If detection fails, default to dark
-  //  }
-
-  //  return ThemeVariant.Dark;
-  //}
-
+// System theme detection is disabled. On Windows it fails because of how the app is launched via a
+// cloned winlogon token.
   private void ApplyTheme()
   {
     Application.Current?.RequestedThemeVariant = CurrentTheme;

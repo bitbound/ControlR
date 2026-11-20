@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <!--
-      The moved code keeps the ControlR.Assist namespaces it has always had, so the views' x:Static
-      bindings and the tests need no repointing. Declaring that here, rather than suppressing
+      The code in this project uses the ControlR.Assist namespace, so the views' x:Static bindings
+      and the tests resolve against it as written. Declaring that here, rather than suppressing
       IDE0130, keeps the folder-to-namespace check working for anything added later.
     -->
     <RootNamespace>ControlR.Assist</RootNamespace>

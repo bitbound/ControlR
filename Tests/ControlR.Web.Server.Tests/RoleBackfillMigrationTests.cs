@@ -21,12 +21,9 @@ public class RoleBackfillMigrationTests(ITestOutputHelper output)
 
   /// <summary>
   /// Regression guard: the role→permission backfill must be a complete,
-  /// correctly-scoped superset of every preset. The Phase2 migration originally omitted
-  /// Server Administrator ×4 (ServerPermissionsRead, ServerPermissionsWrite,
-  /// TenantPermissionsRead, TenantAuthorizationLogsRead) and Device Superuser ×2
-  /// (DeviceOverviewRead, DeviceVncRelayConnect), leaving upgraded legacy users
-  /// permanently under-privileged. TenantPermissionsRead / TenantAuthorizationLogsRead
-  /// must also be backfilled to Tenant scope (not Server), matching PermissionCatalog.
+  /// correctly-scoped superset of every preset. TenantPermissionsRead and
+  /// TenantAuthorizationLogsRead must also be backfilled to Tenant scope (not Server), matching
+  /// PermissionCatalog.
   /// </summary>
   [Fact]
   public async Task RemoveRoles_BackfillsFullPresetCoverage_WithCorrectScopes()

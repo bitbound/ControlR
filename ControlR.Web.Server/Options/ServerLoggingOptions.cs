@@ -13,8 +13,6 @@ public class ServerLoggingOptions
 
   /// <summary>
   /// The directory the rolling log file is written to, named <c>LogFile{date}.log</c> one per day.
-  /// Leave unset to disable file logging, which is what a process that only logs to the console
-  /// or OTLP had before this existed.
   /// </summary>
   public string? LogDirectory { get; init; }
 

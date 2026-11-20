@@ -1,9 +1,8 @@
 namespace ControlR.Web.Server.Authn;
 
 /// <summary>
-/// Canonical claim <em>value</em> strings written into the <c>controlr:*</c> claims. Split from
-/// <see cref="PrincipalClaimTypes"/> (which holds claim <em>names</em>) so the two concepts don't
-/// share a grab-bag. These are the serialized wire values; the domain model uses typed enums such
+/// Canonical claim <em>value</em> strings written into the <c>controlr:*</c> claims. Claim
+/// <em>names</em> live in <see cref="PrincipalClaimTypes"/>. These are the serialized wire values; the domain model uses typed enums such
 /// as <see cref="Authz.Permissions.PrincipalType"/>.
 /// </summary>
 public static class PrincipalClaimValues
