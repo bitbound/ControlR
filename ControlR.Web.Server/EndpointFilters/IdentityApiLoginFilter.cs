@@ -12,7 +12,7 @@ public class IdentityApiLoginFilter : IEndpointFilter
     // this filter. Without normalizing, that request falls through to the framework's own handler,
     // which knows nothing about the local authentication switch.
     var path = invocationContext.HttpContext.Request.Path.Value?.TrimEnd('/');
-    if (path is null || !path.EndsWith("/login", StringComparison.OrdinalIgnoreCase))
+    if (!string.Equals(path, $"{HttpConstants.Internal.AuthEndpoint}/login", StringComparison.OrdinalIgnoreCase))
     {
       return await next(invocationContext);
     }
