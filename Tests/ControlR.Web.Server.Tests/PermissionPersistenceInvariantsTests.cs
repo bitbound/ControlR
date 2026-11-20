@@ -10,7 +10,7 @@ using Npgsql;
 namespace ControlR.Web.Server.Tests;
 
 /// <summary>
-/// Persistence invariants (P2-3). Verifies that the database-level CHECK constraints on
+/// Persistence invariants. Verifies that the database-level CHECK constraints on
 /// <see cref="PermissionAssignment"/> reject invalid scope/ownership combinations at the
 /// DB boundary (bypassing the manager), and that the decision evaluator fails closed on
 /// unknown permissions and illegal scope kinds. The DB tests require a real PostgreSQL

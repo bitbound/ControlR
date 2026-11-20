@@ -7,7 +7,6 @@ namespace ControlR.Web.Server.Services.Authorization;
 /// Grant-authority operations for credential scopes: validates that a creator may grant the
 /// requested scopes (the evaluator is invoked per scope, so deny overrides and group/customer
 /// membership precision apply), and writes logon-token scope grant rows with change-log
-/// entries. See the permission semantics spec, sections 3 and 6.
 /// </summary>
 public interface ICredentialScopeService
 {

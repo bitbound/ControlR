@@ -9,7 +9,6 @@ namespace ControlR.Libraries.Shared.Services.Processes;
 ///   Use <see cref="ProcessWrapper"/> for a concrete implementation.
 /// </para>
 /// <para>
-///   A MockProcess class exists in the TestingUtilities project for testing purposes.
 /// </para>
 /// <para>
 ///   Add members as needed.
