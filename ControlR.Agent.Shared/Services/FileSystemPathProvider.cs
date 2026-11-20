@@ -45,7 +45,6 @@ public interface IFileSystemPathProvider
   string GetBundleHashFilePath();
   /// <summary>
   /// Returns the directory where the agent executable resides, which is also the bundle root after installation.
-  /// Currently returns the startup directory; used for centralizing assumptions about where the bundle is installed.
   /// </summary>
   string GetBundleRootDirectory();
   /// <summary>

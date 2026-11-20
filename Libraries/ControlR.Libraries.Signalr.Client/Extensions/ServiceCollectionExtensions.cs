@@ -7,11 +7,10 @@ public static class ServiceCollectionExtensions
 {
   /// <summary>
   /// <para>
-  ///   Creates a scoped registration in DI for <typeparamref name="TClientImpl"/>
-  ///   that resolves to <typeparamref name="TClient"/>.
+///   Registers <typeparamref name="TClientImpl"/> as <typeparamref name="TClient"/> using the supplied lifetime.
   /// </para>
   /// <para>
-  ///   Creates a scoped registration in DI for <see cref="IHubConnection{THub}"/>.
+///   Registers <see cref="IHubConnection{THub}"/> using the supplied lifetime.
   /// </para>
   /// <para>
   ///   Consumers should use the <see cref="IHubConnection{THub}"/> interface for

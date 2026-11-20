@@ -44,10 +44,7 @@ public class ServiceAccountCredentialAuthenticationHandler(
       var failureLimit = appOptions.CurrentValue.ServiceAccountAuthFailureLimit;
       var failureWindow = TimeSpan.FromMinutes(appOptions.CurrentValue.ServiceAccountAuthFailureWindowMinutes);
 
-      // Two-axis throttling: independent limits per source IP and per credential.
-      // Combined (IP, credential) keys would let an attacker rotate credential IDs
-      // from one IP to bypass the limit; combined keys per axis let each axis
-      // catch its own attack pattern.
+// from one IP to bypass the limit. Independent keys per axis let each axis
       if (memoryCache.TryGetValue<int>(ipFailureKey, out var ipFailures) && ipFailures >= failureLimit)
       {
         return AuthenticateResult.Fail("Too many failed authentication attempts from this source. Try again later.");

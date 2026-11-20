@@ -8,9 +8,6 @@ public static class DisplayCoordinateConverter
 {
   /// <summary>
   /// Returns a capture-pixel coordinate relative to the display's own top-left corner (0, 0).
-  /// Use this for stream-based injection (e.g. Wayland NotifyPointerMotionAbsolute) where
-  /// the coordinate space is per-stream. For platforms that need absolute screen coordinates,
-  /// override this in the platform-specific display manager.
   /// </summary>
   public static PhysicalPoint DisplayPercentToCapturePoint(double percentOfDisplayX, double percentOfDisplayY, DisplayInfo display)
   {

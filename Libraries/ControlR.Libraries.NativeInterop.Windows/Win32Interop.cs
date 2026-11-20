@@ -1615,7 +1615,6 @@ public unsafe partial class Win32Interop(ILogger<Win32Interop> logger) : IWin32I
     // Special handling for VK_RETURN: only NumpadEnter should be extended
     if (vk == VIRTUAL_KEY.VK_RETURN)
     {
-      // If we have code, check if it's NumpadEnter
       if (!string.IsNullOrEmpty(code))
       {
         return code == "NumpadEnter";
@@ -2123,23 +2122,19 @@ public unsafe partial class Win32Interop(ILogger<Win32Interop> logger) : IWin32I
     var activeSessions = GetActiveSessions();
     if (activeSessions.Any(x => x.SystemSessionId == targetSessionId))
     {
-      // If exact match is found, return that session.
       return (uint)targetSessionId;
     }
 
     if (PInvoke.IsOS(OS.OS_ANYSERVER))
     {
-      // If Windows Server, default to console session.
       return PInvoke.WTSGetActiveConsoleSessionId();
     }
 
-    // If consumer version and there's an RDP session active, return that.
     if (activeSessions.Find(x => x.Type == DesktopSessionType.Rdp) is { } rdSession)
     {
       return (uint)rdSession.SystemSessionId;
     }
 
-    // Otherwise, return the console session.
     return PInvoke.WTSGetActiveConsoleSessionId();
   }
 
@@ -2186,13 +2181,11 @@ public unsafe partial class Win32Interop(ILogger<Win32Interop> logger) : IWin32I
 
       var systemProcId = (uint)Environment.ProcessId;
 
-      // Obtain a handle to the winlogon process;
       var explorerProcessHandle = PInvoke.OpenProcess(
         (PROCESS_ACCESS_RIGHTS)MaximumAllowedRights,
         true,
         systemProcId);
 
-      // Obtain a handle to the access token of the winlogon process.
       using var explorerSafeProcHandle = new SafeProcessHandle(explorerProcessHandle, true);
       if (!PInvoke.OpenProcessToken(
             explorerSafeProcHandle,
@@ -2203,7 +2196,6 @@ public unsafe partial class Win32Interop(ILogger<Win32Interop> logger) : IWin32I
         return false;
       }
 
-      // Copy the access token of the winlogon process; the newly created token will be a primary token.
       var result = PInvoke.DuplicateTokenEx(
         systemToken,
         (TOKEN_ACCESS_MASK)0xFFu,

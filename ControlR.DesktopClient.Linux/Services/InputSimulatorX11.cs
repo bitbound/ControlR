@@ -81,7 +81,6 @@ public class InputSimulatorX11 : IInputSimulator
 
     try
     {
-      // Convert coordinates if display is specified
       var (screenNumber, adjustedX, adjustedY) = GetDisplayCoordinates(xDisplay, coordinates);
 
       // Move cursor to position first

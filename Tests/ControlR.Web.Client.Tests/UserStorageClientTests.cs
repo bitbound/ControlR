@@ -46,7 +46,6 @@ public class UserStorageClientTests
   {
     var cancellationToken = TestContext.Current.CancellationToken;
 
-    // Fill cache to near max
     for (var i = 0; i < 99; i++)
     {
       var key = $"key-{i}";
@@ -61,7 +60,6 @@ public class UserStorageClientTests
       await _client.GetItem(localKey, cancellationToken);
     }
 
-    // Update an existing key - should not evict
     _mockUserStorageApi
       .Setup(x => x.SetUserStorageItem(_tenantId, It.IsAny<UserStorageRequestDto>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new ApiResult<UserStorageResponseDto>(
@@ -71,7 +69,6 @@ public class UserStorageClientTests
 
     await _client.SetItem("key-0", "updated-value", cancellationToken);
 
-    // key-0 should still be cached (updated)
     var cached = await _client.GetItem("key-0", cancellationToken);
     Assert.Equal("updated-value", cached);
   }
@@ -150,7 +147,6 @@ public class UserStorageClientTests
   {
     var cancellationToken = TestContext.Current.CancellationToken;
 
-    // Set up the API to be called once
     _mockUserStorageApi
       .Setup(x => x.GetUserStorageItem("existing-key", _tenantId, It.IsAny<CancellationToken>()))
       .ReturnsAsync(new ApiResult<UserStorageResponseDto>(
@@ -158,15 +154,12 @@ public class UserStorageClientTests
         true,
         HttpStatusCode.OK));
 
-    // First call fetches from API
     var result1 = await _client.GetItem("existing-key", cancellationToken);
     Assert.Equal("cached-value", result1);
 
-    // Second call should use cache, not API
     var result2 = await _client.GetItem("existing-key", cancellationToken);
     Assert.Equal("cached-value", result2);
 
-    // Verify API was called only once
     _mockUserStorageApi.Verify(
       x => x.GetUserStorageItem("existing-key", _tenantId, It.IsAny<CancellationToken>()),
       Times.Once);

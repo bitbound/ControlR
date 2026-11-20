@@ -21,7 +21,6 @@ public class LogContentFilterTests
   public void Apply_WithCRLFContent_FiltersCorrectly()
   {
     // Arrange
-    // Note: Apply splits on \n only, so \r\n files produce lines with trailing \r.
     var contents = "ERROR: something\r\nINFO: all good\r\nERROR: another";
 
     // Act

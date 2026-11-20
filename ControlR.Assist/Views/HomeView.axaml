@@ -274,7 +274,7 @@
                  TextWrapping="Wrap"
                  IsVisible="{Binding ShowIdleStatus}"
                  Text="{Binding StatusMessage}" />
-      <!-- Active viewer line with the email in the secondary color. Runs are built in code-behind. -->
+<!-- Active viewer line with the server host in the secondary color. Runs are built in code-behind. -->
       <TextBlock x:Name="ViewerStatusText"
                  Grid.Row="3"
                  Classes="Small"

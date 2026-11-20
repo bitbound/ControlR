@@ -9,5 +9,5 @@ public interface IStreamEncoder : IDisposable
 
     void EncodeFrame(SKBitmap frame, bool forceKeyFrame = false);
     byte[]? GetNextPacket(); // Returns null if no data ready
-    void Start(int width, int height, int quality); // Returns null if no data ready
+    void Start(int width, int height, int quality);
 }

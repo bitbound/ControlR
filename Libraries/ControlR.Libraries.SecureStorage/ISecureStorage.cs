@@ -38,8 +38,6 @@ public interface ISecureStorage : IDisposable
     /// </summary>
     /// <exception cref="SecureStorageException">Thrown when an error occurs during removal.</exception>
     /// <remarks>
-    /// On macOS, this operation may not be fully supported due to keychain limitations.
-    /// Individual items must be enumerated and removed separately.
     /// </remarks>
     Task RemoveAll();
 

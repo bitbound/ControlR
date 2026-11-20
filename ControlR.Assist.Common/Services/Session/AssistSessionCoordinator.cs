@@ -15,8 +15,7 @@ namespace ControlR.Assist.Services.Session;
 /// Drives the assist lifecycle: hub connection, one-time code, consent, and the per-session
 /// capture host. All state mutations run serially on a single background work queue, and hub
 /// event handlers only post to that queue. The SignalR receive loop is never blocked waiting on
-/// a lock that a queue item holds while awaiting a hub response, which is the cycle that used to
-/// wedge the app when a session was ended.
+/// a lock that a queue item holds while awaiting a hub response.
 /// </summary>
 public sealed class AssistSessionCoordinator : IAsyncDisposable
 {
@@ -75,7 +74,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   public string? Code { get; private set; }
 
   /// <summary>
-  /// How many joiners are waiting behind the prompt on screen.
+/// How many joiners are queued, including the one on screen.
   /// </summary>
   public int PendingConsentCount => _consentPrompts.Count;
 
