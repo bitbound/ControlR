@@ -92,6 +92,18 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
     evaluator
       .Setup(x => x.GetGrantedPolicies(It.IsAny<PrincipalDescriptor>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new InvalidOperationException("permission store unavailable"));
+    // Live evaluation stays healthy, so the hidden links must come from the projection fallback
+    // failing closed, not from a broken evaluator.
+    evaluator
+      .Setup(x => x.EvaluateMany(
+        It.IsAny<PrincipalDescriptor>(),
+        It.IsAny<IReadOnlyCollection<string>>(),
+        It.IsAny<ResourceDescriptor>(),
+        It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new Dictionary<string, PermissionEvaluationResult>
+      {
+        [PermissionNames.TenantScriptsRead] = PermissionEvaluationResult.Allow("test", "Tenant")
+      });
 
     using var testServer = await TestWebServerBuilder.CreateTestServer(
       testOutput,
@@ -112,7 +124,8 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
     Assert.Multiple(
       () => Assert.True(response.IsSuccessStatusCode, $"Expected the page to render, got {(int)response.StatusCode}."),
       () => Assert.Contains(NavChromeMarker, page, StringComparison.Ordinal),
-      () => Assert.DoesNotContain(TenantAdminHeading, page, StringComparison.Ordinal));
+      () => Assert.DoesNotContain(TenantAdminHeading, page, StringComparison.Ordinal),
+      () => Assert.DoesNotContain(ScriptsLink, page, StringComparison.Ordinal));
   }
 
   [Fact]

@@ -188,10 +188,14 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
     }
     catch (Exception ex)
     {
-      // Rendering must survive a failed evaluation. The unprojected state leaves every gate answering
-      // false, which is the same fail-closed answer PermissionRequirementHandler returns.
+      // Rendering must survive a failed evaluation. Marking the principal as projected with no
+      // grants fails every client gate closed instead of falling through to live evaluation.
       _logger.LogError(ex, "Could not project client policies for principal {UserName}.", state.User.Identity?.Name ?? "<unknown>");
-      return state;
+      var failed = new ClaimsPrincipal(state.User);
+      failed.AddIdentity(new ClaimsIdentity(
+        [new Claim(PermissionPolicies.ClientPolicyProjectionClaimType, "true")],
+        state.User.Identity?.AuthenticationType));
+      return new AuthenticationState(failed);
     }
   }
 
