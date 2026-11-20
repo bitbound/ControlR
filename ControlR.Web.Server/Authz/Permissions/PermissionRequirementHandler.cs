@@ -19,10 +19,12 @@ public class PermissionRequirementHandler(
   IPermissionEvaluator evaluator,
   IResourceDescriptorFactory resourceFactory,
   IHttpContextAccessor httpContextAccessor,
+  IOptionsMonitor<ExperimentalFeatures> experimentalFeatures,
   ILogger<PermissionRequirementHandler> logger)
   : AuthorizationHandler<PermissionRequirement>
 {
   private readonly IPermissionEvaluator _evaluator = evaluator;
+  private readonly IOptionsMonitor<ExperimentalFeatures> _experimentalFeatures = experimentalFeatures;
   private readonly IHttpContextAccessor _httpContextAccessor = httpContextAccessor;
   private readonly ILogger<PermissionRequirementHandler> _logger = logger;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
@@ -36,6 +38,17 @@ public class PermissionRequirementHandler(
     {
       _logger.LogWarning("Cannot build principal descriptor from claims. Denying {Permissions}.", string.Join(", ", requirement.PermissionNames));
       context.Fail(new AuthorizationFailureReason(this, "Missing required principal claims."));
+      return;
+    }
+
+    // A projected principal is a Blazor render, so its gates match the WASM projection, which
+    // drops policies hidden by disabled experimental features. API principals carry no
+    // projection and keep live evaluation.
+    if (context.User.HasClaim(PermissionPolicies.ClientPolicyProjectionClaimType, "true") &&
+      requirement.Resource.Kind is PermissionScopeKind.Tenant or PermissionScopeKind.Server &&
+      requirement.PermissionNames.All(ExperimentalPermissions.GetHiddenPermissions(_experimentalFeatures.CurrentValue).Contains))
+    {
+      context.Fail(new AuthorizationFailureReason(this, "Feature disabled by ExperimentalFeatures configuration."));
       return;
     }
 

@@ -4,8 +4,9 @@ namespace ControlR.Web.Server.Authz.Permissions;
 
 /// <summary>
 /// The permissions that belong to each experimental feature. A disabled flag hides its permissions
-/// from the client policy projection and from the assignable catalog. It does not delete grants or
-/// block the API, so a grant made while a feature is hidden takes effect once the flag is enabled.
+/// from the client policy projection, from server-rendered UI gates, and from the assignable
+/// catalog. It does not delete grants or block the API, so a grant made while a feature is hidden
+/// takes effect once the flag is enabled.
 /// </summary>
 public static class ExperimentalPermissions
 {

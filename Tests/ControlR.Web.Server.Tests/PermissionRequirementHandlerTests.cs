@@ -5,6 +5,8 @@ using ControlR.Web.Server.Services.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using ControlR.Web.Server.Options;
 using Moq;
 
 namespace ControlR.Web.Server.Tests;
@@ -28,6 +30,7 @@ public class PermissionRequirementHandlerTests
       evaluator.Object,
       Mock.Of<IResourceDescriptorFactory>(),
       Mock.Of<IHttpContextAccessor>(),
+      Mock.Of<IOptionsMonitor<ExperimentalFeatures>>(),
       NullLogger<PermissionRequirementHandler>.Instance);
     var principal = new ClaimsPrincipal(new ClaimsIdentity(
     [
@@ -71,6 +74,7 @@ public class PermissionRequirementHandlerTests
       evaluator.Object,
       Mock.Of<IResourceDescriptorFactory>(),
       Mock.Of<IHttpContextAccessor>(),
+      Mock.Of<IOptionsMonitor<ExperimentalFeatures>>(),
       NullLogger<PermissionRequirementHandler>.Instance);
     var principal = new ClaimsPrincipal(new ClaimsIdentity(
     [
@@ -98,6 +102,7 @@ public class PermissionRequirementHandlerTests
       evaluator.Object,
       resourceFactory.Object,
       httpContextAccessor.Object,
+      Mock.Of<IOptionsMonitor<ExperimentalFeatures>>(),
       NullLogger<PermissionRequirementHandler>.Instance);
 
     var principal = new ClaimsPrincipal(new ClaimsIdentity("TestAuth"));
@@ -145,6 +150,7 @@ public class PermissionRequirementHandlerTests
       evaluator.Object,
       resourceFactory.Object,
       Mock.Of<IHttpContextAccessor>(),
+      Mock.Of<IOptionsMonitor<ExperimentalFeatures>>(),
       NullLogger<PermissionRequirementHandler>.Instance);
     var principal = new ClaimsPrincipal(new ClaimsIdentity(
     [
@@ -175,6 +181,7 @@ public class PermissionRequirementHandlerTests
       evaluator.Object,
       resourceFactory.Object,
       httpContextAccessor.Object,
+      Mock.Of<IOptionsMonitor<ExperimentalFeatures>>(),
       NullLogger<PermissionRequirementHandler>.Instance);
 
     var principal = new ClaimsPrincipal(new ClaimsIdentity(
@@ -189,6 +196,41 @@ public class PermissionRequirementHandlerTests
       [requirement],
       principal,
       resource: requirement);
+
+    await handler.HandleAsync(context);
+
+    Assert.True(context.HasFailed);
+    evaluator.Verify(
+      x => x.EvaluateMany(It.IsAny<PrincipalDescriptor>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<ResourceDescriptor>(), It.IsAny<CancellationToken>()),
+      Times.Never);
+  }
+
+  [Fact]
+  public async Task HandleRequirementAsync_ProjectedPrincipal_HiddenFeature_FailsWithoutEvaluating()
+  {
+    var tenantId = Guid.NewGuid();
+    var evaluator = new Mock<IPermissionEvaluator>();
+    var features = new Mock<IOptionsMonitor<ExperimentalFeatures>>();
+    features
+      .SetupGet(x => x.CurrentValue)
+      .Returns(new ExperimentalFeatures { EnableScripting = false, EnableFlashAssist = false });
+    var handler = new PermissionRequirementHandler(
+      evaluator.Object,
+      Mock.Of<IResourceDescriptorFactory>(),
+      Mock.Of<IHttpContextAccessor>(),
+      features.Object,
+      NullLogger<PermissionRequirementHandler>.Instance);
+    var principal = new ClaimsPrincipal(new ClaimsIdentity(
+    [
+      new Claim(PrincipalClaimTypes.PrincipalType, PrincipalClaimValues.User),
+      new Claim(PrincipalClaimTypes.PrincipalId, Guid.NewGuid().ToString()),
+      new Claim(UserClaimTypes.TenantId, tenantId.ToString()),
+      new Claim(PermissionPolicies.ClientPolicyProjectionClaimType, "true")
+    ], "TestAuth"));
+    var requirement = new PermissionRequirement(
+      [PermissionNames.TenantScriptsRead, PermissionNames.TenantScriptsSelfWrite, PermissionNames.TenantScriptsOthersRead],
+      new ResourceDescriptor(PermissionScopeKind.Tenant));
+    var context = new AuthorizationHandlerContext([requirement], principal, resource: null);
 
     await handler.HandleAsync(context);
 
@@ -221,6 +263,7 @@ public class PermissionRequirementHandlerTests
       evaluator.Object,
       Mock.Of<IResourceDescriptorFactory>(),
       Mock.Of<IHttpContextAccessor>(),
+      Mock.Of<IOptionsMonitor<ExperimentalFeatures>>(),
       NullLogger<PermissionRequirementHandler>.Instance);
     var principal = new ClaimsPrincipal(new ClaimsIdentity(
     [
@@ -263,6 +306,7 @@ public class PermissionRequirementHandlerTests
       evaluator.Object,
       Mock.Of<IResourceDescriptorFactory>(),
       Mock.Of<IHttpContextAccessor>(),
+      Mock.Of<IOptionsMonitor<ExperimentalFeatures>>(),
       NullLogger<PermissionRequirementHandler>.Instance);
     var principal = new ClaimsPrincipal(new ClaimsIdentity(
     [
@@ -274,6 +318,51 @@ public class PermissionRequirementHandlerTests
       [PermissionNames.InstallerKeySelfRead, PermissionNames.InstallerKeyOthersRead],
       tenantResource);
     var context = new AuthorizationHandlerContext([requirement], principal, resource: requirement);
+
+    await handler.HandleAsync(context);
+
+    Assert.True(context.HasSucceeded);
+  }
+
+  [Fact]
+  public async Task HandleRequirementAsync_UnprojectedPrincipal_HiddenFeature_StillEvaluates()
+  {
+    var tenantId = Guid.NewGuid();
+    var evaluator = new Mock<IPermissionEvaluator>();
+    evaluator
+      .Setup(x => x.EvaluateMany(
+        It.IsAny<PrincipalDescriptor>(),
+        It.IsAny<IReadOnlyCollection<string>>(),
+        It.IsAny<ResourceDescriptor>(),
+        It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new Dictionary<string, PermissionEvaluationResult>
+      {
+        [PermissionNames.TenantScriptsRead] = PermissionEvaluationResult.Allow("test", "Tenant")
+      });
+    var resourceFactory = new Mock<IResourceDescriptorFactory>();
+    resourceFactory
+      .Setup(x => x.CreateTenant(tenantId))
+      .Returns(new ResourceDescriptor(PermissionScopeKind.Tenant, tenantId, tenantId));
+    var features = new Mock<IOptionsMonitor<ExperimentalFeatures>>();
+    features
+      .SetupGet(x => x.CurrentValue)
+      .Returns(new ExperimentalFeatures { EnableScripting = false, EnableFlashAssist = false });
+    var handler = new PermissionRequirementHandler(
+      evaluator.Object,
+      resourceFactory.Object,
+      Mock.Of<IHttpContextAccessor>(),
+      features.Object,
+      NullLogger<PermissionRequirementHandler>.Instance);
+    var principal = new ClaimsPrincipal(new ClaimsIdentity(
+    [
+      new Claim(PrincipalClaimTypes.PrincipalType, PrincipalClaimValues.User),
+      new Claim(PrincipalClaimTypes.PrincipalId, Guid.NewGuid().ToString()),
+      new Claim(UserClaimTypes.TenantId, tenantId.ToString())
+    ], "TestAuth"));
+    var requirement = new PermissionRequirement(
+      [PermissionNames.TenantScriptsRead, PermissionNames.TenantScriptsSelfWrite, PermissionNames.TenantScriptsOthersRead],
+      new ResourceDescriptor(PermissionScopeKind.Tenant));
+    var context = new AuthorizationHandlerContext([requirement], principal, resource: null);
 
     await handler.HandleAsync(context);
 
@@ -298,6 +387,7 @@ public class PermissionRequirementHandlerTests
       evaluator.Object,
       resourceFactory.Object,
       Mock.Of<IHttpContextAccessor>(),
+      Mock.Of<IOptionsMonitor<ExperimentalFeatures>>(),
       NullLogger<PermissionRequirementHandler>.Instance);
     var principal = new ClaimsPrincipal(new ClaimsIdentity(
     [
