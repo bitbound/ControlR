@@ -193,7 +193,9 @@ internal class AgentAuthenticator(
 
       var privateKey = Convert.FromBase64String(privateKeyBase64);
       var signedDto = _keyProvider.Sign(dto, privateKey, publicKeyBase64);
-      var authResult = await _hubConnection.Server.AuthenticateAgent(signedDto);
+      // The hub proxy has no token parameter, so the bound is applied to the await. Without it a
+      // shutdown arriving mid-handshake waits on the transport instead of the caller's token.
+      var authResult = await _hubConnection.Server.AuthenticateAgent(signedDto).WaitAsync(cancellationToken);
 
       if (!authResult.IsSuccess)
       {
