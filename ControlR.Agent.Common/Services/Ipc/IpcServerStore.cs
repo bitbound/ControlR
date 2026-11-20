@@ -5,7 +5,7 @@ using ControlR.Libraries.Ipc;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Shared.Services.Processes;
 
-namespace ControlR.Agent.Common.Services;
+namespace ControlR.Agent.Common.Services.Ipc;
 
 /// <summary>
 /// Stores IPC server connections to UI sessions.

@@ -1,6 +1,6 @@
 using ControlR.Libraries.Avalonia.Theming;
 
-namespace ControlR.Assist.Services;
+namespace ControlR.Assist.Services.Settings;
 
 public class AssistAppSettings
 {

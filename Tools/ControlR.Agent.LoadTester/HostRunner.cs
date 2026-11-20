@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using ControlR.Agent.Common.Services;
+using ControlR.Agent.Common.Services.Ipc;
 using ControlR.Agent.Common.Startup;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Api.Contracts.Hubs;

@@ -1,5 +1,5 @@
 
-namespace ControlR.Assist.Services;
+namespace ControlR.Assist.Services.Session;
 
 /// <summary>
 /// A viewer this app is currently serving, for the list the customer manages.

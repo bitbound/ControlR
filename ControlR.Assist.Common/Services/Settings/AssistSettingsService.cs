@@ -8,7 +8,7 @@ using ControlR.Libraries.Shared.DataValidation;
 using ControlR.Libraries.Shared.Extensions;
 using Microsoft.Extensions.Logging;
 
-namespace ControlR.Assist.Services;
+namespace ControlR.Assist.Services.Settings;
 
 public interface IAssistSettingsService
 {

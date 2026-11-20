@@ -1,5 +1,3 @@
-using ControlR.Assist.Services;
-
 namespace ControlR.Assist.Tests;
 
 public class AssistServerUriNormalizationTests

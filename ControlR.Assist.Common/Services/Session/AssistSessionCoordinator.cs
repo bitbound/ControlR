@@ -9,7 +9,7 @@ using ControlR.Libraries.Signalr.Client;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace ControlR.Assist.Services;
+namespace ControlR.Assist.Services.Session;
 
 /// <summary>
 /// Drives the assist lifecycle: hub connection, one-time code, consent, and the per-session

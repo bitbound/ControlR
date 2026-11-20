@@ -1,7 +1,7 @@
 ﻿using ControlR.Libraries.Shared.Helpers;
 using Microsoft.Extensions.Hosting;
 
-namespace ControlR.Agent.Common.Services;
+namespace ControlR.Agent.Common.Services.Ipc;
 
 internal class IpcServerWatcher(
   IIpcServerStore ipcServerStore,

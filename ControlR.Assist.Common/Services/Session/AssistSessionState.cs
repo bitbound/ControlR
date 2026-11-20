@@ -1,5 +1,5 @@
 
-namespace ControlR.Assist.Services;
+namespace ControlR.Assist.Services.Session;
 
 public enum AssistSessionState
 {

@@ -1,5 +1,5 @@
 
-namespace ControlR.Assist.Services;
+namespace ControlR.Assist.Services.Session;
 
 /// <summary>
 /// Everything one responder host needs to open its half of a viewer's relay pair.

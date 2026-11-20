@@ -4,7 +4,6 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:ControlR.Assist.ViewModels"
              xmlns:local="using:ControlR.Assist"
-             xmlns:services="using:ControlR.Assist.Services"
              xmlns:controls="using:ControlR.Libraries.Avalonia.Controls"
              mc:Ignorable="d"
              d:DesignWidth="640"
@@ -49,7 +48,7 @@
                   HorizontalAlignment="Left"
                   MinWidth="220">
           <ComboBox.ItemTemplate>
-            <DataTemplate x:DataType="services:LocalizationLanguage">
+            <DataTemplate x:DataType="local:LocalizationLanguage">
               <TextBlock Text="{Binding DisplayName}" />
             </DataTemplate>
           </ComboBox.ItemTemplate>
