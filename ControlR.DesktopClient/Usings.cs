@@ -23,6 +23,7 @@ global using ControlR.Libraries.NativeInterop.Windows;
 
 #if IS_MACOS
 global using ControlR.DesktopClient.Mac;
+global using ControlR.DesktopClient.Mac.RenderReadiness;
 #endif
 
 #if IS_LINUX
