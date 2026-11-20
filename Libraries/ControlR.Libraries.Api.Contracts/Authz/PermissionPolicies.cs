@@ -18,6 +18,13 @@ public static class PermissionPolicies
   /// </summary>
   public const string ClientPolicyClaimType = "controlr:client-policy";
 
+  /// <summary>
+  /// Marks a principal that carries the server's client policy projection, i.e. a Blazor render.
+  /// UI authorization defers to the projection for experimental-feature hiding. API principals
+  /// never carry it and keep live evaluation.
+  /// </summary>
+  public const string ClientPolicyProjectionClaimType = "controlr:client-policy-projection";
+
   private static IReadOnlyDictionary<string, PermissionPolicyDefinition>? _clientDefinitions;
 
   /// <summary>
