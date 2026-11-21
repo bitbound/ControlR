@@ -56,8 +56,9 @@ public class KeyedLockTests
   {
     var lockService = new KeyedLock();
 
-    // First cycle fully releases, which evicts the gate for "key".
-    for (var i = 0; i < 5; i++)
+    // Each cycle fully releases, evicting the gate for "key". The next cycle must
+    // recreate it without blocking or throwing.
+    for (var i = 0; i < 200; i++)
     {
       await using var handle = await lockService.Acquire("key", TestContext.Current.CancellationToken);
     }
@@ -67,32 +68,59 @@ public class KeyedLockTests
   }
 
   [Fact]
-  public async Task Acquire_SameKey_AcrossEvictionCycles_NeverOverlaps()
+  public async Task Acquire_SameKeyWithActiveHolder_NeverOverlaps()
   {
     var lockService = new KeyedLock();
     var maxConcurrent = 0;
     var active = 0;
     var lockObj = new object();
-    const int iterations = 200;
+    var holderAcquired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var contenderAttempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var allowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var contenderEnteredEarly = false;
 
-    // Each iteration fully releases its gate (evicting it), then the next iteration must
-    // recreate it. This exercises the evict-and-recreate path and would surface a stranded
-    // gate handing the lock to two holders at once.
-    for (var i = 0; i < iterations; i++)
+    void RecordEntry()
     {
-      await using var handle = await lockService.Acquire("key", TestContext.Current.CancellationToken);
-
       var current = Interlocked.Increment(ref active);
       lock (lockObj)
       {
         maxConcurrent = Math.Max(maxConcurrent, current);
       }
+    }
 
-      await Task.Yield();
-
+    async Task Holder()
+    {
+      await using var handle = await lockService.Acquire("key", TestContext.Current.CancellationToken);
+      RecordEntry();
+      holderAcquired.SetResult();
+      await allowRelease.Task;
       Interlocked.Decrement(ref active);
     }
 
+    async Task Contender()
+    {
+      var acquireTask = lockService.Acquire("key", TestContext.Current.CancellationToken);
+
+      // The holder stays inside the gate until allowRelease is set, which happens only
+      // after contenderAttempted. A working lock cannot have completed at this point.
+      contenderEnteredEarly = acquireTask.IsCompleted;
+      contenderAttempted.SetResult();
+
+      await using var handle = await acquireTask;
+      RecordEntry();
+      Interlocked.Decrement(ref active);
+    }
+
+    var holder = Holder();
+    await holderAcquired.Task;
+
+    var contender = Contender();
+    await contenderAttempted.Task;
+    allowRelease.SetResult();
+
+    await Task.WhenAll(holder, contender);
+
+    Assert.False(contenderEnteredEarly, "Second acquirer entered while the first still held the lock.");
     Assert.Equal(1, maxConcurrent);
   }
 

@@ -1,5 +1,6 @@
 namespace ControlR.Mcp.Tests;
 
+[Collection(EnvironmentSensitiveCollection.Name)]
 public class ControlRHubConfigTests
 {
   [Fact]

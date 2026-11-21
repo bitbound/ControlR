@@ -170,6 +170,8 @@ public abstract class StoreBase<TDto>(
       }
       _ = _cache.TryAdd(id, dto);
     }
+
+    RebuildSnapshot();
   }
 
   public bool TryGet(Guid id, [NotNullWhen(true)] out TDto? dto)

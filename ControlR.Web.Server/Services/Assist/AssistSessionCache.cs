@@ -104,8 +104,9 @@ public interface IAssistSessionCache
     CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Removes the session only if it still matches the given status and status timestamp. Guards
-  /// cleanup paths that decided from a stale snapshot against deleting a since-transitioned session.
+  /// Removes the session only if it still matches the given status and status timestamp and holds
+  /// no viewers. Guards cleanup paths that decided from a stale snapshot against deleting a
+  /// since-transitioned session or one a viewer joined in the meantime.
   /// </summary>
   Task<AssistSession?> TryRemove(
     Guid sessionId,
@@ -387,9 +388,12 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
 
     lock (_sync)
     {
+      // A joiner can arrive after the caller's read without changing status or timestamp, so the
+      // empty-viewer requirement is enforced here under the same lock.
       if (!_sessions.TryGetValue(sessionId, out var session) ||
           session.Status != expectedStatus ||
-          session.StatusChangedAt != expectedStatusChangedAt)
+          session.StatusChangedAt != expectedStatusChangedAt ||
+          session.Viewers.Count > 0)
       {
         return Task.FromResult<AssistSession?>(null);
       }

@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace ControlR.Web.Server.Services.Assist;
 
 /// <summary>
@@ -23,21 +21,52 @@ public sealed class AssistJoinAttemptTracker(TimeProvider timeProvider) : IAssis
   // shared workstation does not leave someone permanently one mistake from the cap.
   private static readonly TimeSpan _attemptWindow = TimeSpan.FromMinutes(15);
 
-  private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
+  private readonly Dictionary<Guid, Entry> _entries = [];
+
+  // One lock over all three operations so a record in flight cannot re-create an entry that a
+  // consent-approval Reset just removed.
+  private readonly Lock _lock = new();
   private readonly TimeProvider _timeProvider = timeProvider;
 
-  public int GetAttempts(Guid userId) =>
-    _entries.TryGetValue(userId, out var entry) && !IsExpired(entry) ? entry.Attempts : 0;
+  public int GetAttempts(Guid userId)
+  {
+    lock (_lock)
+    {
+      if (!_entries.TryGetValue(userId, out var entry))
+      {
+        return 0;
+      }
 
-  public void RecordInvalidAttempt(Guid userId) =>
-    _entries.AddOrUpdate(
-      userId,
-      _ => new Entry(1, _timeProvider.GetUtcNow()),
-      (_, existing) => IsExpired(existing)
-        ? new Entry(1, _timeProvider.GetUtcNow())
-        : existing with { Attempts = existing.Attempts + 1, LastAttemptAt = _timeProvider.GetUtcNow() });
+      if (IsExpired(entry))
+      {
+        // Evict on read. There is no background sweep, so an expired entry would otherwise sit
+        // in the dictionary until this user retries or gets a consent approval.
+        _entries.Remove(userId);
+        return 0;
+      }
 
-  public void Reset(Guid userId) => _entries.Remove(userId, out _);
+      return entry.Attempts;
+    }
+  }
+
+  public void RecordInvalidAttempt(Guid userId)
+  {
+    lock (_lock)
+    {
+      var now = _timeProvider.GetUtcNow();
+      _entries[userId] = _entries.TryGetValue(userId, out var existing) && !IsExpired(existing)
+        ? existing with { Attempts = existing.Attempts + 1, LastAttemptAt = now }
+        : new Entry(1, now);
+    }
+  }
+
+  public void Reset(Guid userId)
+  {
+    lock (_lock)
+    {
+      _entries.Remove(userId);
+    }
+  }
 
   private bool IsExpired(Entry entry) => _timeProvider.GetUtcNow() - entry.LastAttemptAt >= _attemptWindow;
 

@@ -569,15 +569,20 @@ public partial class Scripts
     return script is null ? Task.CompletedTask : SelectScript(script);
   }
 
+  // Store handlers run on whichever thread refreshed the store. Marshal the rebuild and render
+  // onto the renderer's dispatcher so a refresh from another thread cannot touch bound state.
   private Task OnStoresChanged()
   {
-    RebuildTree();
+    return InvokeAsync(() =>
+    {
+      RebuildTree();
 
-    // Deleting the selected folder clears the selection; land on a library root rather than an
-    // empty pane while both roots are still in the tree.
-    EnsureNodeSelected();
+      // Deleting the selected folder clears the selection; land on a library root rather than an
+      // empty pane while both roots are still in the tree.
+      EnsureNodeSelected();
 
-    return LoadScripts();
+      return LoadScripts();
+    });
   }
 
   private void RebuildTree()

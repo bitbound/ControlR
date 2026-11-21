@@ -301,6 +301,56 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task MoveAndUpdate_WhenFolderOwnedByAnotherUser_ReturnsConflict()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Owner Mismatch Tenant",
+      "owner-a@test.local");
+    await SeedTenantGrantAsync(scope, caller.Id, tenant.Id, PermissionNames.TenantScriptsSelfWrite);
+
+    var otherUser = await scope.ServiceProvider.CreateTestUser(tenant.Id, "owner-b@test.local");
+    var otherFolder = new ScriptFolder { TenantId = tenant.Id, Name = "Theirs", OwnerUserId = otherUser.Id };
+    db.ScriptFolders.Add(otherFolder);
+
+    var script = new ScriptDefinition
+    {
+      TenantId = tenant.Id,
+      Name = "Mine.ps1",
+      Content = "Write-Host 'hi'",
+      OwnerUserId = caller.Id,
+    };
+    db.ScriptDefinitions.Add(script);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    // A personal script stays in its owner's library. Filing it into another user's folder is a
+    // conflict, not a silent transfer.
+    var move = await controller.Move(
+      db,
+      script.Id,
+      tenant.Id,
+      new ScriptMoveRequestDto(otherFolder.Id),
+      TestContext.Current.CancellationToken);
+    var moveProblem = Assert.IsType<ObjectResult>(move);
+    Assert.Equal(StatusCodes.Status409Conflict, moveProblem.StatusCode);
+
+    var update = await controller.Update(
+      db,
+      script.Id,
+      tenant.Id,
+      new ScriptUpdateRequestDto("Mine.ps1", null, "Write-Host 'hi'", otherFolder.Id),
+      TestContext.Current.CancellationToken);
+    var updateProblem = Assert.IsType<ObjectResult>(update.Result);
+    Assert.Equal(StatusCodes.Status409Conflict, updateProblem.StatusCode);
+
+    var stored = await db.ScriptDefinitions.FindAsync([script.Id], TestContext.Current.CancellationToken);
+    Assert.Null(stored?.FolderId);
+  }
+
+  [Fact]
   public async Task MoveScript_Succeeds()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);

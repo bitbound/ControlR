@@ -24,7 +24,7 @@ public interface IAgentInstallerKeyManager
   /// Validates the key, consumes a usage if it is valid, and returns the key.
   /// Use this as the final step when creating/updating a device, not for non-consuming checks.
   /// </summary>
-  Task<HttpResult<AgentInstallerKey>> ValidateAndConsumeKey(Guid keyId, string keySecret, Guid deviceId, string? remoteIpAddress = null);
+  Task<HttpResult<AgentInstallerKey>> ValidateAndConsumeKey(Guid keyId, string keySecret, Guid deviceId, string? remoteIpAddress = null, CancellationToken cancellationToken = default);
   /// <summary>
   /// Validates the key without consuming a usage. Returns the key if valid.
   /// Use this when you need to check key validity before performing other operations.
@@ -234,11 +234,13 @@ public class AgentInstallerKeyManager(
     Guid keyId,
     string keySecret,
     Guid deviceId,
-    string? remoteIpAddress = null)
+    string? remoteIpAddress = null,
+    CancellationToken cancellationToken = default)
   {
     // Serialize the read-usage-count-then-consume sequence per key so a usage-based key can
-    // never be consumed more than its AllowedUses under concurrent requests.
-    await using var lockHandle = await _asyncLock.Acquire($"installer-key:{keyId}", CancellationToken.None);
+    // never be consumed more than its AllowedUses under concurrent requests on a single server
+    // instance. The wait honors the caller's token so a disconnected client can abandon it.
+    await using var lockHandle = await _asyncLock.Acquire($"installer-key:{keyId}", cancellationToken);
 
     var result = await ValidateKeyImpl(keyId, keySecret, consumeUsage: true, deviceId, remoteIpAddress);
     if (!result.IsSuccess)

@@ -4,9 +4,11 @@ using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace ControlR.Web.Server.Tests;
 
@@ -287,6 +289,52 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task RunAsync_WhenTheCreatorIsLockedOut_RecordsTheLockoutReason()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (_, user, _, scheduleId, deviceId) = await CreateScheduleAsync(
+      scope,
+      "Lockout Tenant",
+      "locked-out@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    await SetDeviceOffline(db, deviceId);
+
+    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+    var creator = await userManager.FindByIdAsync(user.Id.ToString());
+    Assert.NotNull(creator);
+    await userManager.SetLockoutEnabledAsync(creator!, true);
+    await userManager.SetLockoutEndDateAsync(creator!, DateTimeOffset.UtcNow.AddHours(1));
+
+    var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
+    var run = await runner.Run(
+      scheduleId,
+      "test-instance",
+      await Claim(db, scheduleId, "test-instance"),
+      TestContext.Current.CancellationToken);
+
+    Assert.NotNull(run);
+
+    var result = Assert.Single(await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .Where(x => x.RunId == run!.Id)
+      .ToListAsync(TestContext.Current.CancellationToken));
+
+    Assert.Equal(ScriptRunResultStatus.Unauthorized, result.Status);
+    Assert.Equal("The schedule's creator is locked out.", result.Reason);
+
+    // A lockout can end, so the schedule keeps its cadence instead of being disabled.
+    var schedule = await db.ScriptSchedules
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.True(schedule.IsEnabled);
+  }
+
+  [Fact]
   public async Task RunAsync_WhenTheCreatorNoLongerExists_DisablesTheSchedule()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
@@ -456,6 +504,56 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Sweep_WhenTheClaimBatchTakesTime_StampsEachClaimWithItsOwnInstant()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
+
+    var (_, _, _, firstId, _) = await CreateScheduleAsync(
+      scope,
+      "Drift Tenant A",
+      "drift-a@test.local",
+      PermissionPresets.TenantAdministrator);
+    var (_, _, _, secondId, _) = await CreateScheduleAsync(
+      scope,
+      "Drift Tenant B",
+      "drift-b@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    // Postgres keeps microseconds, so the fixture is truncated to what round-trips exactly.
+    var dueAt = testApp.TimeProvider.GetUtcNow();
+    dueAt = dueAt.AddTicks(-(dueAt.Ticks % TimeSpan.TicksPerMicrosecond));
+
+    foreach (var scheduleId in new[] { firstId, secondId })
+    {
+      var schedule = await db.ScriptSchedules.FirstAsync(
+        x => x.Id == scheduleId,
+        TestContext.Current.CancellationToken);
+      schedule.NextRunAt = dueAt;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    // A clock that moves while the batch is claimed stands in for slow claim writes. One timestamp
+    // shared by the whole batch would stamp both schedules with the sweep's start instead.
+    var clock = new FakeTimeProvider(dueAt) { AutoAdvanceAmount = TimeSpan.FromSeconds(2) };
+    await CreateService(dbFactory, new RecordingScheduleRunner(), clock)
+      .Sweep(TestContext.Current.CancellationToken);
+
+    var claimed = await db.ScriptSchedules
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Where(x => x.Id == firstId || x.Id == secondId)
+      .ToListAsync(TestContext.Current.CancellationToken);
+
+    Assert.All(claimed, s => Assert.NotNull(s.LastRunAt));
+    Assert.NotEqual(claimed[0].LastRunAt, claimed[1].LastRunAt);
+    Assert.All(claimed, s =>
+      Assert.Equal(s.LastRunAt!.Value.AddMinutes(s.IntervalMinutes), s.NextRunAt));
+  }
+
+  [Fact]
   public async Task Sweep_WhenTheRunnerThrows_RestoresTheScheduleForTheNextTick()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
@@ -560,10 +658,16 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     IDbContextFactory<AppDb> dbFactory,
     IScriptScheduleRunner runner,
     TestApp testApp) =>
+    CreateService(dbFactory, runner, testApp.TimeProvider);
+
+  private static ScriptScheduleBackgroundService CreateService(
+    IDbContextFactory<AppDb> dbFactory,
+    IScriptScheduleRunner runner,
+    TimeProvider timeProvider) =>
     new(
       dbFactory,
       runner,
-      testApp.TimeProvider,
+      timeProvider,
       NullLogger<PeriodicBackgroundService>.Instance);
 
   private static async Task SeedDeviceGrant(

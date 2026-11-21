@@ -364,6 +364,43 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task EffectivePermission_Query_ServiceAccountFromOtherTenant_Returns404()
+  {
+    var (testServer, client, tenantId, _) = await CreateAuthenticatedServer();
+    using var _ = testServer;
+
+    // Create a tenant service account in another tenant and grant it device.read there.
+    var otherTenant = await testServer.Services.CreateTestTenant();
+    var saManager = testServer.Services.GetRequiredService<IServiceAccountManager>();
+    var saResult = await saManager.CreateForTenant(
+      $"other-sa-{Guid.NewGuid():N}", null, otherTenant.Id, TestActors.User(), TestContext.Current.CancellationToken);
+    Assert.True(saResult.IsSuccess, saResult.Reason);
+
+    using (var scope = testServer.Services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
+        PermissionPrincipalKind.ServiceAccount,
+        saResult.Value.Id,
+        PermissionNames.DeviceRead,
+        PermissionScopeKind.Tenant,
+        otherTenant.Id,
+        otherTenant.Id,
+        createdBy: null));
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    // Querying that account from this tenant's context should return 404 and leak nothing.
+    var queryResponse = await client.GetAsync(
+      EffectivePermissionUrl(PermissionPrincipalKind.ServiceAccount, saResult.Value.Id, PermissionNames.DeviceRead, tenantId),
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NotFound, queryResponse.StatusCode);
+    var body = await queryResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+    Assert.DoesNotContain(saResult.Value.Id.ToString(), body);
+  }
+
+  [Fact]
   public async Task EffectivePermission_Query_UnknownScopeKind_ReturnsBadRequest()
   {
     var (testServer, client, tenantId, userId) = await CreateAuthenticatedServer();

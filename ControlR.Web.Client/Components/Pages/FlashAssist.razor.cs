@@ -27,6 +27,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
   private Guid? _linkedViewerId;
   private IDisposable? _messengerRegistration;
   private string? _remoteDisplayName;
+  private Uri? _serverBaseUri;
   private bool _sessionEndedHandled;
   private AssistPageState _state = AssistPageState.CodeEntry;
   private string? _statusMessage;
@@ -60,6 +61,9 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
   public required IScreenWake ScreenWake { get; init; }
 
   [Inject]
+  public required IServerUriResolver ServerUriResolver { get; init; }
+
+  [Inject]
   public required ISnackbar Snackbar { get; init; }
 
   [Inject]
@@ -76,7 +80,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
     _pageCts.Dispose();
   }
 
-  protected override Task OnInitializedAsync()
+  protected override async Task OnInitializedAsync()
   {
     _messengerRegistration = Messenger.Register<DtoReceivedMessage<AssistConsentRespondedDto>>(
       this,
@@ -90,7 +94,11 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
         this,
         HandleHubConnectionStateChanged));
 
-    return base.OnInitializedAsync();
+    // The customer opens the download link on their own device, which may not reach the
+    // address this page was loaded from.
+    _serverBaseUri = await ServerUriResolver.ResolveBaseUri();
+
+    await base.OnInitializedAsync();
   }
 
   private static string GetEndReasonMessage(AssistSessionEndedReason reason) =>
@@ -152,9 +160,8 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
 
   private string GetAssistDownloadUrl(RuntimeId runtime)
   {
-    var currentUri = new Uri(NavManager.Uri);
-    var serverUri = new Uri($"{currentUri.Scheme}://{currentUri.Authority}");
-    return new Uri(serverUri, AppConstants.GetAssistDownloadPath(runtime)).ToString();
+    var baseUri = _serverBaseUri ?? new Uri(NavManager.BaseUri);
+    return new Uri(baseUri, AppConstants.GetAssistDownloadPath(runtime)).ToString();
   }
 
   private async Task HandleAssistConsentResponded(

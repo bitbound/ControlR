@@ -96,10 +96,14 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
     var publicKeyBase64 = Convert.ToBase64String(keyPair.PublicKey);
     _ = await fixture.Services.CreateTestDevice(fixture.TenantId, deviceId, publicKeyBase64);
 
+    // The signature comes from the enrolled key, but the DTO embeds a different one. Verification
+    // uses the stored key, so the handshake still succeeds. Embedding the stored key here would make
+    // the assertion below compare it against itself, and adopting the caller-supplied key would pass.
+    var otherKeyPair = fixture.KeyProvider.GenerateKeyPair();
     var signedDto = fixture.KeyProvider.Sign(
       CreateDeviceDto(deviceId, fixture.TenantId),
       keyPair.PrivateKey,
-      publicKeyBase64);
+      Convert.ToBase64String(otherKeyPair.PublicKey));
 
     var result = await fixture.Hub.AuthenticateAgent(signedDto);
 
@@ -272,14 +276,17 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
       publicKeyBase64);
     var handshake = await fixture.Hub.AuthenticateAgent(signedDto);
 
-    // Without this, a handshake that never stored an identity would satisfy both assertions below through
-    // the missing-identity guard, and this test would report green while never reaching the mismatch guard
-    // it is named for.
+    // Without this, a handshake that never stored an identity would reach the missing-identity guard
+    // below instead of the mismatch guard this test is named for.
     Assert.True(handshake.IsSuccess, handshake.Reason);
 
     var result = await fixture.Hub.SendDeviceHeartbeat(CreateHeartbeatDto(otherDeviceId));
 
     Assert.False(result.IsSuccess);
+
+    // The other device's row still names the seed connection, so without the mismatch guard the
+    // registry gate would reject with ConnectionSuperseded and a bare failure check would stay green.
+    Assert.Equal(AgentHubRejectionReasons.DeviceMismatch, result.Reason);
     Assert.Equal(0, fixture.HeartbeatQueue.Count);
   }
 

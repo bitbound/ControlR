@@ -71,11 +71,12 @@ services:
       ControlR_RedisOptions__Enabled: false
 
       # The StackExchange.Redis connection string, read only when the option above is true.  Use
-      # the service name below as the host.  TLS buys nothing between two containers on one bridge
+      # the service name below as the host, and the same ControlR_REDIS_PASSWORD variable the redis
+      # service requires for the password.  TLS buys nothing between two containers on one bridge
       # network, so the sample below leaves it off to match the redis service.  When Redis lives on
       # another host, set ssl=true here and run TLS on Redis itself, or the server prints a warning
       # at startup about traffic crossing the network in the clear.
-      #ControlR_RedisOptions__ConnectionString: "redis:6379,password=replace-me,ssl=false"
+      #ControlR_RedisOptions__ConnectionString: "redis:6379,password=${ControlR_REDIS_PASSWORD:?error},ssl=false"
 
       # Whether to enable the configuration provider for Docker Secrets.
       ControlR_AppOptions__EnableDockerSecrets: false

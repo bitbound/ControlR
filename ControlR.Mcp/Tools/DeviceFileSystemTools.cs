@@ -305,7 +305,7 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
           await responseStream.Stream.CopyToAsync(temp, cancellationToken);
         }
 
-        _fileSystem.MoveFile(tempPath, localFilePath, overwrite: true);
+        _fileSystem.MoveFile(tempPath, fullPath, overwrite: true);
       }
       finally
       {
@@ -314,9 +314,9 @@ public sealed class DeviceFileSystemTools(IControlrV1Api api, ControlRHubConfig 
           _fileSystem.DeleteFile(tempPath);
         }
       }
-    }
 
-    var size = _fileSystem.GetFileInfo(localFilePath).Length;
-    return $"Saved {size} bytes to {localFilePath}";
+      var size = _fileSystem.GetFileInfo(fullPath).Length;
+      return $"Saved {size} bytes to {localFilePath}";
+    }
   }
 }

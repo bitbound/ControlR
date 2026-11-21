@@ -499,6 +499,7 @@ public class PermissionAssignmentManager(
     // prevents two replaces from interleaving (single instance); the transaction keeps the
     // batch all-or-nothing.
     var lockKey = $"{principalKind}:{principalId}";
+    (HttpResultErrorCode Code, string Reason)? deleteAuthorityError = null;
     await using (await _asyncLock.Acquire(lockKey, cancellationToken))
     {
       try
@@ -514,6 +515,17 @@ public class PermissionAssignmentManager(
               IsVisibleToTenant(x, tenantId, effectivePermissions) &&
               replacedScopeKinds.Contains(x.ScopeKind))
             .ToList();
+
+          // Removed rows need the same authority as Delete, including the deny gate.
+          // Abort before staging anything so the batch stays all-or-nothing.
+          foreach (var existingAssignment in toDelete)
+          {
+            if (ValidateWriteAuthority(existingAssignment.Effect, existingAssignment.ScopeKind, effectivePermissions) is { } existingAuthorityError)
+            {
+              deleteAuthorityError = existingAuthorityError;
+              return;
+            }
+          }
 
           foreach (var existingAssignment in toDelete)
           {
@@ -586,6 +598,11 @@ public class PermissionAssignmentManager(
 
         throw;
       }
+    }
+
+    if (deleteAuthorityError is { } deleteError)
+    {
+      return HttpResult.Fail(deleteError.Code, deleteError.Reason);
     }
 
     return HttpResult.Ok();
@@ -1087,9 +1104,17 @@ public class PermissionAssignmentManager(
       catch (DbUpdateException)
       {
         // Database rollback does not unwind the change tracker. Detach the staged rows so a
-        // retry cannot re-insert them.
-        _appDb.PermissionAssignments.RemoveRange(created);
-        _appDb.AuthorizationChangeLogs.RemoveRange(stagedLogs);
+        // retry cannot re-insert them. Remove would mark rows that saved before the failure
+        // as Deleted, and the retry would issue DELETEs for rows the rollback erased.
+        foreach (var assignment in created)
+        {
+          _appDb.Entry(assignment).State = EntityState.Detached;
+        }
+
+        foreach (var logEntry in stagedLogs)
+        {
+          _appDb.Entry(logEntry).State = EntityState.Detached;
+        }
 
         if (!ignoreHeld || attempt > 0)
         {

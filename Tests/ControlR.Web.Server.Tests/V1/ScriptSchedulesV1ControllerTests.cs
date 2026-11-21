@@ -36,6 +36,10 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     var otherTenant = await scope.ServiceProvider.CreateTestTenant("Other Tenant");
     var otherScriptId = await CreateScriptAsync(db, otherTenant.Id, "Other.ps1");
 
+    // A real device in the caller's tenant lets target validation pass, so the 404 isolates the
+    // script's tenant check. A nonexistent device would 404 even without that check.
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
     var result = await controller.Create(
       db,
       tenant.Id,
@@ -45,11 +49,16 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
         60,
         120,
         true,
-        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, Guid.NewGuid(), null, null)]),
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
       TestContext.Current.CancellationToken);
 
     var problem = Assert.IsType<ObjectResult>(result.Result);
     Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
+
+    // Pin the 404 to the script check rather than target validation. The title is normalized
+    // app-wide, so the detail is what names the source.
+    var details = Assert.IsType<ProblemDetails>(problem.Value);
+    Assert.Equal($"Script {otherScriptId} was not found for this tenant.", details.Detail);
 
     Assert.False(await db.ScriptSchedules.AnyAsync(
       x => x.TenantId == tenant.Id,
@@ -291,6 +300,76 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     Assert.False(await db.ScriptRuns.AnyAsync(
       x => x.ScheduleId == scheduleId,
       TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ScheduleEndpoints_WhenScheduleBelongsToAnotherTenant_ReturnNotFound()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenantA = await scope.ServiceProvider.CreateTestTenant("Tenant A");
+    var scriptAId = await CreateScriptAsync(db, tenantA.Id, "Local.ps1");
+    var deviceA = await scope.ServiceProvider.CreateTestDevice(tenantA.Id);
+
+    var tenantB = await scope.ServiceProvider.CreateTestTenant("Tenant B");
+    var userB = await scope.ServiceProvider.CreateTestUser(tenantB.Id, "foreign-owner@test.local");
+    var scriptBId = await CreateScriptAsync(db, tenantB.Id, "Foreign.ps1");
+    var scheduleBId = await CreateScheduleAsync(db, tenantB.Id, userB.Id, scriptBId, "Foreign schedule");
+
+    var runB = new ScriptRun
+    {
+      TenantId = tenantB.Id,
+      ScheduleId = scheduleBId,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunStatus.Completed,
+      TotalTargets = 1,
+    };
+    db.ScriptRuns.Add(runB);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    // A server principal resolves unfiltered, so only each handler's explicit tenant predicate keeps
+    // Tenant A's request from reaching Tenant B's schedule by id.
+    var controller = await scope.CreateControllerWithServerPrincipal<ScriptSchedulesController>();
+
+    var get = await controller.Get(db, scheduleBId, tenantA.Id, TestContext.Current.CancellationToken);
+    Assert.IsType<NotFoundResult>(get.Result);
+
+    var getRuns = await controller.GetRuns(db, scheduleBId, tenantA.Id, TestContext.Current.CancellationToken);
+    Assert.IsType<NotFoundResult>(getRuns.Result);
+
+    var getResults = await controller.GetResults(db, scheduleBId, runB.Id, tenantA.Id, TestContext.Current.CancellationToken);
+    Assert.IsType<NotFoundResult>(getResults.Result);
+
+    // The script and device are Tenant A's, so Update clears its script and target checks and the
+    // only remaining rejection is the schedule load's tenant predicate.
+    var update = await controller.Update(
+      db,
+      scheduleBId,
+      tenantA.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Repointed",
+        scriptAId,
+        60,
+        120,
+        true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, deviceA.Id, null, null)]),
+      TestContext.Current.CancellationToken);
+    Assert.IsType<NotFoundResult>(update.Result);
+
+    var runNow = await controller.RunNow(db, scheduleBId, tenantA.Id, TestContext.Current.CancellationToken);
+    Assert.IsType<NotFoundResult>(runNow.Result);
+
+    var delete = await controller.Delete(db, scheduleBId, tenantA.Id, TestContext.Current.CancellationToken);
+    Assert.IsType<NotFoundResult>(delete);
+
+    var stored = await db.ScriptSchedules.AsNoTracking().FirstAsync(
+      x => x.Id == scheduleBId,
+      TestContext.Current.CancellationToken);
+    Assert.Equal("Foreign schedule", stored.Name);
+    Assert.Equal(scriptBId, stored.ScriptId);
+    Assert.False(stored.RunOnDemand);
   }
 
   [Fact]

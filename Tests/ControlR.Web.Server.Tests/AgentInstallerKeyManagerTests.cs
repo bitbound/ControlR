@@ -204,12 +204,12 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Test Key");
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
 
     timeProvider.Advance(TimeSpan.FromDays(2));
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
 
     var keys = await keyManager.GetAllKeys(tenant.Id, user.Id, isTenantAdmin: true);
     var key = Assert.Single(keys);
@@ -288,7 +288,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Test Key");
 
-    await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
 
     var result = await _keyManager.GetKeyUsages(dto.Id, Guid.NewGuid(), _tenantId, isTenantAdmin: false);
     Assert.False(result.IsSuccess);
@@ -319,8 +319,8 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Test Key");
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
 
     timeProvider.Advance(TimeSpan.FromDays(2));
 
@@ -350,7 +350,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         friendlyName: "Test Key");
 
     var deviceId = Guid.NewGuid();
-    await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, deviceId, "1.2.3.4");
+    await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, deviceId, "1.2.3.4", cancellationToken: TestContext.Current.CancellationToken);
 
     var result = await _keyManager.GetKeyUsages(dto.Id, _creatorId, _tenantId, isTenantAdmin: false);
     Assert.True(result.IsSuccess);
@@ -446,7 +446,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     const int attempts = 8;
     var tasks = Enumerable.Range(0, attempts).Select(_ =>
-      _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid()));
+      _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken));
 
     var results = await Task.WhenAll(tasks);
 
@@ -477,12 +477,12 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Test Key");
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
 
     timeProvider.Advance(TimeSpan.FromDays(2));
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
 
     var result = await keyManager.GetKeyUsages(dto.Id, user.Id, tenant.Id, isTenantAdmin: true);
     Assert.True(result.IsSuccess);
@@ -503,7 +503,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     var remoteIp = "192.168.1.100";
     var deviceId = Guid.NewGuid();
-    var validateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, deviceId, remoteIp);
+    var validateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, deviceId, remoteIp, cancellationToken: TestContext.Current.CancellationToken);
     Assert.True(validateResult.IsSuccess);
   }
 
@@ -520,7 +520,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         friendlyName: "Test Key");
 
     _timeProvider.Advance(TimeSpan.FromHours(25));
-    var result = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    var result = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
   }
 
@@ -538,13 +538,36 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     _timeProvider.Advance(TimeSpan.FromHours(2));
 
-    var result = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    var result = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.BadRequest, result.ErrorCode);
     Assert.Contains("expired", result.Reason, StringComparison.OrdinalIgnoreCase);
 
     var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(validateResult.IsSuccess);
+  }
+
+  [Fact]
+  public async Task ValidateAndConsumeKey_WhenTokenIsCancelled_DoesNotConsumeUsage()
+  {
+    var dto = await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.UsageBased,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "Cancelled Key");
+
+    using var cts = new CancellationTokenSource();
+    await cts.CancelAsync();
+
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+      _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: cts.Token));
+
+    var usages = await _keyManager.GetKeyUsages(dto.Id, _creatorId, _tenantId, isTenantAdmin: false);
+    Assert.True(usages.IsSuccess);
+    Assert.Empty(usages.Value);
   }
 
   [Theory]
@@ -564,11 +587,11 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     for (var i = 0; i < allowedUses; i++)
     {
-      var validateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+      var validateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
       Assert.True(validateResult.IsSuccess);
     }
 
-    var finalValidateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    var finalValidateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
     Assert.False(finalValidateResult.IsSuccess);
   }
 
@@ -584,7 +607,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
       expiration: null,
       friendlyName: null);
 
-    var validateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    var validateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
     Assert.True(validateResult.IsSuccess);
   }
 

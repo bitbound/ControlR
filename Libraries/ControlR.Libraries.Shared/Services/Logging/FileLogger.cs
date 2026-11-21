@@ -166,13 +166,14 @@ public class FileLogger(
         }
 
         await File.AppendAllTextAsync(logPathFactory(), outputBuilder.ToString());
-
-        await Task.Delay(_writeInterval);
       }
       finally
       {
         _innerLock.Release();
       }
+
+      // The pause stays outside the inner lock so an exit-time Flush waits only on file IO.
+      await Task.Delay(_writeInterval);
     }
     catch (Exception ex)
     {

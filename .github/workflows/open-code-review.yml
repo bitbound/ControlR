@@ -25,6 +25,11 @@ jobs:
         with:
           client-id: ${{ secrets.BBB_CLIENT_ID }}
           private-key: ${{ secrets.BBB_PRIVATE_KEY }}
+          # Pin the token to the scope the review needs. An unscoped request
+          # inherits every permission the installation has.
+          permission-pull-requests: write
+          permission-issues: write
+          permission-contents: read
 
       - name: Review the pull request
         uses: alibaba/open-code-review@445ad9dea3057346986197385858a1a281253cc9 # v1.13.13

@@ -367,6 +367,9 @@ runs:
         cp -R "$APP_BUNDLE" "$STAGING_DIR/"
         ln -s /Applications "$STAGING_DIR/Applications"
 
+        echo "Verifying staged Assist copy..."
+        codesign --verify --deep --strict --verbose=2 "$STAGING_DIR/${BRAND_KEY}.Assist.app"
+
         echo "Creating Assist disk image for macOS ${{ inputs.arch }}..."
         mkdir -p "$DOWNLOADS_DIR"
         rm -f "$ASSIST_DMG"

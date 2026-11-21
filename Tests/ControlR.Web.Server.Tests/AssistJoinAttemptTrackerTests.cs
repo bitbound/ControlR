@@ -43,6 +43,31 @@ public sealed class AssistJoinAttemptTrackerTests
   }
 
   [Fact]
+  public void RecordInvalidAttempt_AfterReset_StartsCountingAgain()
+  {
+    var tracker = new AssistJoinAttemptTracker(_timeProvider);
+    tracker.RecordInvalidAttempt(_userId);
+    tracker.RecordInvalidAttempt(_userId);
+
+    tracker.Reset(_userId);
+    tracker.RecordInvalidAttempt(_userId);
+
+    Assert.Equal(1, tracker.GetAttempts(_userId));
+  }
+
+  [Fact]
+  public async Task RecordInvalidAttempt_WhenCalledConcurrently_CountsEveryAttempt()
+  {
+    var tracker = new AssistJoinAttemptTracker(_timeProvider);
+    const int attempts = 200;
+
+    await Task.WhenAll(Enumerable.Range(0, attempts)
+      .Select(_ => Task.Run(() => tracker.RecordInvalidAttempt(_userId))));
+
+    Assert.Equal(attempts, tracker.GetAttempts(_userId));
+  }
+
+  [Fact]
   public void Reset_ClearsOnlyTheGivenUser()
   {
     var tracker = new AssistJoinAttemptTracker(_timeProvider);

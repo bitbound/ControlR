@@ -173,8 +173,10 @@ public class DeviceManager(
     DevicePropertyWriter.ApplyDrives(entity, deviceDto.Drives);
     if (tagIds is not null)
     {
+      // Registration runs on an unfiltered context, so the tenant boundary is explicit here.
+      // Ids outside the device's tenant are dropped, the same as unknown ids.
       entity.Tags = await _appDb.Tags
-        .Where(x => tagIds.Contains(x.Id))
+        .Where(x => tagIds.Contains(x.Id) && x.TenantId == entity.TenantId)
         .ToListAsync();
     }
 

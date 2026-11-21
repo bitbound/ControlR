@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Tags;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Options;
 
@@ -180,5 +181,51 @@ public class V1DtoLimitsTests
     var attribute = property!.GetCustomAttribute<MaxLengthAttribute>();
     Assert.NotNull(attribute);
     Assert.Equal(DtoLimits.PermissionAssignmentIdsMaxCount, attribute!.Length);
+  }
+
+  [Fact]
+  public void TagCreateRequestDto_NameAtLimit_IsValid()
+  {
+    var dto = new TagCreateRequestDto(new string('x', 50), TagType.Permission);
+
+    var results = new List<ValidationResult>();
+    var isValid = Validator.TryValidateObject(dto, new ValidationContext(dto), results, validateAllProperties: true);
+
+    Assert.True(isValid);
+  }
+
+  [Fact]
+  public void TagCreateRequestDto_NameOverLimit_IsNotValid()
+  {
+    var dto = new TagCreateRequestDto(new string('x', 51), TagType.Permission);
+
+    var results = new List<ValidationResult>();
+    var isValid = Validator.TryValidateObject(dto, new ValidationContext(dto), results, validateAllProperties: true);
+
+    Assert.False(isValid);
+    Assert.Contains(results, r => r.MemberNames.Contains(nameof(TagCreateRequestDto.Name)));
+  }
+
+  [Fact]
+  public void UpdateTagRequestDto_NameAtLimit_IsValid()
+  {
+    var dto = new UpdateTagRequestDto(new string('x', 50));
+
+    var results = new List<ValidationResult>();
+    var isValid = Validator.TryValidateObject(dto, new ValidationContext(dto), results, validateAllProperties: true);
+
+    Assert.True(isValid);
+  }
+
+  [Fact]
+  public void UpdateTagRequestDto_NameOverLimit_IsNotValid()
+  {
+    var dto = new UpdateTagRequestDto(new string('x', 51));
+
+    var results = new List<ValidationResult>();
+    var isValid = Validator.TryValidateObject(dto, new ValidationContext(dto), results, validateAllProperties: true);
+
+    Assert.False(isValid);
+    Assert.Contains(results, r => r.MemberNames.Contains(nameof(UpdateTagRequestDto.Name)));
   }
 }

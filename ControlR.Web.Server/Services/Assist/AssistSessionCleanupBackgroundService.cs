@@ -157,12 +157,10 @@ public class AssistSessionCleanupBackgroundService(
     }
 
     // Tell the assist app its code expired instead of dropping it silently. The app mints a fresh
-    // session on the notification so the customer is never left on a dead code.
-    var reason = removedSession.Status == AssistSessionStatus.Active
-      ? AssistSessionEndedReason.SessionExpired
-      : AssistSessionEndedReason.AccessCodeExpired;
-
-    await NotifyEnded(removedSession, reason);
+    // session on the notification so the customer is never left on a dead code. An empty session is
+    // always waiting, because losing the last active viewer returns it to waiting, so the code is
+    // what expired.
+    await NotifyEnded(removedSession, AssistSessionEndedReason.AccessCodeExpired);
   }
 
   private async Task NotifyEnded(AssistSession session, AssistSessionEndedReason reason)

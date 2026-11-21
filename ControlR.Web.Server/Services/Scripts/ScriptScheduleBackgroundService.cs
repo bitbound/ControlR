@@ -80,15 +80,15 @@ public class ScriptScheduleBackgroundService(
   {
     var claimed = new List<ClaimedSchedule>();
 
-    // The candidate scan and the claim have to agree on when a schedule is due, so both use this.
-    Expression<Func<ScriptSchedule, bool>> isDue = x =>
-      (x.ClaimExpiresAt == null || x.ClaimExpiresAt <= now) &&
+    // The candidate scan and each claim apply the same due test, each at its own instant.
+    static Expression<Func<ScriptSchedule, bool>> IsDueAt(DateTimeOffset at) => x =>
+      (x.ClaimExpiresAt == null || x.ClaimExpiresAt <= at) &&
       (x.RunOnDemand ||
-       (x.IsEnabled && x.NextRunAt != null && x.NextRunAt <= now));
+       (x.IsEnabled && x.NextRunAt != null && x.NextRunAt <= at));
 
     var due = await db.ScriptSchedules
       .IgnoreQueryFilters()
-      .Where(isDue)
+      .Where(IsDueAt(now))
       .OrderBy(x => x.NextRunAt)
       .Take(MaxSchedulesPerTick)
       .Select(x => new { x.Id, x.NextRunAt, x.IntervalMinutes, x.ClaimToken, x.RunOnDemand, x.LastRunAt })
@@ -96,13 +96,16 @@ public class ScriptScheduleBackgroundService(
 
     foreach (var schedule in due)
     {
+      // The claim batch can take seconds. Each claim stamps its own time so the tail of the batch
+      // does not get a lease and a next window anchored to the start of the sweep.
+      var claimNow = _timeProvider.GetUtcNow();
       var claimToken = schedule.ClaimToken + 1;
 
       // A run-now on a schedule whose window has not arrived leaves the cadence alone. A window that
-      // has arrived is advanced from now, so a server that was down for a day runs once instead of
-      // once per missed window.
-      var nextRunAt = schedule.NextRunAt is { } scheduledAt && scheduledAt <= now ?
-        now.AddMinutes(schedule.IntervalMinutes) :
+      // has arrived is advanced from the claim time, so a server that was down for a day runs once
+      // instead of once per missed window.
+      var nextRunAt = schedule.NextRunAt is { } scheduledAt && scheduledAt <= claimNow ?
+        claimNow.AddMinutes(schedule.IntervalMinutes) :
         schedule.NextRunAt;
 
       // The read above is only a candidate list. This update is the claim: it re-checks the lease and
@@ -110,14 +113,14 @@ public class ScriptScheduleBackgroundService(
       var rows = await db.ScriptSchedules
         .IgnoreQueryFilters()
         .Where(x => x.Id == schedule.Id && x.ClaimToken == schedule.ClaimToken)
-        .Where(isDue)
+        .Where(IsDueAt(claimNow))
         .ExecuteUpdateAsync(
           setters => setters
             .SetProperty(x => x.ClaimedBy, _instanceId)
-            .SetProperty(x => x.ClaimExpiresAt, now.Add(ScriptSchedule.LeaseDuration))
+            .SetProperty(x => x.ClaimExpiresAt, claimNow.Add(ScriptSchedule.LeaseDuration))
             .SetProperty(x => x.ClaimToken, claimToken)
             .SetProperty(x => x.RunOnDemand, false)
-            .SetProperty(x => x.LastRunAt, now)
+            .SetProperty(x => x.LastRunAt, claimNow)
             .SetProperty(x => x.NextRunAt, nextRunAt),
           cancellationToken);
 

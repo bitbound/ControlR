@@ -15,7 +15,12 @@ if (-Not (Test-Path -Path $RepoDir)) {
     throw "Repository directory not found: $RepoDir"
 }
 
-$PackageId = "ControlR.Mcp"
+$ProjectDir = Join-Path $RepoDir "ControlR.Mcp"
+# PackageId follows AssemblyName, which customize.ps1 rebrands for whitelabel builds.
+$PackageId = dotnet msbuild $ProjectDir -getProperty:PackageId -nologo
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($PackageId)) {
+    throw "Could not evaluate PackageId from $ProjectDir."
+}
 $VersionPattern = "^" + [regex]::Escape($PackageId) + '\.(\d+\.\d+\.\d+)$'
 
 $highest = $null
@@ -39,7 +44,6 @@ if ($null -ne $highest) {
     Write-Host "Found $PackageId $highest in $LocalSourceDir, publishing $($VersionPrefix)"
 }
 
-$ProjectDir = Join-Path $RepoDir "ControlR.Mcp"
 dotnet pack -c Release -p:VersionPrefix=$VersionPrefix -o $LocalSourceDir $ProjectDir
 $PackExitCode = $LASTEXITCODE
 

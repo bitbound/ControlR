@@ -40,11 +40,14 @@ public class ScriptStore(
     {
       if (TryGet(i.Id, out var existing))
       {
+        // The folder is not part of the editor buffer, so take the server's value even while edits
+        // are pending. Otherwise a save would carry a stale folder and move the script back.
+        existing.FolderId = i.FolderId;
+
         if (!existing.HasUnsavedChanges)
         {
           existing.Name = i.Name;
           existing.Description = i.Description;
-          existing.FolderId = i.FolderId;
           existing.Content = null;
         }
 

@@ -1350,7 +1350,15 @@ public sealed partial class RemoteDisplayViewModel : ViewModelBase<RemoteDisplay
 
       IsBlockInputBusy = true;
       using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-      await _viewerStream.SendToggleBlockInput(isEnabled, cts.Token);
+      var result = await _viewerStream.SendToggleBlockInput(isEnabled, cts.Token);
+      if (!result.IsSuccess)
+      {
+        // A failed answer means no BlockInputResult push will arrive to clear the busy state.
+        IsBlockInputBusy = false;
+        _snackbar.Add(Resources.RemoteControl_ErrorTogglingBlockInput, SnackbarSeverity.Error);
+        _remoteControlState.IsBlockUserInputEnabled = !isEnabled;
+        await _remoteControlState.NotifyStateChanged();
+      }
     }
     catch (Exception ex)
     {

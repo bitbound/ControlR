@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Configuration;
+﻿using System.Text;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Serilog;
@@ -24,6 +25,8 @@ public static class SerilogHostExtensions
   // log root's fate. Temp directories were rejected because a systemd unit with PrivateTmp gives
   // the service a private /tmp that is discarded when it exits.
   private static readonly string? _selfLogFallbackPath = GetSelfLogFallbackPath();
+  private static readonly object _selfLogWriteLock = new();
+
   private static int _selfLogTruncationAnnounced;
 
   public static IHostApplicationBuilder BootstrapSerilog(
@@ -82,6 +85,24 @@ public static class SerilogHostExtensions
     return services;
   }
 
+  // Appends open with FileShare.Read, so a colliding writer throws a sharing violation. The other
+  // writer holds the file for microseconds, so a short retry lands the line instead of dropping it.
+  private static void AppendSelfLog(string path, string text)
+  {
+    for (var attempt = 0; ; attempt++)
+    {
+      try
+      {
+        File.AppendAllText(path, text);
+        return;
+      }
+      catch (IOException) when (attempt < 2)
+      {
+        Thread.Sleep(10);
+      }
+    }
+  }
+
   private static void ApplySharedLoggerConfig(
     LoggerConfiguration loggerConfiguration,
     string logFilePath,
@@ -132,40 +153,66 @@ public static class SerilogHostExtensions
     return Path.Combine(Path.GetDirectoryName(logFilePath) ?? string.Empty, SelfLogFileName);
   }
 
-  private static bool TryWriteDiagnostics(string message, string selfLogPath, bool createParentDirectory)
+  // The sink may roll to a numbered sibling when the base name is locked, so scan every matching
+  // file's tail for the marker rather than trusting one exact name or a write timestamp.
+  private static bool TailContains(string path, string probe)
   {
     try
     {
-      var selfLogFile = new FileInfo(selfLogPath);
-      if (selfLogFile.Exists && selfLogFile.Length >= SelfLogMaxBytes)
+      using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+      var length = (int)Math.Min(stream.Length, 8192);
+      stream.Seek(-length, SeekOrigin.End);
+      var buffer = new byte[length];
+      _ = stream.Read(buffer, 0, length);
+      return Encoding.UTF8.GetString(buffer).Contains(probe, StringComparison.Ordinal);
+    }
+    catch (IOException)
+    {
+      return false;
+    }
+    catch (UnauthorizedAccessException)
+    {
+      return false;
+    }
+  }
+
+  private static bool TryWriteDiagnostics(string message, string selfLogPath, bool createParentDirectory)
+  {
+    lock (_selfLogWriteLock)
+    {
+      try
       {
-        // Flag only after the notice lands. Concurrent callbacks can make an append lose a sharing
-        // violation, and a flag set beforehand would leave the file capped with no marker.
-        if (Volatile.Read(ref _selfLogTruncationAnnounced) == 0)
+        var selfLogFile = new FileInfo(selfLogPath);
+        if (selfLogFile.Exists && selfLogFile.Length >= SelfLogMaxBytes)
         {
-          File.AppendAllText(
-            selfLogPath,
-            $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} SelfLog output capped at {SelfLogMaxBytes} bytes.{Environment.NewLine}");
-          Interlocked.Exchange(ref _selfLogTruncationAnnounced, 1);
+          // Flag only after the notice lands. Concurrent callbacks can make an append lose a sharing
+          // violation, and a flag set beforehand would leave the file capped with no marker.
+          if (Volatile.Read(ref _selfLogTruncationAnnounced) == 0)
+          {
+            AppendSelfLog(
+              selfLogPath,
+              $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} SelfLog output capped at {SelfLogMaxBytes} bytes.{Environment.NewLine}");
+            Interlocked.Exchange(ref _selfLogTruncationAnnounced, 1);
+          }
+
+          return true;
         }
+
+        if (createParentDirectory && selfLogFile.DirectoryName is { } parentDirectory)
+        {
+                  Directory.CreateDirectory(parentDirectory);
+        }
+
+        AppendSelfLog(selfLogPath, $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} {message}{Environment.NewLine}");
 
         return true;
       }
-
-      if (createParentDirectory && selfLogFile.DirectoryName is { } parentDirectory)
+      catch
       {
-        Directory.CreateDirectory(parentDirectory);
+        // Reporting a logging failure must never itself throw, and the console line above already
+        // carries the message when neither destination is writable.
+        return false;
       }
-
-      File.AppendAllText(selfLogPath, $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff zzz} {message}{Environment.NewLine}");
-
-      return true;
-    }
-    catch
-    {
-      // Reporting a logging failure must never itself throw, and the console line above already
-      // carries the message when neither destination is writable.
-      return false;
     }
   }
 
@@ -178,7 +225,9 @@ public static class SerilogHostExtensions
 
     try
     {
-      Log.Logger.Information("File logging starting. Path: {LogFilePath}", logFilePath);
+      // A unique marker proves this process's sink wrote, not a sibling file or a recent prior run.
+      var probe = Guid.NewGuid().ToString("N");
+      Log.Logger.Information("File logging starting. Path: {LogFilePath}. Probe: {Probe}", logFilePath, probe);
 
       var logsDir = Path.GetDirectoryName(logFilePath);
       if (string.IsNullOrEmpty(logsDir) || !Directory.Exists(logsDir))
@@ -191,7 +240,7 @@ public static class SerilogHostExtensions
       var prefix = Path.GetFileNameWithoutExtension(fileName);
       var extension = Path.GetExtension(fileName);
       var opened = Directory.EnumerateFiles(logsDir, prefix + "*" + extension)
-        .Any(path => DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromMinutes(2));
+        .Any(path => TailContains(path, probe));
 
       if (!opened)
       {

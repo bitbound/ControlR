@@ -616,6 +616,57 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task CreateDevice_NewDevice_WithForeignTenantTag_OnlyTenantTagsAreApplied()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    using var httpClient = await testServer.GetHttpClient();
+    var services = testServer.Services;
+
+    var tenant = await services.CreateTestTenant();
+    var otherTenant = await services.CreateTestTenant();
+    var user = await services.CreateTestUser(
+      tenant.Id, presets: [PermissionPresets.DeviceSuperUser, PermissionPresets.AgentInstaller]);
+
+    var ownTag = new Tag { Id = Guid.NewGuid(), Name = "Own Tag", TenantId = tenant.Id };
+    var foreignTag = new Tag { Id = Guid.NewGuid(), Name = "Foreign Tag", TenantId = otherTenant.Id };
+    using (var scope = services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      db.Tags.AddRange(ownTag, foreignTag);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var keyManager = services.GetRequiredService<IAgentInstallerKeyManager>();
+    var installerKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.Persistent,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Test Key");
+
+    var deviceDto = CreateDeviceDto(tenant.Id);
+    var requestDto = new InternalDtos.CreateDeviceRequestDto(
+      deviceDto, installerKey.Id, installerKey.KeySecret, TagIds: [ownTag.Id, foreignTag.Id]);
+
+    var response = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    using var scope2 = services.CreateScope();
+    await using var db2 = scope2.ServiceProvider.GetRequiredService<AppDb>();
+    var dbDevice = await db2.Devices
+      .IgnoreQueryFilters()
+      .Include(d => d.Tags)
+      .FirstOrDefaultAsync(d => d.Id == deviceDto.Id, cancellationToken: TestContext.Current.CancellationToken);
+    Assert.NotNull(dbDevice);
+    Assert.NotNull(dbDevice.Tags);
+    Assert.Single(dbDevice.Tags);
+    Assert.Equal(ownTag.Id, dbDevice.Tags[0].Id);
+  }
+
+  [Fact]
   public async Task CreateDevice_NewDevice_WithInvalidKeySecret_Fails()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);

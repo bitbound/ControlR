@@ -13,6 +13,8 @@ public record ScriptCreateRequestDto(
   string Content,
   Guid? FolderId,
 
-  // Only consulted when FolderId is null. A folder's owner decides the library for a script filed
-  // into it. At the root this flag picks the caller's personal library over the tenant library.
+  // Places the script in the caller's personal library, at the root when FolderId is null or in one
+  // of the caller's own folders. A personal request into a folder owned by the tenant or another
+  // user is rejected with 400. Without the flag, a folder's owner decides the library and the root
+  // defaults to the tenant library.
   bool Personal = false);

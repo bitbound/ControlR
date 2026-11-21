@@ -530,6 +530,26 @@ public class AssistSessionCacheTests
     Assert.Equal(AssistSessionStatus.Active, (await _cache.TryGet(session.SessionId, _tenantId, ct))?.Status);
   }
 
+  [Fact]
+  public async Task TryRemove_ViewerJoinedSinceSnapshot_ReturnsNullAndKeepsSession()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    var session = await _cache.Create("assist-conn-1", ct);
+    var joined = await BeginConsent(session.SessionId, "viewer-conn-1");
+
+    // A consent join leaves status and timestamp untouched, so only the viewer count distinguishes
+    // this session from the empty one the caller decided to remove.
+    var removed = await _cache.TryRemove(
+      session.SessionId,
+      AssistSessionStatus.WaitingForViewer,
+      session.StatusChangedAt,
+      ct);
+
+    Assert.Null(removed);
+    var current = await _cache.TryGet(session.SessionId, _tenantId, ct);
+    Assert.Equal([joined.ViewerId], current?.Viewers.Select(x => x.ViewerId).ToList());
+  }
+
   /// <summary>
   /// Pins that a requester who never got in does not own the customer's code. The customer may have
   /// read it to the wrong organization, or the prompt may have expired, and the technician they

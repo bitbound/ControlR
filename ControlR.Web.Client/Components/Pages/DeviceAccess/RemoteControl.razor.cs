@@ -105,6 +105,19 @@ public partial class RemoteControl : ViewportAwareComponent
     }
   }
 
+  protected override async ValueTask DisposeAsync(bool disposing)
+  {
+    if (disposing)
+    {
+      // The close callback is stored in scoped state, so it outlives this component
+      // unless removed here.
+      RemoteControlState.ConnectionClosedRegistration?.Dispose();
+      RemoteControlState.ConnectionClosedRegistration = null;
+    }
+
+    await base.DisposeAsync(disposing);
+  }
+
   protected override async Task OnInitializedAsync()
   {
     await base.OnInitializedAsync();
@@ -321,11 +334,16 @@ public partial class RemoteControl : ViewportAwareComponent
 
       for (var i = 0; i < 5; i++)
       {
+        if (ComponentClosing.IsCancellationRequested)
+        {
+          return false;
+        }
+
         try
         {
           if (i > 0)
           {
-            await Task.Delay(3_000);
+            await Task.Delay(3_000, ComponentClosing);
           }
 
           await GetDeviceDesktopSessions(true);
@@ -339,10 +357,19 @@ public partial class RemoteControl : ViewportAwareComponent
             break;
           }
 
+          if (ComponentClosing.IsCancellationRequested)
+          {
+            return false;
+          }
+
           if (await StartRemoteControl(_systemSessions[0], true))
           {
             return true;
           }
+        }
+        catch (OperationCanceledException) when (ComponentClosing.IsCancellationRequested)
+        {
+          return false;
         }
         catch (Exception ex)
         {

@@ -769,6 +769,22 @@ public partial class ViewerHub(
           deviceId,
           fileUploadMetadata.FileName,
           reason);
+
+        signaler.SetWriteCompleted();
+        try
+        {
+          await writeTask;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ChannelClosedException)
+        {
+          // Completing the writer ends the pump with one of these. Anything else is a real fault.
+        }
+        catch (Exception ex)
+        {
+          _logger.LogError(ex, "Error stopping file stream for {FileName} to device {DeviceId}",
+            fileUploadMetadata.FileName, deviceId);
+        }
+
         return HubResult.Fail($"Agent failed to download file: {reason}");
       }
 

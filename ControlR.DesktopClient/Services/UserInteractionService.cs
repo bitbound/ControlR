@@ -12,7 +12,8 @@ public class UserInteractionService(IDialogProvider dialogProvider) : IUserInter
       var result = await _dialogProvider.ShowMessageBox(
         Localization.RemoteControlRequestTitle,
         string.Format(Localization.RemoteControlRequestMessage, requesterName),
-        MessageBoxButtons.YesNo);
+        MessageBoxButtons.YesNo,
+        cancellationToken);
 
       return result == MessageBoxResult.Yes;
     });

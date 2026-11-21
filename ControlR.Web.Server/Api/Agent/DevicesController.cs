@@ -24,7 +24,8 @@ public class DevicesController : ControllerBase
     [FromServices] IAgentVersionProvider agentVersionProvider,
     [FromServices] ILogger<DevicesController> logger,
     [FromServices] IEd25519KeyProvider keyProvider,
-    [FromServices] IDeviceAuthorizationService deviceAuthorizationService)
+    [FromServices] IDeviceAuthorizationService deviceAuthorizationService,
+    CancellationToken cancellationToken)
   {
     using var logScope = logger.BeginScope(requestDto);
     var deviceDto = requestDto.Device;
@@ -64,7 +65,7 @@ public class DevicesController : ControllerBase
       return BadRequest();
     }
 
-    var existingDevice = await appDb.Devices.FirstOrDefaultAsync(x => x.Id == deviceDto.Id && x.TenantId == tenantId);
+    var existingDevice = await appDb.Devices.FirstOrDefaultAsync(x => x.Id == deviceDto.Id && x.TenantId == tenantId, cancellationToken);
 
     // Tracks whether the server-SA check below already passed, so the tag-authorization switch
     // does not repeat the query for a ServerServiceAccount-keyed re-provision request.
@@ -94,7 +95,7 @@ public class DevicesController : ControllerBase
 
         case InstallerKeyCreatorKind.TenantServiceAccount:
           var serviceAccount = await appDb.ServiceAccounts
-            .FirstOrDefaultAsync(x => x.Id == installerKey.CreatorId && x.TenantId == tenantId && x.IsEnabled);
+            .FirstOrDefaultAsync(x => x.Id == installerKey.CreatorId && x.TenantId == tenantId && x.IsEnabled, cancellationToken);
           if (serviceAccount is null)
           {
             logger.LogWarning("Service account not found or disabled.");
@@ -127,7 +128,7 @@ public class DevicesController : ControllerBase
 
     var crossTenantDevice = await appDb.Devices
       .IgnoreQueryFilters()
-      .FirstOrDefaultAsync(x => x.Id == deviceDto.Id && x.TenantId != tenantId);
+      .FirstOrDefaultAsync(x => x.Id == deviceDto.Id && x.TenantId != tenantId, cancellationToken);
     if (crossTenantDevice is not null)
     {
       logger.LogWarning("Device {DeviceId} already exists in a different tenant.", deviceDto.Id);
@@ -137,7 +138,7 @@ public class DevicesController : ControllerBase
     if (requestDto.CustomerId is { } customerId)
     {
       var customerBelongsToTenant = await appDb.Customers
-        .AnyAsync(x => x.Id == customerId && x.TenantId == tenantId);
+        .AnyAsync(x => x.Id == customerId && x.TenantId == tenantId, cancellationToken);
       if (!customerBelongsToTenant)
       {
         logger.LogWarning(
@@ -179,7 +180,8 @@ public class DevicesController : ControllerBase
       requestDto.InstallerKeyId,
       requestDto.InstallerKeySecret,
       deviceDto.Id,
-      HttpContext.Connection.RemoteIpAddress?.ToString());
+      HttpContext.Connection.RemoteIpAddress?.ToString(),
+      cancellationToken);
 
     if (!consumeResult.IsSuccess)
     {
@@ -195,7 +197,7 @@ public class DevicesController : ControllerBase
 
     var entity = await deviceManager.AddOrUpdate(deviceDto, connectionContext, requestDto.TagIds, requestDto.PublicKey, requestDto.CustomerId);
 
-    var isOutdated = await agentVersionProvider.IsAgentOutdated(entity.AgentVersion);
+    var isOutdated = await agentVersionProvider.IsAgentOutdated(entity.AgentVersion, cancellationToken);
     return entity.ToInternalResponseDto(isOutdated);
   }
 

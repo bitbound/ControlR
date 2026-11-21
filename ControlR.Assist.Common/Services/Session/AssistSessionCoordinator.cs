@@ -701,10 +701,11 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     await StopSessionHost(dto.ViewerId).ConfigureAwait(false);
 
     // The last viewer leaving acknowledges the removal instead of leaving "Connected to {name}." on
-    // the idle screen. With others still up, their connected message stays.
+    // the idle screen. With others still up, their connected message stays. The code is still live,
+    // so the message stays viewer-scoped instead of reusing the session-wide end reason text.
     if (_sessionHosts.IsEmpty)
     {
-      StatusMessage = GetEndReasonMessage(dto.Reason);
+      StatusMessage = Localization.StatusTechnicianDisconnected;
     }
 
     // Settles like every other prompt-removal path. A responder still running keeps the session
@@ -819,7 +820,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
     var result = await InvokeHub(
       ct => _hubConnection.Server.RespondToAssistConsent(
-        new(sessionId, viewerId, approved, prompt.ConsentNonce ?? Guid.Empty)),
+        new(sessionId, viewerId, approved, prompt.ConsentNonce)),
       () => HubResult.Fail(Localization.StatusUnreachable));
     if (!result.IsSuccess)
     {
@@ -990,7 +991,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   /// </summary>
   private sealed record PendingConsentPrompt(
     Guid ViewerId,
-    Guid? ConsentNonce,
+    Guid ConsentNonce,
     string? ViewerName,
     string? ViewerEmail);
 

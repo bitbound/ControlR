@@ -114,10 +114,18 @@ the job grants `GITHUB_TOKEN` no write scope. `publish-github.yml` and
 `sync-release-tag.yml` mint from the same App and are the reference for that step. The
 installation needs Pull requests and Issues read and write, because inline comments go
 through `pulls.createReview` and the summary through `issues.createComment`, plus
-Contents read-only.
+Contents read-only. The mint step requests exactly those three permissions, so the
+review token inherits nothing else the installation may hold.
 
 The job requires `OCR_REVIEW_ENABLED` and a private repository, so the variable alone
 cannot turn it on somewhere it is not wanted.
+
+`pull_request_target` runs the base branch's workflow with access to secrets, which is
+normally unsafe for PRs from untrusted authors. The trust boundary here is repository
+access plus a pinned action, not a fork check. Only people with access to the private
+repository can open or push to a PR, and the SHA-pinned action checks out the base branch
+and fetches the PR head only as git objects to diff against. It never materializes or
+executes PR head code, so PR content cannot run with the job's secrets.
 
 ## Required Secrets and Variables
 

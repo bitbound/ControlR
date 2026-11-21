@@ -292,8 +292,12 @@ public class AssistSessionCoordinatorTests
     await RunWithinTimeout(controller.DisposeAsync());
   }
 
-  [Fact]
-  public async Task HandleViewerEnded_LastViewer_ReportsTheEndReasonOnTheIdleScreen()
+  [Theory]
+  [InlineData(AssistSessionEndedReason.EndedByPeer)]
+  [InlineData(AssistSessionEndedReason.PeerDisconnected)]
+  [InlineData(AssistSessionEndedReason.SessionExpired)]
+  public async Task HandleViewerEnded_LastViewer_KeepsTheStatusViewerScoped(
+    AssistSessionEndedReason reason)
   {
     var hub = new FakeHubClient();
     var controller = CreateController(hub);
@@ -304,11 +308,13 @@ public class AssistSessionCoordinatorTests
     await WaitForState(controller, AssistSessionState.Active);
 
     await RunWithinTimeout(controller.HandleViewerEnded(
-      new(hub.LastSessionId, viewerId, AssistSessionEndedReason.PeerDisconnected)));
+      new(hub.LastSessionId, viewerId, reason)));
     await WaitForState(controller, AssistSessionState.Ready);
 
     // The idle screen must acknowledge the removal rather than still read "Connected to Jane."
+    // A per-viewer end must not read as the whole session ending while the code stays live.
     Assert.Equal("The technician disconnected.", controller.StatusMessage);
+    Assert.False(string.IsNullOrEmpty(controller.Code));
     await RunWithinTimeout(controller.DisposeAsync());
   }
 

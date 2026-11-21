@@ -34,12 +34,12 @@ public class AgentInstallerKeyUsageCleanerTests(ITestOutputHelper testOutput)
       expiration: null,
       friendlyName: "Test Key");
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
 
     testApp.TimeProvider.Advance(TimeSpan.FromDays(2));
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
 
     var removedCount = await backgroundService.CleanExpiredUsages(TestContext.Current.CancellationToken);
 
@@ -78,7 +78,7 @@ public class AgentInstallerKeyUsageCleanerTests(ITestOutputHelper testOutput)
       expiration: null,
       friendlyName: "Test Key");
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid());
+    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
     testApp.TimeProvider.Advance(TimeSpan.FromDays(10));
 
     var removedCount = await backgroundService.CleanExpiredUsages(TestContext.Current.CancellationToken);

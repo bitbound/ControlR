@@ -18,7 +18,9 @@ public partial class MoveScriptDialog : ComponentBase
 
   protected override void OnInitialized()
   {
-    _selected = Options.FirstOrDefault(o => o.Id == CurrentFolderId) ?? Options.FirstOrDefault();
+    // A stale folder id matches no option. Leave the selection empty so Move stays disabled until
+    // the user picks a destination, rather than silently defaulting to the library root.
+    _selected = Options.FirstOrDefault(o => o.Id == CurrentFolderId);
   }
 
   private void Cancel() => MudDialog.Cancel();

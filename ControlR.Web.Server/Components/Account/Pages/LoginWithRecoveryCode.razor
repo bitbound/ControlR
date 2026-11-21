@@ -23,7 +23,7 @@
 
 <MudGrid>
   <MudItem xs=12 sm="6">
-    <EditForm Model="Input" FormName="login-with-2fa" OnValidSubmit="OnValidSubmit" method="post">
+    <EditForm Model="Input" FormName="login-with-recovery-code" OnValidSubmit="OnValidSubmit" method="post">
       <DataAnnotationsValidator />
       <ValidationSummary class="validation-error" role="alert" />
       <div class="mb-3">
@@ -43,7 +43,7 @@
   private string? _message;
   private AppUser _user = default!;
 
-  [SupplyParameterFromForm]
+  [SupplyParameterFromForm(FormName = "login-with-recovery-code")]
   private InputModel Input { get; set; } = default!;
 
   [SupplyParameterFromQuery]

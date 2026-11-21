@@ -228,7 +228,7 @@ public sealed class ScriptScheduleRunner(
     {
       return (
         ScriptRunResultStatus.Unauthorized,
-        "The schedule's creator no longer reaches this tenant.",
+        context.CreatorUnavailableReason,
         null);
     }
 
@@ -342,7 +342,7 @@ public sealed class ScriptScheduleRunner(
       .Select(x => x.Content)
       .FirstOrDefaultAsync(cancellationToken);
 
-    var creator = await LoadCreator(db, schedule, cancellationToken);
+    var (creator, creatorUnavailableReason) = await LoadCreator(db, schedule, cancellationToken);
 
     var devices = await db.Devices
       .IgnoreQueryFilters()
@@ -357,10 +357,14 @@ public sealed class ScriptScheduleRunner(
       schedule.TimeoutSeconds,
       scriptContent,
       creator,
+      creatorUnavailableReason,
       devices);
   }
 
-  private async Task<AppUser?> LoadCreator(AppDb db, ScriptSchedule schedule, CancellationToken cancellationToken)
+  private async Task<(AppUser? Creator, string? UnavailableReason)> LoadCreator(
+    AppDb db,
+    ScriptSchedule schedule,
+    CancellationToken cancellationToken)
   {
     var creator = await db.Users
       .IgnoreQueryFilters()
@@ -374,7 +378,7 @@ public sealed class ScriptScheduleRunner(
         schedule.Id,
         schedule.CreatedById);
       await DisableOrphanedSchedule(db, schedule, cancellationToken);
-      return null;
+      return (null, "The schedule's creator no longer exists.");
     }
 
     // Permission assignments are keyed by principal id and survive the user's deletion, so a creator
@@ -389,7 +393,7 @@ public sealed class ScriptScheduleRunner(
         creator.Id,
         creator.TenantId);
       await DisableOrphanedSchedule(db, schedule, cancellationToken);
-      return null;
+      return (null, "The schedule's creator no longer reaches this tenant.");
     }
 
     // Identity owns what locked out means, including LockoutEnabled. Reading LockoutEnd directly here
@@ -403,10 +407,10 @@ public sealed class ScriptScheduleRunner(
         "Schedule {ScheduleId} is stopped because its creator {UserId} is locked out.",
         schedule.Id,
         creator.Id);
-      return null;
+      return (null, "The schedule's creator is locked out.");
     }
 
-    return creator;
+    return (creator, null);
   }
 
   private async Task RecordResult(
@@ -542,5 +546,6 @@ public sealed class ScriptScheduleRunner(
     int TimeoutSeconds,
     string? ScriptContent,
     AppUser? Creator,
+    string? CreatorUnavailableReason,
     List<Device> Devices);
 }

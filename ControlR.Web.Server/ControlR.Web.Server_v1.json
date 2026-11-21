@@ -20153,7 +20153,7 @@
             "default": false
           }
         },
-        "description": "Creates a folder. Personal is only consulted when ParentId\nis null. A parent's owner decides the library for a folder nested under it. At the root the flag\npicks the caller's personal library over the tenant library."
+        "description": "Creates a folder. Personal places it in the caller's personal library, at the\nroot when ParentId is null or under one of the caller's own folders. A personal\nrequest under a parent owned by the tenant or another user is rejected with 400. Without the flag,\na parent's owner decides the library and the root defaults to the tenant library."
       },
       "ScriptFolderResponseDto": {
         "required": [
@@ -21011,6 +21011,8 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 50,
+            "minLength": 1,
             "type": "string"
           },
           "type": {
@@ -21380,6 +21382,8 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 50,
+            "minLength": 1,
             "type": "string"
           }
         }

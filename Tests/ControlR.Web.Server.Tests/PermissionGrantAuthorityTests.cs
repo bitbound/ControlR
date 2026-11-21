@@ -1,16 +1,19 @@
 using System.Net;
 using System.Net.Http.Json;
+using ControlR.Libraries.Shared.Services.Locks;
 using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services;
+using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.PermissionAssignments;
 using ControlR.Web.Server.Services.ServiceAccounts;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ControlR.Web.Server.Tests;
@@ -189,6 +192,89 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
 
     Assert.True(second.IsSuccess, $"Expected re-application to be a no-op, not a conflict: {second.Reason}");
     Assert.Equal(0, second.Value);
+  }
+
+  [Fact]
+  public async Task ApplyPresets_ReplaceExistingFalse_TransientFailureAfterAssignmentInsert_RetriesAndSucceeds()
+  {
+    // Only PostgreSQL runs the real transaction. The in-memory provider skips
+    // ExecuteInTransaction, so the first insert would survive the failure and hide the bug.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.App.Services.CreateTestTenant();
+    await testApp.App.Services.CreateTestUser(tenant.Id, email: $"seed-{Guid.NewGuid():N}@t.local");
+    var actor = await testApp.App.Services.CreateTestUser(tenant.Id, email: $"actor-{Guid.NewGuid():N}@t.local");
+    var target = await testApp.App.Services.CreateTestUser(tenant.Id, email: $"target-{Guid.NewGuid():N}@t.local");
+
+    await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
+      PermissionPrincipalKind.User,
+      actor.Id,
+      PermissionNames.ServerPermissionsWrite,
+      PermissionScopeKind.Server,
+      null,
+      tenant.Id,
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+    await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
+      PermissionPrincipalKind.User,
+      actor.Id,
+      PermissionNames.TenantPermissionsWrite,
+      PermissionScopeKind.Tenant,
+      tenant.Id,
+      tenant.Id,
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+
+    string connectionString;
+    using (var setupScope = testApp.CreateScope())
+    {
+      await using var setupDb = setupScope.ServiceProvider.GetRequiredService<AppDb>();
+      connectionString = setupDb.Database.GetDbConnection().ConnectionString;
+    }
+
+    // Fail the change-log save once, after the assignment insert already succeeded inside
+    // the transaction. The rollback erases the rows but leaves them Unchanged in the tracker.
+    var options = new DbContextOptionsBuilder<AppDb>()
+      .UseNpgsql(connectionString)
+      .AddInterceptors(new FailOnceOnLogSaveInterceptor())
+      .Options;
+
+    using var scope = testApp.CreateScope();
+    await using var db = new AppDb(options);
+    var manager = new PermissionAssignmentManager(
+      db,
+      scope.ServiceProvider.GetRequiredService<IPermissionEvaluator>(),
+      scope.ServiceProvider.GetRequiredService<ICredentialScopeService>(),
+      scope.ServiceProvider.GetRequiredService<IAuthorizationChangeLogFactory>(),
+      scope.ServiceProvider.GetRequiredService<IAsyncLock>());
+
+    var result = await manager.ApplyPresets(
+      new InternalDtos.ApplyPermissionPresetsRequestDto(
+        PermissionPrincipalKind.User,
+        target.Id,
+        [PermissionPresets.ServerAdministrator],
+        ReplaceExisting: false),
+      tenant.Id,
+      Actor(actor.Id, tenant.Id),
+      TestContext.Current.CancellationToken);
+
+    Assert.True(result.IsSuccess, $"Expected the merge to retry and succeed: {result.Reason}");
+    Assert.Equal(PermissionPresets.GetPermissions(PermissionPresets.ServerAdministrator).Count, result.Value);
+
+    var assertOptions = new DbContextOptionsBuilder<AppDb>().UseNpgsql(connectionString).Options;
+    await using var assertDb = new AppDb(assertOptions);
+    var presetPermissions = PermissionPresets.GetPermissions(PermissionPresets.ServerAdministrator);
+    var stored = await assertDb.PermissionAssignments
+      .IgnoreQueryFilters()
+      .Where(x => x.PrincipalKind == PermissionPrincipalKind.User &&
+                  x.PrincipalId == target.Id &&
+                  presetPermissions.Contains(x.PermissionName))
+      .ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(result.Value, stored.Count);
+
+    var storedIds = stored.Select(x => x.Id).ToList();
+    var logCount = await assertDb.AuthorizationChangeLogs
+      .CountAsync(
+        x => x.TargetId.HasValue && storedIds.Contains(x.TargetId.Value),
+        TestContext.Current.CancellationToken);
+    Assert.Equal(stored.Count, logCount);
   }
 
   [Fact]
@@ -1612,6 +1698,141 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Replace_ExistingDeny_WithoutTenantPermissionsDeny_ReturnsForbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    var tenant = await testApp.App.Services.CreateTestTenant();
+    await testApp.App.Services.CreateTestUser(tenant.Id, email: $"seed-{Guid.NewGuid():N}@t.local");
+    var actor = await testApp.App.Services.CreateTestUser(tenant.Id, email: $"actor-{Guid.NewGuid():N}@t.local");
+    var target = await testApp.App.Services.CreateTestUser(tenant.Id, email: $"target-{Guid.NewGuid():N}@t.local");
+
+    // Actor holds TenantPermissionsWrite (can manage allow rules) but NOT TenantPermissionsDeny.
+    await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
+      PermissionPrincipalKind.User,
+      actor.Id,
+      PermissionNames.TenantPermissionsWrite,
+      PermissionScopeKind.Tenant,
+      tenant.Id,
+      tenant.Id,
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+
+    var denyRow = PermissionAssignment.CreateGrant(
+      PermissionPrincipalKind.User,
+      target.Id,
+      PermissionNames.DeviceRead,
+      PermissionScopeKind.Tenant,
+      tenant.Id,
+      tenant.Id,
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"),
+      PermissionEffect.Deny);
+    await SeedAssignment(testApp, denyRow);
+
+    using var scope = testApp.CreateScope();
+    var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
+
+    // An allow-only replace must not wipe a deny the actor could not delete directly.
+    var result = await manager.ReplaceForPrincipal(
+      PermissionPrincipalKind.User,
+      target.Id,
+      tenant.Id,
+      Actor(actor.Id, tenant.Id),
+      [
+        new InternalDtos.CreatePermissionAssignmentRequestDto(
+          PermissionPrincipalKind.User,
+          target.Id,
+          PermissionNames.DeviceLogsRead,
+          PermissionEffect.Allow,
+          PermissionScopeKind.Tenant,
+          tenant.Id,
+          null)
+      ],
+      TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
+
+    var remaining = await manager.GetByPrincipal(
+      PermissionPrincipalKind.User,
+      target.Id,
+      tenant.Id,
+      Actor(actor.Id, tenant.Id),
+      TestContext.Current.CancellationToken);
+
+    Assert.Contains(remaining, x => x.Id == denyRow.Id);
+    Assert.DoesNotContain(remaining, x => x.PermissionName == PermissionNames.DeviceLogsRead);
+  }
+
+  [Fact]
+  public async Task Replace_ExistingDeny_WithTenantPermissionsDeny_Succeeds()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    var tenant = await testApp.App.Services.CreateTestTenant();
+    await testApp.App.Services.CreateTestUser(tenant.Id, email: $"seed-{Guid.NewGuid():N}@t.local");
+    var actor = await testApp.App.Services.CreateTestUser(tenant.Id, email: $"actor-{Guid.NewGuid():N}@t.local");
+    var target = await testApp.App.Services.CreateTestUser(tenant.Id, email: $"target-{Guid.NewGuid():N}@t.local");
+
+    await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
+      PermissionPrincipalKind.User,
+      actor.Id,
+      PermissionNames.TenantPermissionsWrite,
+      PermissionScopeKind.Tenant,
+      tenant.Id,
+      tenant.Id,
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+    await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
+      PermissionPrincipalKind.User,
+      actor.Id,
+      PermissionNames.TenantPermissionsDeny,
+      PermissionScopeKind.Tenant,
+      tenant.Id,
+      tenant.Id,
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+
+    var denyRow = PermissionAssignment.CreateGrant(
+      PermissionPrincipalKind.User,
+      target.Id,
+      PermissionNames.DeviceRead,
+      PermissionScopeKind.Tenant,
+      tenant.Id,
+      tenant.Id,
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"),
+      PermissionEffect.Deny);
+    await SeedAssignment(testApp, denyRow);
+
+    using var scope = testApp.CreateScope();
+    var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
+
+    var result = await manager.ReplaceForPrincipal(
+      PermissionPrincipalKind.User,
+      target.Id,
+      tenant.Id,
+      Actor(actor.Id, tenant.Id),
+      [
+        new InternalDtos.CreatePermissionAssignmentRequestDto(
+          PermissionPrincipalKind.User,
+          target.Id,
+          PermissionNames.DeviceLogsRead,
+          PermissionEffect.Allow,
+          PermissionScopeKind.Tenant,
+          tenant.Id,
+          null)
+      ],
+      TestContext.Current.CancellationToken);
+
+    Assert.True(result.IsSuccess, $"Expected replace to succeed: {result.Reason}");
+
+    var remaining = await manager.GetByPrincipal(
+      PermissionPrincipalKind.User,
+      target.Id,
+      tenant.Id,
+      Actor(actor.Id, tenant.Id),
+      TestContext.Current.CancellationToken);
+
+    Assert.DoesNotContain(remaining, x => x.Id == denyRow.Id);
+    Assert.Contains(remaining, x => x.PermissionName == PermissionNames.DeviceLogsRead);
+  }
+
+  [Fact]
   public async Task Update_ResourceScopedServerScope_ForServerServiceAccount_Succeeds()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -1945,4 +2166,25 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       null);
+
+  private sealed class FailOnceOnLogSaveInterceptor : SaveChangesInterceptor
+  {
+    private bool _failed;
+
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+      DbContextEventData eventData,
+      InterceptionResult<int> result,
+      CancellationToken cancellationToken = default)
+    {
+      if (!_failed &&
+          eventData.Context?.ChangeTracker.Entries<AuthorizationChangeLog>()
+            .Any(x => x.State == EntityState.Added) == true)
+      {
+        _failed = true;
+        throw new DbUpdateException("Simulated transient failure on the change-log save.");
+      }
+
+      return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+  }
 }

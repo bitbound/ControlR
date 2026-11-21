@@ -57,12 +57,21 @@ public partial class InputPopover : DisposableComponent
       StateHasChanged();
       Snackbar.Add("Sending block input toggle", Severity.Info);
       using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-      await RemoteControlStream.SendToggleBlockInput(value, cts.Token);
+      var result = await RemoteControlStream.SendToggleBlockInput(value, cts.Token);
+      if (!result.IsSuccess)
+      {
+        // A failed answer means no BlockInputResult push will arrive to re-enable the switch.
+        _isBlockInputDisabled = false;
+        Snackbar.Add("An error occurred while toggling block input", Severity.Error);
+        StateHasChanged();
+      }
     }
     catch (Exception ex)
     {
       Logger.LogError(ex, "Error while toggling block input.");
       Snackbar.Add("An error occurred while toggling block input", Severity.Error);
+      _isBlockInputDisabled = false;
+      StateHasChanged();
     }
   }
 

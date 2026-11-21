@@ -1,5 +1,3 @@
-using Microsoft.JSInterop;
-
 namespace ControlR.Web.Client.Components.Pages.DeviceAccess;
 
 public partial class VncRelay
@@ -22,21 +20,6 @@ public partial class VncRelay
   public required ISnackbar Snackbar { get; init; }
   [Inject]
   public required IHubConnection<IViewerHub> ViewerHub { get; init; }
-
-  [JSInvokable]
-  public async Task OnVncDisconnected(bool cleanDisconnect)
-  {
-    Logger.LogInformation("VNC connection disconnected. Clean: {Clean}", cleanDisconnect);
-    
-    var message = cleanDisconnect 
-      ? "VNC connection closed" 
-      : "VNC connection lost";
-    
-    Snackbar.Add(message, cleanDisconnect ? Severity.Info : Severity.Warning);
-    
-    Disconnect();
-    await InvokeAsync(StateHasChanged);
-  }
 
   private void Disconnect()
   {
