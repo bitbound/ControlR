@@ -151,7 +151,8 @@ else
     _sharedKey = FormatKey(unformattedKey);
 
     var email = await UserManager.GetEmailAsync(user);
-    _authenticatorUri = GenerateQrCodeUri(email!, unformattedKey!);
+    ArgumentException.ThrowIfNullOrWhiteSpace(email);
+    _authenticatorUri = GenerateQrCodeUri(email, unformattedKey);
     _qrCodeDataUri = GetQrCodeDataUri(_authenticatorUri);
   }
 
