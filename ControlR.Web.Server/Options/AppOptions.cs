@@ -270,11 +270,21 @@ public class AppOptions
   public string? OidcDisplayName { get; init; } = "Single Sign-On";
 
   /// <summary>
-  /// Restricts OIDC sign-in to identities whose <c>groups</c> claim contains at least one of these
-  /// values. The matching groups are configured at the identity provider, and the values here must
-  /// match what the authority emits. An empty list admits every identity the authority authenticates.
-  /// The restriction covers sign-in, first-time registration and account linking, and a refused
-  /// identity creates no account. Clear the list and restart to admit everyone again.
+  /// Names the claim that carries the identity's group or role membership at the OIDC authority.
+  /// Defaults to <c>groups</c>. Set this to whatever the authority actually emits, such as
+  /// <c>roles</c> or <c>appRoles</c>, instead of reconfiguring the authority to rename its claim.
+  /// Only a top-level claim is read, so an authority that nests membership, such as Keycloak's
+  /// <c>realm_access.roles</c>, needs a provider-side mapper that emits a flat claim of this name.
+  /// </summary>
+  public string OidcGroupsClaim { get; init; } = "groups";
+
+  /// <summary>
+  /// Restricts OIDC sign-in to identities whose claim named by <see cref="OidcGroupsClaim"/> contains
+  /// at least one of these values. The matching groups are configured at the identity provider, and the
+  /// values here must match what the authority emits. An empty list admits every identity the authority
+  /// authenticates. The restriction covers sign-in, first-time registration and account linking, and a
+  /// refused identity creates no account. Clear the list and restart to admit everyone again.
+  /// An authority that reports group overage instead of listing the groups refuses the sign-in and says so.
   /// </summary>
   public string[] OidcRequiredGroups { get; init; } = [];
 

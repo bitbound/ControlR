@@ -104,12 +104,57 @@ public sealed class OpenIdConnectRegistrationTests
   }
 
   [Fact]
+  public async Task Configure_WithCustomGroupsClaim_AdmitsIdentityCarryingThatClaim()
+  {
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["operators"], groupsClaim: "roles"),
+      PrincipalWithClaim("roles", "operators"));
+
+    Assert.Null(context.Result);
+    Assert.Equal(0, context.HttpContext.Response.Headers.Location.Count);
+  }
+
+  [Fact]
+  public void Configure_WithCustomGroupsClaim_MapsThatNameFromUserinfo()
+  {
+    // The userinfo document is read only through the mapped actions, so an unmapped name would leave
+    // the admission check blind even when the authority answers with it.
+    var options = ConfigureFromOptions(CreateOptions(groupsClaim: "roles"));
+    Assert.Contains("roles", options.ClaimActions.Select(action => action.ClaimType));
+  }
+
+  [Fact]
+  public async Task Configure_WithCustomGroupsClaim_RefusesIdentityCarryingOnlyGroups()
+  {
+    // The configured name replaces groups rather than adding to it, so an identity whose membership
+    // lives only under the default name is not admitted by a check pointed somewhere else.
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["operators"], groupsClaim: "roles"),
+      PrincipalWithClaim("groups", "operators"));
+
+    Assert.NotNull(context.Result);
+    Assert.True(context.Result.Handled);
+  }
+
+  [Fact]
   public async Task Configure_WithNoRequiredGroups_AdmitsIdentityWithoutGroups()
   {
     var context = await RunTicketReceivedAsync(CreateOptions(), PrincipalWithGroups());
 
     Assert.Null(context.Result);
     Assert.Equal(0, context.HttpContext.Response.Headers.Location.Count);
+  }
+
+  [Fact]
+  public void Configure_WithRequiredGroups_AddsTheGroupsScope()
+  {
+    // An authority lists group membership only when the scope asks for it, and a claim that was never
+    // requested would refuse every identity while the restriction is armed.
+    var armed = ConfigureFromOptions(CreateOptions(requiredGroups: ["controlr-users"]));
+    Assert.Contains("groups", armed.Scope);
+
+    var unarmed = ConfigureFromOptions(CreateOptions());
+    Assert.DoesNotContain("groups", unarmed.Scope);
   }
 
   [Fact]
@@ -160,6 +205,31 @@ public sealed class OpenIdConnectRegistrationTests
     Assert.Contains("RemoteError", context.HttpContext.Response.Headers.Location.ToString(), StringComparison.Ordinal);
   }
 
+  [Fact]
+  public async Task Configure_WithRequiredGroups_ReportsOverageWhenTheAuthorityOmitsTheClaim()
+  {
+    // An authority that will not inline the membership list cannot be checked, and telling the
+    // operator so is the only way they can tell that apart from an unauthorized account.
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["controlr-users"]),
+      PrincipalWithOverage());
+
+    var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
+    Assert.Contains(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task Configure_WithRequiredGroups_StillRefusesOrdinarilyWhenOverageIsAbsent()
+  {
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["controlr-users"]),
+      PrincipalWithGroups("other-team"));
+
+    var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
+    Assert.DoesNotContain(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
+    Assert.Contains(OpenIdConnectRegistration.AdmissionRefusedMessage, location, StringComparison.Ordinal);
+  }
+
   private static OpenIdConnectOptions ConfigureFromOptions(AppOptions? appOptions = null)
   {
     var options = new OpenIdConnectOptions();
@@ -172,7 +242,8 @@ public sealed class OpenIdConnectRegistrationTests
     string? clientId = "controlr-client",
     string? clientSecret = "s3cret",
     bool requireHttpsMetadata = true,
-    string[]? requiredGroups = null) =>
+    string[]? requiredGroups = null,
+    string? groupsClaim = null) =>
     new()
     {
       OidcAuthority = authority,
@@ -181,6 +252,7 @@ public sealed class OpenIdConnectRegistrationTests
       OidcDisplayName = ExpectedDisplayName,
       OidcRequireHttpsMetadata = requireHttpsMetadata,
       OidcRequiredGroups = requiredGroups ?? [],
+      OidcGroupsClaim = groupsClaim ?? "groups",
     };
 
   private static async Task<IReadOnlyList<AuthenticationScheme>> GetRegisteredSchemesAsync(AppOptions appOptions)
@@ -193,12 +265,19 @@ public sealed class OpenIdConnectRegistrationTests
     return (await provider.GetRequiredService<IAuthenticationSchemeProvider>().GetAllSchemesAsync()).ToList();
   }
 
-  private static ClaimsPrincipal PrincipalWithGroups(params string[] groups)
+  private static ClaimsPrincipal PrincipalWithClaim(string claimType, params string[] values)
   {
-    var claims = groups.Select(group => new Claim(OpenIdConnectRegistration.GroupClaimType, group)).ToList();
+    var claims = values.Select(value => new Claim(claimType, value)).ToList();
     claims.Add(new Claim(ClaimTypes.NameIdentifier, "subject-123"));
     return new ClaimsPrincipal(new ClaimsIdentity(claims, "oidc"));
   }
+
+  private static ClaimsPrincipal PrincipalWithGroups(params string[] groups) =>
+    PrincipalWithClaim(OpenIdConnectRegistration.DefaultGroupsClaim, groups);
+
+  // The shape an authority uses when the membership list is too long to inline.
+  private static ClaimsPrincipal PrincipalWithOverage() =>
+    PrincipalWithClaim(OpenIdConnectRegistration.GroupOverageClaimType, "true");
 
   private static async Task<TicketReceivedContext> RunTicketReceivedAsync(AppOptions appOptions, ClaimsPrincipal principal)
   {
