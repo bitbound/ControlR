@@ -370,6 +370,10 @@ services:
   # compose refuse to start rather than bring up an open datastore when it is missing.  Reachable
   # only on the Docker network: expose, never ports, because publishing 6379 would put this store
   # on the host for anything that can reach the machine.
+  #
+  # Uncommenting the service alone is not enough.  The named controlr-redis volume near the bottom of
+  # this file is commented out too, and compose fails with an undefined-volume error until that line is
+  # uncommented as well.
   #redis:
   #  image: redis:7-alpine
   #  container_name: redis
