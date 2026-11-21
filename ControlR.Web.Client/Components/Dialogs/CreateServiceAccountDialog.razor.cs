@@ -1,12 +1,5 @@
 namespace ControlR.Web.Client.Components.Dialogs;
 
-public sealed record CreateServiceAccountDialogResult(
-  string Name,
-  string? Description,
-  string? CredentialName,
-  DateTimeOffset? CredentialExpiresAt,
-  ServiceAccountAccessMode AccessMode);
-
 public partial class CreateServiceAccountDialog : ComponentBase
 {
   private ServiceAccountAccessMode _accessMode = ServiceAccountAccessMode.Restricted;

@@ -244,19 +244,3 @@ public class BandwidthComparison
     Console.WriteLine("  Reduction: {0:F1}%  ({1:N0} bytes saved per frame)", reduction, jpegAvg - webpAvg);
   }
 }
-
-public class Program
-{
-  public static void Main()
-  {
-    BandwidthComparison.Run();
-
-    Console.WriteLine();
-
-    ChangedAreasBenchmark.Run();
-
-    Console.WriteLine();
-
-    EncodeSpeedBenchmark.Run();
-  }
-}

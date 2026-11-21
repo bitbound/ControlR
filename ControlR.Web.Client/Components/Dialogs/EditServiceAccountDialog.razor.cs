@@ -1,7 +1,5 @@
 namespace ControlR.Web.Client.Components.Dialogs;
 
-public sealed record EditServiceAccountDialogResult(string Name, string? Description);
-
 public partial class EditServiceAccountDialog : ComponentBase
 {
   private string _description = string.Empty;

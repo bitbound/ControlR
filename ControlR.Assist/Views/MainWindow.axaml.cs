@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
 using Avalonia.Threading;
-using ControlR.Assist.Services;
 using ControlR.Assist.ViewModels;
 
 namespace ControlR.Assist.Views;

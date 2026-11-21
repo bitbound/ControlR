@@ -1,4 +1,3 @@
-using ControlR.DesktopClient.Models;
 using ControlR.Libraries.Api.Contracts.Dtos.IpcDtos;
 using ControlR.Libraries.Shared.Primitives;
 using Microsoft.Extensions.Hosting;

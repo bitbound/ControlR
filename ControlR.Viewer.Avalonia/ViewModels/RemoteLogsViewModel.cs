@@ -6,7 +6,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using ControlR.ApiClient;
 using ControlR.Libraries.Avalonia.Controls.Snackbar;
 using ControlR.Libraries.Avalonia.Services;
-using ControlR.Libraries.Viewer.Common.Helpers;
 
 namespace ControlR.Viewer.Avalonia.ViewModels;
 

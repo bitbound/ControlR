@@ -1,6 +1,5 @@
 using ControlR.DesktopClient.Common.Models;
 using ControlR.DesktopClient.Common.ServiceInterfaces;
-using ControlR.DesktopClient.Mac.Helpers;
 using ControlR.Libraries.Avalonia.Services;
 using ControlR.Libraries.NativeInterop.Mac;
 using ControlR.Libraries.Shared.Primitives;

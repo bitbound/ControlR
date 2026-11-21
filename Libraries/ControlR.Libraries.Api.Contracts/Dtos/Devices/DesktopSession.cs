@@ -1,11 +1,5 @@
 namespace ControlR.Libraries.Api.Contracts.Dtos.Devices;
 
-public enum DesktopSessionType
-{
-  Console = 0,
-  Rdp = 1
-}
-
 [MessagePackObject(keyAsPropertyName: true)]
 public class DesktopSession
 {

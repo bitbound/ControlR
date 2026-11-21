@@ -7,7 +7,6 @@ using ControlR.DesktopClient.Common.Extensions;
 using ControlR.DesktopClient.Common.ServiceInterfaces;
 using ControlR.DesktopClient.Common.State;
 using ControlR.DesktopClient.Windows.Extensions;
-using ControlR.DesktopClient.Windows.Models;
 using ControlR.Libraries.NativeInterop.Windows;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Shared.Primitives;
@@ -20,7 +19,6 @@ using Windows.Win32.Graphics.Dxgi;
 using Windows.Win32.Graphics.Dxgi.Common;
 using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.WindowsAndMessaging;
-using ControlR.DesktopClient.Windows.Helpers;
 using ControlR.Libraries.Shared.Logging;
 
 namespace ControlR.DesktopClient.Windows.Services;

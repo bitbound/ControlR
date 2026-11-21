@@ -11,7 +11,6 @@ global using ControlR.Libraries.Shared.Constants;
 global using ControlR.Libraries.Messenger.Extensions.Messages;
 global using ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 global using Microsoft.Extensions.Logging;
-global using ControlR.Libraries.Viewer.Common.Models;
 global using ControlR.Libraries.Viewer.Common.Enums;
-global using ControlR.Libraries.Viewer.Common.Models.Messages;
+global using ControlR.Libraries.Viewer.Common.Messages;
 global using ControlR.Libraries.Viewer.Common.Options;

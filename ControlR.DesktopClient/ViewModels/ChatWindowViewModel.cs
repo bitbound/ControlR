@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Windows.Input;
 using ControlR.DesktopClient.Common.ViewModels;
-using ControlR.DesktopClient.Models;
+using ControlR.DesktopClient.Services;
 using ControlR.Libraries.Api.Contracts.Enums;
 using Microsoft.Extensions.Logging;
 

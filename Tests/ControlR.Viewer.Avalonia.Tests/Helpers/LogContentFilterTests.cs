@@ -1,4 +1,4 @@
-using ControlR.Libraries.Viewer.Common.Helpers;
+using ControlR.Libraries.Viewer.Common;
 
 namespace ControlR.Viewer.Avalonia.Tests.Helpers;
 

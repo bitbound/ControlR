@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using ControlR.Libraries.Shared.Logging;
 using ControlR.Libraries.Signalr.Client.Diagnostics;
 using ControlR.Libraries.Signalr.Client.Exceptions;
-using ControlR.Libraries.Signalr.Client.Internals;
 using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;

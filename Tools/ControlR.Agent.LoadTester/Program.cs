@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using ControlR.Agent.LoadTester;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Api.Contracts.Hubs;
-using ControlR.Agent.LoadTester.Helpers;
 using ControlR.Libraries.Shared.Constants;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;

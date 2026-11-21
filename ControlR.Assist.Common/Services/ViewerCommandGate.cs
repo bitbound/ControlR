@@ -6,14 +6,6 @@ using Microsoft.Extensions.Logging;
 namespace ControlR.Assist.Services;
 
 /// <summary>
-/// Customer-controlled session permissions, read by the command gate on every inbound viewer command.
-/// </summary>
-public sealed class AssistInputGate
-{
-  public volatile bool IsViewOnly;
-}
-
-/// <summary>
 /// While the customer turns on view-only, drops viewer input and clipboard commands so the session
 /// is truly view only. Block-input and privacy-screen requests are always dropped so a technician
 /// cannot lock the customer out of their own machine.

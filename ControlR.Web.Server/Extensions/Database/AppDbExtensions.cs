@@ -111,9 +111,3 @@ public static class AppDbExtensions
     }
   }
 }
-
-public enum SaveChangesResult
-{
-  Saved,
-  ConflictDetected
-}

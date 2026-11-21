@@ -1,6 +1,7 @@
 using Bitbound.SimpleMessenger;
 using ControlR.Agent.Common.Interfaces;
 using ControlR.Agent.Common.Services;
+using ControlR.Agent.Common.Services.Ipc;
 using ControlR.Agent.Common.Services.FileManager;
 using ControlR.Agent.Common.Services.Pwsh;
 using ControlR.Agent.Common.Services.Terminal;

@@ -194,5 +194,3 @@ public static class Localization
   ReadCommentHandling = JsonCommentHandling.Skip)]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 internal partial class StringsJsonContext : JsonSerializerContext;
-
-public record LocalizationLanguage(string Culture, string DisplayName);
