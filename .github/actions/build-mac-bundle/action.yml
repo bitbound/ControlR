@@ -79,12 +79,13 @@ runs:
         
         echo "Decoding and importing certificate..."
         P12_PATH="$RUNNER_TEMP/certificate.p12"
-        # The runner user owns these files by default with 0644, which a co-tenant on a
-        # self-hosted runner could read while the job runs. chmod runs right after the redirect, and
-        # the trap removes the file when a later command in this step fails.
+        # Create the file 0600 before any secret reaches it. A bare redirect leaves it 0644 until
+        # chmod runs, and a co-tenant on a reused self-hosted runner could read it in that window.
+        # The trap removes the file when a later command in this step fails.
         trap 'rm -f "$P12_PATH"' EXIT
-        echo "$MACOS_SIGN_CERT_P12" | base64 --decode > "$P12_PATH"
+        : > "$P12_PATH"
         chmod 600 "$P12_PATH"
+        echo "$MACOS_SIGN_CERT_P12" | base64 --decode > "$P12_PATH"
         
         security import "$P12_PATH" \
           -k "$KEYCHAIN_PATH" \
@@ -225,8 +226,9 @@ runs:
 
           # The trap removes the key when notarytool or stapler fails before the explicit rm below.
           trap 'rm -f "$API_KEY_PATH"' EXIT
-          echo "$APPLE_NOTARIZE_KEY_P8" | base64 --decode > "$API_KEY_PATH"
+          : > "$API_KEY_PATH"
           chmod 600 "$API_KEY_PATH"
+          echo "$APPLE_NOTARIZE_KEY_P8" | base64 --decode > "$API_KEY_PATH"
 
           rm -f "$SUBMISSION_ZIP"
           ditto -c -k --sequesterRsrc --keepParent "$PUBLISH_DIR/${BRAND_KEY}.app" "$SUBMISSION_ZIP"
@@ -392,8 +394,9 @@ runs:
           API_KEY_PATH="$RUNNER_TEMP/apple_api_key_assist.p8"
 
           trap 'rm -f "$API_KEY_PATH"' EXIT
-          echo "$APPLE_NOTARIZE_KEY_P8" | base64 --decode > "$API_KEY_PATH"
+          : > "$API_KEY_PATH"
           chmod 600 "$API_KEY_PATH"
+          echo "$APPLE_NOTARIZE_KEY_P8" | base64 --decode > "$API_KEY_PATH"
 
           echo "Submitting Assist disk image for notarization (${{ inputs.arch }})..."
           xcrun notarytool submit "$ASSIST_DMG" \

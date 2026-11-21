@@ -103,6 +103,10 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
     var userId = principal.FindFirst(_identityOptions.CurrentValue.ClaimsIdentity.UserIdClaimType)?.Value;
     var email = principal.FindFirst(_identityOptions.CurrentValue.ClaimsIdentity.EmailClaimType)?.Value;
 
+    // The decommission flag is not derived from identity claims, so it is persisted ahead of the
+    // guard below. A principal carrying a user id but no email still reaches the interactive banner.
+    _state.PersistAsJson(PersistentStateKeys.ServerDecommissioned, _serverLifecycleOptions.CurrentValue.DecommissionServer);
+
     if (userId is null || email is null)
     {
       return;
@@ -153,7 +157,6 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
         principal.Identity?.Name);
     }
     _state.PersistAsJson(PersistentStateKeys.UserInfo, userInfo);
-    _state.PersistAsJson(PersistentStateKeys.ServerDecommissioned, _serverLifecycleOptions.CurrentValue.DecommissionServer);
   }
 
   private async Task<AuthenticationState> ProjectClientPolicies(Task<AuthenticationState> stateTask)

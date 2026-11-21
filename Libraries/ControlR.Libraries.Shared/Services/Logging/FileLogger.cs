@@ -24,6 +24,7 @@ public class FileLogger(
   /// </summary>
   public static async Task Flush(Func<string> logPathFactory)
   {
+    string? logPath = null;
     try
     {
       await _innerLock.WaitAsync();
@@ -40,7 +41,7 @@ public class FileLogger(
           return;
         }
 
-        var logPath = logPathFactory();
+        logPath = logPathFactory();
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
         await File.AppendAllTextAsync(logPath, outputBuilder.ToString());
       }
@@ -51,7 +52,10 @@ public class FileLogger(
     }
     catch (Exception ex)
     {
-      Console.Error.WriteLine($"Error while flushing the log queue.  Message: {ex.Message}");
+      // A lost exit-time flush is already invisible to the log it was writing, so the destination and
+      // the stack have to reach stderr. Message alone leaves neither.
+      Console.Error.WriteLine(
+        $"Error while flushing the log queue to {logPath ?? "(path not resolved)"}. {ex}");
     }
   }
 

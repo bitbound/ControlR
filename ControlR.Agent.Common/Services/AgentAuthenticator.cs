@@ -53,6 +53,10 @@ internal class AgentAuthenticator(
 
   private DateTimeOffset _nextReauthAt = DateTimeOffset.MinValue;
 
+  // The hub proxy takes no token, so a canceled await abandons a call that is still running.
+  // Track it to keep the gate held until that call settles.
+  private Task? _pendingHandshake;
+
   public async Task<bool> Authenticate(CancellationToken cancellationToken = default)
   {
     // WaitAsync returns false on timeout without taking a permit; running the core anyway would
@@ -69,7 +73,20 @@ internal class AgentAuthenticator(
     }
     finally
     {
-      _authenticateGate.Release();
+      // A canceled await leaves the hub call in flight. Hold the gate until it settles so a
+      // reconnect cannot start an overlapping handshake.
+      if (_pendingHandshake is { IsCompleted: false } pending)
+      {
+        _ = pending.ContinueWith(t =>
+        {
+          _ = t.Exception;
+          _authenticateGate.Release();
+        }, TaskScheduler.Default);
+      }
+      else
+      {
+        _authenticateGate.Release();
+      }
     }
   }
 
@@ -193,7 +210,11 @@ internal class AgentAuthenticator(
 
       var privateKey = Convert.FromBase64String(privateKeyBase64);
       var signedDto = _keyProvider.Sign(dto, privateKey, publicKeyBase64);
-      var authResult = await _hubConnection.Server.AuthenticateAgent(signedDto);
+      var handshake = _hubConnection.Server.AuthenticateAgent(signedDto);
+      _pendingHandshake = handshake;
+      // The hub proxy has no token parameter, so the bound is applied to the await. Without it a
+      // shutdown arriving mid-handshake waits on the transport instead of the caller's token.
+      var authResult = await handshake.WaitAsync(cancellationToken);
 
       if (!authResult.IsSuccess)
       {

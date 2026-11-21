@@ -722,7 +722,11 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     // no CancellationToken parameter, so the bound races our await rather than the wire call.
     using var cts = new CancellationTokenSource(_invokeTimeout);
     var invokeTask = invoke(cts.Token);
-    var completed = await Task.WhenAny(invokeTask, Task.Delay(_invokeTimeout)).ConfigureAwait(false);
+    var delayTask = Task.Delay(_invokeTimeout, cts.Token);
+    var completed = await Task.WhenAny(invokeTask, delayTask).ConfigureAwait(false);
+    // Cancelling here is what releases the delay timer. Letting the source go out of scope does
+    // not cancel it, so the timer would stay armed for the full timeout after the race was decided.
+    cts.Cancel();
     return ReferenceEquals(completed, invokeTask)
       ? await invokeTask.ConfigureAwait(false)
       : fallback();

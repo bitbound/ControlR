@@ -61,6 +61,17 @@
       return;
     }
 
+    // Re-read rather than trusting the page state. A resubmitted or replayed POST would otherwise
+    // record the audit log entry and the status message for a disable that changed nothing.
+    if (!await UserManager.GetTwoFactorEnabledAsync(_user))
+    {
+      RedirectManager.RedirectToWithStatus(
+        "Account/Manage/TwoFactorAuthentication",
+        "2FA is already disabled.",
+        HttpContext);
+      return;
+    }
+
     var disable2FaResult = await UserManager.SetTwoFactorEnabledAsync(_user, false);
     if (!disable2FaResult.Succeeded)
     {

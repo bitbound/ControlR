@@ -314,7 +314,7 @@ public partial class AgentHub(
             "The cached owner was absent or stale against the row.",
             dto.Id, Context.ConnectionId);
 
-          await _deviceConnectionRegistry.Set(dto.Id, Context.ConnectionId);
+          await _deviceConnectionRegistry.Set(dto.Id, Context.ConnectionId, Context.ConnectionAborted);
         }
         else if (rowConnection.IsSuccess)
         {
