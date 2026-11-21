@@ -39,7 +39,7 @@ public static class SerilogHostExtensions
     EnableSelfLog(logFilePath);
     ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig);
     Log.Logger = loggerConfig.CreateBootstrapLogger();
-    WarnIfSinkDidNotOpen(logFilePath);
+    WarnIfSinkDidNotOpen(Log.Logger, logFilePath);
     hostBuilder.Logging.AddSerilog(Log.Logger);
 
     return hostBuilder;
@@ -55,11 +55,13 @@ public static class SerilogHostExtensions
     Action<LoggerConfiguration>? extraLoggerConfig = null,
     bool writeConsoleSink = true)
   {
-    // https://github.com/serilog/serilog-aspnetcore#two-stage-initialization
-    var loggerConfig = new LoggerConfiguration();
     EnableSelfLog(logFilePath);
-    ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig, writeConsoleSink);
-    Log.Logger = loggerConfig.CreateBootstrapLogger();
+
+    // The sink is installed exactly once, by the factory below. A static bootstrap logger writing to
+    // the same file would open it a second time, and the second open loses the name to a numbered
+    // sibling, so an operator gets a second log file holding only the startup probe.
+    var probeConfig = new LoggerConfiguration();
+    ApplySharedLoggerConfig(probeConfig, logFilePath, logRetention, extraLoggerConfig, writeConsoleSink);
 
     // The check below reports a missing directory as a dead sink, so the directory has to exist by the
     // time it runs rather than relying on the file sink to create it as a side effect of first write.
@@ -69,7 +71,10 @@ public static class SerilogHostExtensions
       _ = Directory.CreateDirectory(logsDir);
     }
 
-    WarnIfSinkDidNotOpen(logFilePath);
+    using (var probeLogger = probeConfig.CreateLogger())
+    {
+      WarnIfSinkDidNotOpen(probeLogger, logFilePath);
+    }
 
     services.AddSerilog(
       (serviceProvider, loggerConfig) =>
@@ -79,8 +84,7 @@ public static class SerilogHostExtensions
           .ReadFrom.Services(serviceProvider);
 
         ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig, writeConsoleSink);
-      },
-      preserveStaticLogger: true);
+      });
 
     return services;
   }
@@ -219,7 +223,7 @@ public static class SerilogHostExtensions
   // The rolling sink opens its target on the first write rather than when it is built, so the check
   // has to produce a write to have anything to look at. Detection is deliberately advisory: losing
   // file logging must not also stop the process that lost it.
-  private static void WarnIfSinkDidNotOpen(string logFilePath)
+  private static void WarnIfSinkDidNotOpen(ILogger logger, string logFilePath)
   {
     var selfLogPath = GetSelfLogPath(logFilePath);
 
@@ -227,7 +231,7 @@ public static class SerilogHostExtensions
     {
       // A unique marker proves this process's sink wrote, not a sibling file or a recent prior run.
       var probe = Guid.NewGuid().ToString("N");
-      Log.Logger.Information("File logging starting. Path: {LogFilePath}. Probe: {Probe}", logFilePath, probe);
+      logger.Information("File logging starting. Path: {LogFilePath}. Probe: {Probe}", logFilePath, probe);
 
       var logsDir = Path.GetDirectoryName(logFilePath);
       if (string.IsNullOrEmpty(logsDir) || !Directory.Exists(logsDir))
