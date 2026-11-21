@@ -109,7 +109,6 @@ else
       RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);
       return;
     }
-    // Strip spaces and hyphens
     var verificationCode = Input.Code.Replace(" ", string.Empty).Replace("-", string.Empty);
 
     var is2FaTokenValid = await UserManager.VerifyTwoFactorTokenAsync(

@@ -72,7 +72,6 @@ public class BootstrapAdminUserTests(ITestOutputHelper output)
 
     await using var testApp = await TestAppBuilder.CreateTestApp(output, extraConfiguration: config);
 
-    // Create a user first so bootstrap should skip
     using (var preScope = testApp.CreateScope())
     {
       var userCreator = preScope.ServiceProvider.GetRequiredService<IUserCreator>();
@@ -81,7 +80,6 @@ public class BootstrapAdminUserTests(ITestOutputHelper output)
       Assert.True(preResult.Succeeded);
     }
 
-    // Now bootstrap should skip since users exist
     await testApp.App.BootstrapAdminUser();
 
     using var scope = testApp.CreateScope();
@@ -132,7 +130,6 @@ public class BootstrapAdminUserTests(ITestOutputHelper output)
 
     await using var testApp = await TestAppBuilder.CreateTestApp(output, extraConfiguration: config);
 
-    // Should not throw despite password policy violation
     await testApp.App.BootstrapAdminUser();
 
     using var scope = testApp.CreateScope();

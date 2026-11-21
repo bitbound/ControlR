@@ -73,9 +73,8 @@ public class DeploymentOptionsController(
       return Unauthorized();
     }
 
-    // The identity-liveness check the superseded internal endpoint performed: a caller whose
-    // user record no longer exists (deleted user with a still-valid token) must not receive a
-    // capability answer.
+    // A caller whose user record no longer exists (deleted user with a still-valid token) must
+    // not receive a capability answer.
     if (await userManager.FindByIdAsync($"{principal.PrincipalId}") is null)
     {
       return Forbid();

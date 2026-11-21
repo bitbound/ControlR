@@ -218,7 +218,6 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
 
   private byte[] Decrypt(byte[] encryptedData)
   {
-    // Use AES-GCM for authenticated encryption
     // Format: [12-byte nonce][16-byte authentication tag][ciphertext]
     const int nonceSize = 12;   // Recommended size for AES-GCM
     const int tagSize = 16;     // 128-bit authentication tag
@@ -282,7 +281,6 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
 
   private byte[] Encrypt(byte[] plaintext)
   {
-    // Use AES-GCM for authenticated encryption to protect confidentiality and integrity
     // Format: [12-byte nonce][16-byte authentication tag][ciphertext]
     const int nonceSize = 12;   // Recommended size for AES-GCM
     const int tagSize = 16;     // 128-bit authentication tag
@@ -296,7 +294,6 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
       aesGcm.Encrypt(nonce, plaintext, ciphertext, tag);
     }
 
-    // Combine nonce, tag, and ciphertext into a single buffer
     var result = new byte[nonce.Length + tag.Length + ciphertext.Length];
     Buffer.BlockCopy(nonce, 0, result, 0, nonce.Length);
     Buffer.BlockCopy(tag, 0, result, nonce.Length, tag.Length);
@@ -316,12 +313,10 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
 
   private byte[] GenerateAndStoreKey(string keyPath)
   {
-    // Generate a cryptographically secure random key
     var key = RandomNumberGenerator.GetBytes(32); // AES-256
 
     try
     {
-      // Write key to file
       File.WriteAllBytes(keyPath, key);
 
       // Set restrictive permissions (600) on the key file immediately

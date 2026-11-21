@@ -23,9 +23,9 @@ namespace ControlR.Web.Server.Options;
 /// </para>
 /// <para>
 /// Enabling this does not make the server safe to run behind two nodes. The per-process hub stream
-/// store, assist session cache, and device connection registry still have to move (#428, #429,
-/// #432), and startup marks every device and user offline through <c>SetAllDevicesOffline</c> and
-/// <c>SetAllUsersOffline</c>, so a second node would undo the first one's view of the fleet.
+/// store, assist session cache, and device connection registry are still node-local, and startup marks
+/// every device and user offline through <c>SetAllDevicesOffline</c> and <c>SetAllUsersOffline</c>, so a
+/// second node would undo the first one's view of the fleet.
 /// </para>
 /// </remarks>
 public class RedisOptions

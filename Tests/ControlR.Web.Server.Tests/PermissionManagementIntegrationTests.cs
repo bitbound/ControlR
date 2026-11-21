@@ -585,8 +585,6 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
     var (testServer, client, tenantId, userId) = await CreateAuthenticatedServer();
     using var _ = testServer;
 
-    // Creating with IsEnabled=false must persist a disabled assignment
-    // previously CreateGrant hardcoded IsEnabled=true, silently ignoring the switch).
     var createResponse = await client.PostAsJsonAsync(
       PaUrl(tenantId),
       new CreatePermissionAssignmentRequestDto(
@@ -663,9 +661,9 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task PermissionAssignment_Update_EffectOntoExistingTwin_ReturnsConflict()
   {
-    // The uniqueness that rejects a twin only exists on PostgreSQL: the in-memory provider
-    // ignores the unique index, so the pre-fix failure (an unhandled DbUpdateException, 500)
-    // cannot be reproduced there.
+    // The uniqueness that rejects a twin only exists on PostgreSQL. The in-memory provider ignores
+    // the unique index, so a twin violation (an unhandled DbUpdateException, 500) cannot be
+    // reproduced there.
     var (testServer, client, tenantId, _) = await CreateAuthenticatedServer(useInMemoryDatabase: false);
     using var _ = testServer;
 

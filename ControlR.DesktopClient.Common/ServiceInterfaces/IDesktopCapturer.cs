@@ -12,7 +12,6 @@ public interface IDesktopCapturer : IAsyncDisposable
   /// Switches the capture target to the specified display.
   /// </summary>
   /// <param name="displayId">The unique identifier of the target display.</param>
-  /// <returns>A task representing the switch operation.</returns>
   Task ChangeDisplays(string displayId);
 
   /// <summary>
@@ -44,14 +43,12 @@ public interface IDesktopCapturer : IAsyncDisposable
   /// <summary>
   /// Forces the next capture to be a full key frame rather than a delta update.
   /// </summary>
-  /// <returns>A task representing the request.</returns>
   Task RequestKeyFrame();
 
   /// <summary>
   /// Begins the screen capture and streaming loop.
   /// </summary>
   /// <param name="cancellationToken">A token to stop the capture process.</param>
-  /// <returns>A task that completes when the capture starts.</returns>
   Task StartCapturingChanges(CancellationToken cancellationToken);
 
   /// <summary>

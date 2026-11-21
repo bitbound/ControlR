@@ -57,13 +57,11 @@ public static class Extensions
     {
       if (useResilience)
       {
-        // Turn on resilience
         http.AddStandardResilienceHandler();
       }
 
       if (useServiceDiscovery)
       {
-        // Turn on service discovery
         http.AddServiceDiscovery();
       }
     });

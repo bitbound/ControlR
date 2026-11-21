@@ -10,8 +10,7 @@ using Moq;
 namespace ControlR.Agent.Common.Tests;
 
 /// <summary>
-/// Pins that the log-contents stream is confined to the log roots the agent itself enumerates, so
-/// log-read on one device cannot be aimed at an arbitrary file the agent process can open (#260).
+/// log-read on one device cannot be aimed at an arbitrary file the agent process can open.
 /// </summary>
 /// <remarks>
 /// The root checks run through <see cref="Path.GetFullPath(string)"/>, which always uses the host

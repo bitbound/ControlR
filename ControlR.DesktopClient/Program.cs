@@ -43,9 +43,8 @@ internal sealed class Program
       });
   }
 
-  // Initialization code. Don't use any Avalonia, third-party APIs or any
-  // SynchronizationContext-reliant code before AppMain is called: things aren't initialized
-  // yet and stuff might break.
+  // Initialization code. Don't use Avalonia, third-party APIs, or SynchronizationContext-reliant code
+  // before Main starts the classic desktop lifetime. Its static state is not ready before then.
   [STAThread]
   public static void Main(string[] args)
   {
@@ -130,7 +129,6 @@ internal sealed class Program
 
   /// <summary>
   ///   On Linux, the desktop client requires either an X11 or Wayland display to be available.
-  ///   This method checks for the presence of a display and exits the application if none is found.
   ///   The delay prevents the agent from restarting the desktop client in a tight loop when no display is available.
   /// </summary>
   private static void UseLinuxDisplayGuard(bool x11Available, bool waylandAvailable)

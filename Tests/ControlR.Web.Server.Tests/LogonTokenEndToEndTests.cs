@@ -29,7 +29,7 @@ public class LogonTokenEndToEndTests(ITestOutputHelper testOutput)
     await testServer.TestServer.Services.CreateTestDevice(tenant.Id, deviceId1);
     await testServer.TestServer.Services.CreateTestDevice(tenant.Id, deviceId2);
 
-    // Create a test user and issue a personal access token for that user
+    // Issue a personal access token for that user
     var patManager = testServer.TestServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var createPatRequest = new InternalDtos.CreatePersonalAccessTokenRequestDto("Test Key for Cross-Device Access", PersonalAccessTokenPermissionMode.InheritOwner);
     var createResult = await patManager.CreateToken(createPatRequest, user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
@@ -47,7 +47,6 @@ public class LogonTokenEndToEndTests(ITestOutputHelper testOutput)
 
     var logonTokenResponse = await httpClient.PostAsJsonAsync(HttpConstants.Internal.LogonTokensEndpoint, logonTokenRequest, TestContext.Current.CancellationToken);
 
-    // Assert logon token creation succeeded
     logonTokenResponse.EnsureSuccessStatusCode();
     var logonTokenResult = await logonTokenResponse.Content.ReadFromJsonAsync<InternalDtos.LogonTokenResponseDto>(TestContext.Current.CancellationToken);
 
@@ -86,7 +85,7 @@ public class LogonTokenEndToEndTests(ITestOutputHelper testOutput)
     // Create a device for the tenant
     await testServer.TestServer.Services.CreateTestDevice(tenant.Id, deviceId);
 
-    // Create a test user and issue a personal access token for that user
+    // Issue a personal access token for that user
     var patManager = testServer.TestServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var createPatRequest = new InternalDtos.CreatePersonalAccessTokenRequestDto("Test Key for Logon Token", PersonalAccessTokenPermissionMode.InheritOwner);
     var createResult = await patManager.CreateToken(createPatRequest, user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
@@ -103,7 +102,6 @@ public class LogonTokenEndToEndTests(ITestOutputHelper testOutput)
 
     var logonTokenResponse = await httpClient.PostAsJsonAsync(HttpConstants.Internal.LogonTokensEndpoint, logonTokenRequest, TestContext.Current.CancellationToken);
 
-    // Assert logon token creation succeeded
     logonTokenResponse.EnsureSuccessStatusCode();
     var logonTokenResult = await logonTokenResponse.Content.ReadFromJsonAsync<InternalDtos.LogonTokenResponseDto>(TestContext.Current.CancellationToken);
 

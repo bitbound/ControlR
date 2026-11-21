@@ -45,10 +45,8 @@ public static class WebApplicationBuilderExtensions
       builder.Configuration.AddInMemoryCollection(inMemoryData);
     }
 
-    // Add environment variables ton configuration.
     builder.Configuration.AddEnvironmentVariables("ControlR_");
 
-    // If enabled, add configuration provider for Docker secrets.
     var enableDockerSecrets = builder.Configuration
       .GetSection(AppOptions.SectionKey)
       .GetValue<bool>(nameof(AppOptions.EnableDockerSecrets));
@@ -125,7 +123,6 @@ public static class WebApplicationBuilderExtensions
 
     if (!builder.Environment.IsEnvironment("Testing"))
     {
-      // Add telemetry.
       builder.AddServiceDefaults(
         ServiceNames.Controlr, 
         useServiceDiscovery: true,
@@ -150,16 +147,13 @@ public static class WebApplicationBuilderExtensions
 
     builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
-    // Add MudBlazor services
     builder.Services.AddMudServices();
 
-    // Add components.
     builder.Services
       .AddRazorComponents()
       .AddInteractiveWebAssemblyComponents()
       .AddAuthenticationStateSerialization();
 
-    // Add API services.
     builder.Services.Configure<FormOptions>(options =>
     {
       if (appOptions.MaxFileTransferSize <= 0)
@@ -222,20 +216,17 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddSingleton(
       _ => PartitionedRateLimiter.Create(AssistSessionCreateRateLimitPolicy.Create()));
 
-    // Add authn/authz services.
     // Authentication must register first. Identity replaces the application cookie's Events,
     // and the cookie event handlers in AddControlrAuthorization have to be configured after that.
     builder.AddControlrAuthentication(appOptions);
     builder.AddControlrAuthorization();
 
-    // Configure DataProtection.
     builder.AddControlrDataProtection();
 
     // Redis is optional. Nothing at all registers when RedisOptions:Enabled is false, so the
     // server starts with no Redis present.
     builder.AddControlrRedis();
 
-    // Add SignalR.
     builder.Services
       .AddSignalR(options =>
       {
@@ -247,12 +238,10 @@ public static class WebApplicationBuilderExtensions
       .AddMessagePackProtocol()
       .AddJsonProtocol(options => { options.PayloadSerializerOptions.PropertyNameCaseInsensitive = true; });
 
-    // Add forwarded headers.
     await builder.AddControlrForwardedHeaders(appOptions);
 
     builder.AddControlrHttpLogging(appOptions);
 
-    // Add other services.
 
     builder.Services.AddSingleton<IEmailSender<AppUser>, IdentityEmailSender>();
 

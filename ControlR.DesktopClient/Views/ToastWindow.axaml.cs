@@ -66,7 +66,6 @@ public partial class ToastWindow : Window
   {
     try
     {
-      // Get the primary screen's working area
       var screen = Screens.Primary;
       if (screen?.WorkingArea != null)
       {

@@ -14,7 +14,6 @@ public sealed class SkiaBitmapDrawOperation(Rect bounds, Func<LockedValueToken<S
 
   public Rect Bounds { get; } = bounds;
 
-  // This is called when the render operation is finished and the operation can be cleaned up.
   public void Dispose()
   {
     // Bitmap lifetime is owned by the caller (ScreenRenderer).
@@ -24,7 +23,6 @@ public sealed class SkiaBitmapDrawOperation(Rect bounds, Func<LockedValueToken<S
 
   // HitTest and Equals are often simplified for a purely visual operation
   public bool HitTest(Point p) => false;
-  // This is called by Avalonia's rendering pipeline
   public void Render(ImmediateDrawingContext context)
   {
     try

@@ -161,7 +161,6 @@ internal static class HostApplicationBuilderExtensions
       throw new PlatformNotSupportedException();
     }
 
-    // Add services only needed when running.
     if (startupMode == StartupMode.Run)
     {
       services.AddHostedService<DotnetExtractDirectoryCleanupHostedService>();

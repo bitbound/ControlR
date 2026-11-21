@@ -60,7 +60,6 @@ internal class ChatSessionManager(
       {
         _logger.LogInformation("Chat session {SessionId} closed", sessionId);
 
-        // Close and remove the chat window if it exists
         if (_windows.TryRemove(sessionId, out var window))
         {
           window.Close();
@@ -102,7 +101,6 @@ internal class ChatSessionManager(
 
     try
     {
-      // Get the current username
       var currentUser = Environment.UserName;
 
 #if IS_WINDOWS
@@ -123,7 +121,6 @@ internal class ChatSessionManager(
         DateTimeOffset.Now,
         kind);
 
-      // Send back to Agent via IPC
       var success = await connection.Server.SendChatResponse(response);
       if (!success)
       {
@@ -156,7 +153,6 @@ internal class ChatSessionManager(
   }
   private (ChatSession session, ChatWindow window) GetOrCreateSession(Guid sessionId, ChatMessageIpcDto message)
   {
-    // Get or create the session data
     var session = _sessions.GetOrAdd(
       sessionId,
       _ =>
@@ -186,7 +182,6 @@ internal class ChatSessionManager(
       session.ViewerConnectionId = message.ViewerConnectionId;
     }
 
-    // Get or create the window
     var window = _windows.GetOrAdd(
       sessionId,
       _ => CreateWindowForSession(session));

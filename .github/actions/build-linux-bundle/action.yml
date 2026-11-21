@@ -31,13 +31,10 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
       run: |
-        # Build DesktopClient
         dotnet publish "$SRC_DIR/ControlR.DesktopClient/" -c Release -f net10.0 -r ${{ inputs.arch }} --self-contained -o "$SRC_DIR/ControlR.DesktopClient/bin/publish/${{ inputs.arch }}/" -p:Version=$VERSION -p:FileVersion=$VERSION
 
-        # Create staging directory
         mkdir -p "$RUNNER_TEMP/staging-desktop/${{ inputs.arch }}"
 
-        # Create ZIP
         cd "$SRC_DIR/ControlR.DesktopClient/bin/publish/${{ inputs.arch }}"
         zip -r "$RUNNER_TEMP/staging-desktop/${{ inputs.arch }}/${BRAND_KEY}.DesktopClient.zip" .
         cd "$SRC_DIR"

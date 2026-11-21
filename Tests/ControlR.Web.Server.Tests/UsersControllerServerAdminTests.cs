@@ -38,7 +38,6 @@ public class UsersControllerServerAdminTests(ITestOutputHelper testOutput)
       services.GetRequiredService<IUserCreator>(),
       request);
 
-    // Forbid translates to ForbidResult
     Assert.IsType<ForbidResult>(result.Result);
   }
 

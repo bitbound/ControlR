@@ -210,9 +210,8 @@ public class IpcClientAuthenticatorTests
     var startupDir = "/Applications/ControlR";
     _systemEnvironment.Setup(x => x.IsDebug).Returns(false);
     _systemEnvironment.Setup(x => x.StartupDirectory).Returns(startupDir);
-    // Note: SystemEnvironment.Instance.Platform (not the mock) is used in GetDesktopExecutablePath
-    // So we need to construct the expected path based on the actual platform running the test
-    // For testing purposes, let's test the non-macOS path since we can't easily mock the static Instance
+    // The expected path is whatever the mocked path provider returns, and GetExpectedPath builds it
+    // for the host the test runs on.
     var expectedPath = GetExpectedPath(startupDir);
     _pathProvider.Setup(x => x.GetDesktopExecutablePath()).Returns(expectedPath);
     var credentials = new IpcClientCredentials(12345, expectedPath);

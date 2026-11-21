@@ -228,7 +228,6 @@ jobs:
           else {
             $NextVersion = "$($CurrentVersion.Major).$($CurrentVersion.Minor).$($CurrentVersion.Build + 1).0"
             Write-Host "Next version will be: $NextVersion"
-            # Persist next version to GH Variables for future runs
             if ($IsLinux) {
               /usr/bin/gh variable set CURRENT_VERSION --body $NextVersion
             }
@@ -239,7 +238,6 @@ jobs:
               gh variable set CURRENT_VERSION --body $NextVersion
             }
           }
-          # Expose the current version as a step output for this run
           echo "version=$CurrentVersion" >> $env:GITHUB_OUTPUT
           echo "prerelease=$PrereleaseFlag" >> $env:GITHUB_OUTPUT
 

@@ -137,8 +137,7 @@ $configPath = New-ConfigPayload -Root $repo -ControlrServerUrl $serverUrl
 Invoke-CustomizeFromConfig -Root $repo -ConfigPath $configPath
 Assert-True -Condition ((Get-BrandingConstantsContent -Root $repo).Contains("ParseControlrServerUrl(`"$normalizedUrl`")")) -TestName "Invoke-Customize.ps1 bakes the URL from the customization payload"
 
-# A payload without the URL leaves the declaration untouched. This covers payloads produced
-# before the server URL moved into the customization config.
+# A payload that omits the URL leaves the declaration untouched.
 $repo = New-FakeRepo -Name "nopayloadurl"
 $configPath = New-ConfigPayload -Root $repo
 Invoke-CustomizeFromConfig -Root $repo -ConfigPath $configPath

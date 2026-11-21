@@ -39,13 +39,10 @@ internal static class ControllerExtensions
       ..userClaims
     ];
 
-    // Create ClaimsIdentity with necessary claims
     var identity = new ClaimsIdentity(claims, "TestAuthentication");
 
-    // Create ClaimsPrincipal
     var principal = new ClaimsPrincipal(identity);
 
-    // Configure controller's HttpContext
     if (controller.ControllerContext.HttpContext == null)
     {
       controller.ControllerContext.HttpContext = new DefaultHttpContext

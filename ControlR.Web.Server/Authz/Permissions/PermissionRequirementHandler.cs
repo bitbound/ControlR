@@ -106,7 +106,7 @@ public class PermissionRequirementHandler(
       return _resourceFactory.CreateTenant(principal.TenantId.Value);
     }
 
-    // Resolve non-Device scope kinds through the factory so the evaluator sees a fully
+    // Resolve the remaining scope kinds through the factory so the evaluator sees a fully
     // populated descriptor (with Id/TenantId) instead of a bare kind-only descriptor that
     // matches nothing. Returns null (fail closed) when the scope cannot be resolved.
     if (requirementResource.Kind is PermissionScopeKind.DeviceGroup or

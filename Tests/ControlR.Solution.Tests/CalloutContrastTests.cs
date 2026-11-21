@@ -4,8 +4,8 @@ using ControlR.Libraries.Shared.Helpers;
 namespace ControlR.Solution.Tests;
 
 /// <summary>
-/// A callout tints its container with the severity color at low alpha and used to draw its message text
-/// and icon in that same color, so they slid together and light Warning landed at 1.47:1. These assertions
+/// A callout tints its container with the severity color at low alpha, so text and icon drawn in that same
+/// color slide together, and light Warning sits at 1.47:1. These assertions
 /// hold the text at the WCAG body-text floor and the icon at the non-text floor. They survive branding,
 /// which rewrites the severity colors but neither the tint nor the text brush.
 /// </summary>

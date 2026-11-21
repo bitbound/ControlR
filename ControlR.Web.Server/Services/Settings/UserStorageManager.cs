@@ -10,8 +10,8 @@ public interface IUserStorageManager
 }
 
 /// <summary>
-///   Manages user-scoped key-value storage. Tenant and user isolation is handled by
-///   <see cref="AppDb"/>'s EF Core query filters, not by explicit checks in this class.
+///   Manages user-scoped key-value storage. Each query carries its own <c>UserId</c> predicate, and
+///   <see cref="AppDb"/> adds a claims-driven filter on top when the principal carries claims.
 /// </summary>
 public partial class UserStorageManager(
   IDbContextFactory<AppDb> dbFactory,

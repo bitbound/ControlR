@@ -276,8 +276,7 @@ jobs:
           }
 
       # The agent test projects are platform-agnostic with no RID-specific assets, so they build and run portable
-      # here. The RID and self-contained flags belong only to the desktop steps above, which stay untouched so their
-      # builds behave as before.
+      # here. The RID and self-contained flags belong only to the desktop steps above.
       - name: Build Agent Tests
         run: |
           $testProjects = @(
@@ -308,7 +307,7 @@ jobs:
             }
           }
 
-      # Assist.Tests holds only non-UI code now, so it needs no macOS workload, RID, or self-contained flag.
+      # Assist.Tests holds only non-UI code, so it needs no macOS workload, RID, or self-contained flag.
       - name: Build Assist Tests
         run: |
           $testProjects = @(

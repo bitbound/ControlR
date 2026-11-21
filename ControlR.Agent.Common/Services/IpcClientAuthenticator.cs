@@ -152,7 +152,6 @@ public class IpcClientAuthenticator(
         return Result.Ok();
       }
 
-      // Remove attempts older than 1 minute
       var cutoff = _timeProvider.GetUtcNow().AddMinutes(-1);
       attempts.RemoveAll(x => x < cutoff);
 
@@ -209,18 +208,15 @@ public class IpcClientAuthenticator(
 
     if (_systemEnvironment.IsDebug)
     {
-      // Debug mode validation
       return ValidateExecutablePathDebug(executablePath);
     }
 
-    // Release mode validation
     return ValidateExecutablePathRelease(executablePath);
   }
 
   private Result ValidateExecutablePathDebug(string executablePath)
   {
     // In debug mode, the actual process is dotnet.exe (the .NET runtime host)
-    // We need to accept dotnet.exe as a valid executable
     var executableName = Path.GetFileName(executablePath);
 
     if (executableName.Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase) ||
@@ -230,7 +226,6 @@ public class IpcClientAuthenticator(
       return Result.Ok();
     }
 
-    // Also accept the actual DesktopClient executable if running directly
     var solutionDirResult = IoHelper.GetSolutionDir(Environment.CurrentDirectory);
     if (!solutionDirResult.IsSuccess)
     {

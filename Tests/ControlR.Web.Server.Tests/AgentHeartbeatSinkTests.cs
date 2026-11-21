@@ -143,14 +143,13 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
 
     var device = await fixture.ReadDeviceAsync(deviceId);
 
-    // The beat carries its own name, so the two admin assertions above are only meaningful alongside this
+    // The beat carries its own name, so the two admin assertions below are only meaningful alongside this
     // one. Without it, a drain that wrote nothing at all would satisfy all three.
     Assert.Equal("Reported Name", device.Name);
     Assert.Equal("Lab laptop", device.Alias);
     Assert.Equal(storedPublicKey, device.PublicKey);
 
-    // The other side of the broadcast gate. A drain that never broadcast anything would also satisfy
-    // the assertion in Drain_CannotPutAStoredOfflineDeviceBackOnline.
+    // The other side of the broadcast gate.
     var broadcast = Assert.Single(fixture.Broadcasts);
     Assert.True(broadcast.IsOnline);
   }

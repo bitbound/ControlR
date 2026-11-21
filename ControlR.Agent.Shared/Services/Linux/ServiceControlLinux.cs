@@ -22,7 +22,6 @@ internal class ServiceControlLinux(
 
     public async Task ReloadUserDaemons(bool throwOnFailure)
     {
-        // Check if running on headless server
         var isHeadless = await _headlessServerDetector.IsHeadlessServer();
         if (isHeadless)
         {
@@ -107,7 +106,6 @@ internal class ServiceControlLinux(
 
     public async Task StartDesktopClientService(bool throwOnFailure)
     {
-        // Check if running on headless server
         var isHeadless = await _headlessServerDetector.IsHeadlessServer();
         if (isHeadless)
         {
@@ -121,7 +119,7 @@ internal class ServiceControlLinux(
             _logger.LogInformation("Starting desktop client service for all logged-in users: {ServiceName}", serviceName);
 
             // Only launch for a user who is active at the seat. An inactive graphical session
-            // (greeter, switched VT) must not get a client. See #157.
+            // (greeter, switched VT) must not get a client.
             var uids = (await _loggedInUserProvider.GetLoggedInUsers())
                 .Where(user => user.IsActive)
                 .Select(user => user.Uid)
@@ -347,7 +345,6 @@ internal class ServiceControlLinux(
 
     private async Task StopDesktopClientServiceByName(string serviceName, bool throwOnFailure)
     {
-        // Check if running on headless server
         var isHeadless = await _headlessServerDetector.IsHeadlessServer();
         if (isHeadless)
         {
@@ -361,7 +358,7 @@ internal class ServiceControlLinux(
 
             // Stop every logged-in user, active or not. A user who launched a client and then
             // switched VT still has the client running in their user session; restricting the
-            // stop list to active sessions would orphan it after the agent stops. See #157.
+            // stop list to active sessions would orphan it after the agent stops.
             var uids = (await _loggedInUserProvider.GetLoggedInUsers())
                 .Select(user => user.Uid)
                 .ToList();

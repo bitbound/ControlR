@@ -68,7 +68,7 @@ public partial class AuthorizationLogsPanel
   private string GetTenantName(Guid? tenantId)
   {
     // Tenant-scoped rows always carry OwningTenantId. The server-scoped rows live behind a
-    // separate endpoint this panel never calls. The old "(server)" label here was misleading.
+    // separate endpoint this panel never calls.
     if (tenantId is null)
     {
       return "—";

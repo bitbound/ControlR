@@ -23,21 +23,18 @@ internal class DesktopSessionProviderLinux(
     {
       var process = server.Value.Process;
 
-      // Default values
       string? username = null;
       string? display = null;
       string? waylandDisplay = null;
       string? xdgSessionType = null;
       string? tty = null;
 
-      // Try to find the username for this session
       var getUserResult = await TryGetUsernameForProcess(process, loggedInUsers);
       if (getUserResult.IsSuccess)
       {
         username = getUserResult.Value;
       }
 
-      // Try to get the controlling TTY for the process
       try
       {
         var ttyResult = await _processManager.GetProcessOutput("ps", $"-o tty= -p {process.Id}", 3000);
@@ -56,7 +53,6 @@ internal class DesktopSessionProviderLinux(
         _logger.LogDebug(ex, "Failed to get TTY for process {Pid}", process.Id);
       }
 
-      // Try to read DISPLAY / Wayland variables from the process environment
       try
       {
         var envResult = await _processManager.GetProcessOutput("cat", $"/proc/{process.Id}/environ", 3000);
@@ -220,7 +216,6 @@ internal class DesktopSessionProviderLinux(
     var sessionKey = $"{username}:{tty}";
     var hash = sessionKey.GetHashCode();
 
-    // Make sure it's positive and in a reasonable range
     return Math.Abs(hash % 9000) + 1000; // Range: 1000-9999
   }
 
@@ -230,7 +225,6 @@ internal class DesktopSessionProviderLinux(
   {
     try
     {
-      // Check for X11 sessions by looking for X server processes
       var xResult = await _processManager.GetProcessOutput("ps", "aux", 5000);
       if (!xResult.IsSuccess)
         return;
@@ -238,7 +232,6 @@ internal class DesktopSessionProviderLinux(
       var xLines = xResult.Value.Split('\n', StringSplitOptions.RemoveEmptyEntries);
       foreach (var line in xLines)
       {
-        // Look for X server processes (Xorg, X11, etc.)
         if ((line.Contains("/usr/bin/X", StringComparison.OrdinalIgnoreCase) ||
              line.Contains("Xorg", StringComparison.OrdinalIgnoreCase) ||
              line.Contains("/usr/lib/xorg/Xorg", StringComparison.OrdinalIgnoreCase)) &&
@@ -249,15 +242,12 @@ internal class DesktopSessionProviderLinux(
 
           var xUsername = parts[0];
 
-          // Avoid duplicates and system users
           if (sessions.Any(s => s.Username == xUsername) || xUsername == "root")
             continue;
 
-          // Extract display number from command line if possible
           var displayMatch = System.Text.RegularExpressions.Regex.Match(line, @":(\d+)");
           var display = displayMatch.Success ? $":{displayMatch.Groups[1].Value}" : ":0";
 
-          // Generate a deterministic session ID for X11 sessions
           var sessionId = GenerateSessionId(xUsername, display);
 
           var session = new DesktopSession
@@ -312,7 +302,6 @@ internal class DesktopSessionProviderLinux(
       {
         try
         {
-          // Parse the who output to extract session information
           // Format: username tty timestamp (pid) comment
           var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
           if (parts.Length < 2)
@@ -328,10 +317,8 @@ internal class DesktopSessionProviderLinux(
               uid < 1000) // Exclude system users (typically UID < 1000 on Ubuntu)
             continue;
 
-          // Generate a deterministic session ID based on username and TTY
           var sessionId = GenerateSessionId(username, tty);
 
-          // Determine session type based on tty
           var sessionType = DetermineSessionType(tty);
           var sessionName = FormatSessionName(tty, sessionType);
 
@@ -352,7 +339,6 @@ internal class DesktopSessionProviderLinux(
         }
       }
 
-      // Also check for X11 sessions specifically
       await AddX11Sessions(sessions);
     }
     catch (Exception ex)
@@ -376,14 +362,12 @@ internal class DesktopSessionProviderLinux(
       var lines = result.Value.Split('\n', StringSplitOptions.RemoveEmptyEntries);
       foreach (var line in lines)
       {
-        // Parse the who output to extract usernames
         // Format: username tty timestamp (pid) comment
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 1)
           continue;
 
         var username = parts[0];
-        // Get UID for the user
         var uidResult = await _processManager.GetProcessOutput("id", $"-u {username}", 3000);
         if (!uidResult.IsSuccess ||
             string.IsNullOrWhiteSpace(uidResult.Value) ||
@@ -406,7 +390,6 @@ internal class DesktopSessionProviderLinux(
   {
     try
     {
-      // Try to get the user ID of the process owner
       var result = await _processManager.GetProcessOutput("ps", $"-o uid= -p {process.Id}", 3000);
       if (result.IsSuccess && !string.IsNullOrWhiteSpace(result.Value))
       {
@@ -416,7 +399,6 @@ internal class DesktopSessionProviderLinux(
           return Result.Ok(foundUsername);
         }
 
-        // If not in logged-in users, try to get username from UID
         var usernameResult = await _processManager.GetProcessOutput("id", $"-un {uid}", 3000);
         if (usernameResult.IsSuccess && !string.IsNullOrWhiteSpace(usernameResult.Value))
         {

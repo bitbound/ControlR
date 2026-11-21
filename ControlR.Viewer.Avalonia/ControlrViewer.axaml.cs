@@ -34,7 +34,6 @@ public partial class ControlrViewer : UserControl
   {
     InitializeComponent();
 
-    // Generate unique instance ID.
     InstanceId = Guid.NewGuid();
     _pendingPage = Page;
 
@@ -132,7 +131,6 @@ public partial class ControlrViewer : UserControl
   {
     base.OnDetachedFromVisualTree(e);
 
-    // Unregister from the global registry
     ViewerRegistry.Unregister(InstanceId);
 
     try
@@ -264,18 +262,15 @@ public partial class ControlrViewer : UserControl
         return;
       }
 
-      // Build the service provider for this instance
       _serviceProvider = ViewerServiceBuilder.BuildServiceProvider(Options, InstanceId, clipboard);
       _shellViewModel = _serviceProvider.GetRequiredService<IViewerShellViewModel>();
       _shellViewModel.PropertyChanged += HandleShellViewModelPropertyChanged;
 
-      // Register this instance in the global registry
       _instanceInfo = ViewerRegistry.Register(InstanceId, this, _serviceProvider);
 
       // Clear any previous initialization error
       ErrorContent = null;
 
-      // Create and set the ViewerShell
       Dispatcher.UIThread.Post(() =>
       {
         var viewerShell = _serviceProvider.GetRequiredService<ViewerShell>();
@@ -285,7 +280,6 @@ public partial class ControlrViewer : UserControl
     }
     catch (Exception ex)
     {
-      // Log or handle initialization error
       SetErrorContent(string.Format(Assets.Resources.ControlrViewer_InitializationError, ex.Message));
     }
     finally

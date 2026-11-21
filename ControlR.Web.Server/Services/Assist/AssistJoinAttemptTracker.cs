@@ -2,8 +2,8 @@ namespace ControlR.Web.Server.Services.Assist;
 
 /// <summary>
 /// Counts invalid assist code joins per technician so that reconnecting does not restore the
-/// budget. Keyed by user id rather than connection id, which is what made the old per-connection
-/// counter trivia. Only authenticated technicians holding the Flash Assist permission reach it, so
+/// budget. Keyed by user id, so a reconnect on a new connection does not restore it. Only
+/// authenticated technicians holding the Flash Assist permission reach it, so
 /// the key space is bounded by the technician population.
 /// </summary>
 public interface IAssistJoinAttemptTracker

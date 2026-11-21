@@ -78,8 +78,6 @@ public class AppOptions
   /// By default, public registration is available only while the server has zero users;
   /// it is automatically disabled once the first user is created. The first user created
   /// through this flow is promoted to server administrator and first-tenant admin.
-  /// Set this to <c>true</c> to disable the bootstrap entirely. Existing installations
-  /// without this key set retain the prior behavior (self-registration enabled).
   /// Independent of <see cref="EnablePublicRegistration"/>, which controls ongoing open signup.
   /// </summary>
   public bool DisableFirstUserSelfRegistration { get; init; }

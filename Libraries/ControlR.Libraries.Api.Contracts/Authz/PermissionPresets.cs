@@ -3,8 +3,8 @@ namespace ControlR.Libraries.Api.Contracts.Authz;
 /// <summary>
 /// Named permission presets: curated permission sets used to seed principals (the first/bootstrap
 /// user, test users, and the role-to-permission backfill). These are the assignable templates that
-/// replaced the legacy role bundles; roles no longer participate in authorization, but the curated
-/// sets remain the canonical groupings of related permissions.
+/// Named permission presets used to seed principals (the first/bootstrap user, test users, and the
+/// role-to-permission backfill). These are the canonical groupings of related permissions.
 /// </summary>
 public static class PermissionPresets
 {
@@ -143,8 +143,7 @@ public static class PermissionPresets
       ],
 
       // Baseline every interactive user gets: managing their own personal access tokens.
-      // Mirrors the pre-permissions behavior where the self-PAT endpoints were available to
-      // any authenticated user. External (guest) users are intentionally excluded.
+      // Baseline every interactive user gets: managing their own personal access tokens.
       [SelfService] =
       [
         PermissionNames.PersonalAccessTokenSelfRead,

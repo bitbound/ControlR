@@ -12,7 +12,6 @@ public static class EntityFrameworkQueryHelper
     /// <returns>A queryable that will be evaluated client-side</returns>
     public static IQueryable<T> AsClientEvaluation<T>(this IQueryable<T> query)
     {
-        // This forces client-side evaluation for tests
         return query.ToList().AsQueryable();
     }
 }

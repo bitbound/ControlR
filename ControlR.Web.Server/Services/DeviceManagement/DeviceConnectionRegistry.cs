@@ -12,8 +12,8 @@ namespace ControlR.Web.Server.Services.DeviceManagement;
 /// <para>
 /// Members return tasks because the store behind them may be shared. The cached read reports
 /// absence as a failure result, because a missing entry is an ordinary outcome and the caller falls
-/// back to the device row. The two writes have no such outcome, so a store fault there surfaces as
-/// an exception.
+/// back to the device row. The two writes have no such outcome, and a store fault there is
+/// swallowed, because the cache is an accelerator and the caller has already updated the row.
 /// </para>
 /// <para>
 /// A cached entry can trail the row by its local TTL. Wrongly accepting a stale beat is corrected

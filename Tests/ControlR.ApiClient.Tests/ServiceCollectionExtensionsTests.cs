@@ -34,8 +34,7 @@ public sealed class ServiceCollectionExtensionsTests
 
     using var provider = services.BuildServiceProvider();
 
-    // A cap below one used to mean "unlimited", the opposite of what setting a cap intends. It now
-    // fails at first resolution, which is what ValidateOnStart makes loud at startup.
+    // A cap below one is invalid, so the first resolution throws. ValidateOnStart makes that loud at startup.
     Assert.Throws<OptionsValidationException>(
       () => provider.GetRequiredService<IOptions<ControlrApiClientFactoryOptions>>().Value);
   }

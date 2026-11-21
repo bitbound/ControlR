@@ -57,9 +57,8 @@ public class CompoundReadStream : Stream
     int bytesRead = _streams[_currentStreamIndex].Read(buffer, offset, count);
     if (bytesRead == 0)
     {
-      // Move to the next stream
       _currentStreamIndex++;
-      return Read(buffer, offset, count); // Recursive call to read from the next stream
+      return Read(buffer, offset, count);
     }
 
     return bytesRead;
@@ -84,7 +83,6 @@ public class CompoundReadStream : Stream
         return bytesRead;
       }
 
-      // Move to the next stream
       _currentStreamIndex++;
     }
   }

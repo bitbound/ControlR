@@ -20,7 +20,6 @@ internal interface IAgentMaintenanceService : IHostedService
   /// </summary>
   /// <param name="force">Whether to force an update check, bypassing DisableAutoUpdate in developer settings.</param>
   /// <param name="cancellationToken">A cancellation token to cancel the operation.</param>
-  /// <returns>A task representing the asynchronous operation.</returns>
   Task CheckForUpdate(bool force = false, CancellationToken cancellationToken = default);
 
   /// <summary>
@@ -28,7 +27,6 @@ internal interface IAgentMaintenanceService : IHostedService
   /// </summary>
   /// <param name="reason">The health or runtime reason that triggered the repair request.</param>
   /// <param name="cancellationToken">A cancellation token to cancel the repair operation.</param>
-  /// <returns>A task representing the asynchronous operation.</returns>
   Task RepairDesktopClient(string reason, CancellationToken cancellationToken = default);
 }
 

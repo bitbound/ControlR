@@ -8,8 +8,6 @@ using Moq;
 namespace ControlR.Agent.Common.Tests;
 
 /// <summary>
-/// Pins Linux login-screen detection: a display server counts as a login screen only when
-/// logind reports a greeter session for it. See #154.
 /// </summary>
 public class DesktopEnvironmentDetectorAgentTests
 {

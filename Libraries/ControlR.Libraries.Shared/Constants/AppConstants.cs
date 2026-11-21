@@ -71,7 +71,7 @@ public static class AppConstants
       return null;
     }
   }
-  public static int SignalrMaxMessageSize => 30 * 1024; // 30KB.
+  public static int SignalrMaxMessageSize => 30 * 1024;
 
   private static Uri DevServerUri { get; } = new("http://localhost:5120");
 

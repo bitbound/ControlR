@@ -72,10 +72,8 @@ internal class NavigationProvider(
   {
     try
     {
-      // Initialize the view model
       await viewModel.Initialize();
       
-      // Notify navigation occurred with the view model
       SetActivePage(page);
       NavigationOccurred?.Invoke(viewModel);
     }

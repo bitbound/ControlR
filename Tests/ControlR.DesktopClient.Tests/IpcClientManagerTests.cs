@@ -96,25 +96,21 @@ public class IpcClientManagerTests : IAsyncLifetime
   [Fact]
   public async Task IpcClientManager_ReconnectsSuccessfully()
   {
-    // Start the IPC server and client manager
     var serverWaitTask = _ipcServer.WaitForConnection(_cts.Token);
     await _clientManager.StartAsync(_cts.Token);
     await serverWaitTask;
     _ipcServer.Start();
 
-    // Wait for the client to connect
     using var waitCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     await Waiter.Default.WaitFor(
       () => _clientManager.TryGetClient(out var client) && client.IsConnected,
       cancellationToken: waitCts.Token);
 
-    // Send a chat response to verify the connection
     Assert.True(_clientManager.TryGetClient(out var client));
     await client.WaitForConnected(_cts.Token);
     var chatResult = await client.Server.SendChatResponse(CreateChatResponseDto());
     Assert.True(chatResult);
 
-    // Now simulate a disconnection
     _ipcServer.Dispose();
 
     // Wait Task.Delay inside IpcClientManager
@@ -129,13 +125,11 @@ public class IpcClientManagerTests : IAsyncLifetime
     await _ipcServer.WaitForConnection(_cts.Token);
     _ipcServer.Start();
 
-    // Wait for the client to connect
     using var waitCts2 = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     await Waiter.Default.WaitFor(
       () => _clientManager.TryGetClient(out var _),
       cancellationToken: waitCts2.Token);
 
-    // Send a chat response to verify the re-connection
     Assert.True(_clientManager.TryGetClient(out client));
     await client.WaitForConnected(_cts.Token);
     chatResult = await client.Server.SendChatResponse(CreateChatResponseDto());
@@ -147,8 +141,7 @@ public class IpcClientManagerTests : IAsyncLifetime
   {
     // This is the shape of a client left behind by a previous build. The agent accepts the pipe before
     // it authenticates, so the connect succeeds, then the path check fails and the connection is closed
-    // almost immediately. Every such cycle used to be recorded as a success, which reset the failure
-    // tracker, so the 60 second timeout never accumulated and the client retried forever.
+    // almost immediately.
     var (manager, appLifetime, fakeTime) = CreateMockedManager(TimeSpan.Zero);
     var shutdownCalled = false;
     appLifetime.Setup(x => x.Shutdown(It.IsAny<int>())).Callback(() => shutdownCalled = true);

@@ -411,10 +411,9 @@ public class DeviceFileSystemToolsTests
     Assert.Null(result.Value);
     Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
 
-    // The API client reads this endpoint with GetFromJsonAsync, so EnsureSuccessStatusCode drops the
-    // problem+json body and Reason degrades to the bare status line. Issue #444 tracks fixing the
-    // client to read the body like its siblings do. Until then, statusCode is the only
-    // machine-readable signal a tool caller gets, and the tool documents it as such.
+    // problem+json body and Reason degrades to the bare status line.
+    // That makes statusCode the only machine-readable signal a tool caller gets, and the tool
+    // documents it as such.
     Assert.Contains("409", result.Reason);
   }
 

@@ -69,7 +69,6 @@ internal class DesktopClientWatcherMac(
   {
     try
     {
-      // Get all logged-in users
       var loggedInUsers = await GetLoggedInUsers();
       if (loggedInUsers.Count == 0)
       {
@@ -164,13 +163,11 @@ internal class DesktopClientWatcherMac(
         var lines = result.Value.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         foreach (var line in lines)
         {
-          // Parse the who output to extract usernames
           // Format: username console timestamp
           var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
           if (parts.Length >= 1)
           {
             var username = parts[0];
-            // Get UID for the user
             var uidResult = await _processManager.GetProcessOutput("id", $"-u {username}", 3000);
             if (uidResult.IsSuccess &&
                 !string.IsNullOrWhiteSpace(uidResult.Value) &&
@@ -196,7 +193,6 @@ internal class DesktopClientWatcherMac(
   {
     try
     {
-      // Use launchctl to check if the service is running
       var result = await _processManager.GetProcessOutput("sudo", $"launchctl print gui/{uid}/{serviceName}", 5000);
 
       if (!result.IsSuccess)
@@ -205,7 +201,6 @@ internal class DesktopClientWatcherMac(
         return false;
       }
 
-      // If the command succeeds and contains process information, the service is running
       var output = result.Value;
       if (string.IsNullOrWhiteSpace(output))
       {

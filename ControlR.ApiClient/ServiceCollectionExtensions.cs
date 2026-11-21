@@ -42,7 +42,6 @@ public static class ServiceCollectionExtensions
   {
     services.TryAddSingleton(TimeProvider.System);
 
-    // Register and validate options using the options pattern
     services
       .AddOptions<ControlrApiClientOptions>()
       .Configure(configureOptions)
@@ -57,7 +56,6 @@ public static class ServiceCollectionExtensions
 
     services.AddControlrAuthSession();
 
-    // Register the typed HttpClient for ControlrApi.
     services.AddHttpClient(
       ControlrApiClientNames.UnauthenticatedClient,
       (sp, client) =>
@@ -112,7 +110,6 @@ public static class ServiceCollectionExtensions
   {
     services.TryAddSingleton(TimeProvider.System);
 
-    // Register and validate options using the options pattern.
     services
       .AddOptions<ControlrApiClientOptions>()
       .Bind(configuration.GetSection(configurationSectionName))
@@ -127,7 +124,6 @@ public static class ServiceCollectionExtensions
 
     services.AddControlrAuthSession();
 
-    // Register the typed HttpClient for ControlrApi.
     services.AddHttpClient(
       ControlrApiClientNames.UnauthenticatedClient,
       (sp, client) =>

@@ -239,13 +239,11 @@ internal class ServiceControlMac(
         var lines = result.Value.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         foreach (var line in lines)
         {
-          // Parse the who output to extract usernames
           // Format: username console timestamp
           var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
           if (parts.Length >= 1)
           {
             var username = parts[0];
-            // Get UID for the user
             var uidResult = await _processManager.GetProcessOutput("id", $"-u {username}", 3000);
             if (uidResult.IsSuccess &&
                 !string.IsNullOrWhiteSpace(uidResult.Value) &&
@@ -285,7 +283,6 @@ internal class ServiceControlMac(
         // Might fail if already loaded, which is okay
       }
 
-      // Kickstart the service
       psi.Arguments = $"launchctl kickstart -k gui/{uid}/{serviceName}";
       await _processManager.StartAndWaitForExit(psi, _serviceStatusTimeout);
 

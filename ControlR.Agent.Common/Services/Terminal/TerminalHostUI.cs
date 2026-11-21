@@ -41,7 +41,6 @@ internal class TerminalHostUI(TerminalSession terminalSession) : PSHostUserInter
 
   public override SecureString ReadLineAsSecureString()
   {
-    // For password input
     var input = ReadLineAsync().GetAwaiter().GetResult();
     var secureString = new SecureString();
     foreach (char c in input)
@@ -99,7 +98,6 @@ internal class TerminalHostUI(TerminalSession terminalSession) : PSHostUserInter
 
   private async Task<Dictionary<string, PSObject>> PromptAsync(string caption, string message, Collection<FieldDescription> descriptions)
   {
-    // Send the prompt header
     if (!string.IsNullOrEmpty(caption))
     {
       await _terminalSession.HandleHostPrompt($"{caption}");
@@ -111,13 +109,11 @@ internal class TerminalHostUI(TerminalSession terminalSession) : PSHostUserInter
 
     var results = new Dictionary<string, PSObject>();
 
-    // Handle each field description
     foreach (var field in descriptions)
     {
       await _terminalSession.HandleHostPrompt($"{field.Name}: ");
       var input = await _terminalSession.HandleHostReadLine();
 
-      // Convert to appropriate type based on field attributes
       if (field.ParameterTypeName.Equals("SecureString", StringComparison.OrdinalIgnoreCase) ||
           field.Label.Contains("password", StringComparison.CurrentCultureIgnoreCase))
       {
@@ -140,7 +136,6 @@ internal class TerminalHostUI(TerminalSession terminalSession) : PSHostUserInter
 
   private async Task<int> PromptForChoiceAsync(string caption, string message, Collection<ChoiceDescription> choices, int defaultChoice)
   {
-    // Send the choice prompt
     if (!string.IsNullOrEmpty(caption))
     {
       await _terminalSession.HandleHostPrompt($"{caption}");
@@ -150,7 +145,6 @@ internal class TerminalHostUI(TerminalSession terminalSession) : PSHostUserInter
       await _terminalSession.HandleHostPrompt($"{message}");
     }
 
-    // Display choices
     for (int i = 0; i < choices.Count; i++)
     {
       var choiceText = $"[{i}] {choices[i].Label}";
@@ -165,11 +159,9 @@ internal class TerminalHostUI(TerminalSession terminalSession) : PSHostUserInter
       await _terminalSession.HandleHostPrompt(choiceText);
     }
 
-    // Prompt for choice
     await _terminalSession.HandleHostPrompt($"Choice [0-{choices.Count - 1}] (default is {defaultChoice}): ");
     var input = await _terminalSession.HandleHostReadLine();
 
-    // Parse the choice
     if (string.IsNullOrWhiteSpace(input))
     {
       return defaultChoice;
@@ -180,27 +172,22 @@ internal class TerminalHostUI(TerminalSession terminalSession) : PSHostUserInter
       return choice;
     }
 
-    // Invalid choice, return default
     return defaultChoice;
   }
 
   private async Task<PSCredential> PromptForCredentialAsync(string caption, string message, string userName)
   {
-    // Send the credential prompt
     await _terminalSession.HandleHostPrompt($"Credential required: {caption} - {message}");
 
-    // Prompt for username if not provided
     if (string.IsNullOrEmpty(userName))
     {
       await _terminalSession.HandleHostPrompt("User: ");
       userName = await _terminalSession.HandleHostReadLine();
     }
 
-    // Prompt for password
     await _terminalSession.HandleHostPrompt("Password: ");
     var password = await _terminalSession.HandleHostReadLine();
 
-    // Convert password to SecureString
     var securePassword = new SecureString();
     foreach (char c in password)
     {

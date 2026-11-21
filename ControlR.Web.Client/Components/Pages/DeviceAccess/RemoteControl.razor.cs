@@ -136,7 +136,6 @@ public partial class RemoteControl : ViewportAwareComponent
 
       if (WebAssemblyEnv.IsDevelopment())
       {
-        // Automatically enable view-only mode in development.
         RemoteControlState.IsViewOnlyEnabled = true;
       }
     }

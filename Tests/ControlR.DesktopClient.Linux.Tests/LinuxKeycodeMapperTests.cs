@@ -8,7 +8,6 @@ public class LinuxKeycodeMapperTests
   [Fact]
   public void BrowserCodeToLinuxKeycode_Respects_Canonical_Mappings()
   {
-    // A canonical KeyboardEvent.code should still map correctly
     Assert.Equal(30, LinuxKeycodeMapper.BrowserCodeToLinuxKeycode("KeyA", null));
     Assert.Equal(3, LinuxKeycodeMapper.BrowserCodeToLinuxKeycode("Digit2", null));
   }

@@ -41,7 +41,6 @@ internal class IpcServerStore(ILogger<IpcServerStore> logger) : IIpcServerStore
       Disposer.DisposeAll(process, server);
     }
 
-    // Ensure we receive exit notifications to promptly clean up.
     process.EnableRaisingEvents = true;
     process.Exited += HandleProcessExited;
 

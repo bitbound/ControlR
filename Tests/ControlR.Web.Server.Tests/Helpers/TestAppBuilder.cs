@@ -80,7 +80,6 @@ internal static class TestAppBuilder
       configureLogging(builder.Logging);
     }
 
-    // Build the app
     var app = builder.Build();
     if (useInMemoryDatabase)
     {

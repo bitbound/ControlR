@@ -29,7 +29,6 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
 {
   private const int DoubleClickDistanceThreshold = 5; // pixels
 
-  // Double-click timing and distance thresholds
   private static readonly TimeSpan _doubleClickTimeThreshold = TimeSpan.FromMilliseconds(500);
   private static readonly nint _eventSource = MacInputSimulation.CGEventSourceCreate(MacInputSimulation.kCGHIDEventTap);
 
@@ -38,9 +37,8 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
   private bool _commandDown;
   private bool _controlDown;
   private int _currentClickCount;
-  private int _lastCalculatedClickCount = 1; // Store the last calculated click count for mouse up events
+  private int _lastCalculatedClickCount = 1;
   private int _lastClickButton = -1;
-  // Track click timing for double-click detection
   private DateTimeOffset _lastClickTime = DateTimeOffset.MinValue;
   private int _lastClickX = -1;
   private int _lastClickY = -1;
@@ -49,7 +47,6 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
   private bool _middleButtonDown;
   private bool _optionDown;
   private bool _rightButtonDown;
-  // Track modifier key states
   private bool _shiftDown;
 
   public Result InvokeKeyEvent(string key, string code, bool isPressed, KeyboardInputMode inputMode)
@@ -199,7 +196,6 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
       }
       else
       {
-        // Use the click count from the corresponding mouse down event
         clickCount = _lastCalculatedClickCount;
       }
 
@@ -399,11 +395,9 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
     {
       var keysReleased = 0;
 
-      // Query and release all pressed keys
       // macOS virtual key codes range from 0 to 127
       for (ushort keycode = 0; keycode < 128; keycode++)
       {
-        // Query if this virtual key is currently pressed
         if (MacInputSimulation.CGEventSourceKeyState(
           MacInputSimulation.kCGEventSourceStateHIDSystemState, keycode))
         {
@@ -453,7 +447,6 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
         InvokeUnicodeKeyEvent(character.ToString(), true);
         InvokeUnicodeKeyEvent(character.ToString(), false);
 
-        // Small delay between characters
         Thread.Sleep(1);
       }
     }
@@ -469,7 +462,6 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
     nint reasonString = nint.Zero;
     try
     {
-      // Create CFString for assertion type
       assertionType = FoundationInterop.CFStringCreateWithCString(
         nint.Zero,
         IOKitInterop.kIOPMAssertionTypePreventUserIdleDisplaySleep,
@@ -525,7 +517,6 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
     }
     finally
     {
-      // Clean up CFString objects
       if (assertionType != nint.Zero)
         FoundationInterop.CFRelease(assertionType);
       if (reasonString != nint.Zero)
@@ -886,7 +877,6 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
       _currentClickCount = 1;
     }
 
-    // Update tracking variables
     _lastClickTime = now;
     _lastClickX = x;
     _lastClickY = y;
@@ -895,7 +885,6 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
     return _currentClickCount;
   }
 
-  // Returns the current modifier flags for CGEventSetFlags
   private ulong GetCurrentModifierFlags()
   {
     ulong flags = 0;

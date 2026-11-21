@@ -122,8 +122,8 @@ jobs:
             throw "artifact_blob_key must not contain '..' segments."
           }
 
-          # Defense in depth: the key must live under the slot it claims. Mirrors the
-          # portal's ContainerRegistryNames.NormalizeSponsorLogin (greedy run collapse).
+          # Defense in depth: the key must live under the slot it claims. A run of disallowed
+          # characters collapses to a single separator.
           $Normalized = ($env:SPONSOR_LOGIN.ToLowerInvariant() -replace '[^a-z0-9._-]+', '-').Trim('-')
           if (-not $Normalized) {
             $Normalized = 'sponsor'

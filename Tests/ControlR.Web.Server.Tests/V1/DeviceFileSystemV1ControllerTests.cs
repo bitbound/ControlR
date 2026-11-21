@@ -1521,7 +1521,6 @@ public class DeviceFileSystemV1ControllerTests(ITestOutputHelper testOutput)
       TestContext.Current.CancellationToken);
 
     // Nothing answered, so there is no reason to report and this is the one case that stays a 502.
-    // The deprecated endpoint called it a 500.
     var problem = AssertNoAnswerFromDevice(result);
     Assert.Equal("The device did not return a result.", problem.Detail);
   }

@@ -6,7 +6,7 @@ using MessagePack;
 namespace ControlR.Libraries.Shared.Tests;
 
 /// <summary>
-/// The machine-readable file-system failure code (#247) must serialize as a stable kebab string on the
+/// The machine-readable file-system failure code must serialize as a stable kebab string on the
 /// JSON surface and survive the MessagePack hub transport, including payloads from an agent that predates
 /// the field (which must read back as Unknown, not throw).
 /// </summary>
@@ -101,7 +101,7 @@ public class OperationFailureCodeSerializationTests
   }
 
   /// <summary>
-  /// The hub result shape as it existed before #247: no FailureCode key, but the old ErrorCode present.
+  /// The hub result shape a peer sends when it has no FailureCode key. The ErrorCode member is present.
   /// </summary>
   [MessagePackObject(keyAsPropertyName: true, AllowPrivate = true)]
   internal sealed record LegacyHubResultPayload(bool IsSuccess, string? Reason, Guid? ErrorCode);

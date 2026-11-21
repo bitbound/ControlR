@@ -130,7 +130,6 @@ public static class LockExtensions
     }
     catch (OperationCanceledException) when (!throwOnTimeout)
     {
-      // Ignore when throwOnTimeout is false;
       return null;
     }
   }

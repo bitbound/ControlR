@@ -1793,9 +1793,8 @@ public class DevicesControllerTests(ITestOutputHelper testOutput)
     // Default (Any) Tags [A]: d1, d2, d3, d5 → 4.
     Assert.Equal(4, Count([tagA], FilterMatchMode.Any, null, FilterMatchMode.Any));
 
-    // Include untagged with Tags All [A]: unrecognized under the new contract because
-    // showOnlyUntaggedDevices is exclusive and disregards the supplied tag ids. Setup a
-    // dedicated device set to exercise each exclusive combination independently.
+    // Include untagged with Tags All [A]: showOnlyUntaggedDevices is exclusive and disregards the supplied
+    // tag ids, so this needs a dedicated device set to exercise each exclusive combination independently.
     var untagged = new Device
     {
       Id = Guid.NewGuid(),

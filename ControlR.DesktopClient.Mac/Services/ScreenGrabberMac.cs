@@ -334,11 +334,9 @@ public sealed class ScreenGrabberMac(
         return;
       }
 
-      // Calculate draw position (cursor position minus hotspot)
       var drawX = cursorX - (int)cursorSnapshot.HotspotX;
       var drawY = cursorY - (int)cursorSnapshot.HotspotY;
 
-      // Draw cursor on bitmap
       using var canvas = new SKCanvas(bitmap);
       canvas.DrawBitmap(cursorSnapshot.Bitmap, drawX, drawY);
     }

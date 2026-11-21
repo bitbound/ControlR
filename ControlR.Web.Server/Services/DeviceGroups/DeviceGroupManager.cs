@@ -55,7 +55,6 @@ public class DeviceGroupManager(AppDb appDb, IAuthorizationChangeLogFactory chan
       return HttpResult.Ok();
     }
 
-    // Verify all devices belong to the same tenant.
     var validDeviceCount = await _appDb.Devices
       .CountAsync(x => x.TenantId == tenantId && newDeviceIds.Contains(x.Id), cancellationToken);
 

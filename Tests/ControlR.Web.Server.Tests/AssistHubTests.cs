@@ -426,7 +426,7 @@ public class AssistHubTests(ITestOutputHelper testOutput)
   }
 
   /// <summary>
-  /// The center of the change. Two technicians join one code, each gets a viewer row of its own with
+  /// Two technicians join one code, each gets a viewer row of its own with
   /// its own relay credentials and its own consent nonce, and the customer is asked about both.
   /// </summary>
   [Fact]
@@ -558,8 +558,8 @@ public class AssistHubTests(ITestOutputHelper testOutput)
   }
 
   /// <summary>
-  /// A code is reusable and several technicians join with one, so joining is no longer proof that the
-  /// caller was legitimate. If a code merely resolving refreshed the budget, anyone holding one known
+  /// A code is reusable and several technicians join with one, so joining is not proof that the
+  /// caller was legitimate.
   /// valid code could re-arm the counter forever and guess indefinitely. Only the customer approving
   /// the join refreshes it, which
   /// <see cref="RespondToAssistConsent_Approved_ResetsTheAttemptBudget"/> pins.
@@ -1077,9 +1077,8 @@ public class AssistHubTests(ITestOutputHelper testOutput)
   }
 
   /// <summary>
-  /// A declined joiner leaves, and the technician already connected keeps their session. Under the
-  /// single-peer design a decline tore the whole session down, which is what this pins against
-  /// regressing.
+  /// A declined joiner leaves, and the technician already connected keeps their session, which is what
+  /// this pins against regressing.
   /// </summary>
   [Fact]
   public async Task RespondToAssistConsent_Denied_DropsThatViewerAndKeepsTheActiveOne()
