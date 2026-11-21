@@ -1,4 +1,5 @@
 using System.Net;
+using ControlR.Web.Server.Services.Caching;
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using StackExchange.Redis;
