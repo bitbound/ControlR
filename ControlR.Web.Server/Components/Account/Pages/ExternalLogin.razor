@@ -73,12 +73,16 @@
     if (RemoteError is not null)
     {
       RedirectManager.RedirectToWithStatus("Account/Login", $"Error from external provider: {RemoteError}", HttpContext);
+      // Returning matters. A redirect here does not stop this method, so falling through appends a
+      // second Identity.StatusMessage cookie, and the later one replaces the refusal text in the browser.
+      return;
     }
 
     var info = await SignInManager.GetExternalLoginInfoAsync();
     if (info is null)
     {
       RedirectManager.RedirectToWithStatus("Account/Login", "Error loading external login information.", HttpContext);
+      return;
     }
 
     _externalLoginInfo = info;

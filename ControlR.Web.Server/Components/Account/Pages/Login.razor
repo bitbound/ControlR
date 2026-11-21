@@ -17,10 +17,14 @@
 <MudText Typo="Typo.h3" GutterBottom="true">Log in</MudText>
 
 <MudGrid>
+  @* Outside the local-auth branch so an SSO-only instance still has a surface for the
+     external-provider refusal and every other status message on this page. *@
+  <MudItem xs="12">
+    <StatusMessage Message="@_errorMessage" />
+  </MudItem>
   @if (!AppOptions.CurrentValue.DisableLocalAuth)
   {
   <MudItem md="6">
-    <StatusMessage Message="@_errorMessage" />
     <EditForm EditContext="_editContext" method="post" OnSubmit="LoginUser" FormName="login">
       <DataAnnotationsValidator />
 
