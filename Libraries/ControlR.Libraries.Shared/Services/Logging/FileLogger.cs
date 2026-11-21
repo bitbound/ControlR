@@ -42,7 +42,9 @@ public class FileLogger(
         }
 
         logPath = logPathFactory();
-        Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+        var logDirectory = Path.GetDirectoryName(logPath);
+        ArgumentNullException.ThrowIfNull(logDirectory);
+        Directory.CreateDirectory(logDirectory);
         await File.AppendAllTextAsync(logPath, outputBuilder.ToString());
       }
       finally
@@ -99,7 +101,9 @@ public class FileLogger(
   private void CheckLogFileExists()
   {
     var logPath = logPathFactory();
-    Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+    var logDirectory = Path.GetDirectoryName(logPath);
+    ArgumentNullException.ThrowIfNull(logDirectory);
+    Directory.CreateDirectory(logDirectory);
     if (!File.Exists(logPath))
     {
       File.Create(logPath).Close();
@@ -115,7 +119,9 @@ public class FileLogger(
 
     _lastLogCleanup = DateTimeOffset.Now;
 
-    var logFiles = Directory.GetFiles(Path.GetDirectoryName(logPathFactory())!)
+    var logDirectory = Path.GetDirectoryName(logPathFactory());
+    ArgumentNullException.ThrowIfNull(logDirectory);
+    var logFiles = Directory.GetFiles(logDirectory)
       .Select(x => new FileInfo(x))
       .Where(x => DateTime.Now - x.CreationTime > logRetention);
 

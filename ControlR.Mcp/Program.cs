@@ -34,7 +34,8 @@ builder.Logging.ClearProviders();
 builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
 builder.Logging.AddProvider(
   new FileLoggerProvider(
-    typeof(Program).Assembly.GetName().Version!.ToString(),
+    (typeof(Program).Assembly.GetName().Version
+      ?? throw new InvalidOperationException("The controlr-mcp assembly carries no version.")).ToString(),
     logPathFactory,
     TimeSpan.FromDays(7)));
 

@@ -174,22 +174,26 @@ public class CredentialScopeService(
 
     var deviceGroupIds = scopes
       .Where(s => s.ScopeKind == PermissionScopeKind.DeviceGroup && s.ScopeId.HasValue)
-      .Select(s => s.ScopeId!.Value)
+      .Select(s => s.ScopeId
+        ?? throw new InvalidOperationException($"Credential scope {s.ScopeKind} has no scope ID."))
       .Distinct()
       .ToList();
     var customerIds = scopes
       .Where(s => s.ScopeKind == PermissionScopeKind.CustomerTenant && s.ScopeId.HasValue)
-      .Select(s => s.ScopeId!.Value)
+      .Select(s => s.ScopeId
+        ?? throw new InvalidOperationException($"Credential scope {s.ScopeKind} has no scope ID."))
       .Distinct()
       .ToList();
     var userGroupIds = scopes
       .Where(s => s.ScopeKind == PermissionScopeKind.UserGroup && s.ScopeId.HasValue)
-      .Select(s => s.ScopeId!.Value)
+      .Select(s => s.ScopeId
+        ?? throw new InvalidOperationException($"Credential scope {s.ScopeKind} has no scope ID."))
       .Distinct()
       .ToList();
     var deviceIds = scopes
       .Where(s => s.ScopeKind == PermissionScopeKind.Device && s.ScopeId.HasValue)
-      .Select(s => s.ScopeId!.Value)
+      .Select(s => s.ScopeId
+        ?? throw new InvalidOperationException($"Credential scope {s.ScopeKind} has no scope ID."))
       .Distinct()
       .ToList();
 

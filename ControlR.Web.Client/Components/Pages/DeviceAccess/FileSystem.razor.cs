@@ -477,7 +477,13 @@ public partial class FileSystem : JsInteropableComponent
 
       // Clear selection and refresh directory contents
       SelectedItems.Clear();
-      await LoadDirectoryContents(SelectedPath!);
+      if (string.IsNullOrEmpty(SelectedPath))
+      {
+        Snackbar.Add("Please select a directory first", Severity.Warning);
+        return;
+      }
+
+      await LoadDirectoryContents(SelectedPath);
     }
     catch (Exception ex)
     {

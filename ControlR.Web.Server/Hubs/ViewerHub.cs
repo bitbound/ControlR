@@ -644,7 +644,8 @@ public partial class ViewerHub(
     {
       if (results[requests[index]].Allowed)
       {
-        var deviceId = requests[index].Resource.Id!.Value;
+        var deviceId = requests[index].Resource.Id
+          ?? throw new InvalidOperationException($"Device resource for request {index} has no ID.");
         await Groups.AddToGroupAsync(Context.ConnectionId, HubGroupNames.DeviceHeartbeat(deviceId));
       }
     }

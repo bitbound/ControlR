@@ -91,7 +91,8 @@ public class DesktopSettingsStore : IDesktopSettingsStore
   {
     try
     {
-      _fileSystem.CreateDirectory(Path.GetDirectoryName(_settingsFilePath)!);
+      _fileSystem.CreateDirectory(Path.GetDirectoryName(_settingsFilePath)
+        ?? throw new InvalidOperationException($"Unable to determine the settings directory for {_settingsFilePath}."));
 
       var tempFilePath = $"{_settingsFilePath}.tmp";
       _fileSystem.WriteAllText(tempFilePath, JsonSerializer.Serialize(Current, _jsonOptions));
@@ -132,7 +133,8 @@ public class DesktopSettingsStore : IDesktopSettingsStore
         return;
       }
 
-      var settingsDirectoryPath = Path.GetDirectoryName(_settingsFilePath)!;
+      var settingsDirectoryPath = Path.GetDirectoryName(_settingsFilePath)
+        ?? throw new InvalidOperationException($"Unable to determine the settings directory for {_settingsFilePath}.");
       _fileSystem.CreateDirectory(settingsDirectoryPath);
 
       foreach (var legacyFilePath in legacyFilePaths)

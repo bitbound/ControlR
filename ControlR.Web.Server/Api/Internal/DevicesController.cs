@@ -88,7 +88,9 @@ public class DevicesController(
           device.Id,
           device.TenantId,
           device.CustomerId,
-          [.. device.DeviceGroupMembers!.Select(member => member.DeviceGroupId)])))
+          [.. (device.DeviceGroupMembers
+            ?? throw new InvalidOperationException($"Device {device.Id} has no group members loaded."))
+            .Select(member => member.DeviceGroupId)])))
       .ToList();
 
     var decisions = await permissionEvaluator.EvaluateBatch(principal, requests, cancellationToken);

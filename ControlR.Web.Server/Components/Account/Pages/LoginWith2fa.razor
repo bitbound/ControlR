@@ -74,7 +74,8 @@
 
   private async Task OnValidSubmit()
   {
-    var authenticatorCode = Input.TwoFactorCode!.Replace(" ", string.Empty).Replace("-", string.Empty);
+    ArgumentException.ThrowIfNullOrWhiteSpace(Input.TwoFactorCode);
+    var authenticatorCode = Input.TwoFactorCode.Replace(" ", string.Empty).Replace("-", string.Empty);
     var result = await SignInManager.TwoFactorAuthenticatorSignInAsync(authenticatorCode, RememberMe,
     Input.RememberMachine);
     var userId = await UserManager.GetUserIdAsync(_user);

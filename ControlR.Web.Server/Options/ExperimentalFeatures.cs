@@ -37,5 +37,6 @@ public class ExperimentalFeatures
   public bool AnyEnabled() =>
     GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
       .Where(property => property.PropertyType == typeof(bool))
-      .Any(property => (bool)property.GetValue(this)!);
+      .Any(property => (bool)(property.GetValue(this)
+        ?? throw new InvalidOperationException($"Experimental feature flag '{property.Name}' has no value.")));
 }
