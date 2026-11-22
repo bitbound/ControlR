@@ -131,6 +131,45 @@ Setting `ControlR_AppOptions__EnablePublicRegistration` to `true` in the docker-
 
 The database uses EF Core's [Global Query Filters](https://learn.microsoft.com/en-us/ef/core/querying/filters) feature to isolate tenant data (devices, users, etc.);
 
+## Single Sign-On (OIDC)
+
+ControlR can hand sign-in to any OpenID Connect provider, such as Microsoft Entra ID, Keycloak, Authentik, or Okta. One provider serves the whole instance.
+
+### 1. Register ControlR at your provider
+
+Create a confidential client (one with a client secret) and register this redirect URI: `https://your-controlr-host/signin-oidc`. Copy the authority URL, the client ID, and the client secret. The authority is the issuer base URL, for example `https://login.microsoftonline.com/<tenant-id>/v2.0` for Entra ID or `https://keycloak.example.com/realms/<realm>` for Keycloak, and the server must be able to reach it over HTTPS.
+
+### 2. Point ControlR at it
+
+Set these in the docker-compose file (or the matching `AppOptions` keys in appsettings) and restart:
+
+```
+ControlR_AppOptions__OidcAuthority: "https://your-provider/..."
+ControlR_AppOptions__OidcClientId: "your-client-id"
+ControlR_AppOptions__OidcClientSecret: "your-client-secret"
+```
+
+The login page now shows a Single Sign-On button; rename it with `OidcDisplayName`. On a brand-new instance the first account created, including through SSO, becomes the administrator. For ongoing SSO account creation on an established instance, set `EnablePublicRegistration` to `true` or invite users as usual.
+
+### 3. Restrict sign-in to groups or roles (optional)
+
+Set `OidcRequiredGroups` to the allowed values, and make sure the provider actually sends them:
+
+- The claim must be a flat, top-level claim. `OidcGroupsClaim` names it and defaults to `groups`; set it to whatever your provider emits, such as `roles`. Nested claims like Keycloak's `realm_access.roles` need a provider-side mapper that flattens them.
+- Some providers release membership only when a scope asks for it. Add that scope to `OidcScopes`, which defaults to `openid profile email`. The server never guesses a membership scope for you.
+
+Provider notes:
+
+- **Entra ID:** add the groups optional claim (or app roles) in the app registration's token configuration. No extra scope is needed for membership. Keep `email` in the scope list so the sign-up form gets an address.
+- **Keycloak:** add a client mapper that emits a flat `groups` claim (a realm-role mapper with claim name `groups` works), and add `groups` to `OidcScopes`.
+- **Other providers:** emit a flat membership claim, request whatever scope releases it, and point `OidcGroupsClaim` at the claim name.
+
+An account outside the list is refused before it can create a user, and the sign-in page says why. If the provider reports that the account belongs to more groups than it can list, the refusal says that instead.
+
+### SSO-only sign-in
+
+Set `ControlR_AppOptions__DisableLocalAuth` to `true` to remove local passwords and passkeys, leaving the configured providers as the only interactive sign-in methods. If the provider becomes unreachable, set it back to `false` and restart.
+
 ## Agent OS Support:
 
 ### Windows 11 (x64, x86)
