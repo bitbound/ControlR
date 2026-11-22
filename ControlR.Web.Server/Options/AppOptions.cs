@@ -8,9 +8,19 @@ namespace ControlR.Web.Server.Options;
 public class AppOptions
 {
   /// <summary>
+  /// The default membership claim the admission gate reads.
+  /// </summary>
+  public const string DefaultGroupsClaim = "groups";
+
+  /// <summary>
   /// The configuration section key for AppOptions in appsettings.json.
   /// </summary>
   public const string SectionKey = "AppOptions";
+
+  /// <summary>
+  /// The default OAuth scopes the server requests from the OIDC authority.
+  /// </summary>
+  public static readonly string[] DefaultOidcScopes = ["openid", "profile", "email"];
 
   /// <summary>
   /// The maximum allowed time difference between the agent's signed timestamp and the server's
@@ -273,12 +283,13 @@ public class AppOptions
   /// Names the claim that carries the identity's group or role membership at the OIDC authority.
   /// Defaults to <c>groups</c>. Set this to whatever the authority actually emits, such as
   /// <c>roles</c> or <c>appRoles</c>, instead of reconfiguring the authority to rename its claim.
-  /// The value must match the authority's spelling exactly; no case folding happens, so a value
-  /// such as <c>Groups</c> does not match a claim the authority emits as <c>groups</c>.
-  /// Only a top-level claim is read, so an authority that nests membership, such as Keycloak's
-  /// <c>realm_access.roles</c>, needs a provider-side mapper that emits a flat claim of this name.
+  /// The value is used as the JSON key when the userinfo document is mapped, so the mapping is exact.
+  /// The admission check compares claim types case-insensitively, so the authority's spelling
+  /// only matters at the mapping step. Only a top-level claim is read, so an authority that nests
+  /// membership, such as Keycloak's <c>realm_access.roles</c>, needs a provider-side mapper that
+  /// emits a flat claim of this name.
   /// </summary>
-  public string OidcGroupsClaim { get; init; } = "groups";
+  public string OidcGroupsClaim { get; init; } = DefaultGroupsClaim;
 
   /// <summary>
   /// Restricts OIDC sign-in to identities whose claim named by <see cref="OidcGroupsClaim"/> contains
@@ -305,7 +316,7 @@ public class AppOptions
   /// scope asks for it need that scope listed here; Entra ID releases groups from the app
   /// registration's optional-claim setting and needs no scope beyond <c>openid</c>.
   /// </summary>
-  public string[] OidcScopes { get; init; } = ["openid", "profile", "email"];
+  public string[] OidcScopes { get; init; } = [.. DefaultOidcScopes];
 
   /// <summary>
   /// If enabled, signing in with a passkey will effectively add the "remember me" option.

@@ -324,12 +324,15 @@ services:
       # Restrict OIDC sign-in to identities whose membership claim lists at least one of these
       # values. Configure the groups at the identity provider. Empty admits everyone.
       # OidcGroupsClaim names the claim to read, for an authority that does not use "groups".
-      # The value must match the authority's spelling exactly.
+      # The value is used as the JSON key when the userinfo document is mapped, so the mapping is
+      # exact. The admission check compares claim types case-insensitively.
       #ControlR_AppOptions__OidcGroupsClaim: "groups"
       #ControlR_AppOptions__OidcRequiredGroups__0: "controlr-users"
       # OidcScopes lists the OAuth scopes to request. Leave unset to request openid, profile and email.
-      # Authorities that release membership only on a requested scope need that scope added here; Entra
-      # ID releases groups from the app registration's optional-claim setting and needs no scope beyond openid.
+      # Authorities that release membership only on a requested scope need that scope added here. Entra ID
+      # releases the membership claim from the app registration's optional-claim setting and needs no scope
+      # beyond the base openid scope for membership. The profile and email scopes are still requested for
+      # the sign-up form.
       #ControlR_AppOptions__OidcScopes__0: "openid"
       #ControlR_AppOptions__OidcScopes__1: "profile"
       #ControlR_AppOptions__OidcScopes__2: "email"

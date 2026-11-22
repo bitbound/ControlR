@@ -79,6 +79,14 @@ public sealed class OpenIdConnectRegistrationTests
   }
 
   [Fact]
+  public async Task AddControlrOpenIdConnect_WithScopesMissingOpenId_RegistersNoProvider()
+  {
+    var schemes = await GetRegisteredSchemesAsync(CreateOptions(scopes: ["groups"]));
+
+    Assert.DoesNotContain(schemes, x => x.Name == OpenIdConnectRegistration.Scheme);
+  }
+
+  [Fact]
   public void Configure_HandsTheExternalCookieToIdentityAndAsksTheAuthorityForEmail()
   {
     var options = ConfigureFromOptions();
@@ -104,6 +112,18 @@ public sealed class OpenIdConnectRegistrationTests
   }
 
   [Fact]
+  public void Configure_WithBlankAndPaddedScopes_FiltersAndFallsBack()
+  {
+    // The list is taken as-is from the operator, so blank entries never reach the wire and a
+    // list of only blank entries gets the documented default rather than an empty scope set.
+    var blank = ConfigureFromOptions(CreateOptions(scopes: ["", "  "]));
+    Assert.Equal(["openid", "profile", "email"], blank.Scope);
+
+    var padded = ConfigureFromOptions(CreateOptions(scopes: [" openid ", "", " email "]));
+    Assert.Equal(["openid", "email"], padded.Scope);
+  }
+
+  [Fact]
   public async Task Configure_WithBlankGroupsClaim_FallsBackToGroups()
   {
     // An operator who uncomments the compose example and leaves it empty must get the default
@@ -118,6 +138,34 @@ public sealed class OpenIdConnectRegistrationTests
 
     Assert.Null(context.Result);
     Assert.Equal(0, context.HttpContext.Response.Headers.Location.Count);
+  }
+
+  [Fact]
+  public async Task Configure_WithClaimNamesForOtherClaim_ReportsOrdinaryRefusal()
+  {
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["controlr-users"]),
+      PrincipalWithClaim("_claim_names", "email"));
+
+    var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
+    Assert.DoesNotContain(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
+    Assert.Contains(OpenIdConnectRegistration.AdmissionRefusedMessage, location, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task Configure_WithClaimNamesForThatClaim_ReportsOverage()
+  {
+    // Entra's code flow reports the same overage as an entry in _claim_names for the configured
+    // claim, so the marker is read for whatever the operator points the gate at.
+    foreach (var groupsClaim in new[] { "groups", "roles" })
+    {
+      var context = await RunTicketReceivedAsync(
+        CreateOptions(requiredGroups: ["operators"], groupsClaim: groupsClaim),
+        PrincipalWithClaim("_claim_names", groupsClaim));
+
+      var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
+      Assert.Contains(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
+    }
   }
 
   [Fact]
@@ -165,6 +213,35 @@ public sealed class OpenIdConnectRegistrationTests
 
     Assert.NotNull(context.Result);
     Assert.True(context.Result.Handled);
+  }
+
+  [Fact]
+  public async Task Configure_WithHasgroupsInUserinfo_ReportsOverage()
+  {
+    // The userinfo document is read only through the mapped actions, so the mapping is pinned
+    // through the same ClaimActions the handler invokes.
+    var appOptions = CreateOptions(requiredGroups: ["controlr-users"]);
+    var options = ConfigureFromOptions(appOptions);
+    var identity = BuildIdentityFromUserInfo(options, "{\"hasgroups\": true}");
+
+    var context = await RunTicketReceivedAsync(appOptions, new ClaimsPrincipal(identity));
+
+    var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
+    Assert.Contains(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task Configure_WithNonDefaultClaim_IgnoresHasgroupsOverage()
+  {
+    // Entra's hasgroups marker is the signal for the groups claim only, so a check pointed at a
+    // different claim must not turn an ordinary refusal into the overage explanation.
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["operators"], groupsClaim: "roles"),
+      PrincipalWithClaim(OpenIdConnectRegistration.GroupOverageClaimType, "true"));
+
+    var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
+    Assert.DoesNotContain(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
+    Assert.Contains(OpenIdConnectRegistration.AdmissionRefusedMessage, location, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -266,6 +343,19 @@ public sealed class OpenIdConnectRegistrationTests
     Assert.Equal(["openid", "profile", "email"], defaults.Scope);
   }
 
+  [Fact]
+  public async Task Configure_WithWhitespacePaddedGroupsClaim_AdmitsIdentityCarryingThatClaim()
+  {
+    // The gate trims the configured name, so an operator who left surrounding spaces around the
+    // value is not refused for the real claim.
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["operators"], groupsClaim: " roles "),
+      PrincipalWithClaim("roles", "operators"));
+
+    Assert.Null(context.Result);
+    Assert.Equal(0, context.HttpContext.Response.Headers.Location.Count);
+  }
+
   // The handler reads the userinfo document only through the mapped actions, so the fixture goes
   // through the same call rather than reading claims out of the options object.
   private static ClaimsIdentity BuildIdentityFromUserInfo(OpenIdConnectOptions options, string userInfoJson)
@@ -302,8 +392,8 @@ public sealed class OpenIdConnectRegistrationTests
       OidcDisplayName = ExpectedDisplayName,
       OidcRequireHttpsMetadata = requireHttpsMetadata,
       OidcRequiredGroups = requiredGroups ?? [],
-      OidcGroupsClaim = groupsClaim ?? "groups",
-      OidcScopes = scopes ?? ["openid", "profile", "email"],
+      OidcGroupsClaim = groupsClaim ?? AppOptions.DefaultGroupsClaim,
+      OidcScopes = scopes ?? AppOptions.DefaultOidcScopes,
     };
 
   private static async Task<IReadOnlyList<AuthenticationScheme>> GetRegisteredSchemesAsync(AppOptions appOptions)
@@ -324,7 +414,7 @@ public sealed class OpenIdConnectRegistrationTests
   }
 
   private static ClaimsPrincipal PrincipalWithGroups(params string[] groups) =>
-    PrincipalWithClaim(OpenIdConnectRegistration.DefaultGroupsClaim, groups);
+    PrincipalWithClaim(AppOptions.DefaultGroupsClaim, groups);
 
   // The shape an authority uses when the membership list is too long to inline.
   private static ClaimsPrincipal PrincipalWithOverage() =>

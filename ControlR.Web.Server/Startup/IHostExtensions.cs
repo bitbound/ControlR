@@ -194,9 +194,9 @@ public static class HostExtensions
   /// OIDC options are only partially set, when the authority is not a usable absolute URI, when a
   /// plain HTTP authority was accepted because OidcRequireHttpsMetadata is false, and when SSO is
   /// configured but public registration is off, so new accounts cannot be created through the
-  /// provider on an ongoing basis. Also warns when DisableLocalAuth refuses local sign-in while no
-  /// usable OIDC provider is configured, and when DisableLocalAuth together with
-  /// DisableFirstUserSelfRegistration leaves an instance with no users and no interactive sign-in path.
+  /// provider on an ongoing basis. Also warns when the configured scopes omit openid, when DisableLocalAuth
+  /// refuses local sign-in while no usable OIDC provider is configured, and when DisableLocalAuth together
+  /// with DisableFirstUserSelfRegistration leaves an instance with no users and no interactive sign-in path.
   /// </summary>
   public static async Task LogOidcConfigurationWarnings(this IHost host)
   {
@@ -242,6 +242,13 @@ public static class HostExtensions
       logger.LogWarning(
         "OIDC single sign-on is disabled because the configuration is incomplete. OidcAuthority set: {AuthoritySet}, OidcClientId set: {ClientIdSet}, OidcClientSecret set: {ClientSecretSet}. All three are required.",
         hasAuthority, hasClientId, hasClientSecret);
+      return;
+    }
+
+    if (!OpenIdConnectRegistration.ResolveScopes(appOptions).Contains("openid", StringComparer.OrdinalIgnoreCase))
+    {
+      logger.LogWarning(
+        "OIDC single sign-on is disabled because the scopes listed in OidcScopes do not include openid. The server sends the list as-is and adds no scopes of its own.");
       return;
     }
 

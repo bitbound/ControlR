@@ -24,7 +24,9 @@ internal static class OpenIdConnectRegistration
   internal const string AdmissionRefusedMessage =
     "This account is not a member of any group authorized to sign in to this server. Contact your administrator.";
 
-  internal const string DefaultGroupsClaim = "groups";
+  // Entra's code flow reports the same overage as a list of claim names, one entry per name, so the
+  // configured claim appears there when the authority refuses to inline the membership list.
+  internal const string ClaimNamesClaimType = "_claim_names";
 
   // An authority that will not inline the membership list signals that instead, so an empty claim set
   // here means the check could not be made rather than that the account is unauthorized.
@@ -62,7 +64,7 @@ internal static class OpenIdConnectRegistration
     // scope on its own: an authority that releases membership only on a requested scope needs that
     // scope listed, and an authority that rejects an unknown scope must not be asked for one.
     options.Scope.Clear();
-    foreach (var scope in appOptions.OidcScopes)
+    foreach (var scope in ResolveScopes(appOptions))
     {
       options.Scope.Add(scope);
     }
@@ -76,8 +78,9 @@ internal static class OpenIdConnectRegistration
     options.ClaimActions.MapJsonKey(ClaimTypes.Name, "name");
     options.ClaimActions.MapJsonKey(ClaimTypes.NameIdentifier, "sub");
     // The userinfo document is read only through these actions, so the configured name has to be
-    // mapped explicitly or the admission check never sees it.
+    // mapped explicitly or the admission check never sees it. The same holds for the overage marker.
     options.ClaimActions.MapJsonKey(groupsClaim, groupsClaim);
+    options.ClaimActions.MapJsonKey(GroupOverageClaimType, GroupOverageClaimType);
 
     // TicketReceived is the last event before the external cookie is written, and by then the
     // principal carries both the id_token claims and the userinfo claims. Refusing here covers
@@ -91,7 +94,7 @@ internal static class OpenIdConnectRegistration
       }
 
       context.HandleResponse();
-      var message = HasGroupOverage(context.Principal) ? AdmissionOverageMessage : AdmissionRefusedMessage;
+      var message = HasGroupOverage(context.Principal, ResolveGroupsClaim(appOptions)) ? AdmissionOverageMessage : AdmissionRefusedMessage;
       var query = QueryString.Create("RemoteError", message);
       context.Response.Redirect(UriHelper.BuildRelative(
         context.Request.PathBase, "/Account/ExternalLogin", query));
@@ -127,7 +130,24 @@ internal static class OpenIdConnectRegistration
     !string.IsNullOrWhiteSpace(appOptions.OidcAuthority) &&
     !string.IsNullOrWhiteSpace(appOptions.OidcClientId) &&
     !string.IsNullOrWhiteSpace(appOptions.OidcClientSecret) &&
-    IsAuthorityValid(appOptions);
+    IsAuthorityValid(appOptions) &&
+    ResolveScopes(appOptions).Contains("openid", StringComparer.OrdinalIgnoreCase);
+
+  // The scopes are taken from config as-is, so blank entries are filtered and survivors trimmed.
+  // An operator who lists only blank entries gets the documented default list, not an empty scope set.
+  internal static string[] ResolveScopes(AppOptions appOptions)
+  {
+    var scopes = new List<string>();
+    foreach (var scope in appOptions.OidcScopes)
+    {
+      var trimmed = scope?.Trim();
+      if (!string.IsNullOrWhiteSpace(trimmed))
+      {
+        scopes.Add(trimmed);
+      }
+    }
+    return scopes.Count == 0 ? [.. AppOptions.DefaultOidcScopes] : scopes.ToArray();
+  }
 
   // The handler applies the inbound claim type map when it builds the identity, so a short claim
   // name can reach the principal under its long URI instead of the name the authority used. Both the
@@ -143,8 +163,25 @@ internal static class OpenIdConnectRegistration
     }
   }
 
-  private static bool HasGroupOverage(ClaimsPrincipal? principal) =>
-    principal?.FindFirst(GroupOverageClaimType) is not null;
+  // The hasgroups marker is Entra's signal for the groups claim only, so it is read only when the
+  // resolved claim is the default groups claim. The _claim_names marker is read for whatever the
+  // operator configured.
+  private static bool HasGroupOverage(ClaimsPrincipal? principal, string groupsClaim)
+  {
+    if (principal is null)
+    {
+      return false;
+    }
+
+    if (string.Equals(groupsClaim, AppOptions.DefaultGroupsClaim, StringComparison.OrdinalIgnoreCase) &&
+      principal.FindFirst(GroupOverageClaimType) is not null)
+    {
+      return true;
+    }
+
+    return principal.FindAll(ClaimNamesClaimType)
+      .Any(claim => string.Equals(claim.Value?.Trim(), groupsClaim, StringComparison.OrdinalIgnoreCase));
+  }
 
   // The handler builds the metadata address from the raw option string, while Uri.TryCreate trims
   // whitespace and reports an empty Query or Fragment for a bare delimiter, so the raw value is
@@ -163,6 +200,6 @@ internal static class OpenIdConnectRegistration
 
   private static string ResolveGroupsClaim(AppOptions appOptions) =>
     string.IsNullOrWhiteSpace(appOptions.OidcGroupsClaim)
-      ? DefaultGroupsClaim
+      ? AppOptions.DefaultGroupsClaim
       : appOptions.OidcGroupsClaim.Trim();
 }
