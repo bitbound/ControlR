@@ -104,6 +104,23 @@ public sealed class OpenIdConnectRegistrationTests
   }
 
   [Fact]
+  public async Task Configure_WithBlankGroupsClaim_FallsBackToGroups()
+  {
+    // An operator who uncomments the compose example and leaves it empty must get the default
+    // claim mapped and matched, rather than an empty claim name that matches nothing.
+    var options = ConfigureFromOptions(CreateOptions(groupsClaim: ""));
+    var identity = BuildIdentityFromUserInfo(options, "{\"groups\": [\"operators\"]}");
+    Assert.Contains(identity.Claims, claim => claim.Type == "groups" && claim.Value == "operators");
+
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["operators"], groupsClaim: ""),
+      PrincipalWithClaim("groups", "operators"));
+
+    Assert.Null(context.Result);
+    Assert.Equal(0, context.HttpContext.Response.Headers.Location.Count);
+  }
+
+  [Fact]
   public async Task Configure_WithCustomGroupsClaim_AdmitsIdentityCarryingThatClaim()
   {
     var context = await RunTicketReceivedAsync(
@@ -115,12 +132,26 @@ public sealed class OpenIdConnectRegistrationTests
   }
 
   [Fact]
+  public async Task Configure_WithCustomGroupsClaim_AdmitsIdentityCarryingTheRoleUri()
+  {
+    // The handler maps the roles claim to the Role URI, so the gate must match that URI too.
+    var context = await RunTicketReceivedAsync(
+      CreateOptions(requiredGroups: ["operators"], groupsClaim: "roles"),
+      PrincipalWithClaim(ClaimTypes.Role, "operators"));
+
+    Assert.Null(context.Result);
+    Assert.Equal(0, context.HttpContext.Response.Headers.Location.Count);
+  }
+
+  [Fact]
   public void Configure_WithCustomGroupsClaim_MapsThatNameFromUserinfo()
   {
     // The userinfo document is read only through the mapped actions, so an unmapped name would leave
-    // the admission check blind even when the authority answers with it.
+    // the admission check blind even when the authority answers with it. Drive the same
+    // ClaimAction.Run call the handler makes rather than reading the action's label.
     var options = ConfigureFromOptions(CreateOptions(groupsClaim: "roles"));
-    Assert.Contains("roles", options.ClaimActions.Select(action => action.ClaimType));
+    var identity = BuildIdentityFromUserInfo(options, "{\"roles\": [\"operators\"]}");
+    Assert.Contains(identity.Claims, claim => claim.Type == "roles" && claim.Value == "operators");
   }
 
   [Fact]
@@ -143,18 +174,6 @@ public sealed class OpenIdConnectRegistrationTests
 
     Assert.Null(context.Result);
     Assert.Equal(0, context.HttpContext.Response.Headers.Location.Count);
-  }
-
-  [Fact]
-  public void Configure_WithRequiredGroups_AddsTheGroupsScope()
-  {
-    // An authority lists group membership only when the scope asks for it, and a claim that was never
-    // requested would refuse every identity while the restriction is armed.
-    var armed = ConfigureFromOptions(CreateOptions(requiredGroups: ["controlr-users"]));
-    Assert.Contains("groups", armed.Scope);
-
-    var unarmed = ConfigureFromOptions(CreateOptions());
-    Assert.DoesNotContain("groups", unarmed.Scope);
   }
 
   [Fact]
@@ -230,6 +249,36 @@ public sealed class OpenIdConnectRegistrationTests
     Assert.Contains(OpenIdConnectRegistration.AdmissionRefusedMessage, location, StringComparison.Ordinal);
   }
 
+  [Fact]
+  public void Configure_WithScopes_SendsExactlyTheConfiguredScopes()
+  {
+    // The operator requests the scopes; the server never infers a membership scope, because an
+    // authority that rejects an unknown scope must not break every SSO sign-in.
+    var armed = ConfigureFromOptions(CreateOptions(
+      requiredGroups: ["controlr-users"],
+      groupsClaim: "roles",
+      scopes: ["openid", "profile", "email", "groups"]));
+    Assert.Equal(["openid", "profile", "email", "groups"], armed.Scope);
+
+    // The default list keeps the sign-up-form email scope and nothing more, because the server
+    // cannot know what an authority wants for membership.
+    var defaults = ConfigureFromOptions(CreateOptions(requiredGroups: ["controlr-users"]));
+    Assert.Equal(["openid", "profile", "email"], defaults.Scope);
+  }
+
+  // The handler reads the userinfo document only through the mapped actions, so the fixture goes
+  // through the same call rather than reading claims out of the options object.
+  private static ClaimsIdentity BuildIdentityFromUserInfo(OpenIdConnectOptions options, string userInfoJson)
+  {
+    var identity = new ClaimsIdentity("oidc");
+    using var document = System.Text.Json.JsonDocument.Parse(userInfoJson);
+    foreach (var action in options.ClaimActions)
+    {
+      action.Run(document.RootElement, identity, "https://idp.example.com/realms/controlr");
+    }
+    return identity;
+  }
+
   private static OpenIdConnectOptions ConfigureFromOptions(AppOptions? appOptions = null)
   {
     var options = new OpenIdConnectOptions();
@@ -243,7 +292,8 @@ public sealed class OpenIdConnectRegistrationTests
     string? clientSecret = "s3cret",
     bool requireHttpsMetadata = true,
     string[]? requiredGroups = null,
-    string? groupsClaim = null) =>
+    string? groupsClaim = null,
+    string[]? scopes = null) =>
     new()
     {
       OidcAuthority = authority,
@@ -253,6 +303,7 @@ public sealed class OpenIdConnectRegistrationTests
       OidcRequireHttpsMetadata = requireHttpsMetadata,
       OidcRequiredGroups = requiredGroups ?? [],
       OidcGroupsClaim = groupsClaim ?? "groups",
+      OidcScopes = scopes ?? ["openid", "profile", "email"],
     };
 
   private static async Task<IReadOnlyList<AuthenticationScheme>> GetRegisteredSchemesAsync(AppOptions appOptions)

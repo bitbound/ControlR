@@ -273,6 +273,8 @@ public class AppOptions
   /// Names the claim that carries the identity's group or role membership at the OIDC authority.
   /// Defaults to <c>groups</c>. Set this to whatever the authority actually emits, such as
   /// <c>roles</c> or <c>appRoles</c>, instead of reconfiguring the authority to rename its claim.
+  /// The value must match the authority's spelling exactly; no case folding happens, so a value
+  /// such as <c>Groups</c> does not match a claim the authority emits as <c>groups</c>.
   /// Only a top-level claim is read, so an authority that nests membership, such as Keycloak's
   /// <c>realm_access.roles</c>, needs a provider-side mapper that emits a flat claim of this name.
   /// </summary>
@@ -285,6 +287,8 @@ public class AppOptions
   /// authenticates. The restriction covers sign-in, first-time registration and account linking, and a
   /// refused identity creates no account. Clear the list and restart to admit everyone again.
   /// An authority that reports group overage instead of listing the groups refuses the sign-in and says so.
+  /// The server does not request the membership scope on your behalf: authorities that release the
+  /// membership claim only when a scope asks for it need that scope listed in <see cref="OidcScopes"/>.
   /// </summary>
   public string[] OidcRequiredGroups { get; init; } = [];
 
@@ -293,6 +297,15 @@ public class AppOptions
   /// Set to false only for a LAN-only authority served over plain HTTP.
   /// </summary>
   public bool OidcRequireHttpsMetadata { get; init; } = true;
+
+  /// <summary>
+  /// The OAuth scopes the server requests from the OIDC authority. Defaults to
+  /// <c>openid profile email</c>. The default keeps email because an authority that omits it
+  /// leaves the sign-up form blank. Authorities that release the membership claim only when a
+  /// scope asks for it need that scope listed here; Entra ID releases groups from the app
+  /// registration's optional-claim setting and needs no scope beyond <c>openid</c>.
+  /// </summary>
+  public string[] OidcScopes { get; init; } = ["openid", "profile", "email"];
 
   /// <summary>
   /// If enabled, signing in with a passkey will effectively add the "remember me" option.

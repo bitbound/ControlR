@@ -4,7 +4,7 @@
 
 ## Enhancements
 
-- Single sign-on can now restrict who is allowed to sign in. `OidcRequiredGroups` lists the permitted groups, and `OidcGroupsClaim` names the claim your identity provider uses for membership, so a provider that calls it `roles` or `appRoles` no longer needs a provider-side mapper that renames it. ControlR asks the provider for the membership scope when the restriction is armed. An account outside the list is refused before it can create a user, and a refusal now says why on the sign-in page.
+- Single sign-on can now restrict who is allowed to sign in, for the OpenID Connect provider only. `OidcRequiredGroups` lists the permitted groups, and `OidcGroupsClaim` names the claim your identity provider uses for membership, so a provider that calls it `roles` or `appRoles` no longer needs a provider-side mapper that renames it. `OidcScopes` lists the OAuth scopes the server asks the provider for; the server does not add a membership scope for you, so an authority that releases membership only on a requested scope needs that scope added there, and Entra ID needs no scope beyond `openid`. An account outside the list is refused before it can create a user, and a refusal now says why on the sign-in page.
 - Flash Assist now ships a download for Windows, macOS, and Linux. The Flash Assist page shows the link for the customer's platform so a technician can send it.
 
 ## Fixes

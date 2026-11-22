@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http.Extensions;
+using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace ControlR.Web.Server.Startup;
 
@@ -57,21 +58,15 @@ internal static class OpenIdConnectRegistration
     options.UsePkce = true;
     options.RequireHttpsMetadata = appOptions.OidcRequireHttpsMetadata;
     options.GetClaimsFromUserInfoEndpoint = true;
+    // The operator controls the scope list through OidcScopes. The server does not add a membership
+    // scope on its own: an authority that releases membership only on a requested scope needs that
+    // scope listed, and an authority that rejects an unknown scope must not be asked for one.
     options.Scope.Clear();
-    options.Scope.Add("openid");
-    options.Scope.Add("profile");
-    // Requested explicitly rather than left to an IdP default, because the account pages need the
-    // email claim and an authority that omits it leaves the sign-up form blank.
-    options.Scope.Add("email");
-    var groupsClaim = ResolveGroupsClaim(appOptions);
-    // An authority lists group membership only when the scope asks for it, and a claim that was never
-    // requested would refuse every identity while the restriction is armed.
-    if (appOptions.OidcRequiredGroups.Length > 0 &&
-      string.Equals(groupsClaim, DefaultGroupsClaim, StringComparison.OrdinalIgnoreCase) &&
-      !options.Scope.Contains(DefaultGroupsClaim))
+    foreach (var scope in appOptions.OidcScopes)
     {
-      options.Scope.Add(DefaultGroupsClaim);
+      options.Scope.Add(scope);
     }
+    var groupsClaim = ResolveGroupsClaim(appOptions);
 
     // Issuer and audience validation come from the authority metadata, so only the claim-type
     // mappings are set here. Mutate this object rather than replacing it wholesale.
@@ -134,15 +129,17 @@ internal static class OpenIdConnectRegistration
     !string.IsNullOrWhiteSpace(appOptions.OidcClientSecret) &&
     IsAuthorityValid(appOptions);
 
-  // A short claim name can reach the principal under its ClaimTypes URI instead of the name the
-  // authority used, so both spellings are consulted rather than only the configured one.
+  // The handler applies the inbound claim type map when it builds the identity, so a short claim
+  // name can reach the principal under its long URI instead of the name the authority used. Both the
+  // configured name and its mapped value are consulted rather than only the configured name.
   private static IEnumerable<string> CandidateClaimTypes(string groupsClaim)
   {
     yield return groupsClaim;
 
-    if (groupsClaim.ToLowerInvariant() is "role" or "roles")
+    if (JsonWebTokenHandler.DefaultInboundClaimTypeMap.TryGetValue(groupsClaim, out var mapped) &&
+      !string.Equals(mapped, groupsClaim, StringComparison.Ordinal))
     {
-      yield return ClaimTypes.Role;
+      yield return mapped;
     }
   }
 
