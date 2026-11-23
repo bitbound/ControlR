@@ -6,6 +6,7 @@
 
 - Single sign-on through any OpenID Connect provider, optionally limited to an allow-list of groups or roles, with refused accounts told why on the sign-in page.
 - Flash Assist now ships a download for Windows, macOS, and Linux. The Flash Assist page shows the link for the customer's platform so a technician can send it.
+- Browser sign-ins now end after 12 hours by default, so an account you remove from your identity provider stops working instead of staying signed in.
 
 ## Fixes
 

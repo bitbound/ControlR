@@ -11,7 +11,7 @@ namespace ControlR.Web.Server.Startup;
 
 public static class AuthorizationRegistrationExtensions
 {
-  public static void AddControlrAuthorization(this IHostApplicationBuilder hostBuilder)
+  public static void AddControlrAuthorization(this IHostApplicationBuilder hostBuilder, AppOptions appOptions)
   {
     hostBuilder.Services.AddCascadingAuthenticationState();
     hostBuilder.Services.AddScoped<IdentityRedirectManager>();
@@ -19,6 +19,13 @@ public static class AuthorizationRegistrationExtensions
 
     hostBuilder.Services.ConfigureApplicationCookie(options =>
     {
+      // The cookie renews itself on activity by default, so a browser that keeps working never
+      // repeats the sign-in checks. An identity provider's decision about an account would then
+      // stay unenforced for as long as somebody keeps the tab open. A fixed lifetime sends the
+      // browser back through those checks on the configured timer.
+      options.ExpireTimeSpan = TimeSpan.FromHours(ResolveSessionExpirationHours(appOptions));
+      options.SlidingExpiration = false;
+
       options.Events.OnRedirectToLogin = context =>
       {
         // For API requests, return 401 instead of redirecting
@@ -109,4 +116,9 @@ public static class AuthorizationRegistrationExtensions
     hostBuilder.Services.AddScoped<ICredentialScopeService, CredentialScopeService>();
     hostBuilder.Services.AddSingleton<IAuthorizationChangeLogFactory, AuthorizationChangeLogFactory>();
   }
+
+  private static int ResolveSessionExpirationHours(AppOptions appOptions) =>
+    appOptions.SignInSessionExpirationHours >= 1
+      ? appOptions.SignInSessionExpirationHours
+      : AppOptions.DefaultSignInSessionExpirationHours;
 }

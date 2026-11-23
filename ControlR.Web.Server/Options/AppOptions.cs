@@ -8,6 +8,11 @@ namespace ControlR.Web.Server.Options;
 public class AppOptions
 {
   /// <summary>
+  /// The default value and floor for <see cref="SignInSessionExpirationHours"/>.
+  /// </summary>
+  public const int DefaultSignInSessionExpirationHours = 12;
+
+  /// <summary>
   /// The configuration section key for AppOptions in appsettings.json.
   /// </summary>
   public const string SectionKey = "AppOptions";
@@ -291,6 +296,26 @@ public class AppOptions
   /// Credentials can also be deleted manually from the service accounts pages at any time.
   /// </summary>
   public int ServiceAccountCredentialCleanupAfterDays { get; init; } = 30;
+
+  /// <summary>
+  /// How long a browser sign-in stays valid, counted from the moment the user signed in.
+  /// Values below one hour use <see cref="DefaultSignInSessionExpirationHours"/>.
+  /// </summary>
+  /// <remarks>
+  /// <para>
+  /// The session is not extended by activity, so a signed-in browser has to pass the sign-in
+  /// checks again once this many hours have passed. Anything an identity provider decides about an
+  /// account, including whether the account may sign in at all, takes effect within this long
+  /// rather than waiting for the person to sign out.
+  /// </para>
+  /// <para>
+  /// A provider that still holds its own session answers that return trip without showing a login
+  /// form, so single sign-on users rarely notice it. Password users have to enter their password.
+  /// "Remember me" and <see cref="PersistPasskeyLogin"/> decide whether a session survives closing
+  /// the browser, not how long it lives.
+  /// </para>
+  /// </remarks>
+  public int SignInSessionExpirationHours { get; init; } = DefaultSignInSessionExpirationHours;
 
   /// <summary>
   /// Whether to check certificate revocation for SMTP connections.

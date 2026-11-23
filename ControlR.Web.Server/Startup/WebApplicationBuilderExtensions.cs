@@ -233,7 +233,7 @@ public static class WebApplicationBuilderExtensions
     // Authentication must register first. Identity replaces the application cookie's Events,
     // and the cookie event handlers in AddControlrAuthorization have to be configured after that.
     builder.AddControlrAuthentication(appOptions, oidcOptions);
-    builder.AddControlrAuthorization();
+    builder.AddControlrAuthorization(appOptions);
 
     // Configure DataProtection.
     builder.AddControlrDataProtection();

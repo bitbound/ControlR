@@ -164,6 +164,12 @@ services:
       # If enabled, signing in with a passkey will effectively add the "remember me" option.
       ControlR_AppOptions__PersistPasskeyLogin: false
 
+      # How long a browser sign-in stays valid, counted from the moment the user signed in. The session
+      # is not extended by activity, so the browser has to pass the sign-in checks again once this many
+      # hours have passed. A decision an identity provider makes about an account, including whether it
+      # may sign in at all, therefore takes effect within this long. Values below 1 use the default of 12.
+      ControlR_AppOptions__SignInSessionExpirationHours: 12
+
       # Automatically obtain Cloudflare IPs from https://www.cloudflare.com/ips-v4
       # and add them to the KnownNetworks list for forwarded headers.
       ControlR_AppOptions__EnableCloudflareProxySupport: false

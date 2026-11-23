@@ -166,6 +166,8 @@ Provider notes:
 
 An account outside the list is refused before it can create a user, and the sign-in page says why. If the provider reports that the account belongs to more groups than it can list, the refusal says that instead.
 
+The list is checked when a person signs in. Someone already signed in keeps working until their session ends, which is at most `SignInSessionExpirationHours` (12 by default) and can be lowered for a stricter window. Removing their role later therefore takes effect by itself within that time. Deleting the user in ControlR revokes access on their next request instead, and works whatever the session timer says.
+
 ### SSO-only sign-in
 
 Set `ControlR_AppOptions__DisableLocalAuth` to `true` to remove local passwords and passkeys, leaving the configured providers as the only interactive sign-in methods. If the provider becomes unreachable, set it back to `false` and restart.
