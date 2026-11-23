@@ -8,19 +8,9 @@ namespace ControlR.Web.Server.Options;
 public class AppOptions
 {
   /// <summary>
-  /// The default membership claim the admission gate reads.
-  /// </summary>
-  public const string DefaultGroupsClaim = "groups";
-
-  /// <summary>
   /// The configuration section key for AppOptions in appsettings.json.
   /// </summary>
   public const string SectionKey = "AppOptions";
-
-  /// <summary>
-  /// The default OAuth scopes the server requests from the OIDC authority.
-  /// </summary>
-  public static readonly string[] DefaultOidcScopes = ["openid", "profile", "email"];
 
   /// <summary>
   /// The maximum allowed time difference between the agent's signed timestamp and the server's
@@ -250,73 +240,6 @@ public class AppOptions
   /// </summary>
   [ProtectedDataClassification]
   public string? MicrosoftClientSecret { get; init; }
-
-  /// <summary>
-  /// The OIDC authority to sign in against, such as https://keycloak.example.com/realms/controlr.
-  /// Its well-known configuration must be reachable by the server. Set together with
-  /// <see cref="OidcClientId"/> and <see cref="OidcClientSecret"/> to enable single sign-on.
-  /// A first sign-in from an account the server has never seen is a registration, and is refused
-  /// while <see cref="EnablePublicRegistration"/> is off. The exception is first-user bootstrap,
-  /// which allows registration while the instance has no users and
-  /// <see cref="DisableFirstUserSelfRegistration"/> is off.
-  /// </summary>
-  public string? OidcAuthority { get; init; }
-
-  /// <summary>
-  /// The client ID registered for this server at the OIDC authority.
-  /// </summary>
-  public string? OidcClientId { get; init; }
-
-  /// <summary>
-  /// The client secret registered for this server at the OIDC authority.
-  /// This value is protected and should be stored securely.
-  /// </summary>
-  [ProtectedDataClassification]
-  public string? OidcClientSecret { get; init; }
-
-  /// <summary>
-  /// The label the login page shows for the OIDC provider.
-  /// </summary>
-  public string? OidcDisplayName { get; init; } = "Single Sign-On";
-
-  /// <summary>
-  /// Names the claim that carries the identity's group or role membership at the OIDC authority.
-  /// Defaults to <c>groups</c>. Set this to whatever the authority actually emits, such as
-  /// <c>roles</c> or <c>appRoles</c>, instead of reconfiguring the authority to rename its claim.
-  /// The value is used as the JSON key when the userinfo document is mapped, so the mapping is exact.
-  /// The admission check compares claim types case-insensitively, so the authority's spelling
-  /// only matters at the mapping step. Only a top-level claim is read, so an authority that nests
-  /// membership, such as Keycloak's <c>realm_access.roles</c>, needs a provider-side mapper that
-  /// emits a flat claim of this name.
-  /// </summary>
-  public string OidcGroupsClaim { get; init; } = DefaultGroupsClaim;
-
-  /// <summary>
-  /// Restricts OIDC sign-in to identities whose claim named by <see cref="OidcGroupsClaim"/> contains
-  /// at least one of these values. The matching groups are configured at the identity provider, and the
-  /// values here must match what the authority emits. An empty list admits every identity the authority
-  /// authenticates. The restriction covers sign-in, first-time registration and account linking, and a
-  /// refused identity creates no account. Clear the list and restart to admit everyone again.
-  /// An authority that reports group overage instead of listing the groups refuses the sign-in and says so.
-  /// The server does not request the membership scope on your behalf: authorities that release the
-  /// membership claim only when a scope asks for it need that scope listed in <see cref="OidcScopes"/>.
-  /// </summary>
-  public string[] OidcRequiredGroups { get; init; } = [];
-
-  /// <summary>
-  /// Whether the OIDC authority's metadata endpoint must use HTTPS. Defaults to true.
-  /// Set to false only for a LAN-only authority served over plain HTTP.
-  /// </summary>
-  public bool OidcRequireHttpsMetadata { get; init; } = true;
-
-  /// <summary>
-  /// The OAuth scopes the server requests from the OIDC authority. Defaults to
-  /// <c>openid profile email</c>. The default keeps email because an authority that omits it
-  /// leaves the sign-up form blank. Authorities that release the membership claim only when a
-  /// scope asks for it need that scope listed here; Entra ID releases groups from the app
-  /// registration's optional-claim setting and needs no scope beyond <c>openid</c>.
-  /// </summary>
-  public string[] OidcScopes { get; init; } = [.. DefaultOidcScopes];
 
   /// <summary>
   /// If enabled, signing in with a passkey will effectively add the "remember me" option.

@@ -36,39 +36,39 @@ internal static class OpenIdConnectRegistration
 
   internal static AuthenticationBuilder AddControlrOpenIdConnect(
     this AuthenticationBuilder builder,
-    AppOptions appOptions)
+    OidcOptions oidcOptions)
   {
-    if (!IsConfigured(appOptions))
+    if (!IsConfigured(oidcOptions))
     {
       return builder;
     }
 
     return builder.AddOpenIdConnect(
       Scheme,
-      appOptions.OidcDisplayName,
-      options => Configure(options, appOptions));
+      oidcOptions.DisplayName,
+      options => Configure(options, oidcOptions));
   }
 
-  internal static void Configure(OpenIdConnectOptions options, AppOptions appOptions)
+  internal static void Configure(OpenIdConnectOptions options, OidcOptions oidcOptions)
   {
-    options.Authority = appOptions.OidcAuthority;
-    options.ClientId = appOptions.OidcClientId;
-    options.ClientSecret = appOptions.OidcClientSecret;
+    options.Authority = oidcOptions.Authority;
+    options.ClientId = oidcOptions.ClientId;
+    options.ClientSecret = oidcOptions.ClientSecret;
     options.SignInScheme = IdentityConstants.ExternalScheme;
     options.ResponseType = "code";
     // Pinned explicitly so a future framework default change cannot silently drop the code challenge.
     options.UsePkce = true;
-    options.RequireHttpsMetadata = appOptions.OidcRequireHttpsMetadata;
+    options.RequireHttpsMetadata = oidcOptions.RequireHttpsMetadata;
     options.GetClaimsFromUserInfoEndpoint = true;
-    // The operator controls the scope list through OidcScopes. The server does not add a membership
+    // The operator controls the scope list through Scopes. The server does not add a membership
     // scope on its own: an authority that releases membership only on a requested scope needs that
     // scope listed, and an authority that rejects an unknown scope must not be asked for one.
     options.Scope.Clear();
-    foreach (var scope in ResolveScopes(appOptions))
+    foreach (var scope in ResolveScopes(oidcOptions))
     {
       options.Scope.Add(scope);
     }
-    var groupsClaim = ResolveGroupsClaim(appOptions);
+    var groupsClaim = ResolveGroupsClaim(oidcOptions);
 
     // Issuer and audience validation come from the authority metadata, so only the claim-type
     // mappings are set here. Mutate this object rather than replacing it wholesale.
@@ -88,13 +88,13 @@ internal static class OpenIdConnectRegistration
     // same scheme, and it leaves no cookie behind for a later page to consume.
     options.Events.OnTicketReceived = context =>
     {
-      if (IsAdmitted(context.Principal, appOptions))
+      if (IsAdmitted(context.Principal, oidcOptions))
       {
         return Task.CompletedTask;
       }
 
       context.HandleResponse();
-      var message = HasGroupOverage(context.Principal, ResolveGroupsClaim(appOptions)) ? AdmissionOverageMessage : AdmissionRefusedMessage;
+      var message = HasGroupOverage(context.Principal, groupsClaim) ? AdmissionOverageMessage : AdmissionRefusedMessage;
       var query = QueryString.Create("RemoteError", message);
       context.Response.Redirect(UriHelper.BuildRelative(
         context.Request.PathBase, "/Account/ExternalLogin", query));
@@ -102,9 +102,9 @@ internal static class OpenIdConnectRegistration
     };
   }
 
-  internal static bool IsAdmitted(ClaimsPrincipal? principal, AppOptions appOptions)
+  internal static bool IsAdmitted(ClaimsPrincipal? principal, OidcOptions oidcOptions)
   {
-    if (appOptions.OidcRequiredGroups.Length == 0)
+    if (oidcOptions.RequiredGroups.Length == 0)
     {
       return true;
     }
@@ -114,10 +114,10 @@ internal static class OpenIdConnectRegistration
       return false;
     }
 
-    var groupsClaim = ResolveGroupsClaim(appOptions);
+    var groupsClaim = ResolveGroupsClaim(oidcOptions);
     foreach (var claimType in CandidateClaimTypes(groupsClaim))
     {
-      if (principal.FindAll(claimType).Any(claim => appOptions.OidcRequiredGroups.Contains(claim.Value)))
+      if (principal.FindAll(claimType).Any(claim => oidcOptions.RequiredGroups.Contains(claim.Value)))
       {
         return true;
       }
@@ -126,19 +126,19 @@ internal static class OpenIdConnectRegistration
     return false;
   }
 
-  internal static bool IsConfigured(AppOptions appOptions) =>
-    !string.IsNullOrWhiteSpace(appOptions.OidcAuthority) &&
-    !string.IsNullOrWhiteSpace(appOptions.OidcClientId) &&
-    !string.IsNullOrWhiteSpace(appOptions.OidcClientSecret) &&
-    IsAuthorityValid(appOptions) &&
-    ResolveScopes(appOptions).Contains("openid", StringComparer.OrdinalIgnoreCase);
+  internal static bool IsConfigured(OidcOptions oidcOptions) =>
+    !string.IsNullOrWhiteSpace(oidcOptions.Authority) &&
+    !string.IsNullOrWhiteSpace(oidcOptions.ClientId) &&
+    !string.IsNullOrWhiteSpace(oidcOptions.ClientSecret) &&
+    IsAuthorityValid(oidcOptions) &&
+    ResolveScopes(oidcOptions).Contains("openid", StringComparer.OrdinalIgnoreCase);
 
   // The scopes are taken from config as-is, so blank entries are filtered and survivors trimmed.
   // An operator who lists only blank entries gets the documented default list, not an empty scope set.
-  internal static string[] ResolveScopes(AppOptions appOptions)
+  internal static string[] ResolveScopes(OidcOptions oidcOptions)
   {
     var scopes = new List<string>();
-    foreach (var scope in appOptions.OidcScopes)
+    foreach (var scope in oidcOptions.Scopes)
     {
       var trimmed = scope?.Trim();
       if (!string.IsNullOrWhiteSpace(trimmed))
@@ -146,7 +146,7 @@ internal static class OpenIdConnectRegistration
         scopes.Add(trimmed);
       }
     }
-    return scopes.Count == 0 ? [.. AppOptions.DefaultOidcScopes] : scopes.ToArray();
+    return scopes.Count == 0 ? [.. OidcOptions.DefaultScopes] : scopes.ToArray();
   }
 
   // The handler applies the inbound claim type map when it builds the identity, so a short claim
@@ -173,7 +173,7 @@ internal static class OpenIdConnectRegistration
       return false;
     }
 
-    if (string.Equals(groupsClaim, AppOptions.DefaultGroupsClaim, StringComparison.OrdinalIgnoreCase) &&
+    if (string.Equals(groupsClaim, OidcOptions.DefaultGroupsClaim, StringComparison.OrdinalIgnoreCase) &&
       principal.FindFirst(GroupOverageClaimType) is not null)
     {
       return true;
@@ -186,8 +186,8 @@ internal static class OpenIdConnectRegistration
   // The handler builds the metadata address from the raw option string, while Uri.TryCreate trims
   // whitespace and reports an empty Query or Fragment for a bare delimiter, so the raw value is
   // checked before parsing.
-  private static bool IsAuthorityValid(AppOptions appOptions) =>
-    appOptions.OidcAuthority is { } authority &&
+  private static bool IsAuthorityValid(OidcOptions oidcOptions) =>
+    oidcOptions.Authority is { } authority &&
     !authority.Any(char.IsWhiteSpace) &&
     !authority.EndsWith('?') &&
     !authority.EndsWith('#') &&
@@ -196,10 +196,10 @@ internal static class OpenIdConnectRegistration
     uri.Query.Length == 0 &&
     uri.Fragment.Length == 0 &&
     (uri.Scheme == Uri.UriSchemeHttps ||
-      (!appOptions.OidcRequireHttpsMetadata && uri.Scheme == Uri.UriSchemeHttp));
+      (!oidcOptions.RequireHttpsMetadata && uri.Scheme == Uri.UriSchemeHttp));
 
-  private static string ResolveGroupsClaim(AppOptions appOptions) =>
-    string.IsNullOrWhiteSpace(appOptions.OidcGroupsClaim)
-      ? AppOptions.DefaultGroupsClaim
-      : appOptions.OidcGroupsClaim.Trim();
+  private static string ResolveGroupsClaim(OidcOptions oidcOptions) =>
+    string.IsNullOrWhiteSpace(oidcOptions.GroupsClaim)
+      ? OidcOptions.DefaultGroupsClaim
+      : oidcOptions.GroupsClaim.Trim();
 }

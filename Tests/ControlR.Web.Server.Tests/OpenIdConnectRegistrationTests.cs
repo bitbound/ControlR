@@ -26,9 +26,9 @@ public sealed class OpenIdConnectRegistrationTests
     var withoutClientId = CreateOptions(clientId: null);
     var withoutSecret = CreateOptions(clientSecret: "");
 
-    foreach (var appOptions in new[] { withoutAuthority, withoutClientId, withoutSecret })
+    foreach (var oidcOptions in new[] { withoutAuthority, withoutClientId, withoutSecret })
     {
-      var schemes = await GetRegisteredSchemesAsync(appOptions);
+      var schemes = await GetRegisteredSchemesAsync(oidcOptions);
       Assert.DoesNotContain(schemes, x => x.Name == OpenIdConnectRegistration.Scheme);
     }
   }
@@ -71,9 +71,9 @@ public sealed class OpenIdConnectRegistrationTests
     var bareQuery = CreateOptions(authority: "https://idp.example.com/realms/controlr?");
     var bareFragment = CreateOptions(authority: "https://idp.example.com/realms/controlr#");
 
-    foreach (var appOptions in new[] { schemeless, relative, withQuery, withFragment, padded, bareQuery, bareFragment })
+    foreach (var oidcOptions in new[] { schemeless, relative, withQuery, withFragment, padded, bareQuery, bareFragment })
     {
-      var schemes = await GetRegisteredSchemesAsync(appOptions);
+      var schemes = await GetRegisteredSchemesAsync(oidcOptions);
       Assert.DoesNotContain(schemes, x => x.Name == OpenIdConnectRegistration.Scheme);
     }
   }
@@ -220,11 +220,11 @@ public sealed class OpenIdConnectRegistrationTests
   {
     // The userinfo document is read only through the mapped actions, so the mapping is pinned
     // through the same ClaimActions the handler invokes.
-    var appOptions = CreateOptions(requiredGroups: ["controlr-users"]);
-    var options = ConfigureFromOptions(appOptions);
+    var oidcOptions = CreateOptions(requiredGroups: ["controlr-users"]);
+    var options = ConfigureFromOptions(oidcOptions);
     var identity = BuildIdentityFromUserInfo(options, "{\"hasgroups\": true}");
 
-    var context = await RunTicketReceivedAsync(appOptions, new ClaimsPrincipal(identity));
+    var context = await RunTicketReceivedAsync(oidcOptions, new ClaimsPrincipal(identity));
 
     var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
     Assert.Contains(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
@@ -369,14 +369,14 @@ public sealed class OpenIdConnectRegistrationTests
     return identity;
   }
 
-  private static OpenIdConnectOptions ConfigureFromOptions(AppOptions? appOptions = null)
+  private static OpenIdConnectOptions ConfigureFromOptions(OidcOptions? oidcOptions = null)
   {
     var options = new OpenIdConnectOptions();
-    OpenIdConnectRegistration.Configure(options, appOptions ?? CreateOptions());
+    OpenIdConnectRegistration.Configure(options, oidcOptions ?? CreateOptions());
     return options;
   }
 
-  private static AppOptions CreateOptions(
+  private static OidcOptions CreateOptions(
     string? authority = "https://idp.example.com/realms/controlr",
     string? clientId = "controlr-client",
     string? clientSecret = "s3cret",
@@ -386,21 +386,21 @@ public sealed class OpenIdConnectRegistrationTests
     string[]? scopes = null) =>
     new()
     {
-      OidcAuthority = authority,
-      OidcClientId = clientId,
-      OidcClientSecret = clientSecret,
-      OidcDisplayName = ExpectedDisplayName,
-      OidcRequireHttpsMetadata = requireHttpsMetadata,
-      OidcRequiredGroups = requiredGroups ?? [],
-      OidcGroupsClaim = groupsClaim ?? AppOptions.DefaultGroupsClaim,
-      OidcScopes = scopes ?? AppOptions.DefaultOidcScopes,
+      Authority = authority,
+      ClientId = clientId,
+      ClientSecret = clientSecret,
+      DisplayName = ExpectedDisplayName,
+      RequireHttpsMetadata = requireHttpsMetadata,
+      RequiredGroups = requiredGroups ?? [],
+      GroupsClaim = groupsClaim ?? OidcOptions.DefaultGroupsClaim,
+      Scopes = scopes ?? OidcOptions.DefaultScopes,
     };
 
-  private static async Task<IReadOnlyList<AuthenticationScheme>> GetRegisteredSchemesAsync(AppOptions appOptions)
+  private static async Task<IReadOnlyList<AuthenticationScheme>> GetRegisteredSchemesAsync(OidcOptions oidcOptions)
   {
     var services = new ServiceCollection();
     services.AddLogging();
-    services.AddAuthentication().AddControlrOpenIdConnect(appOptions);
+    services.AddAuthentication().AddControlrOpenIdConnect(oidcOptions);
 
     var provider = services.BuildServiceProvider();
     return (await provider.GetRequiredService<IAuthenticationSchemeProvider>().GetAllSchemesAsync()).ToList();
@@ -414,15 +414,15 @@ public sealed class OpenIdConnectRegistrationTests
   }
 
   private static ClaimsPrincipal PrincipalWithGroups(params string[] groups) =>
-    PrincipalWithClaim(AppOptions.DefaultGroupsClaim, groups);
+    PrincipalWithClaim(OidcOptions.DefaultGroupsClaim, groups);
 
   // The shape an authority uses when the membership list is too long to inline.
   private static ClaimsPrincipal PrincipalWithOverage() =>
     PrincipalWithClaim(OpenIdConnectRegistration.GroupOverageClaimType, "true");
 
-  private static async Task<TicketReceivedContext> RunTicketReceivedAsync(AppOptions appOptions, ClaimsPrincipal principal)
+  private static async Task<TicketReceivedContext> RunTicketReceivedAsync(OidcOptions oidcOptions, ClaimsPrincipal principal)
   {
-    var options = ConfigureFromOptions(appOptions);
+    var options = ConfigureFromOptions(oidcOptions);
     var scheme = new AuthenticationScheme(OpenIdConnectRegistration.Scheme, null, typeof(OpenIdConnectHandler));
     var ticket = new AuthenticationTicket(principal, new AuthenticationProperties(), OpenIdConnectRegistration.Scheme);
     var context = new TicketReceivedContext(new DefaultHttpContext(), scheme, options, ticket)

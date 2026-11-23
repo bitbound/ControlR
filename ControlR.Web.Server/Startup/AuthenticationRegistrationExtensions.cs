@@ -9,7 +9,8 @@ public static class AuthenticationRegistrationExtensions
 {
   public static void AddControlrAuthentication(
     this IHostApplicationBuilder hostBuilder,
-    AppOptions appOptions)
+    AppOptions appOptions,
+    OidcOptions oidcOptions)
   {
     hostBuilder.Services
       .AddIdentityApiEndpoints<AppUser>(options =>
@@ -97,8 +98,8 @@ public static class AuthenticationRegistrationExtensions
     }
 
     // Single sign-on through any standards-compliant authority. The provider registers nothing at all
-    // until all three OIDC options are present, so an instance without an IdP is unchanged.
-    authBuilder.AddControlrOpenIdConnect(appOptions);
+    // until all three authority settings are present, so an instance without an IdP is unchanged.
+    authBuilder.AddControlrOpenIdConnect(oidcOptions);
 
     // Add personal access token authentication.
     authBuilder.AddScheme<PersonalAccessTokenAuthenticationSchemeOptions, PersonalAccessTokenAuthenticationHandler>(

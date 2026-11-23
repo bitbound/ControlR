@@ -81,7 +81,7 @@ public sealed class OidcConfigurationWarningTests
   [Fact]
   public async Task LogOidcConfigurationWarnings_WithNoOidcOptions_LogsNothing()
   {
-    var logs = await RunWarnings(new AppOptions());
+    var logs = await RunWarnings(new Fixture(new AppOptions(), new OidcOptions()));
 
     Assert.Empty(logs);
   }
@@ -94,7 +94,7 @@ public sealed class OidcConfigurationWarningTests
     var warning = Assert.Single(logs);
     Assert.Equal(LogLevel.Warning, warning.LogLevel);
     Assert.Contains("configuration is incomplete", warning.Message);
-    Assert.Contains("OidcClientSecret set: False", warning.Message);
+    Assert.Contains("Oidc:ClientSecret set: False", warning.Message);
   }
 
   [Fact]
@@ -126,7 +126,7 @@ public sealed class OidcConfigurationWarningTests
     Assert.Contains("is not an absolute https URI", warning.Message);
   }
 
-  private static AppOptions CreateOptions(
+  private static Fixture CreateOptions(
     string? authority = "https://idp.example.com/realms/controlr",
     string? clientId = "controlr-client",
     string? clientSecret = "s3cret",
@@ -134,22 +134,27 @@ public sealed class OidcConfigurationWarningTests
     bool enablePublicRegistration = true,
     bool disableLocalAuth = false,
     bool disableFirstUserSelfRegistration = false) =>
-    new()
-    {
-      OidcAuthority = authority,
-      OidcClientId = clientId,
-      OidcClientSecret = clientSecret,
-      OidcRequireHttpsMetadata = requireHttpsMetadata,
-      EnablePublicRegistration = enablePublicRegistration,
-      DisableLocalAuth = disableLocalAuth,
-      DisableFirstUserSelfRegistration = disableFirstUserSelfRegistration,
-    };
+    new(
+      new AppOptions
+      {
+        EnablePublicRegistration = enablePublicRegistration,
+        DisableLocalAuth = disableLocalAuth,
+        DisableFirstUserSelfRegistration = disableFirstUserSelfRegistration,
+      },
+      new OidcOptions
+      {
+        Authority = authority,
+        ClientId = clientId,
+        ClientSecret = clientSecret,
+        RequireHttpsMetadata = requireHttpsMetadata,
+      });
 
-  private static async Task<IReadOnlyList<CapturedLog>> RunWarnings(AppOptions appOptions, bool seedUser = false)
+  private static async Task<IReadOnlyList<CapturedLog>> RunWarnings(Fixture fixture, bool seedUser = false)
   {
     var provider = new CapturingLoggerProvider();
     var builder = Host.CreateEmptyApplicationBuilder(null);
-    builder.Services.AddSingleton<IOptions<AppOptions>>(new OptionsWrapper<AppOptions>(appOptions));
+    builder.Services.AddSingleton<IOptions<AppOptions>>(new OptionsWrapper<AppOptions>(fixture.App));
+    builder.Services.AddSingleton<IOptions<OidcOptions>>(new OptionsWrapper<OidcOptions>(fixture.Oidc));
     builder.Services.AddDbContextFactory<AppDb>(options => options.UseInMemoryDatabase($"oidc-warnings-{Guid.NewGuid()}"));
     builder.Logging.AddProvider(provider);
 
@@ -175,4 +180,8 @@ public sealed class OidcConfigurationWarningTests
 
     return provider.Logs;
   }
+
+  // The startup warnings read the app flags and the provider settings from two objects, so the
+  // fixture builds both together and each test names only what it varies.
+  private sealed record Fixture(AppOptions App, OidcOptions Oidc);
 }

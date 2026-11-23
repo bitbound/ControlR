@@ -29,10 +29,10 @@ public class ExternalLoginsDisplayNameTests(ITestOutputHelper output)
       output,
       settings: new Dictionary<string, string?>
       {
-        ["AppOptions:OidcAuthority"] = "https://idp.example.com/realms/controlr",
-        ["AppOptions:OidcClientId"] = "controlr-client",
-        ["AppOptions:OidcClientSecret"] = "s3cret",
-        ["AppOptions:OidcDisplayName"] = "Corporate SSO",
+        ["Oidc:Authority"] = "https://idp.example.com/realms/controlr",
+        ["Oidc:ClientId"] = "controlr-client",
+        ["Oidc:ClientSecret"] = "s3cret",
+        ["Oidc:DisplayName"] = "Corporate SSO",
         ["AppOptions:DisableEmailSending"] = "true",
       });
 
