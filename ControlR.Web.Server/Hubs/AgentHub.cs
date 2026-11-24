@@ -473,7 +473,6 @@ public partial class AgentHub(
     var updateResult = _developerOptions.Value.AllowAgentsToSelfBootstrap
       ? await UpdateOrBootstrapDevice(
         authenticated.DeviceDto,
-        authenticated.ExistingDevice,
         connectionContext,
         authenticated.NewDevicePublicKey)
       : await UpdateKnownDevice(authenticated.DeviceDto, connectionContext);
@@ -643,8 +642,32 @@ public partial class AgentHub(
     }
 
     var publicKeyBytes = keyValidationResult.Value;
+    var verified = _keyProvider.Verify(signedDto, publicKeyBytes);
+    var readoptedKey = false;
 
-    if (!_keyProvider.Verify(signedDto, publicKeyBytes))
+    // A dev machine can lose its persisted private key while its device row survives, leaving a
+    // known id signing with a new key. Self-bootstrap already trusts unknown callers, so under the
+    // same flag accept a caller key that verifies and replace the stored one.
+    if (!verified &&
+      allowSelfBootstrap &&
+      !isUnknownDevice &&
+      !string.IsNullOrEmpty(signedDto.PublicKey))
+    {
+      var callerKeyResult = _keyProvider.ValidatePublicKeyBase64(signedDto.PublicKey);
+      if (callerKeyResult.IsSuccess && _keyProvider.Verify(signedDto, callerKeyResult.Value))
+      {
+        verified = true;
+        readoptedKey = true;
+        publicKeyBase64 = signedDto.PublicKey;
+
+        _logger.LogWarning(
+          "Re-adopting the caller-supplied key for device {DeviceId}. The stored key did not verify " +
+          "and self-bootstrap is enabled.",
+          agentDto.Id);
+      }
+    }
+
+    if (!verified)
     {
       _logger.LogWarning(
         "Signature verification failed. Device Id: {DeviceId}. Device Name: {DeviceName}",
@@ -720,7 +743,7 @@ public partial class AgentHub(
         new AgentConnectionIdentity(agentDto.Id, agentDto.TenantId),
         agentDto,
         device,
-        isUnknownDevice ? publicKeyBase64 : null));
+        isUnknownDevice || readoptedKey ? publicKeyBase64 : null));
   }
 
   /// <summary>
@@ -741,21 +764,15 @@ public partial class AgentHub(
   }
 
   /// <summary>
-  /// Creates a device the server has never seen. Developer-only, reached only when
-  /// self-bootstrap is enabled. The caller-supplied key is adopted here and nowhere else.
+  /// Creates a device the server has never seen, or updates a known one. Developer-only, reached
+  /// only when self-bootstrap is enabled. A non-null key is adopted here and nowhere else.
   /// </summary>
   private async Task<HubResult<Device>> UpdateOrBootstrapDevice(
     DeviceUpdateRequestDto agentDto,
-    Device? existingDevice,
     DeviceConnectionContext context,
     string? newDevicePublicKey)
   {
-    if (existingDevice is null)
-    {
-      var created = await _deviceManager.AddOrUpdate(agentDto, context, publicKeyBase64: newDevicePublicKey);
-      return HubResult.Ok(created);
-    }
-
-    return await UpdateKnownDevice(agentDto, context);
+    var updated = await _deviceManager.AddOrUpdate(agentDto, context, publicKeyBase64: newDevicePublicKey);
+    return HubResult.Ok(updated);
   }
 }
