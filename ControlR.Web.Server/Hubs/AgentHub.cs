@@ -605,9 +605,6 @@ public partial class AgentHub(
     {
       try
       {
-        // Give the agent a moment to upload results spooled before the disconnect, so a late success is
-        // not re-run as a missed window.
-        await Task.Delay(TimeSpan.FromSeconds(15));
         await _scriptCatchUp.RunMissedForDevice(deviceId, tenantId, CancellationToken.None);
       }
       catch (Exception ex)

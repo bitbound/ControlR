@@ -169,14 +169,14 @@ public partial class Schedules
       "New schedule",
       ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty,
       60,
-      false,
       true,
       null,
       null,
       Guid.Empty,
       DateTimeOffset.UtcNow,
       null,
-      []);
+      [],
+      false);
 
     _scheduleItems.Add(draft);
     await OnScheduleSelected(draft);

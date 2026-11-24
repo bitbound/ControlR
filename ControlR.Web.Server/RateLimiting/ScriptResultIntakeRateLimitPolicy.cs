@@ -5,7 +5,7 @@ namespace ControlR.Web.Server.RateLimiting;
 /// <summary>
 /// Bounds concurrent script-result intake so a fleet finishing together cannot overwhelm the endpoint.
 /// One global concurrency partition caps in-flight uploads; a refusal is a 429 the agent retries. The
-/// queue's own byte budget is the second line of defense behind this.
+/// per-endpoint body size limit is the second line of defense behind this.
 /// </summary>
 public static class ScriptResultIntakeRateLimitPolicy
 {

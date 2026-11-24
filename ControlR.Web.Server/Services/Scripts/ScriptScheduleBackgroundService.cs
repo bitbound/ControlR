@@ -38,6 +38,7 @@ public class ScriptScheduleBackgroundService(
     {
       await ReconcileStrandedRuns(db, now, cancellationToken);
       await ReconcileDeadlines(db, now, cancellationToken);
+      await RecomputeInProgressRuns(db, now, cancellationToken);
       claimed = await ClaimDueSchedules(db, now, cancellationToken);
     }
 
@@ -146,6 +147,29 @@ public class ScriptScheduleBackgroundService(
   }
 
   /// <summary>
+  /// Derives the counts and terminal status of every run whose dispatch is done but that is still in
+  /// progress. Results are written by the intake endpoint as they arrive; this is the single place that
+  /// turns those rows into a run total, so a fleet finishing together costs one batched aggregate per
+  /// tick rather than a recompute per result.
+  /// </summary>
+  private async Task RecomputeInProgressRuns(
+    AppDb db,
+    DateTimeOffset now,
+    CancellationToken cancellationToken)
+  {
+    var runIds = await db.ScriptRuns
+      .IgnoreQueryFilters()
+      .Where(x => x.Status == ScriptRunStatus.InProgress && x.DispatchCompleted)
+      .Select(x => x.Id)
+      .ToListAsync(cancellationToken);
+
+    if (runIds.Count > 0)
+    {
+      await ScriptRunAggregator.RecomputeRuns(db, runIds, now, cancellationToken);
+    }
+  }
+
+  /// <summary>
   /// Expires device rows on the server's own clock, without waiting for the agent. A dispatched row that
   /// never acknowledged is a lost push; a running row past its deadline is a timeout. The run aggregate is
   /// then derived from the rows. This is a reconciliation pass, not a wait.
@@ -197,11 +221,6 @@ public class ScriptScheduleBackgroundService(
           cancellationToken);
     }
 
-    var affected = lostRunIds.Concat(expiredRunIds).Distinct().ToList();
-    if (affected.Count > 0)
-    {
-      await ScriptRunAggregator.RecomputeRuns(db, affected, now, cancellationToken);
-    }
   }
 
   /// <summary>

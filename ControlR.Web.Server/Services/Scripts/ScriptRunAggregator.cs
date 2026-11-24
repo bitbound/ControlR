@@ -17,9 +17,11 @@ public static class ScriptRunAggregator
       return;
     }
 
+    // Only in-progress runs are derived. A run the sweep already canceled, or one that reached a terminal
+    // status, must not be re-opened by a late result or a second writer.
     var runs = await db.ScriptRuns
       .IgnoreQueryFilters()
-      .Where(x => runIds.Contains(x.Id))
+      .Where(x => runIds.Contains(x.Id) && x.Status == ScriptRunStatus.InProgress)
       .Select(x => new { x.Id, x.TotalTargets })
       .ToListAsync(cancellationToken);
 

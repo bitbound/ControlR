@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.Hosting;
 
 namespace ControlR.Agent.Common.Services.Scripts;
@@ -48,6 +49,15 @@ internal class ScriptResultSpoolRetryService(
         var response = await _api.Agent.ScriptResults.UploadScriptResult(result, cancellationToken);
         if (response.IsSuccess)
         {
+          _spool.Remove(result.ExecutionId);
+        }
+        else if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+        {
+          // A permanent refusal (gone run, mismatched device or body) will never succeed on retry. Drop
+          // it rather than re-upload it every interval for the life of the agent.
+          _logger.LogWarning(
+            "Dropping spooled script result {ExecutionId}; the server refused it with {StatusCode}.",
+            result.ExecutionId, response.StatusCode);
           _spool.Remove(result.ExecutionId);
         }
       }

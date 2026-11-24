@@ -5,14 +5,14 @@ public record ScriptScheduleDto(
   string Name,
   Guid ScriptId,
   int IntervalMinutes,
-  bool CatchUpMissedRuns,
   bool IsEnabled,
   DateTimeOffset? NextRunAt,
   DateTimeOffset? LastRunAt,
   Guid CreatedById,
   DateTimeOffset CreatedAt,
   DateTimeOffset? UpdatedAt,
-  IReadOnlyList<ScriptScheduleTargetDto> Targets)
+  IReadOnlyList<ScriptScheduleTargetDto> Targets,
+  bool CatchUpMissedRuns)
 {
   public override string ToString() => Name;
 }

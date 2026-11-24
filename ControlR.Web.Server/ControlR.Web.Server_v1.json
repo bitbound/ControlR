@@ -20536,14 +20536,14 @@
           "name",
           "scriptId",
           "intervalMinutes",
-          "catchUpMissedRuns",
           "isEnabled",
           "nextRunAt",
           "lastRunAt",
           "createdById",
           "createdAt",
           "updatedAt",
-          "targets"
+          "targets",
+          "catchUpMissedRuns"
         ],
         "type": "object",
         "properties": {
@@ -20562,9 +20562,6 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
             "format": "int32"
-          },
-          "catchUpMissedRuns": {
-            "type": "boolean"
           },
           "isEnabled": {
             "type": "boolean"
@@ -20603,6 +20600,9 @@
             "items": {
               "$ref": "#/components/schemas/ScriptScheduleTargetDto"
             }
+          },
+          "catchUpMissedRuns": {
+            "type": "boolean"
           }
         }
       },
@@ -20768,7 +20768,8 @@
           "name",
           "description",
           "content",
-          "folderId"
+          "folderId",
+          "timeoutSeconds"
         ],
         "type": "object",
         "properties": {
@@ -20798,8 +20799,7 @@
           "timeoutSeconds": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
-            "format": "int32",
-            "default": 120
+            "format": "int32"
           }
         }
       },

@@ -8,27 +8,34 @@ public interface IScriptResultSpool
 {
   Task<IReadOnlyList<ScriptResultRequestDto>> LoadPending(CancellationToken cancellationToken);
   void Remove(Guid executionId);
-  Task Save(ScriptResultRequestDto result, CancellationToken cancellationToken);
+  Task Save(ScriptResultRequestDto result);
 }
 
 /// <summary>
 /// Persists finished script results to disk so a restart or a long outage does not lose them. A result is
 /// saved before its first upload attempt and removed once the server acknowledges it. The retry worker
-/// drains whatever is left.
+/// drains whatever is left. Files hold script output, so they are restricted to the elevated agent the
+/// same way app settings are.
 /// </summary>
 internal class ScriptResultSpool(
   IFileSystem fileSystem,
   IFileSystemPathProvider pathProvider,
+  IOptionsAccessor optionsAccessor,
   ILogger<ScriptResultSpool> logger) : IScriptResultSpool
 {
   private readonly IFileSystem _fileSystem = fileSystem;
   private readonly ILogger<ScriptResultSpool> _logger = logger;
+  private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
   private readonly IFileSystemPathProvider _pathProvider = pathProvider;
 
   public async Task<IReadOnlyList<ScriptResultRequestDto>> LoadPending(CancellationToken cancellationToken)
   {
-    var directory = _pathProvider.GetScriptResultSpoolDirectory();
     var results = new List<ScriptResultRequestDto>();
+    var directory = _pathProvider.GetScriptResultSpoolDirectory();
+    if (!_fileSystem.DirectoryExists(directory))
+    {
+      return results;
+    }
 
     foreach (var file in _fileSystem.GetFiles(directory, "*.json"))
     {
@@ -39,6 +46,13 @@ internal class ScriptResultSpool(
         {
           results.Add(result);
         }
+      }
+      catch (JsonException ex)
+      {
+        // A file that will not parse never will. Move it aside so the retry worker stops re-reading and
+        // re-logging it on every pass.
+        _logger.LogWarning(ex, "Quarantining unreadable spooled script result {File}.", file);
+        TryQuarantine(file);
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
@@ -58,9 +72,17 @@ internal class ScriptResultSpool(
     }
   }
 
-  public async Task Save(ScriptResultRequestDto result, CancellationToken cancellationToken)
+  public async Task Save(ScriptResultRequestDto result)
   {
-    await _fileSystem.WriteAllTextAsync(PathFor(result.ExecutionId), JsonSerializer.Serialize(result));
+    var directory = _pathProvider.GetScriptResultSpoolDirectory();
+    if (!_fileSystem.DirectoryExists(directory))
+    {
+      _fileSystem.CreateDirectory(directory);
+    }
+
+    var path = PathFor(result.ExecutionId);
+    await _fileSystem.WriteAllTextAsync(path, JsonSerializer.Serialize(result));
+    _optionsAccessor.RestrictAccess(path);
   }
 
   private string PathFor(Guid executionId)
@@ -69,5 +91,17 @@ internal class ScriptResultSpool(
       Path.DirectorySeparatorChar,
       _pathProvider.GetScriptResultSpoolDirectory(),
       $"{executionId}.json");
+  }
+
+  private void TryQuarantine(string file)
+  {
+    try
+    {
+      _fileSystem.MoveFile(file, file + ".corrupt", overwrite: true);
+    }
+    catch (Exception ex)
+    {
+      _logger.LogWarning(ex, "Could not quarantine spooled script result {File}.", file);
+    }
   }
 }

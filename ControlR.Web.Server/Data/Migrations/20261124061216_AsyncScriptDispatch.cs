@@ -45,7 +45,7 @@ namespace ControlR.Web.Server.Data.Migrations
                 table: "ScriptDefinitions",
                 type: "integer",
                 nullable: false,
-                defaultValue: 0);
+                defaultValue: 120);
 
             migrationBuilder.CreateIndex(
                 name: "IX_ScriptRunResults_ExecutionId",

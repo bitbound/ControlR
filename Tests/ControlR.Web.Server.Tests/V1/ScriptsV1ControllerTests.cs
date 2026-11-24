@@ -341,7 +341,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
       db,
       script.Id,
       tenant.Id,
-      new ScriptUpdateRequestDto("Mine.ps1", null, "Write-Host 'hi'", otherFolder.Id),
+      new ScriptUpdateRequestDto("Mine.ps1", null, "Write-Host 'hi'", otherFolder.Id, 120),
       TestContext.Current.CancellationToken);
     var updateProblem = Assert.IsType<ObjectResult>(update.Result);
     Assert.Equal(StatusCodes.Status409Conflict, updateProblem.StatusCode);

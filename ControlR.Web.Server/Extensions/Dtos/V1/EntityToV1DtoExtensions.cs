@@ -141,14 +141,14 @@ public static class EntityToV1DtoExtensions
       schedule.Name,
       schedule.ScriptId,
       schedule.IntervalMinutes,
-      schedule.CatchUpMissedRuns,
       schedule.IsEnabled,
       schedule.NextRunAt,
       schedule.LastRunAt,
       schedule.CreatedById,
       schedule.CreatedAt,
       schedule.UpdatedAt,
-      targets);
+      targets,
+      schedule.CatchUpMissedRuns);
   }
 
   public static V1Dtos.Scripts.ScriptSummaryDto ToV1SummaryDto(this ScriptDefinition script)

@@ -4,7 +4,7 @@ using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
-using ControlR.Web.Server.Services.Scripts;
+using Microsoft.EntityFrameworkCore;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -64,7 +64,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task Upload_WithAValidDispatch_AcceptsAndEnqueues()
+  public async Task Upload_WithAValidDispatch_AcceptsAndPersists()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
@@ -75,8 +75,16 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    var queue = testServer.TestServer.Services.GetRequiredService<IScriptResultQueue>();
-    Assert.Equal(1, queue.Count);
+
+    // The 2xx must mean the row is already durable, so the agent can drop its spooled copy safely.
+    using var scope = testServer.TestServer.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .FirstAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+    Assert.Equal(ScriptRunResultStatus.Succeeded, row.Status);
+    Assert.Equal("ok", row.Stdout);
+    Assert.NotNull(row.FinishedAt);
   }
 
   [Fact]

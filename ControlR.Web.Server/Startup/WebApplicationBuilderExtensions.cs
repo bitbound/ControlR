@@ -313,11 +313,6 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddSingleton<AgentHeartbeatSink>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentHeartbeatSink>());
 
-    // The intake endpoint and the drain share the result queue, so it is a singleton too.
-    builder.Services.AddSingleton<IScriptResultQueue, ScriptResultQueue>();
-    builder.Services.AddSingleton<ScriptResultSink>();
-    builder.Services.AddHostedService(sp => sp.GetRequiredService<ScriptResultSink>());
-
     builder.Services.AddScoped<IDeviceFileSystemService, DeviceFileSystemService>();
     builder.Services.AddScoped<IDevicePwshDispatcher, DevicePwshDispatcher>();
     builder.Services.AddScoped<IScriptLibraryAccess, ScriptLibraryAccess>();

@@ -346,7 +346,8 @@ public partial class Scripts
           created.UpdatedAt,
           created.OwnerUserId))
       {
-        Content = created.Content
+        Content = created.Content,
+        TimeoutSeconds = created.TimeoutSeconds
       };
 
       await ScriptStore.AddOrUpdate(summary);

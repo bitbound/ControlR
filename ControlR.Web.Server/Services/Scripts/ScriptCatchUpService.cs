@@ -12,9 +12,10 @@ public interface IScriptCatchUpService
 
 /// <summary>
 /// Runs the latest missed window for a device that just came online, for schedules that opted into catch-up.
-/// A miss is a last attempt that never reached a successful execution (offline, lost dispatch, or timeout);
-/// a script that ran and failed is not re-run. At most one run per schedule is dispatched, coalescing missed
-/// windows to the latest, and the spooled results drain before this is called so a late success is not re-run.
+/// Only a device that was offline at the last attempt, or has no result at all, is re-run. A lost dispatch or
+/// timeout may still have a spooled result on the way, so it is left to the next scheduled run rather than
+/// risk running a script twice. A script that ran and failed is not re-run. At most one run per schedule is
+/// dispatched, coalescing missed windows to the latest.
 /// </summary>
 public sealed class ScriptCatchUpService(
   IDbContextFactory<AppDb> dbContextFactory,
@@ -67,12 +68,10 @@ public sealed class ScriptCatchUpService(
         .Select(x => (ScriptRunResultStatus?)x.Status)
         .FirstOrDefaultAsync(cancellationToken);
 
-      // A successful or failed execution means the script ran; an in-flight row means a run is already
-      // pending. Only a device that never got a result, or whose last attempt did not run, is owed a catch-up.
-      if (latestStatus is null or
-        ScriptRunResultStatus.DeviceOffline or
-        ScriptRunResultStatus.NoResponse or
-        ScriptRunResultStatus.TimedOut)
+      // Only re-run when the last attempt clearly never executed: the device was offline, or there is no
+      // result at all. A lost dispatch or timeout might still have a spooled result on the way, so
+      // re-running it could duplicate a script that already ran. Those wait for the next scheduled run.
+      if (latestStatus is null or ScriptRunResultStatus.DeviceOffline)
       {
         await DispatchCatchUp(db, schedule, device, cancellationToken);
       }

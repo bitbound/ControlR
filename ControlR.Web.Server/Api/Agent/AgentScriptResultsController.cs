@@ -1,6 +1,5 @@
 using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Web.Server.Authn;
-using ControlR.Web.Server.Services.Scripts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -9,7 +8,8 @@ namespace ControlR.Web.Server.Api.Agent;
 /// <summary>
 /// Accepts a finished background script result from the device that ran it. The caller proves it is the
 /// device by signing the request, and the result is accepted only for a dispatch the server actually made
-/// to that device in its own tenant. The endpoint validates and enqueues; the batch sink writes the row.
+/// to that device in its own tenant. The row is written here before the response, so an acknowledged
+/// result is durable and the agent can drop its spooled copy.
 /// </summary>
 [Route(HttpConstants.Agent.ScriptResultsEndpoint)]
 [ApiController]
@@ -17,12 +17,10 @@ namespace ControlR.Web.Server.Api.Agent;
 [EndpointGroupName(OpenApiConstants.InternalGroupName)]
 public class AgentScriptResultsController(
   IDbContextFactory<AppDb> dbContextFactory,
-  IScriptResultQueue resultQueue,
   ILogger<AgentScriptResultsController> logger) : ControllerBase
 {
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<AgentScriptResultsController> _logger = logger;
-  private readonly IScriptResultQueue _resultQueue = resultQueue;
 
   [HttpPost]
   [EnableRateLimiting(ScriptResultIntakeRateLimitPolicy.PolicyName)]
@@ -47,6 +45,13 @@ public class AgentScriptResultsController(
       return Forbid();
     }
 
+    // The contract carries both streams as non-nullable, but an explicit JSON null still binds. Refuse
+    // it rather than storing a null the rest of the pipeline does not expect.
+    if (request.Stdout is null || request.Stderr is null)
+    {
+      return BadRequest();
+    }
+
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
     var row = await db.ScriptRunResults
@@ -62,11 +67,22 @@ public class AgentScriptResultsController(
       return NotFound();
     }
 
-    if (!_resultQueue.TryEnqueue(new ScriptResultBatchItem(request, tenantId)))
-    {
-      // Retryable, not a loss. The agent's store-and-forward uploads again once the drain catches up.
-      return StatusCode(StatusCodes.Status429TooManyRequests);
-    }
+    row.ExitCode = request.ExitCode;
+    row.Stdout = request.Stdout;
+    row.StdoutTruncated = request.StdoutTruncated;
+    row.Stderr = request.Stderr;
+    row.StderrTruncated = request.StderrTruncated;
+    row.TimedOut = request.TimedOut;
+    row.Reason = null;
+    row.FinishedAt = DateTimeOffset.UtcNow;
+    row.Status = request.TimedOut ? ScriptRunResultStatus.TimedOut :
+      request.ExitCode == 0 ? ScriptRunResultStatus.Succeeded :
+      ScriptRunResultStatus.Failed;
+
+    // Persisted before the 2xx so the agent can delete its spool without risking the result. The run's
+    // aggregate counts are derived by the schedule sweep, not here, so a fleet finishing together does
+    // not each recompute the whole run.
+    await db.SaveChangesAsync(cancellationToken);
 
     return Ok();
   }

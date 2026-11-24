@@ -17,6 +17,7 @@ public class ScriptDefinition : TenantEntityBase
   public const int MaxContentLength = 256 * 1024;
   public const int MaxDescriptionLength = 1_000;
   public const int MaxNameLength = 200;
+  public const int MaxTimeoutSeconds = 86_400;
   public const int MinTimeoutSeconds = 1;
 
   public required string Content { get; set; }
@@ -38,8 +39,9 @@ public class ScriptDefinition : TenantEntityBase
 
   /// <summary>
   /// How long the script may run on a device before the agent stops it. The author sets it because only
-  /// the author knows a sensible value for the work. There is no ceiling. The server derives its own
-  /// deadline from this value rather than trusting the agent to report back.
+  /// the author knows a sensible value for the work, bounded so a stray value cannot push the server's
+  /// deadline out beyond any useful window. The server derives its own deadline from this value rather
+  /// than trusting the agent to report back.
   /// </summary>
   public int TimeoutSeconds { get; set; } = 120;
   public DateTimeOffset? UpdatedAt { get; set; }

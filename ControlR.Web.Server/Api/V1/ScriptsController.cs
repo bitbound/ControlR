@@ -526,6 +526,14 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
         statusCode: StatusCodes.Status400BadRequest);
     }
 
+    if (timeoutSeconds > ScriptDefinition.MaxTimeoutSeconds)
+    {
+      return Problem(
+        detail: $"The script timeout may be at most {ScriptDefinition.MaxTimeoutSeconds} seconds.",
+        title: "Invalid timeout",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
     return null;
   }
 }
