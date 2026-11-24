@@ -10,10 +10,9 @@ namespace ControlR.Web.Server.Startup;
 /// Registers a generic OpenID Connect provider so an instance can hand sign-in to an external
 /// identity provider such as Entra, Okta, Authentik, or Keycloak. The configuration is instance-wide,
 /// matching the GitHub and Microsoft registrations in <see cref="AuthenticationRegistrationExtensions"/>.
-/// Signing in an already-linked user works regardless of the public registration setting, because
-/// <c>SignInManager.ExternalLoginSignInAsync</c> runs before <c>UserCreator</c> consults it. A first
-/// sign-in from an address the server has never seen is a registration and is refused while public
-/// registration is off, except during first-user bootstrap when the instance has no users yet.
+/// An identity the provider admits creates an account on first sign-in, independent of the public
+/// registration setting, which cannot be enabled alongside single sign-on. The admission gate below
+/// decides which identities the provider vouches for.
 /// </summary>
 internal static class OpenIdConnectRegistration
 {

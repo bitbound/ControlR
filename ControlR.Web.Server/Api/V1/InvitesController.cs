@@ -17,7 +17,7 @@ namespace ControlR.Web.Server.Api.V1;
 public class InvitesController : ControllerBase
 {
   [HttpPost]
-  [Authorize(Policy = PolicyNames.RequireTenantUsersWrite)]
+  [Authorize(Policy = PolicyNames.RequireTenantUsersCreate)]
   [ProducesResponseType<InviteResponseDto>(StatusCodes.Status201Created)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]

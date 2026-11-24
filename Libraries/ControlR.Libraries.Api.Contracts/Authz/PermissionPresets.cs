@@ -49,6 +49,7 @@ public static class PermissionPresets
         PermissionNames.TenantSettingsRead,
         PermissionNames.TenantSettingsWrite,
         PermissionNames.TenantUsersRead,
+        PermissionNames.TenantUsersCreate,
         PermissionNames.TenantUsersWrite,
         PermissionNames.TenantUsersDelete,
         PermissionNames.TenantUserGroupsRead,

@@ -28,7 +28,7 @@ public class InvitesController : ControllerBase
 
   [HttpPost]
   [ApiDeprecated("/api/v1/invites?tenantId={tenantId}", Note = "Use POST /api/v1/invites with an explicit tenantId.")]
-  [Authorize(Policy = PolicyNames.RequireTenantUsersWrite)]
+  [Authorize(Policy = PolicyNames.RequireTenantUsersCreate)]
   public async Task<ActionResult<InternalDtos.InviteResponseDto>> Create(
     [FromBody] InternalDtos.TenantInviteRequestDto dto,
     [FromServices] ITenantInvitesProvider tenantInvitesProvider)

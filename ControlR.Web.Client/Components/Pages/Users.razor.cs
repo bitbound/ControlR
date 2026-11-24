@@ -1,10 +1,19 @@
 using Microsoft.AspNetCore.Components.Authorization;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Users;
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Invites;
 
 namespace ControlR.Web.Client.Components.Pages;
 
 public partial class Users : ComponentBase
 {
+  private readonly Dictionary<string, SortDefinition<InviteResponseDto>> _inviteSortDefinitions = new()
+  {
+    ["CreatedAt"] = new SortDefinition<InviteResponseDto>(
+      SortBy: nameof(InviteResponseDto.CreatedAt),
+      Descending: false,
+      Index: 0,
+      SortFunc: x => x.CreatedAt)
+  };
   private readonly Dictionary<string, SortDefinition<UserResponseDto>> _sortDefinitions = new()
   {
     ["UserName"] = new SortDefinition<UserResponseDto>(
@@ -15,6 +24,8 @@ public partial class Users : ComponentBase
   };
 
   private Guid? _currentUserId;
+  private bool _inviteLoading;
+  private bool _isSsoEnabled;
   private bool _loading;
   private string _searchString = string.Empty;
   private Guid? _tenantId;
@@ -31,6 +42,12 @@ public partial class Users : ComponentBase
 
   [Inject]
   public required IDialogService DialogService { get; init; }
+
+  [Inject]
+  public required IInviteStore InviteStore { get; init; }
+
+  [Inject]
+  public required IPublicServerSettingsProvider PublicServerSettings { get; init; }
 
   [Inject]
   public required ISnackbar Snackbar { get; init; }
@@ -60,13 +77,66 @@ public partial class Users : ComponentBase
       _tenantId = tenantId;
     }
 
+    _isSsoEnabled = (await PublicServerSettings.GetPublicServerSettings()).IsSsoEnabled;
+
     await Refresh();
+
+    if (!_isSsoEnabled)
+    {
+      _inviteLoading = true;
+      InviteStore.RegisterChangeHandler(this, HandleInviteStoreChanged);
+      await InviteStore.Refresh();
+      _inviteLoading = false;
+    }
   }
 
   private async Task CopyId(Guid id)
   {
     await ClipboardManager.SetText(id.ToString());
     Snackbar.Add("Copied to clipboard", Severity.Success);
+  }
+
+  private async Task CopyInviteUrl(Uri inviteUrl)
+  {
+    try
+    {
+      await ClipboardManager.SetText(inviteUrl.ToString());
+      Snackbar.Add("Copied to clipboard", Severity.Success);
+    }
+    catch (Exception)
+    {
+      Snackbar.Add("Error while copying invite URL to clipboard", Severity.Error);
+    }
+  }
+
+  private async Task DeleteInvite(InviteResponseDto dto)
+  {
+    var confirmed = await DialogService.ShowMessageBoxAsync(
+      "Confirm Delete",
+      "Are you sure you want to delete this invitation and user?",
+      yesText: "Yes",
+      noText: "No");
+
+    if (!confirmed.GetValueOrDefault())
+    {
+      return;
+    }
+
+    if (_tenantId is not { } tenantId)
+    {
+      Snackbar.Add(ClaimsPrincipalExtensions.NoTenantMessage, Severity.Error);
+      return;
+    }
+
+    var deleteResult = await ControlrApi.V1.Invites.DeleteInvite(dto.Id, tenantId);
+    if (!deleteResult.IsSuccess)
+    {
+      Snackbar.Add(deleteResult.Reason, Severity.Error);
+      return;
+    }
+
+    await InviteStore.Remove(dto.Id);
+    Snackbar.Add("Invite deleted", Severity.Success);
   }
 
   private async Task DeleteUser(UserResponseDto user)
@@ -112,6 +182,39 @@ public partial class Users : ComponentBase
       PermissionAssignmentPanelDialog.DefaultOptions);
   }
 
+  private async Task HandleInviteStoreChanged()
+  {
+    await InvokeAsync(StateHasChanged);
+  }
+
+  private async Task OpenCreateDialog()
+  {
+    var options = new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Small };
+    var dialog = await DialogService.ShowAsync<CreateInviteDialog>("Create User", options);
+    var result = await dialog.Result;
+
+    if (result is null || result.Canceled || result.Data is not string email)
+    {
+      return;
+    }
+
+    if (_tenantId is not { } tenantId)
+    {
+      Snackbar.Add(ClaimsPrincipalExtensions.NoTenantMessage, Severity.Error);
+      return;
+    }
+
+    var createResult = await ControlrApi.V1.Invites.CreateInvite(tenantId, new CreateInviteRequestDto(email));
+    if (!createResult.IsSuccess)
+    {
+      Snackbar.Add(createResult.Reason, Severity.Error);
+      return;
+    }
+
+    Snackbar.Add("Invite created", Severity.Success);
+    await InviteStore.Refresh();
+  }
+
   private async Task Refresh()
   {
     _loading = true;
@@ -140,6 +243,20 @@ public partial class Users : ComponentBase
       _loading = false;
       StateHasChanged();
     }
+  }
+
+  private async Task RefreshInvites()
+  {
+    await InviteStore.Refresh();
+    Snackbar.Add("Invites refreshed", Severity.Success);
+  }
+
+  private async Task ShowSsoInfo()
+  {
+    await DialogService.ShowMessageBoxAsync(
+      "Account creation with single sign-on",
+      "With single sign-on enabled, accounts are created automatically the first time a person signs in through the identity provider. You do not create accounts or send invitations here. Control who may sign in at the identity provider, and use Edit Permissions to manage what each account can do.",
+      yesText: "OK");
   }
 
   private string TruncateId(Guid id)

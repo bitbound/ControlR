@@ -1,6 +1,7 @@
 @attribute [Route(ClientRoutes.Users)]
 @attribute [Authorize(Policy = PolicyNames.RequireUsersRead)]
 @using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Users
+@using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Invites
 
 <PageTitle>Users</PageTitle>
 
@@ -8,7 +9,30 @@
   Users
 </PrimaryTitle>
 
-<GridToolbar @bind-SearchValue="_searchString" OnRefresh="Refresh" />
+<GridToolbar @bind-SearchValue="_searchString" OnRefresh="Refresh">
+  <Actions>
+    <AuthorizeView Policy="@PolicyNames.RequireTenantUsersCreate">
+      <Authorized>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.PersonAdd"
+                   Disabled="@_isSsoEnabled"
+                   OnClick="OpenCreateDialog">
+          Create
+        </MudButton>
+        @if (_isSsoEnabled)
+        {
+          <MudTooltip Text="How account creation works with single sign-on">
+            <MudIconButton Icon="@Icons.Material.Filled.HelpOutline"
+                           Color="Color.Info"
+                           aria-label="How account creation works with single sign-on"
+                           OnClick="ShowSsoInfo" />
+          </MudTooltip>
+        }
+      </Authorized>
+    </AuthorizeView>
+  </Actions>
+</GridToolbar>
 
 <MudDataGrid T="UserResponseDto"
              Items="_users"
@@ -57,3 +81,66 @@
     <MudDataGridPager T="UserResponseDto" />
   </PagerContent>
 </MudDataGrid>
+
+@if (!_isSsoEnabled)
+{
+  <MudText Typo="Typo.h6" Class="mt-6 mb-2">Invitations</MudText>
+
+  <MudDataGrid T="InviteResponseDto"
+               Items="InviteStore.Items"
+               SortDefinitions="_inviteSortDefinitions"
+               SortMode="SortMode.Multiple"
+               Hover="true"
+               Loading="_inviteLoading"
+               Breakpoint="Breakpoint.Sm">
+    <ToolBarContent>
+      <MudText Typo="Typo.subtitle2" Class="flex-grow-1">Pending invitations</MudText>
+      <MudTooltip Text="Refresh">
+        <MudIconButton Variant="Variant.Outlined"
+                       Color="Color.Info"
+                       Icon="@Icons.Material.Filled.Refresh"
+                       OnClick="RefreshInvites" />
+      </MudTooltip>
+    </ToolBarContent>
+    <Columns>
+      <PropertyColumn T="InviteResponseDto"
+                      TProperty="string"
+                      Sortable="true"
+                      Title="Invitee Email"
+                      Property="@(x => x.InviteeEmail)" />
+      <TemplateColumn T="InviteResponseDto" Sortable="true" Filterable="true" Title="Created At">
+        <CellTemplate>
+          @(context.Item.CreatedAt.ToLocalTime())
+        </CellTemplate>
+      </TemplateColumn>
+      <TemplateColumn T="InviteResponseDto" Sortable="false" Filterable="false" Title="Invite URL">
+        <CellTemplate>
+          <MudTextField T="Uri"
+                        Label="Copy to share URL"
+                        ReadOnly="true"
+                        Variant="Variant.Filled"
+                        InputType="InputType.Password"
+                        AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+                        OnAdornmentClick="@(() => CopyInviteUrl(context.Item.InviteUrl))"
+                        AdornmentColor="Color.Secondary"
+                        Adornment="Adornment.End"
+                        Value="context.Item.InviteUrl" />
+        </CellTemplate>
+      </TemplateColumn>
+      <TemplateColumn T="InviteResponseDto" Sortable="false" Filterable="false" ShowColumnOptions="false" Title="Delete Invite">
+        <CellTemplate>
+          <AuthorizeView Policy="@PolicyNames.RequireTenantUsersWrite" Context="authContext">
+            <Authorized>
+              <MudTooltip Text="Delete Invitation">
+                <MudIconButton Icon="@Icons.Material.Filled.DeleteForever"
+                               ButtonType="ButtonType.Button"
+                               Color="Color.Error"
+                               OnClick="@(() => DeleteInvite(context.Item))" />
+              </MudTooltip>
+            </Authorized>
+          </AuthorizeView>
+        </CellTemplate>
+      </TemplateColumn>
+    </Columns>
+  </MudDataGrid>
+}

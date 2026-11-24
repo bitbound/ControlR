@@ -1,0 +1,19 @@
+<MudDialog>
+  <DialogContent>
+    <EditForm EditContext="@_editContext">
+      <DataAnnotationsValidator />
+      <MudTextField T="string"
+                    @bind-Value="_inputModel.Email"
+                    For="@(() => _inputModel.Email)"
+                    Label="Email"
+                    InputType="InputType.Email"
+                    Placeholder="Enter the email of the new user"
+                    Required="true"
+                    Class="mt-2" />
+    </EditForm>
+  </DialogContent>
+  <DialogActions>
+    <MudButton OnClick="Cancel">Cancel</MudButton>
+    <MudButton Color="Color.Primary" Variant="Variant.Outlined" OnClick="Submit">Create</MudButton>
+  </DialogActions>
+</MudDialog>

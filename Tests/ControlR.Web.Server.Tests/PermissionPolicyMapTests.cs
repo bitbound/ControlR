@@ -53,6 +53,7 @@ public class PermissionPolicyMapTests
       PolicyNames.RequireTagsWrite,
       PolicyNames.RequireTenantSettingsRead,
       PolicyNames.RequireTenantSettingsWrite,
+      PolicyNames.RequireTenantUsersCreate,
       PolicyNames.RequireTenantUsersWrite,
       PolicyNames.RequireUserGroupsRead,
       PolicyNames.RequireUsersRead,

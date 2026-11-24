@@ -20,11 +20,12 @@ public interface IUserCreator
     string password,
     Guid tenantId);
 
+  // A provider-vouched identity is admitted by the external provider, so this path is never
+  // subject to the public registration gate.
   Task<CreateUserResult> CreateUser(
     string emailAddress,
     ExternalLoginInfo externalLoginInfo,
     string? returnUrl,
-    bool isPublicRegistration = false,
     CancellationToken cancellationToken = default);
   
   // Overload to create a user within a tenant and optionally assign permission presets.
@@ -45,6 +46,7 @@ public interface IUserCreator
     IOptionsMonitor<AppOptions> appOptions,
     IPublicRegistrationBootstrapGate bootstrapGate,
     IPublicServerSettingsProvider serverSettings,
+    IDbContextFactory<AppDb> dbFactory,
     ILogger<UserCreator> logger) : IUserCreator
   {
     public const string ConfirmationEmailUnavailableErrorCode = "ConfirmationEmailUnavailable";
@@ -54,6 +56,7 @@ public interface IUserCreator
     private readonly IOptionsMonitor<AppOptions> _appOptions = appOptions;
     private readonly IPermissionAssignmentSeeder _assignmentSeeder = assignmentSeeder;
     private readonly IPublicRegistrationBootstrapGate _bootstrapGate = bootstrapGate;
+    private readonly IDbContextFactory<AppDb> _dbFactory = dbFactory;
     private readonly IEmailSender<AppUser> _emailSender = emailSender;
     private readonly ILogger<UserCreator> _logger = logger;
     private readonly IPublicUrlProvider _publicUrlProvider = publicUrlProvider;
@@ -82,14 +85,12 @@ public interface IUserCreator
     string emailAddress,
     ExternalLoginInfo externalLoginInfo,
     string? returnUrl,
-    bool isPublicRegistration = false,
     CancellationToken cancellationToken = default)
   {
     return await CreateUserImpl(
       emailAddress,
       returnUrl: returnUrl,
       externalLoginInfo: externalLoginInfo,
-      isPublicRegistration: isPublicRegistration,
       cancellationToken: cancellationToken);
   }
 
@@ -219,6 +220,16 @@ public interface IUserCreator
         throw new InvalidOperationException(
           "Email sending is disabled, but user email confirmation is required. " +
           "Cannot proceed with user creation.");
+      }
+
+      // A provider-vouched identity joins the instance's existing tenant. Only the first account,
+      // when no tenant exists yet, creates one and becomes its administrator.
+      if (externalLoginInfo is not null && tenantId is null)
+      {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        tenantId = await db.Tenants
+          .Select(x => (Guid?)x.Id)
+          .FirstOrDefaultAsync(cancellationToken);
       }
 
       var isNewTenant = tenantId is null;

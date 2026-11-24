@@ -88,6 +88,7 @@ public class ServerUriResolverTests
       return Task.FromResult(new PublicServerSettings(
         IsPublicRegistrationEnabled: false,
         IsLocalRegistrationEnabled: false,
+        IsSsoEnabled: false,
         DisableDesktopPreview: false,
         PublicBaseUrl: publicBaseUrl));
     }
