@@ -11,8 +11,8 @@ namespace ControlR.Web.Server.Hubs;
 ///   The row as loaded during verification, or null for a device the server has never seen.
 /// </param>
 /// <param name="NewDevicePublicKey">
-///   The caller-supplied key, set only for a never-seen device. A known device's stored key is never
-///   replaced, so a null here is what keeps that guarantee.
+///   The caller-supplied key, set for a never-seen device or a self-bootstrap re-adoption. Null
+///   leaves a known device's stored key unchanged.
 /// </param>
 internal readonly record struct AuthenticatedAgentUpdate(
   AgentConnectionIdentity Identity,

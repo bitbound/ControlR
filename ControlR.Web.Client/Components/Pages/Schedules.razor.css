@@ -1,0 +1,7 @@
+/*
+ * One wrapper the page owns, so nothing MudBlazor renders inside the pane can take part in the
+ * pane's flex sizing. The pane stays the only scroller.
+ */
+.schedule-detail {
+  flex-shrink: 0;
+}
