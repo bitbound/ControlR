@@ -92,9 +92,17 @@
                SortMode="SortMode.Multiple"
                Hover="true"
                Loading="_inviteLoading"
+               RowsPerPage="25"
+               QuickFilter="InviteQuickFilter"
                Breakpoint="Breakpoint.Sm">
     <ToolBarContent>
-      <MudText Typo="Typo.subtitle2" Class="flex-grow-1">Pending invitations</MudText>
+      <MudText Typo="Typo.subtitle2">Pending invitations</MudText>
+      <MudTextField T="string"
+                    @bind-Value="_inviteSearchString"
+                    Placeholder="Search invitations"
+                    Variant="Variant.Text"
+                    Immediate="true"
+                    Class="flex-grow-1 mx-4" />
       <MudTooltip Text="Refresh">
         <MudIconButton Variant="Variant.Outlined"
                        Color="Color.Info"
@@ -108,7 +116,7 @@
                       Sortable="true"
                       Title="Invitee Email"
                       Property="@(x => x.InviteeEmail)" />
-      <TemplateColumn T="InviteResponseDto" Sortable="true" Filterable="true" Title="Created At">
+      <TemplateColumn T="InviteResponseDto" Sortable="true" Filterable="true" SortBy="@(x => x.CreatedAt)" Title="Created At">
         <CellTemplate>
           @(context.Item.CreatedAt.ToLocalTime())
         </CellTemplate>

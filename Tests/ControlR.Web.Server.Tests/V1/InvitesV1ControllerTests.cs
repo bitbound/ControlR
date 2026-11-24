@@ -22,6 +22,29 @@ public class InvitesV1ControllerTests(ITestOutputHelper testOutput)
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Fact]
+  public async Task CreateInvite_WhenSsoEnabled_RefusesOnServer()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      extraConfiguration: new Dictionary<string, string?>
+      {
+        ["AppOptions:PublicBaseUrl"] = PublicBaseUrl,
+        ["Oidc:Authority"] = "https://idp.test/realms/controlr",
+        ["Oidc:ClientId"] = "controlr-client",
+        ["Oidc:ClientSecret"] = "secret",
+      });
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+    var tenant = await services.CreateTestTenant("Invites SSO");
+
+    var provider = services.GetRequiredService<ITenantInvitesProvider>();
+    var result = await provider.CreateInvite("sso-invitee@test.local", tenant.Id, TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    Assert.Contains("single sign-on", result.Reason);
+  }
+
+  [Fact]
   public async Task Create_ReturnsCreatedWithActivationCodeUrl()
   {
     await using var testApp = await CreateApp();

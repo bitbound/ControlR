@@ -4,7 +4,7 @@ using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Invites;
 
 namespace ControlR.Web.Client.Components.Pages;
 
-public partial class Users : ComponentBase
+public partial class Users : ComponentBase, IDisposable
 {
   private readonly Dictionary<string, SortDefinition<InviteResponseDto>> _inviteSortDefinitions = new()
   {
@@ -25,6 +25,8 @@ public partial class Users : ComponentBase
 
   private Guid? _currentUserId;
   private bool _inviteLoading;
+  private string _inviteSearchString = string.Empty;
+  private IDisposable? _inviteStoreSubscription;
   private bool _isSsoEnabled;
   private bool _loading;
   private string _searchString = string.Empty;
@@ -52,6 +54,9 @@ public partial class Users : ComponentBase
   [Inject]
   public required ISnackbar Snackbar { get; init; }
 
+  private Func<InviteResponseDto, bool> InviteQuickFilter => invite =>
+    string.IsNullOrWhiteSpace(_inviteSearchString) ||
+    (invite.InviteeEmail?.Contains(_inviteSearchString, StringComparison.OrdinalIgnoreCase) ?? false);
   private Func<UserResponseDto, bool> QuickFilter => user =>
   {
     if (string.IsNullOrWhiteSpace(_searchString))
@@ -63,6 +68,11 @@ public partial class Users : ComponentBase
            (user.Email?.Contains(_searchString, StringComparison.OrdinalIgnoreCase) ?? false) ||
            (user.DisplayName?.Contains(_searchString, StringComparison.OrdinalIgnoreCase) ?? false);
   };
+
+  public void Dispose()
+  {
+    _inviteStoreSubscription?.Dispose();
+  }
 
   protected override async Task OnInitializedAsync()
   {
@@ -84,7 +94,7 @@ public partial class Users : ComponentBase
     if (!_isSsoEnabled)
     {
       _inviteLoading = true;
-      InviteStore.RegisterChangeHandler(this, HandleInviteStoreChanged);
+      _inviteStoreSubscription = InviteStore.RegisterChangeHandler(this, HandleInviteStoreChanged);
       await InviteStore.Refresh();
       _inviteLoading = false;
     }
@@ -248,7 +258,6 @@ public partial class Users : ComponentBase
   private async Task RefreshInvites()
   {
     await InviteStore.Refresh();
-    Snackbar.Add("Invites refreshed", Severity.Success);
   }
 
   private async Task ShowSsoInfo()

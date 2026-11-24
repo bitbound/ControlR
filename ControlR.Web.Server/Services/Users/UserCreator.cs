@@ -159,11 +159,14 @@ public interface IUserCreator
     bool isPublicRegistration = false,
     CancellationToken cancellationToken = default)
   {
-    if (isPublicRegistration)
+    if (isPublicRegistration || externalLoginInfo is not null)
     {
+      // Serialize first-account bootstrap so two concurrent sign-ins cannot both create the
+      // first tenant and promote themselves.
       using var gate = await _bootstrapGate.Acquire(cancellationToken);
 
-      if (!(await _serverSettings.GetPublicServerSettings()).IsPublicRegistrationEnabled)
+      if (isPublicRegistration &&
+          !(await _serverSettings.GetPublicServerSettings()).IsPublicRegistrationEnabled)
       {
         _logger.LogWarning(
           "Public registration blocked for {Email}. Registration is not enabled for this instance.",
@@ -227,14 +230,32 @@ public interface IUserCreator
       if (externalLoginInfo is not null && tenantId is null)
       {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
-        tenantId = await db.Tenants
-          .Select(x => (Guid?)x.Id)
-          .FirstOrDefaultAsync(cancellationToken);
+        var tenantIds = await db.Tenants
+          .Select(x => x.Id)
+          .Take(2)
+          .ToListAsync(cancellationToken);
+
+        // Single sign-on onboards into the one existing tenant. An instance holding more than
+        // one is ambiguous, so fail closed rather than pick an arbitrary tenant.
+        if (tenantIds.Count > 1)
+        {
+          return new CreateUserResult(
+            false,
+            IdentityResult.Failed(new IdentityError
+            {
+              Description = "Single sign-on requires a single tenant, but this instance has more than one."
+            }));
+        }
+
+        tenantId = tenantIds.Count == 1 ? tenantIds[0] : null;
       }
 
       var isNewTenant = tenantId is null;
       var isFirstUser = !await _userManager.Users.AnyAsync(cancellationToken);
-      var isServerAdmin = !DisableFirstUserSelfRegistration && isFirstUser;
+
+      // The first provider-vouched account bootstraps the server even when local
+      // self-registration is locked down.
+      var isServerAdmin = isFirstUser && (!DisableFirstUserSelfRegistration || externalLoginInfo is not null);
 
       // A brand-new tenant that isn't started by the first user receives its confirmation link by
       // email. Everything that email depends on is verified here, before the account exists, so a

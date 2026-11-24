@@ -3,6 +3,7 @@ using ControlR.Web.Client;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.Users;
+using ControlR.Web.Server.Startup;
 
 namespace ControlR.Web.Server.Services;
 
@@ -29,6 +30,7 @@ public class TenantInvitesProvider(
   IDbContextFactory<AppDb> dbContextFactory,
   UserManager<AppUser> userManager,
   IUserCreator userCreator,
+  IOptionsMonitor<OidcOptions> oidcOptions,
   IPublicUrlProvider publicUrlProvider,
   IAuthorizationChangeLogFactory changeLogFactory,
   IPermissionAssignmentSeeder assignmentSeeder,
@@ -42,6 +44,7 @@ public class TenantInvitesProvider(
   private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<TenantInvitesProvider> _logger = logger;
+  private readonly IOptionsMonitor<OidcOptions> _oidcOptions = oidcOptions;
   private readonly IPublicUrlProvider _publicUrlProvider = publicUrlProvider;
   private readonly IUserCreator _userCreator = userCreator;
   private readonly UserManager<AppUser> _userManager = userManager;
@@ -166,6 +169,15 @@ public class TenantInvitesProvider(
     Guid tenantId,
     CancellationToken cancellationToken = default)
   {
+    // Single sign-on admits accounts through the provider, so invitation accounts would bypass
+    // that model. Refuse on the server so both the V1 and internal surfaces are covered.
+    if (OpenIdConnectRegistration.IsConfigured(_oidcOptions.CurrentValue))
+    {
+      return HttpResult.Fail<InternalDtos.InviteResponseDto>(
+        HttpResultErrorCode.BadRequest,
+        "Invitations cannot be created while single sign-on is enabled. Accounts are created by the identity provider.");
+    }
+
     // The invite link is opened by the invitee's browser, so its origin comes only from the
     // configured PublicBaseUrl. Resolve it before creating the account, so a server that cannot
     // deliver the link does not leave an unusable user behind.

@@ -252,6 +252,60 @@ public class UserCreatorTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task CreateUser_WithExternalLogin_FirstAccountSelfRegistrationDisabled_StillServerAdmin()
+    {
+        var config = new Dictionary<string, string?>
+        {
+            ["AppOptions:DisableFirstUserSelfRegistration"] = "true",
+            ["AppOptions:DisableEmailSending"] = "true"
+        };
+
+        await using var testApp = await TestAppBuilder.CreateTestApp(output, extraConfiguration: config);
+        using var scope = testApp.CreateScope();
+        var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
+        await using var appDb = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+        var loginInfo = new ExternalLoginInfo(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "first-sso")], "TestAuth")),
+            "TestProvider",
+            "first-sso",
+            "First SSO User");
+
+        var result = await userCreator.CreateUser("first-sso@example.com", loginInfo, null, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        var permissions = await appDb.PermissionAssignments
+          .Where(x => x.PrincipalId == result.User!.Id)
+          .Select(x => x.PermissionName)
+          .ToListAsync(TestContext.Current.CancellationToken);
+        Assert.Contains(PermissionNames.ServerPermissionsWrite, permissions);
+    }
+
+    [Fact]
+    public async Task CreateUser_WithExternalLogin_MultipleTenants_Fails()
+    {
+        await using var testApp = await TestAppBuilder.CreateTestApp(output);
+        using var scope = testApp.CreateScope();
+        var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
+        await using var appDb = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+        appDb.Tenants.Add(new Tenant { Name = "One" });
+        appDb.Tenants.Add(new Tenant { Name = "Two" });
+        await appDb.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var loginInfo = new ExternalLoginInfo(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "ambiguous")], "TestAuth")),
+            "TestProvider",
+            "ambiguous",
+            "Ambiguous SSO User");
+
+        var result = await userCreator.CreateUser("ambiguous@example.com", loginInfo, null, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(result.IdentityResult.Errors, e => e.Description.Contains("single tenant"));
+    }
+
+    [Fact]
     public async Task CreateUser_WithExternalLogin_PublicRegistrationDisabled_Succeeds()
     {
         var config = new Dictionary<string, string?>
