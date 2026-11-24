@@ -1,5 +1,7 @@
+using System.Threading.Channels;
 using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Web.Server.Authn;
+using ControlR.Web.Server.Services.Scripts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -8,19 +10,20 @@ namespace ControlR.Web.Server.Api.Agent;
 /// <summary>
 /// Accepts a finished background script result from the device that ran it. The caller proves it is the
 /// device by signing the request, and the result is accepted only for a dispatch the server actually made
-/// to that device in its own tenant. The row is written here before the response, so an acknowledged
-/// result is durable and the agent can drop its spooled copy.
+/// to that device in its own tenant. The endpoint validates and enqueues; the batch sink writes the rows.
 /// </summary>
 [Route(HttpConstants.Agent.ScriptResultsEndpoint)]
 [ApiController]
 [AgentSignatureAuthorize]
 [EndpointGroupName(OpenApiConstants.InternalGroupName)]
 public class AgentScriptResultsController(
+  Channel<ScriptResultBatchItem> resultQueue,
   IDbContextFactory<AppDb> dbContextFactory,
   ILogger<AgentScriptResultsController> logger) : ControllerBase
 {
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<AgentScriptResultsController> _logger = logger;
+  private readonly Channel<ScriptResultBatchItem> _resultQueue = resultQueue;
 
   [HttpPost]
   [EnableRateLimiting(ScriptResultIntakeRateLimitPolicy.PolicyName)]
@@ -67,22 +70,12 @@ public class AgentScriptResultsController(
       return NotFound();
     }
 
-    row.ExitCode = request.ExitCode;
-    row.Stdout = request.Stdout;
-    row.StdoutTruncated = request.StdoutTruncated;
-    row.Stderr = request.Stderr;
-    row.StderrTruncated = request.StderrTruncated;
-    row.TimedOut = request.TimedOut;
-    row.Reason = null;
-    row.FinishedAt = DateTimeOffset.UtcNow;
-    row.Status = request.TimedOut ? ScriptRunResultStatus.TimedOut :
-      request.ExitCode == 0 ? ScriptRunResultStatus.Succeeded :
-      ScriptRunResultStatus.Failed;
-
-    // Persisted before the 2xx so the agent can delete its spool without risking the result. The run's
-    // aggregate counts are derived by the schedule sweep, not here, so a fleet finishing together does
-    // not each recompute the whole run.
-    await db.SaveChangesAsync(cancellationToken);
+    if (!_resultQueue.Writer.TryWrite(new ScriptResultBatchItem(request, tenantId)))
+    {
+      // Retryable, not a loss. The queue is full, so the agent's store-and-forward uploads again once the
+      // sink catches up.
+      return StatusCode(StatusCodes.Status429TooManyRequests);
+    }
 
     return Ok();
   }

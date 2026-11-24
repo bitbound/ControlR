@@ -20,6 +20,7 @@ using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Services.Pwsh;
 using ControlR.Libraries.Shared.Services.Locks;
 using System.Globalization;
+using System.Threading.Channels;
 using System.Threading.RateLimiting;
 using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Services.Settings;
@@ -312,6 +313,16 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddSingleton<IAgentHeartbeatQueue, AgentHeartbeatQueue>();
     builder.Services.AddSingleton<AgentHeartbeatSink>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentHeartbeatSink>());
+
+    // The intake enqueues and the sink drains in batches, so the result queue is a shared singleton.
+    builder.Services.AddSingleton(Channel.CreateBounded<ScriptResultBatchItem>(
+      new BoundedChannelOptions(ScriptResultSink.QueueCapacity)
+      {
+        FullMode = BoundedChannelFullMode.Wait,
+        SingleReader = true,
+        SingleWriter = false,
+      }));
+    builder.Services.AddHostedService<ScriptResultSink>();
 
     builder.Services.AddScoped<IDeviceFileSystemService, DeviceFileSystemService>();
     builder.Services.AddScoped<IDevicePwshDispatcher, DevicePwshDispatcher>();
