@@ -19,6 +19,7 @@ public partial class Scripts
   private string? _editingContent;
   private string? _editingDescription;
   private string? _editingName;
+  private int _editingTimeoutSeconds = 120;
   private IDisposable? _folderChangeRegistration;
   private List<TreeItemData<ScriptFolderNode>> _folderItems = [];
   private bool _isBusy;
@@ -73,6 +74,20 @@ public partial class Scripts
       if (_selectedScript is { } script)
       {
         script.Name = value ?? string.Empty;
+        script.HasUnsavedChanges = true;
+      }
+      StateHasChanged();
+    }
+  }
+  public int EditingTimeoutSeconds
+  {
+    get => _editingTimeoutSeconds;
+    set
+    {
+      _editingTimeoutSeconds = value;
+      if (_selectedScript is { } script)
+      {
+        script.TimeoutSeconds = value;
         script.HasUnsavedChanges = true;
       }
       StateHasChanged();
@@ -312,7 +327,7 @@ public partial class Scripts
         .Select(s => s.Name));
       var result = await ControlrApi.V1.Scripts.CreateScript(
         tenantId,
-        new ScriptCreateRequestDto(name, null, string.Empty, folderId, personal));
+        new ScriptCreateRequestDto(name, null, string.Empty, folderId, Personal: personal));
 
       if (!result.IsSuccess)
       {
@@ -745,7 +760,8 @@ public partial class Scripts
           EditingName,
           EditingDescription,
           EditingContent ?? string.Empty,
-          script.FolderId));
+          script.FolderId,
+          EditingTimeoutSeconds));
 
       if (!result.IsSuccess)
       {
@@ -755,6 +771,7 @@ public partial class Scripts
 
       script.Name = result.Value.Name;
       script.Description = result.Value.Description;
+      script.TimeoutSeconds = result.Value.TimeoutSeconds;
       script.HasUnsavedChanges = false;
       Snackbar.Add("Script saved.", Severity.Success);
     }
@@ -770,6 +787,7 @@ public partial class Scripts
     _editingName = script.Name;
     _editingDescription = script.Description;
     _editingContent = script.Content;
+    _editingTimeoutSeconds = script.TimeoutSeconds;
     StateHasChanged();
 
     if (script.Content is not null)
@@ -795,11 +813,13 @@ public partial class Scripts
       }
 
       script.Content = result.Value.Content;
+      script.TimeoutSeconds = result.Value.TimeoutSeconds;
 
       // Only push the fetched body in if this script is still the one on screen.
       if (SelectedScript == script)
       {
         _editingContent = result.Value.Content;
+        _editingTimeoutSeconds = result.Value.TimeoutSeconds;
         StateHasChanged();
       }
     }

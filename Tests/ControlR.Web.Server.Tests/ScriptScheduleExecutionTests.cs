@@ -91,7 +91,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     }
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-    var script = new ScriptDefinition { TenantId = tenant.Id, Name = "Run.ps1", Content = "Write-Host 'hi'" };
+    var script = new ScriptDefinition { TenantId = tenant.Id, Name = "Run.ps1", Content = "Write-Host 'hi'", TimeoutSeconds = 30 };
     db.ScriptDefinitions.Add(script);
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
@@ -102,7 +102,6 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       ScriptId = script.Id,
       Name = "Tag schedule",
       IntervalMinutes = 60,
-      TimeoutSeconds = 30,
       IsEnabled = true,
       Targets =
       [
@@ -717,6 +716,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       TenantId = tenant.Id,
       Name = "Run.ps1",
       Content = "Write-Host 'hi'",
+      TimeoutSeconds = 30,
     };
 
     db.ScriptDefinitions.Add(script);
@@ -731,7 +731,6 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       ScriptId = script.Id,
       Name = $"{tenantName} schedule",
       IntervalMinutes = 60,
-      TimeoutSeconds = 30,
       IsEnabled = true,
       Targets =
       [

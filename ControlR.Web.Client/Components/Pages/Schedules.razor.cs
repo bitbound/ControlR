@@ -8,12 +8,12 @@ public partial class Schedules
 {
   private IDisposable? _deviceChangeRegistration;
   private List<DeviceGroupDto> _deviceGroups = [];
+  private bool _editingCatchUpMissedRuns;
   private int _editingIntervalMinutes = 60;
   private bool _editingIsEnabled = true;
   private string? _editingName;
   private Guid _editingScriptId;
   private List<ScriptScheduleTargetDto> _editingTargets = [];
-  private int _editingTimeoutSeconds = 120;
   private bool _isBusy;
   private bool _isLoading = true;
   private Guid _newTargetId;
@@ -85,7 +85,7 @@ public partial class Schedules
     (_editingName != schedule.Name ||
      _editingScriptId != schedule.ScriptId ||
      _editingIntervalMinutes != schedule.IntervalMinutes ||
-     _editingTimeoutSeconds != schedule.TimeoutSeconds ||
+     _editingCatchUpMissedRuns != schedule.CatchUpMissedRuns ||
      _editingIsEnabled != schedule.IsEnabled ||
      !_editingTargets.SequenceEqual(schedule.Targets));
 
@@ -169,7 +169,7 @@ public partial class Schedules
       "New schedule",
       ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty,
       60,
-      120,
+      false,
       true,
       null,
       null,
@@ -258,7 +258,7 @@ public partial class Schedules
     _editingName = schedule.Name;
     _editingScriptId = schedule.ScriptId;
     _editingIntervalMinutes = schedule.IntervalMinutes;
-    _editingTimeoutSeconds = schedule.TimeoutSeconds;
+    _editingCatchUpMissedRuns = schedule.CatchUpMissedRuns;
     _editingIsEnabled = schedule.IsEnabled;
     _editingTargets = [.. schedule.Targets];
 
@@ -339,6 +339,12 @@ public partial class Schedules
     // not re-fetch them leaves a group created elsewhere permanently unselectable.
     await LoadDeviceGroups();
     StateHasChanged();
+  }
+
+  private Task OnCatchUpChanged(bool value)
+  {
+    _editingCatchUpMissedRuns = value;
+    return Task.CompletedTask;
   }
 
   private Task OnEnabledChanged(bool value)
@@ -464,12 +470,6 @@ public partial class Schedules
     await InvokeAsync(StateHasChanged);
   }
 
-  private Task OnTimeoutChanged(int value)
-  {
-    _editingTimeoutSeconds = value;
-    return Task.CompletedTask;
-  }
-
   private Task RemoveTarget(ScriptScheduleTargetDto target)
   {
     _editingTargets.Remove(target);
@@ -482,6 +482,7 @@ public partial class Schedules
     return status switch
     {
       ScriptRunResultStatus.Succeeded => Color.Success,
+      ScriptRunResultStatus.Dispatched or ScriptRunResultStatus.Running => Color.Info,
       ScriptRunResultStatus.TimedOut => Color.Warning,
       ScriptRunResultStatus.DeviceOffline or ScriptRunResultStatus.NoResponse => Color.Warning,
       ScriptRunResultStatus.Canceled => Color.Default,
@@ -560,9 +561,9 @@ public partial class Schedules
             _editingName!.Trim(),
             _editingScriptId,
             _editingIntervalMinutes,
-            _editingTimeoutSeconds,
             _editingIsEnabled,
-            targets));
+            targets,
+            _editingCatchUpMissedRuns));
 
         if (!created.IsSuccess)
         {
@@ -582,9 +583,9 @@ public partial class Schedules
             _editingName!.Trim(),
             _editingScriptId,
             _editingIntervalMinutes,
-            _editingTimeoutSeconds,
             _editingIsEnabled,
-            targets));
+            targets,
+            _editingCatchUpMissedRuns));
 
         if (!updated.IsSuccess)
         {

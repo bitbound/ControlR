@@ -5,7 +5,7 @@ public record ScriptScheduleDto(
   string Name,
   Guid ScriptId,
   int IntervalMinutes,
-  int TimeoutSeconds,
+  bool CatchUpMissedRuns,
   bool IsEnabled,
   DateTimeOffset? NextRunAt,
   DateTimeOffset? LastRunAt,

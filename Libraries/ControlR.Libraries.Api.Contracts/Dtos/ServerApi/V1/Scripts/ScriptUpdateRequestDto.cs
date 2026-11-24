@@ -11,4 +11,5 @@ public record ScriptUpdateRequestDto(
   string? Description,
 
   string Content,
-  Guid? FolderId);
+  Guid? FolderId,
+  int TimeoutSeconds = 120);

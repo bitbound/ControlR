@@ -20125,6 +20125,12 @@
             ],
             "format": "uuid"
           },
+          "timeoutSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32",
+            "default": 120
+          },
           "personal": {
             "type": "boolean",
             "default": false
@@ -20252,7 +20258,8 @@
           "folderId",
           "createdAt",
           "updatedAt",
-          "ownerUserId"
+          "ownerUserId",
+          "timeoutSeconds"
         ],
         "type": "object",
         "properties": {
@@ -20296,6 +20303,11 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "timeoutSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -20486,7 +20498,6 @@
           "name",
           "scriptId",
           "intervalMinutes",
-          "timeoutSeconds",
           "isEnabled",
           "targets"
         ],
@@ -20504,11 +20515,6 @@
             "type": "integer",
             "format": "int32"
           },
-          "timeoutSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
-          },
           "isEnabled": {
             "type": "boolean"
           },
@@ -20517,6 +20523,10 @@
             "items": {
               "$ref": "#/components/schemas/ScriptScheduleTargetDto"
             }
+          },
+          "catchUpMissedRuns": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -20526,7 +20536,7 @@
           "name",
           "scriptId",
           "intervalMinutes",
-          "timeoutSeconds",
+          "catchUpMissedRuns",
           "isEnabled",
           "nextRunAt",
           "lastRunAt",
@@ -20553,10 +20563,8 @@
             "type": "integer",
             "format": "int32"
           },
-          "timeoutSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
+          "catchUpMissedRuns": {
+            "type": "boolean"
           },
           "isEnabled": {
             "type": "boolean"
@@ -20656,7 +20664,6 @@
           "name",
           "scriptId",
           "intervalMinutes",
-          "timeoutSeconds",
           "isEnabled",
           "targets"
         ],
@@ -20674,11 +20681,6 @@
             "type": "integer",
             "format": "int32"
           },
-          "timeoutSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
-          },
           "isEnabled": {
             "type": "boolean"
           },
@@ -20687,6 +20689,10 @@
             "items": {
               "$ref": "#/components/schemas/ScriptScheduleTargetDto"
             }
+          },
+          "catchUpMissedRuns": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -20788,6 +20794,12 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "timeoutSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32",
+            "default": 120
           }
         }
       },

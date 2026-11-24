@@ -17,6 +17,12 @@ public class ScriptRun : TenantEntityBase
   public const int MaxReturnedRuns = 200;
 
   public int CompletedCount { get; set; }
+
+  /// <summary>
+  /// True once every device row has been created and the dispatch batch sent. The stranded-run sweep only
+  /// cancels a run whose holder died before this point; afterwards the per-device deadline sweep owns it.
+  /// </summary>
+  public bool DispatchCompleted { get; set; }
   public int FailedCount { get; set; }
   public DateTimeOffset? FinishedAt { get; set; }
   public List<ScriptRunResult> Results { get; set; } = [];

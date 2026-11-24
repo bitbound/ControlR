@@ -132,6 +132,10 @@
         Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400" FullWidth="true"
         MaxLength="1000" ReadOnly="@(!CanWriteSelectedScript)" Class="mb-3" />
 
+      <MudNumericField T="int" @bind-Value="EditingTimeoutSeconds" Label="Command timeout (seconds)"
+        Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" ReadOnly="@(!CanWriteSelectedScript)"
+        Class="mb-3" Style="max-width: 240px;" />
+
       <div style="height: calc(100vh - 300px); min-height: 320px;">
         <CodeView @bind-CodeContent="EditingContent" IsEditable="@CanWriteSelectedScript" Language="@EditorLanguage" />
       </div>

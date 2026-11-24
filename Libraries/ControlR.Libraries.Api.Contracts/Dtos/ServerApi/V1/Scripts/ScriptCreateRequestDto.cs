@@ -12,6 +12,7 @@ public record ScriptCreateRequestDto(
 
   string Content,
   Guid? FolderId,
+  int TimeoutSeconds = 120,
 
   // Places the script in the caller's personal library, at the root when FolderId is null or in one
   // of the caller's own folders. A personal request into a folder owned by the tenant or another

@@ -13,5 +13,7 @@ public enum ScriptRunResultStatus
   Unauthorized = 5,
   NoResponse = 6,
   Canceled = 7,
-  Unexpected = 8
+  Unexpected = 8,
+  Dispatched = 9,
+  Running = 10
 }

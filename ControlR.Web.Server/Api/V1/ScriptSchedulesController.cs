@@ -51,7 +51,7 @@ public class ScriptSchedulesController(
       return Forbid();
     }
 
-    if (Validate(request.Name, request.IntervalMinutes, request.TimeoutSeconds) is { } validationProblem)
+    if (Validate(request.Name, request.IntervalMinutes) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -77,7 +77,7 @@ public class ScriptSchedulesController(
       Name = request.Name,
       ScriptId = request.ScriptId,
       IntervalMinutes = request.IntervalMinutes,
-      TimeoutSeconds = request.TimeoutSeconds,
+      CatchUpMissedRuns = request.CatchUpMissedRuns,
       IsEnabled = request.IsEnabled,
       CreatedById = createdById,
       NextRunAt = request.IsEnabled ? DateTimeOffset.UtcNow.AddMinutes(request.IntervalMinutes) : null,
@@ -324,7 +324,7 @@ public class ScriptSchedulesController(
       return Forbid();
     }
 
-    if (Validate(request.Name, request.IntervalMinutes, request.TimeoutSeconds) is { } validationProblem)
+    if (Validate(request.Name, request.IntervalMinutes) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -359,7 +359,7 @@ public class ScriptSchedulesController(
     schedule.Name = request.Name;
     schedule.ScriptId = request.ScriptId;
     schedule.IntervalMinutes = request.IntervalMinutes;
-    schedule.TimeoutSeconds = request.TimeoutSeconds;
+    schedule.CatchUpMissedRuns = request.CatchUpMissedRuns;
     schedule.UpdatedAt = DateTimeOffset.UtcNow;
 
     // The window is derived from the interval, so an edit that changes the interval has to move it.
@@ -504,7 +504,7 @@ public class ScriptSchedulesController(
       title: "Unknown target",
       statusCode: StatusCodes.Status404NotFound);
 
-  private ObjectResult? Validate(string name, int intervalMinutes, int timeoutSeconds)
+  private ObjectResult? Validate(string name, int intervalMinutes)
   {
     if (string.IsNullOrWhiteSpace(name))
     {
@@ -527,16 +527,6 @@ public class ScriptSchedulesController(
       return Problem(
         detail: $"The interval must be between {ScriptSchedule.MinIntervalMinutes} and {ScriptSchedule.MaxIntervalMinutes} minutes.",
         title: "Invalid interval",
-        statusCode: StatusCodes.Status400BadRequest);
-    }
-
-    if (timeoutSeconds < ScriptSchedule.MinTimeoutSeconds || timeoutSeconds > ScriptSchedule.MaxTimeoutSeconds)
-    {
-      return Problem(
-        detail:
-          $"The command timeout must be between {ScriptSchedule.MinTimeoutSeconds} and " +
-          $"{ScriptSchedule.MaxTimeoutSeconds} seconds.",
-        title: "Invalid timeout",
         statusCode: StatusCodes.Status400BadRequest);
     }
 

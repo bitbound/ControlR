@@ -555,6 +555,16 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasIndex(x => new { x.RunId, x.DeviceId })
       .IsUnique();
 
+    // The deadline sweep finds dispatched and running rows whose deadline has passed without reading
+    // every result row on every tick.
+    builder
+      .Entity<ScriptRunResult>()
+      .HasIndex(x => new { x.Status, x.Deadline });
+
+    builder
+      .Entity<ScriptRunResult>()
+      .HasIndex(x => x.ExecutionId);
+
     if (_tenantId is not null)
     {
       builder

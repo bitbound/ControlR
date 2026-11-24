@@ -47,7 +47,6 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
         "Nightly",
         otherScriptId,
         60,
-        120,
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
       TestContext.Current.CancellationToken);
@@ -97,7 +96,6 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
         "Nightly",
         personalScript.Id,
         60,
-        120,
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
       TestContext.Current.CancellationToken);
@@ -135,7 +133,6 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
         "Nightly",
         scriptId,
         60,
-        120,
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, foreignDevice.Id, null, null)]),
       TestContext.Current.CancellationToken);
@@ -352,7 +349,6 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
         "Repointed",
         scriptAId,
         60,
-        120,
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, deviceA.Id, null, null)]),
       TestContext.Current.CancellationToken);
@@ -397,7 +393,6 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
         "Rotating targets",
         scriptId,
         60,
-        120,
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, secondDevice.Id, null, null)]),
       TestContext.Current.CancellationToken);
@@ -436,7 +431,6 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
         "Group targets",
         scriptId,
         60,
-        120,
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.DeviceGroup, null, Guid.NewGuid(), null)]),
       TestContext.Current.CancellationToken);
@@ -474,7 +468,6 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
         "Repointed",
         scriptId,
         60,
-        120,
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
       TestContext.Current.CancellationToken);
@@ -505,7 +498,6 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       ScriptId = scriptId,
       Name = name,
       IntervalMinutes = 60,
-      TimeoutSeconds = 120,
       IsEnabled = true,
     };
 

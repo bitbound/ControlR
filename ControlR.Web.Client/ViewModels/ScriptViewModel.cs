@@ -16,5 +16,10 @@ public class ScriptViewModel(ScriptsDtos.ScriptSummaryDto dto)
   public Guid Id { get; } = dto.Id;
   public string Name { get; set; } = dto.Name;
   public Guid? OwnerUserId { get; } = dto.OwnerUserId;
+
+  /// <summary>
+  /// The list endpoint omits this, so it stays at the default until the script is opened in the editor.
+  /// </summary>
+  public int TimeoutSeconds { get; set; } = 120;
   public DateTimeOffset? UpdatedAt { get; } = dto.UpdatedAt;
 }

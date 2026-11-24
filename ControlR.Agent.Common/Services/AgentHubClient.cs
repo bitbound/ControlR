@@ -4,10 +4,12 @@ using ControlR.Agent.Common.Interfaces;
 using ControlR.Agent.Common.Messages;
 using ControlR.Agent.Common.Services.FileManager;
 using ControlR.Agent.Common.Services.Pwsh;
+using ControlR.Agent.Common.Services.Scripts;
 using ControlR.Agent.Common.Services.Terminal;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.PwshCommandCompletions;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 using ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
@@ -43,6 +45,7 @@ internal class AgentHubClient(
   IAgentMaintenanceService agentUpdater,
   IWakeOnLanService wakeOnLan,
   IAgentAuthenticator authenticator,
+  IScriptDispatchHandler scriptDispatchHandler,
   IRetryer retryer,
   ILogger<AgentHubClient> logger) : IAgentHubClient
 {
@@ -66,6 +69,7 @@ internal class AgentHubClient(
   private readonly IProcessManager _processManager = processManager;
   private readonly IPwshCommandRunner _pwshRunner = pwshRunner;
   private readonly IRetryer _retryer = retryer;
+  private readonly IScriptDispatchHandler _scriptDispatchHandler = scriptDispatchHandler;
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
   private readonly ITerminalStore _terminalStore = terminalStore;
   private readonly IWakeOnLanService _wakeOnLan = wakeOnLan;
@@ -288,6 +292,14 @@ internal class AgentHubClient(
       _logger.LogError(ex, "Error while deleting file system entry: {FilePath}", dto.TargetPath);
       return HubResult.Fail("An error occurred while deleting file system entry.", OperationFailureCode.DeviceFailure);
     }
+  }
+
+  public Task DispatchScript(ScriptDispatchRequestDto request)
+  {
+    // Run off the hub dispatch loop so a long script does not delay other messages on this connection.
+    // The server does not await this; the result uploads over the API when the script finishes.
+    _ = RunScriptInBackground(request);
+    return Task.CompletedTask;
   }
 
   public async Task<HubResult> DownloadFileFromViewer(FileUploadHubDto dto)
@@ -955,6 +967,18 @@ internal class AgentHubClient(
       response.Reason ?? "None");
 
     return response;
+  }
+
+  private async Task RunScriptInBackground(ScriptDispatchRequestDto request)
+  {
+    try
+    {
+      await _scriptDispatchHandler.Handle(request, _appLifetime.ApplicationStopping);
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Background script dispatch for run {RunId} failed.", request.RunId);
+    }
   }
 
   private async Task SendFileStream(Guid streamId, string fileSystemPath, bool isTempFile)

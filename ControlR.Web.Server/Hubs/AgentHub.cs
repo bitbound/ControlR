@@ -5,6 +5,7 @@ using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using Microsoft.AspNetCore.SignalR;
 using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.DeviceManagement;
+using ControlR.Web.Server.Services.Scripts;
 using ControlR.Libraries.Shared.Logging;
 using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Extensions.Dtos.Internal;
@@ -24,6 +25,7 @@ public partial class AgentHub(
   IOptions<ServerLifecycleOptions> serverOptions,
   IEd25519KeyProvider keyProvider,
   IAgentHeartbeatQueue heartbeatQueue,
+  IScriptCatchUpService scriptCatchUp,
   ILogger<AgentHub> logger) : HubWithItems<IAgentHubClient>, IAgentHub
 {
   private readonly IAgentVersionProvider _agentVersionProvider = agentVersionProvider;
@@ -36,6 +38,7 @@ public partial class AgentHub(
   private readonly IHubStreamStore _hubStreamStore = hubStreamStore;
   private readonly IEd25519KeyProvider _keyProvider = keyProvider;
   private readonly ILogger<AgentHub> _logger = logger;
+  private readonly IScriptCatchUpService _scriptCatchUp = scriptCatchUp;
   private readonly IOptions<ServerLifecycleOptions> _serverOptions = serverOptions;
   private readonly TimeProvider _timeProvider = timeProvider;
   private readonly IHubContext<ViewerHub, IViewerHubClient> _viewerHub = viewerHub;
@@ -118,6 +121,8 @@ public partial class AgentHub(
         {
           await _deviceManager.MarkDeviceOffline(old.DeviceId, Context.ConnectionId, _timeProvider.GetLocalNow());
         }
+
+        TriggerCatchUp(adopted.DeviceId, adopted.TenantId);
       }
 
       return updateResult;
@@ -592,6 +597,24 @@ public partial class AgentHub(
     await _viewerHub.Clients
       .Group(HubGroupNames.DeviceHeartbeat(deviceId))
       .ReceiveDeviceUpdate(dto);
+  }
+
+  private void TriggerCatchUp(Guid deviceId, Guid tenantId)
+  {
+    _ = Task.Run(async () =>
+    {
+      try
+      {
+        // Give the agent a moment to upload results spooled before the disconnect, so a late success is
+        // not re-run as a missed window.
+        await Task.Delay(TimeSpan.FromSeconds(15));
+        await _scriptCatchUp.RunMissedForDevice(deviceId, tenantId, CancellationToken.None);
+      }
+      catch (Exception ex)
+      {
+        _logger.LogWarning(ex, "Script catch-up failed for device {DeviceId}.", deviceId);
+      }
+    });
   }
 
   /// <summary>

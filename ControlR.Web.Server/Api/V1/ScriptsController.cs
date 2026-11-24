@@ -39,7 +39,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return Forbid();
     }
 
-    if (Validate(request.Name, request.Description, request.Content) is { } validationProblem)
+    if (Validate(request.Name, request.Description, request.Content, request.TimeoutSeconds) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -91,6 +91,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       Content = request.Content,
       FolderId = request.FolderId,
       OwnerUserId = ownerId,
+      TimeoutSeconds = request.TimeoutSeconds,
     };
 
     await appDb.ScriptDefinitions.AddAsync(script, cancellationToken);
@@ -362,7 +363,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return Forbid();
     }
 
-    if (Validate(request.Name, request.Description, request.Content) is { } validationProblem)
+    if (Validate(request.Name, request.Description, request.Content, request.TimeoutSeconds) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -400,6 +401,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
     script.Description = request.Description;
     script.Content = request.Content;
     script.FolderId = request.FolderId;
+    script.TimeoutSeconds = request.TimeoutSeconds;
     script.UpdatedAt = DateTimeOffset.UtcNow;
 
     var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
@@ -473,7 +475,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       title: "Invalid library",
       statusCode: StatusCodes.Status400BadRequest);
 
-  private ObjectResult? Validate(string name, string? description, string content)
+  private ObjectResult? Validate(string name, string? description, string content, int timeoutSeconds)
   {
     if (string.IsNullOrWhiteSpace(name))
     {
@@ -513,6 +515,14 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
       return Problem(
         detail: $"A script body may be at most {ScriptDefinition.MaxContentLength} characters.",
         title: "Script too large",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (timeoutSeconds < ScriptDefinition.MinTimeoutSeconds)
+    {
+      return Problem(
+        detail: $"The script timeout must be at least {ScriptDefinition.MinTimeoutSeconds} second.",
+        title: "Invalid timeout",
         statusCode: StatusCodes.Status400BadRequest);
     }
 

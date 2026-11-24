@@ -95,8 +95,8 @@
             Label="Every (minutes)" Min="1" Max="525600" Variant="Variant.Outlined" Margin="Margin.Dense" />
         </MudItem>
         <MudItem xs="6" sm="3">
-          <MudNumericField T="int" Value="@_editingTimeoutSeconds" ValueChanged="OnTimeoutChanged"
-            Label="Command timeout (s)" Min="1" Max="300" Variant="Variant.Outlined" Margin="Margin.Dense" />
+          <MudSwitch T="bool" Value="@_editingCatchUpMissedRuns" ValueChanged="OnCatchUpChanged" Color="Color.Primary"
+            Label="Run missed schedules when a device comes online" />
         </MudItem>
         <MudItem xs="12">
           <MudSwitch T="bool" Value="@_editingIsEnabled" ValueChanged="OnEnabledChanged" Color="Color.Primary"

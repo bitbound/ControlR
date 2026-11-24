@@ -216,6 +216,10 @@ public static class WebApplicationBuilderExtensions
       options.AddPolicy(
         AnonymousAuthRateLimitPolicy.PolicyName,
         AnonymousAuthRateLimitPolicy.Create());
+
+      options.AddPolicy(
+        ScriptResultIntakeRateLimitPolicy.PolicyName,
+        ScriptResultIntakeRateLimitPolicy.Create());
     });
 
     // A hub method gets no endpoint, so the attribute-based policies above cannot reach it. Assist
@@ -309,11 +313,17 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddSingleton<AgentHeartbeatSink>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentHeartbeatSink>());
 
+    // The intake endpoint and the drain share the result queue, so it is a singleton too.
+    builder.Services.AddSingleton<IScriptResultQueue, ScriptResultQueue>();
+    builder.Services.AddSingleton<ScriptResultSink>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<ScriptResultSink>());
+
     builder.Services.AddScoped<IDeviceFileSystemService, DeviceFileSystemService>();
     builder.Services.AddScoped<IDevicePwshDispatcher, DevicePwshDispatcher>();
     builder.Services.AddScoped<IScriptLibraryAccess, ScriptLibraryAccess>();
     builder.Services.AddSingleton<IScriptScheduleTargetResolver, ScriptScheduleTargetResolver>();
     builder.Services.AddSingleton<IScriptScheduleRunner, ScriptScheduleRunner>();
+    builder.Services.AddSingleton<IScriptCatchUpService, ScriptCatchUpService>();
     builder.Services.AddScoped<IEffectiveUserPreferencesResolver, EffectiveUserPreferencesResolver>();
     builder.Services.AddScoped<IUserPreferencesManager, UserPreferencesManager>();
     builder.Services.AddScoped<ITenantSettingsManager, TenantSettingsManager>();

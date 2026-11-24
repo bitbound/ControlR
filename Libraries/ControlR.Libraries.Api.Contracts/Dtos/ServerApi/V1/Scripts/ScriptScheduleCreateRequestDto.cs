@@ -4,6 +4,6 @@ public record ScriptScheduleCreateRequestDto(
   string Name,
   Guid ScriptId,
   int IntervalMinutes,
-  int TimeoutSeconds,
   bool IsEnabled,
-  IReadOnlyList<ScriptScheduleTargetDto> Targets);
+  IReadOnlyList<ScriptScheduleTargetDto> Targets,
+  bool CatchUpMissedRuns = false);

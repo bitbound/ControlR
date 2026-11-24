@@ -18,6 +18,12 @@ public class ScriptScheduleBackgroundService(
   private const int MaxConcurrentRuns = 4;
   private const int MaxSchedulesPerTick = 20;
 
+  /// <summary>
+  /// How long a dispatched row waits for the agent's receipt acknowledgment before the push is treated
+  /// as lost. Matches the runner's dispatch clock.
+  /// </summary>
+  private static readonly TimeSpan _ackWindow = TimeSpan.FromMinutes(1);
+
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly string _instanceId = $"{Environment.MachineName}-{Guid.NewGuid():N}";
   private readonly IScriptScheduleRunner _runner = runner;
@@ -31,6 +37,7 @@ public class ScriptScheduleBackgroundService(
     await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
     {
       await ReconcileStrandedRuns(db, now, cancellationToken);
+      await ReconcileDeadlines(db, now, cancellationToken);
       claimed = await ClaimDueSchedules(db, now, cancellationToken);
     }
 
@@ -139,6 +146,65 @@ public class ScriptScheduleBackgroundService(
   }
 
   /// <summary>
+  /// Expires device rows on the server's own clock, without waiting for the agent. A dispatched row that
+  /// never acknowledged is a lost push; a running row past its deadline is a timeout. The run aggregate is
+  /// then derived from the rows. This is a reconciliation pass, not a wait.
+  /// </summary>
+  private async Task ReconcileDeadlines(
+    AppDb db,
+    DateTimeOffset now,
+    CancellationToken cancellationToken)
+  {
+    var ackCutoff = now - _ackWindow;
+
+    var lostRunIds = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .Where(x => x.Status == ScriptRunResultStatus.Dispatched && x.StartedAt < ackCutoff)
+      .Select(x => x.RunId)
+      .Distinct()
+      .ToListAsync(cancellationToken);
+
+    var expiredRunIds = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .Where(x => x.Status == ScriptRunResultStatus.Running && x.Deadline < now)
+      .Select(x => x.RunId)
+      .Distinct()
+      .ToListAsync(cancellationToken);
+
+    if (lostRunIds.Count > 0)
+    {
+      await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Where(x => x.Status == ScriptRunResultStatus.Dispatched && x.StartedAt < ackCutoff)
+        .ExecuteUpdateAsync(
+          setters => setters
+            .SetProperty(x => x.Status, ScriptRunResultStatus.NoResponse)
+            .SetProperty(x => x.Reason, "The device did not acknowledge the dispatch.")
+            .SetProperty(x => x.FinishedAt, now),
+          cancellationToken);
+    }
+
+    if (expiredRunIds.Count > 0)
+    {
+      await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Where(x => x.Status == ScriptRunResultStatus.Running && x.Deadline < now)
+        .ExecuteUpdateAsync(
+          setters => setters
+            .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
+            .SetProperty(x => x.TimedOut, true)
+            .SetProperty(x => x.FinishedAt, now),
+          cancellationToken);
+    }
+
+    var affected = lostRunIds.Concat(expiredRunIds).Distinct().ToList();
+    if (affected.Count > 0)
+    {
+      await ScriptRunAggregator.RecomputeRuns(db, affected, now, cancellationToken);
+    }
+  }
+
+  /// <summary>
   /// A holder that died or lost its claim leaves its run InProgress with nothing left to finalize it.
   /// Once no live claim matches the run's token, the sweep gives the run a terminal status.
   /// </summary>
@@ -150,6 +216,7 @@ public class ScriptScheduleBackgroundService(
     var reconciled = await db.ScriptRuns
       .IgnoreQueryFilters()
       .Where(r => r.Status == ScriptRunStatus.InProgress)
+      .Where(r => !r.DispatchCompleted)
       .Where(r => !db.ScriptSchedules
         .IgnoreQueryFilters()
         .Any(s =>

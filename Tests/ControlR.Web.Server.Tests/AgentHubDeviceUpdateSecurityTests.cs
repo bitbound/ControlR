@@ -9,6 +9,7 @@ using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services;
 using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.DeviceManagement;
+using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
@@ -646,6 +647,7 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
         services.GetRequiredService<IOptions<ServerLifecycleOptions>>(),
         keyProvider,
         heartbeatQueue,
+        Mock.Of<IScriptCatchUpService>(),
         services.GetRequiredService<ILogger<AgentHub>>());
       hub.Context = new TestHubCallerContext();
       hub.Clients = new Mock<IHubCallerClients<IAgentHubClient>>().Object;

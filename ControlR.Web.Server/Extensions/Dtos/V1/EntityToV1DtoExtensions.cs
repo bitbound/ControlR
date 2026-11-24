@@ -64,7 +64,8 @@ public static class EntityToV1DtoExtensions
       script.FolderId,
       script.CreatedAt,
       script.UpdatedAt,
-      script.OwnerUserId);
+      script.OwnerUserId,
+      script.TimeoutSeconds);
   }
 
   public static V1Dtos.Scripts.ScriptFolderResponseDto ToV1ResponseDto(this ScriptFolder folder)
@@ -140,7 +141,7 @@ public static class EntityToV1DtoExtensions
       schedule.Name,
       schedule.ScriptId,
       schedule.IntervalMinutes,
-      schedule.TimeoutSeconds,
+      schedule.CatchUpMissedRuns,
       schedule.IsEnabled,
       schedule.NextRunAt,
       schedule.LastRunAt,

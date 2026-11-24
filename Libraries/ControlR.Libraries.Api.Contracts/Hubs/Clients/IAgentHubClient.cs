@@ -3,6 +3,7 @@ using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.PwshCommandCompletions;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 using ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 
 namespace ControlR.Libraries.Api.Contracts.Hubs.Clients;
@@ -17,6 +18,7 @@ public interface IAgentHubClient
   Task<HubResult> CreateTerminalSession(Guid terminalSessionId, string viewerConnectionId);
   Task<HubResult> CreateVncSession(VncSessionRequestDto sessionRequestDto);
   Task<HubResult> DeleteFile(FileDeleteHubDto dto);
+  Task DispatchScript(ScriptDispatchRequestDto request);
   Task<HubResult> DownloadFileFromViewer(FileUploadHubDto dto);
   Task<HubResult<PwshExecuteResponseDto>> ExecutePwsh(PwshExecuteRequestDto request);
   Task<DesktopSession[]> GetActiveDesktopSessions();

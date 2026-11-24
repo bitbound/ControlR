@@ -4,6 +4,7 @@ using ControlR.Agent.Common.Services;
 using ControlR.Agent.Common.Services.Ipc;
 using ControlR.Agent.Common.Services.FileManager;
 using ControlR.Agent.Common.Services.Pwsh;
+using ControlR.Agent.Common.Services.Scripts;
 using ControlR.Agent.Common.Services.Terminal;
 using ControlR.Agent.Shared.Interfaces;
 using ControlR.Agent.Shared.Services;
@@ -175,6 +176,7 @@ public class AgentHubClientPermissionPreflightTests
       Mock.Of<IAgentMaintenanceService>(),
       Mock.Of<IWakeOnLanService>(),
       Mock.Of<IAgentAuthenticator>(),
+      Mock.Of<IScriptDispatchHandler>(),
       Mock.Of<IRetryer>(),
       Mock.Of<ILogger<AgentHubClient>>());
   }

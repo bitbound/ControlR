@@ -1,7 +1,7 @@
-using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
+using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using ControlR.Web.Server.Services.Authorization.Capabilities;
-using ControlR.Web.Server.Services.DeviceManagement;
-using ControlR.Web.Server.Services.Pwsh;
+using Microsoft.AspNetCore.SignalR;
 
 namespace ControlR.Web.Server.Services.Scripts;
 
@@ -28,11 +28,20 @@ public sealed class ScriptScheduleRunner(
   IDbContextFactory<AppDb> dbContextFactory,
   IServiceScopeFactory scopeFactory,
   IScriptScheduleTargetResolver targetResolver,
+  IHubContext<AgentHub, IAgentHubClient> agentHub,
   TimeProvider timeProvider,
   ILogger<ScriptScheduleRunner> logger) : IScriptScheduleRunner
 {
-  private const int DispatchParallelism = 4;
+  private const int DispatchBatchSize = 256;
 
+  /// <summary>
+  /// Added to the script timeout to form the server's deadline. It covers the upload after the agent
+  /// stops the script and the clock skew the signature path tolerates, so a skewed agent clock does not
+  /// cause a false timeout.
+  /// </summary>
+  private static readonly TimeSpan _uploadGrace = TimeSpan.FromMinutes(5);
+
+  private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub = agentHub;
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<ScriptScheduleRunner> _logger = logger;
   private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
@@ -113,38 +122,27 @@ public sealed class ScriptScheduleRunner(
         return await FinalizeRun(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Failed, cancellationToken);
       }
 
-      var lostClaim = false;
+      var dispatches = await CreateResultRows(run, context, cancellationToken);
 
-      await Parallel.ForEachAsync(
-        context.Devices,
-        new ParallelOptions
-        {
-          MaxDegreeOfParallelism = DispatchParallelism,
-          CancellationToken = cancellationToken,
-        },
-        async (device, deviceToken) =>
-        {
-          if (Volatile.Read(ref lostClaim))
-          {
-            return;
-          }
+      await PushDispatches(scheduleId, claimedBy, claimToken, run, context, dispatches, cancellationToken);
 
-          if (!await RenewClaim(scheduleId, claimedBy, claimToken, deviceToken))
-          {
-            // Another instance took the schedule over. Writing more results would describe a run nobody
-            // is tracking anymore.
-            Volatile.Write(ref lostClaim, true);
-            return;
-          }
+      // Dispatch is fire-and-forget, so the claim is released now rather than held for the whole run. The
+      // run stays in progress until its device rows reach a terminal state through results or the sweep.
+      await MarkDispatchCompleted(run.Id, cancellationToken);
+      await ReleaseClaim(scheduleId, claimedBy, claimToken, cancellationToken);
 
-          await RecordResult(run, context, device, deviceToken);
-        });
+      if (dispatches.Count == 0)
+      {
+        // Every device failed before dispatch, so the run is already terminal and nothing will report back.
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        await ScriptRunAggregator.RecomputeRuns(db, [run.Id], _timeProvider.GetUtcNow(), cancellationToken);
+      }
 
-      var status = Volatile.Read(ref lostClaim) ?
-        ScriptRunStatus.Canceled :
-        await DecideStatus(run.Id, cancellationToken);
-
-      return await FinalizeRun(scheduleId, run.Id, claimedBy, claimToken, status, cancellationToken);
+      await using var readDb = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+      return await readDb.ScriptRuns
+        .IgnoreQueryFilters()
+        .AsNoTracking()
+        .FirstOrDefaultAsync(x => x.Id == run.Id, cancellationToken);
     }
     catch (Exception ex)
     {
@@ -159,44 +157,76 @@ public sealed class ScriptScheduleRunner(
     }
   }
 
-  private static ScriptRunResultStatus MapFailure(DeviceOperationFailure failure) =>
-    failure switch
-    {
-      DeviceOperationFailure.DeviceNotFound => ScriptRunResultStatus.DeviceNotFound,
-      DeviceOperationFailure.Forbidden => ScriptRunResultStatus.Unauthorized,
-      DeviceOperationFailure.DeviceOffline => ScriptRunResultStatus.DeviceOffline,
-      DeviceOperationFailure.Cancelled => ScriptRunResultStatus.Canceled,
-      DeviceOperationFailure.RemoteFailure => ScriptRunResultStatus.Failed,
-      DeviceOperationFailure.NoResponse => ScriptRunResultStatus.NoResponse,
-      _ => ScriptRunResultStatus.Unexpected,
-    };
-
-  private async Task<ScriptRunStatus> DecideStatus(Guid runId, CancellationToken cancellationToken)
+  private async Task<List<ScriptDispatch>> CreateResultRows(
+    ScriptRun run,
+    ScriptScheduleContext context,
+    CancellationToken cancellationToken)
   {
+    var now = _timeProvider.GetUtcNow();
+    var dispatches = new List<ScriptDispatch>();
+
+    using var scope = _scopeFactory.CreateScope();
+    var deviceAuthorization = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizationService>();
+
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-    var counters = await db.ScriptRuns
-      .IgnoreQueryFilters()
-      .AsNoTracking()
-      .Where(x => x.Id == runId)
-      .Select(x => new { x.TotalTargets, x.CompletedCount, x.FailedCount, x.SkippedCount })
-      .FirstOrDefaultAsync(cancellationToken);
-
-    if (counters is null)
+    foreach (var device in context.Devices)
     {
-      return ScriptRunStatus.Failed;
+      var result = new ScriptRunResult
+      {
+        TenantId = context.TenantId,
+        RunId = run.Id,
+        DeviceId = device.Id,
+        DeviceName = device.Name,
+        StartedAt = now,
+      };
+
+      if (context.Creator is null)
+      {
+        result.Status = ScriptRunResultStatus.Unauthorized;
+        result.Reason = context.CreatorUnavailableReason;
+      }
+      else if (context.ScriptContent is null)
+      {
+        result.Status = ScriptRunResultStatus.Failed;
+        result.Reason = "The script the schedule points at no longer exists.";
+      }
+      else
+      {
+        var decision = await deviceAuthorization.EvaluateScriptExecute(
+          context.Creator, device, "script-schedule", cancellationToken);
+
+        if (!decision.Allowed)
+        {
+          _logger.LogInformation(
+            "Schedule run on device {DeviceId} was denied: {Reason}", device.Id, decision.DenialReason);
+          result.Status = ScriptRunResultStatus.Unauthorized;
+          result.Reason = "The schedule's creator does not have permission to run commands on this device.";
+        }
+        else if (!device.IsOnline || string.IsNullOrWhiteSpace(device.ConnectionId))
+        {
+          result.Status = ScriptRunResultStatus.DeviceOffline;
+        }
+        else
+        {
+          result.Status = ScriptRunResultStatus.Dispatched;
+          result.ExecutionId = ScriptExecutionIds.For(run.Id, device.Id);
+          result.Deadline = now.AddSeconds(context.TimeoutSeconds).Add(_uploadGrace);
+          dispatches.Add(new ScriptDispatch(device.Id));
+        }
+      }
+
+      // A device that failed before dispatch is terminal immediately; only a dispatched row waits.
+      if (result.Status != ScriptRunResultStatus.Dispatched)
+      {
+        result.FinishedAt = now;
+      }
+
+      db.ScriptRunResults.Add(result);
     }
 
-    // A run whose every device was offline, gone, or unreachable accomplished nothing. Calling that
-    // Completed would put a green chip next to the per-device rows that say otherwise.
-    if (counters.CompletedCount == 0)
-    {
-      return ScriptRunStatus.Failed;
-    }
-
-    return counters.FailedCount > 0 || counters.SkippedCount > 0 ?
-      ScriptRunStatus.PartiallyCompleted :
-      ScriptRunStatus.Completed;
+    await db.SaveChangesAsync(cancellationToken);
+    return dispatches;
   }
 
   /// <summary>
@@ -217,79 +247,6 @@ public sealed class ScriptScheduleRunner(
           .SetProperty(x => x.IsEnabled, false)
           .SetProperty(x => x.NextRunAt, (DateTimeOffset?)null),
         cancellationToken);
-  }
-
-  private async Task<(ScriptRunResultStatus Status, string? Reason, PwshExecuteResponseDto? Payload)> EvaluateAndDispatch(
-    ScriptScheduleContext context,
-    Device device,
-    CancellationToken cancellationToken)
-  {
-    if (context.Creator is null)
-    {
-      return (
-        ScriptRunResultStatus.Unauthorized,
-        context.CreatorUnavailableReason,
-        null);
-    }
-
-    using var scope = _scopeFactory.CreateScope();
-    var serviceProvider = scope.ServiceProvider;
-
-    var deviceAuthorization = serviceProvider.GetRequiredService<IDeviceAuthorizationService>();
-    var dispatcher = serviceProvider.GetRequiredService<IDevicePwshDispatcher>();
-
-    var decision = await deviceAuthorization.EvaluateScriptExecute(
-      context.Creator,
-      device,
-      "script-schedule",
-      cancellationToken);
-
-    if (!decision.Allowed)
-    {
-      // The evaluation's denial reason names permission sources and scopes, which belong in the
-      // server log rather than in a result row that schedule-read alone can display.
-      _logger.LogInformation(
-        "Schedule run on device {DeviceId} was denied: {Reason}",
-        device.Id,
-        decision.DenialReason);
-
-      return (
-        ScriptRunResultStatus.Unauthorized,
-        "The schedule's creator does not have permission to run commands on this device.",
-        null);
-    }
-
-    // Checked here as well as before dispatch so no dispatch path can reach a schedule whose script
-    // disappeared between the two.
-    if (context.ScriptContent is not { } scriptContent)
-    {
-      return (
-        ScriptRunResultStatus.Failed,
-        "The script the schedule points at no longer exists.",
-        null);
-    }
-
-    // The dispatcher reads the device again here rather than taking the row this run loaded at the
-    // start. A device that reconnected during a long run has to be reached on its current connection.
-    var outcome = await dispatcher.ExecuteWithoutAuthorization(
-      device.Id,
-      scriptContent,
-      context.TimeoutSeconds,
-      cancellationToken,
-      context.TenantId);
-
-    if (outcome is not { Succeeded: true, Value: { } payload })
-    {
-      return (MapFailure(outcome.Failure), outcome.Reason, null);
-    }
-
-    var status = payload.TimedOut ?
-      ScriptRunResultStatus.TimedOut :
-      payload.ExitCode == 0 ?
-        ScriptRunResultStatus.Succeeded :
-        ScriptRunResultStatus.Failed;
-
-    return (status, null, payload);
   }
 
   private async Task<ScriptRun?> FinalizeRun(
@@ -335,11 +292,11 @@ public sealed class ScriptScheduleRunner(
     List<Guid> deviceIds,
     CancellationToken cancellationToken)
   {
-    var scriptContent = await db.ScriptDefinitions
+    var script = await db.ScriptDefinitions
       .IgnoreQueryFilters()
       .AsNoTracking()
       .Where(x => x.Id == schedule.ScriptId && x.TenantId == schedule.TenantId)
-      .Select(x => x.Content)
+      .Select(x => new { x.Content, x.TimeoutSeconds })
       .FirstOrDefaultAsync(cancellationToken);
 
     var (creator, creatorUnavailableReason) = await LoadCreator(db, schedule, cancellationToken);
@@ -354,8 +311,8 @@ public sealed class ScriptScheduleRunner(
 
     return new ScriptScheduleContext(
       schedule.TenantId,
-      schedule.TimeoutSeconds,
-      scriptContent,
+      script?.TimeoutSeconds ?? 0,
+      script?.Content,
       creator,
       creatorUnavailableReason,
       devices);
@@ -413,79 +370,79 @@ public sealed class ScriptScheduleRunner(
     return (creator, null);
   }
 
-  private async Task RecordResult(
+  private async Task MarkDispatchCompleted(Guid runId, CancellationToken cancellationToken)
+  {
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+    await db.ScriptRuns
+      .IgnoreQueryFilters()
+      .Where(x => x.Id == runId)
+      .ExecuteUpdateAsync(
+        setters => setters.SetProperty(x => x.DispatchCompleted, true),
+        cancellationToken);
+  }
+
+  private async Task PushDispatches(
+    Guid scheduleId,
+    string claimedBy,
+    long claimToken,
     ScriptRun run,
     ScriptScheduleContext context,
-    Device device,
+    List<ScriptDispatch> dispatches,
     CancellationToken cancellationToken)
   {
-    var startedAt = _timeProvider.GetUtcNow();
-
-    var (status, reason, payload) = await EvaluateAndDispatch(
-      context,
-      device,
-      cancellationToken);
-
-    var finishedAt = _timeProvider.GetUtcNow();
-
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-
-    // A redelivered dispatch has to land on the row it belongs to instead of adding a second result
-    // for the same device, which the unique (RunId, DeviceId) index would reject anyway.
-    var result = await db.ScriptRunResults
-      .IgnoreQueryFilters()
-      .FirstOrDefaultAsync(x => x.RunId == run.Id && x.DeviceId == device.Id, cancellationToken);
-
-    var isNewResult = result is null;
-
-    if (result is null)
-    {
-      result = new ScriptRunResult
-      {
-        TenantId = context.TenantId,
-        RunId = run.Id,
-        DeviceId = device.Id,
-        DeviceName = device.Name,
-        StartedAt = startedAt,
-      };
-
-      db.ScriptRunResults.Add(result);
-    }
-
-    result.Status = status;
-    result.Reason = reason;
-    result.FinishedAt = finishedAt;
-    result.ExitCode = payload?.ExitCode;
-    result.Stdout = payload?.Stdout;
-    result.StdoutTruncated = payload?.StdoutTruncated ?? false;
-    result.Stderr = payload?.Stderr;
-    result.StderrTruncated = payload?.StderrTruncated ?? false;
-    result.TimedOut = payload?.TimedOut ?? status == ScriptRunResultStatus.TimedOut;
-
-    await db.SaveChangesAsync(cancellationToken);
-
-    // Only a newly inserted row moves the counters, so a redelivered dispatch cannot count the same
-    // device twice and push the totals past TotalTargets.
-    if (!isNewResult)
+    if (dispatches.Count == 0 || context.ScriptContent is not { } content)
     {
       return;
     }
 
-    var (completedDelta, failedDelta, skippedDelta) = status switch
-    {
-      ScriptRunResultStatus.Succeeded => (1, 0, 0),
-      ScriptRunResultStatus.Failed or ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.Unexpected => (0, 1, 0),
-      _ => (0, 0, 1),
-    };
+    // One uniform payload goes to the whole batch. Each agent derives its own execution id from the run
+    // and its device id, so the push carries no per-device state and a multi-client send can carry it.
+    var request = new ScriptDispatchRequestDto(run.Id, content, context.TimeoutSeconds);
+    var deviceIds = dispatches.Select(x => x.DeviceId).ToList();
 
-    await db.ScriptRuns
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+    // Re-read the live connection ids so a device that reconnected since the rows were created is reached
+    // on its current connection rather than a stale one.
+    var connectionIds = await db.Devices
       .IgnoreQueryFilters()
-      .Where(x => x.Id == run.Id)
+      .Where(x => x.TenantId == context.TenantId && deviceIds.Contains(x.Id) && x.IsOnline && x.ConnectionId != null)
+      .Select(x => x.ConnectionId!)
+      .ToListAsync(cancellationToken);
+
+    foreach (var batch in connectionIds.Chunk(DispatchBatchSize))
+    {
+      if (!await RenewClaim(scheduleId, claimedBy, claimToken, cancellationToken))
+      {
+        return;
+      }
+
+      try
+      {
+        await _agentHub.Clients.Clients(batch).DispatchScript(request);
+      }
+      catch (Exception ex) when (ex is not OperationCanceledException)
+      {
+        // A lost push leaves the rows Dispatched; the ack sweep expires them rather than failing the run.
+        _logger.LogWarning(ex, "Failed to dispatch a script batch of {Count} devices.", batch.Length);
+      }
+    }
+  }
+
+  private async Task ReleaseClaim(
+    Guid scheduleId,
+    string claimedBy,
+    long claimToken,
+    CancellationToken cancellationToken)
+  {
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+    await db.ScriptSchedules
+      .IgnoreQueryFilters()
+      .Where(x => x.Id == scheduleId && x.ClaimedBy == claimedBy && x.ClaimToken == claimToken)
       .ExecuteUpdateAsync(
         setters => setters
-          .SetProperty(x => x.CompletedCount, x => x.CompletedCount + completedDelta)
-          .SetProperty(x => x.FailedCount, x => x.FailedCount + failedDelta)
-          .SetProperty(x => x.SkippedCount, x => x.SkippedCount + skippedDelta),
+          .SetProperty(x => x.ClaimedBy, (string?)null)
+          .SetProperty(x => x.ClaimExpiresAt, (DateTimeOffset?)null),
         cancellationToken);
   }
 
@@ -541,6 +498,7 @@ public sealed class ScriptScheduleRunner(
     }
   }
 
+  private sealed record ScriptDispatch(Guid DeviceId);
   private sealed record ScriptScheduleContext(
     Guid TenantId,
     int TimeoutSeconds,

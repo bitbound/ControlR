@@ -18,22 +18,20 @@ public class ScriptSchedule : TenantEntityBase
   /// </summary>
   public const int MaxIntervalMinutes = 525600;
   public const int MaxNameLength = 200;
-
-  /// <summary>
-  /// Matches the ceiling the device PowerShell endpoint already enforces, so a schedule cannot ask for
-  /// a longer command timeout than a manual run could.
-  /// </summary>
-  public const int MaxTimeoutSeconds = 300;
   public const int MinIntervalMinutes = 1;
-  public const int MinTimeoutSeconds = 1;
 
   /// <summary>
-  /// How long a claim is held before another instance may take the schedule. The holder renews it while
-  /// it is still working, so this only has to outlive the gap between renewals, not the whole run. It
-  /// stays well above the longest single command the model allows (300 seconds) plus the transport and
-  /// cancel grace the dispatcher adds.
+  /// How long a claim is held before another instance may take the schedule. Dispatch is fire-and-forget,
+  /// so the holder only needs the lease while it pushes the batch, not while the devices run. The
+  /// per-device deadline, not this lease, is what expires a long run.
   /// </summary>
   public static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(10);
+
+  /// <summary>
+  /// Opt-in to running the latest missed window when a targeted device comes back online. Off by default
+  /// because re-running is not always safe for scripts with side effects; the schedule author accepts that.
+  /// </summary>
+  public bool CatchUpMissedRuns { get; set; }
 
   /// <summary>
   /// The instance holding the claim, or null while free. A claim is only honoured while
@@ -72,6 +70,5 @@ public class ScriptSchedule : TenantEntityBase
   public ScriptDefinition? Script { get; set; }
   public Guid ScriptId { get; set; }
   public List<ScriptScheduleTarget> Targets { get; set; } = [];
-  public int TimeoutSeconds { get; set; } = 120;
   public DateTimeOffset? UpdatedAt { get; set; }
 }

@@ -17,7 +17,7 @@ namespace ControlR.Web.Server.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -705,6 +705,9 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("TimeoutSeconds")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -777,6 +780,9 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<bool>("DispatchCompleted")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("FailedCount")
                         .HasColumnType("integer");
 
@@ -825,11 +831,17 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<DateTimeOffset?>("Deadline")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid?>("DeviceId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("DeviceName")
                         .HasColumnType("text");
+
+                    b.Property<Guid?>("ExecutionId")
+                        .HasColumnType("uuid");
 
                     b.Property<int?>("ExitCode")
                         .HasColumnType("integer");
@@ -871,10 +883,14 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.HasIndex("DeviceId");
 
+                    b.HasIndex("ExecutionId");
+
                     b.HasIndex("TenantId");
 
                     b.HasIndex("RunId", "DeviceId")
                         .IsUnique();
+
+                    b.HasIndex("Status", "Deadline");
 
                     b.ToTable("ScriptRunResults");
                 });
@@ -885,6 +901,9 @@ namespace ControlR.Web.Server.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<bool>("CatchUpMissedRuns")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset?>("ClaimExpiresAt")
                         .HasColumnType("timestamp with time zone");
@@ -928,9 +947,6 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
-
-                    b.Property<int>("TimeoutSeconds")
-                        .HasColumnType("integer");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
