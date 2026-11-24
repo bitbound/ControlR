@@ -190,23 +190,24 @@ public static class HostExtensions
   }
 
   /// <summary>
-  /// Surfaces OIDC misconfiguration at startup instead of at first sign-in. Warns when the three
-  /// OIDC options are only partially set, when the authority is not a usable absolute URI, when a
-  /// plain HTTP authority was accepted because OidcRequireHttpsMetadata is false, and when SSO is
+  /// Surfaces single sign-on misconfiguration at startup instead of at first sign-in. Warns when the three
+  /// authority settings are only partially set, when the authority is not a usable absolute URI, when a
+  /// plain HTTP authority was accepted because <c>Oidc:RequireHttpsMetadata</c> is false, and when SSO is
   /// configured but public registration is off, so new accounts cannot be created through the
-  /// provider on an ongoing basis. Also warns when DisableLocalAuth refuses local sign-in while no
-  /// usable OIDC provider is configured, and when DisableLocalAuth together with
-  /// DisableFirstUserSelfRegistration leaves an instance with no users and no interactive sign-in path.
+  /// provider on an ongoing basis. Also warns when the configured scopes omit openid, when DisableLocalAuth
+  /// refuses local sign-in while no usable provider is configured, and when DisableLocalAuth together
+  /// with DisableFirstUserSelfRegistration leaves an instance with no users and no interactive sign-in path.
   /// </summary>
   public static async Task LogOidcConfigurationWarnings(this IHost host)
   {
     var appOptions = host.Services.GetRequiredService<IOptions<AppOptions>>().Value;
+    var oidcOptions = host.Services.GetRequiredService<IOptions<OidcOptions>>().Value;
     var logger = host.Services.GetRequiredService<ILogger<Program>>();
 
-    if (appOptions.DisableLocalAuth && !OpenIdConnectRegistration.IsConfigured(appOptions))
+    if (appOptions.DisableLocalAuth && !OpenIdConnectRegistration.IsConfigured(oidcOptions))
     {
       logger.LogWarning(
-        "DisableLocalAuth is true but no usable OIDC provider is configured, so local sign-in is refused and no OIDC provider is available. Set DisableLocalAuth to false or complete the OIDC configuration.");
+        "DisableLocalAuth is true but no usable single sign-on provider is configured, so local sign-in is refused and no provider is available. Set DisableLocalAuth to false or complete the Oidc configuration.");
     }
 
     if (appOptions.DisableLocalAuth && appOptions.DisableFirstUserSelfRegistration)
@@ -216,7 +217,7 @@ public static class HostExtensions
       var hasUsers = await db.Users.AnyAsync();
 
       var externalRegistrationOpen = appOptions.EnablePublicRegistration &&
-        (OpenIdConnectRegistration.IsConfigured(appOptions) ||
+        (OpenIdConnectRegistration.IsConfigured(oidcOptions) ||
           (!string.IsNullOrWhiteSpace(appOptions.GitHubClientId) && !string.IsNullOrWhiteSpace(appOptions.GitHubClientSecret)) ||
           (!string.IsNullOrWhiteSpace(appOptions.MicrosoftClientId) && !string.IsNullOrWhiteSpace(appOptions.MicrosoftClientSecret)));
 
@@ -227,9 +228,9 @@ public static class HostExtensions
       }
     }
 
-    var hasAuthority = !string.IsNullOrWhiteSpace(appOptions.OidcAuthority);
-    var hasClientId = !string.IsNullOrWhiteSpace(appOptions.OidcClientId);
-    var hasClientSecret = !string.IsNullOrWhiteSpace(appOptions.OidcClientSecret);
+    var hasAuthority = !string.IsNullOrWhiteSpace(oidcOptions.Authority);
+    var hasClientId = !string.IsNullOrWhiteSpace(oidcOptions.ClientId);
+    var hasClientSecret = !string.IsNullOrWhiteSpace(oidcOptions.ClientSecret);
     var setCount = (hasAuthority ? 1 : 0) + (hasClientId ? 1 : 0) + (hasClientSecret ? 1 : 0);
 
     if (setCount == 0)
@@ -240,32 +241,39 @@ public static class HostExtensions
     if (setCount < 3)
     {
       logger.LogWarning(
-        "OIDC single sign-on is disabled because the configuration is incomplete. OidcAuthority set: {AuthoritySet}, OidcClientId set: {ClientIdSet}, OidcClientSecret set: {ClientSecretSet}. All three are required.",
+        "Single sign-on is disabled because the configuration is incomplete. Oidc:Authority set: {AuthoritySet}, Oidc:ClientId set: {ClientIdSet}, Oidc:ClientSecret set: {ClientSecretSet}. All three are required.",
         hasAuthority, hasClientId, hasClientSecret);
       return;
     }
 
-    if (!OpenIdConnectRegistration.IsConfigured(appOptions))
+    if (!OpenIdConnectRegistration.ResolveScopes(oidcOptions).Contains("openid", StringComparer.OrdinalIgnoreCase))
     {
       logger.LogWarning(
-        "OIDC single sign-on is disabled because OidcAuthority '{Authority}' is not an absolute https URI (or http when OidcRequireHttpsMetadata is false).",
-        appOptions.OidcAuthority);
+        "Single sign-on is disabled because the scopes listed in Oidc:Scopes do not include openid. The server sends the list as-is and adds no scopes of its own.");
       return;
     }
 
-    if (!appOptions.OidcRequireHttpsMetadata &&
-      Uri.TryCreate(appOptions.OidcAuthority, UriKind.Absolute, out var authority) &&
+    if (!OpenIdConnectRegistration.IsConfigured(oidcOptions))
+    {
+      logger.LogWarning(
+        "Single sign-on is disabled because Oidc:Authority '{Authority}' is not an absolute https URI (or http when Oidc:RequireHttpsMetadata is false).",
+        oidcOptions.Authority);
+      return;
+    }
+
+    if (!oidcOptions.RequireHttpsMetadata &&
+      Uri.TryCreate(oidcOptions.Authority, UriKind.Absolute, out var authority) &&
       authority.Scheme == Uri.UriSchemeHttp)
     {
       logger.LogWarning(
-        "OIDC single sign-on is using the plain HTTP authority '{Authority}' because OidcRequireHttpsMetadata is false. Sign-in traffic and tokens travel unencrypted.",
-        appOptions.OidcAuthority);
+        "Single sign-on is using the plain HTTP authority '{Authority}' because Oidc:RequireHttpsMetadata is false. Sign-in traffic and tokens travel unencrypted.",
+        oidcOptions.Authority);
     }
 
     if (!appOptions.EnablePublicRegistration)
     {
       logger.LogWarning(
-        "OIDC single sign-on is configured but EnablePublicRegistration is false. New accounts cannot be created through the provider on an ongoing basis. Enable EnablePublicRegistration to allow new SSO users to create accounts.");
+        "Single sign-on is configured but EnablePublicRegistration is false. New accounts cannot be created through the provider on an ongoing basis. Enable EnablePublicRegistration to allow new SSO users to create accounts.");
     }
   }
 

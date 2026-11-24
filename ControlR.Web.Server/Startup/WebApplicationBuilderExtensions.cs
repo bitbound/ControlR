@@ -68,6 +68,9 @@ public static class WebApplicationBuilderExtensions
     builder.Services.Configure<AppOptions>(
       builder.Configuration.GetSection(AppOptions.SectionKey));
 
+    builder.Services.Configure<OidcOptions>(
+      builder.Configuration.GetSection(OidcOptions.SectionKey));
+
     builder.Services.Configure<AspireDashboardOptions>(
       builder.Configuration.GetSection(AspireDashboardOptions.SectionKey));
 
@@ -86,6 +89,10 @@ public static class WebApplicationBuilderExtensions
     var appOptions = builder.Configuration
       .GetSection(AppOptions.SectionKey)
       .Get<AppOptions>() ?? new AppOptions();
+
+    var oidcOptions = builder.Configuration
+      .GetSection(OidcOptions.SectionKey)
+      .Get<OidcOptions>() ?? new OidcOptions();
 
     var developerOptions = builder.Configuration
       .GetSection(DeveloperOptions.SectionKey)
@@ -218,8 +225,8 @@ public static class WebApplicationBuilderExtensions
 
     // Authentication must register first. Identity replaces the application cookie's Events,
     // and the cookie event handlers in AddControlrAuthorization have to be configured after that.
-    builder.AddControlrAuthentication(appOptions);
-    builder.AddControlrAuthorization();
+    builder.AddControlrAuthentication(appOptions, oidcOptions);
+    builder.AddControlrAuthorization(appOptions);
 
     builder.AddControlrDataProtection();
 
