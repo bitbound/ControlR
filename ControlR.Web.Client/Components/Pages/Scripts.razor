@@ -46,7 +46,7 @@
           <MudTreeViewItem Value="@context.Value" Items="@context.Children" Icon="@context.Icon"
             CanExpand="@context.Expandable" @bind-Expanded="@context.Expanded">
             <BodyContent Context="item">
-              <div class="d-flex align-center gap-1 flex-grow-1">
+              <div class="no-select d-flex align-center gap-1 flex-grow-1">
                 <MudText Typo="Typo.body2" Class="text-truncate">@item.Value?.Name</MudText>
                 @if (item.Value?.FolderId is { } folderId)
                 {
@@ -79,7 +79,7 @@
           @foreach (var script in ScriptItems)
           {
             <MudListItem T="ScriptViewModel" Value="@script" Class="ps-1">
-              <div class="d-flex align-center gap-2">
+              <div class="no-select d-flex align-center gap-2">
                 <MudIcon Icon="@Icons.Material.Filled.Terminal" Size="Size.Small" />
                 <MudText Typo="Typo.body2">@script.Name</MudText>
                 @if (script.HasUnsavedChanges)
