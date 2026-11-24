@@ -1,0 +1,7 @@
+/*
+ * The pane owns the scrolling, so its children keep their natural height instead of being squashed to
+ * fit it.
+ */
+.grid-splitter-right-panel > * {
+  flex-shrink: 0;
+}

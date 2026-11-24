@@ -79,3 +79,30 @@
   letter-spacing: 0.08em;
   color: var(--mud-palette-action-disabled);
 }
+
+/*
+ * The window never scrolls, main does. That is what lets a split-view page fill the viewport and
+ * scroll each of its panes on its own. MudMainContent already carries flex: 1 1 auto, but it only
+ * takes effect once MudLayout is a flex container.
+ */
+html,
+body {
+  height: 100%;
+}
+
+.mud-layout {
+  display: flex;
+  flex-direction: column;
+}
+
+.mud-main-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Children keep their natural height and overflow into main's scrollbar rather than being squashed. */
+.mud-main-content > * {
+  flex: 0 0 auto;
+}

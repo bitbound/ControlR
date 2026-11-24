@@ -132,7 +132,7 @@
         Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400" FullWidth="true"
         MaxLength="1000" ReadOnly="@(!CanWriteSelectedScript)" Class="mb-3" />
 
-      <div style="height: calc(100vh - 300px); min-height: 320px;">
+      <div class="script-editor">
         <CodeView @bind-CodeContent="EditingContent" IsEditable="@CanWriteSelectedScript" Language="@EditorLanguage" />
       </div>
     }
