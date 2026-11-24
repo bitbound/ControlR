@@ -214,6 +214,23 @@ public partial class Users : ComponentBase, IDisposable
       return;
     }
 
+    if (_isSsoEnabled)
+    {
+      // Under single sign-on Create pre-provisions a passwordless account the provider claims
+      // on first sign-in, so the admin can set permissions before then.
+      var preProvision = await ControlrApi.V1.Users.CreateUser(
+        tenantId, new CreateUserRequestDto(email, email, null, null));
+      if (!preProvision.IsSuccess)
+      {
+        Snackbar.Add(preProvision.Reason, Severity.Error);
+        return;
+      }
+
+      Snackbar.Add("User created", Severity.Success);
+      await Refresh();
+      return;
+    }
+
     var createResult = await ControlrApi.V1.Invites.CreateInvite(tenantId, new CreateInviteRequestDto(email));
     if (!createResult.IsSuccess)
     {
@@ -258,14 +275,6 @@ public partial class Users : ComponentBase, IDisposable
   private async Task RefreshInvites()
   {
     await InviteStore.Refresh();
-  }
-
-  private async Task ShowSsoInfo()
-  {
-    await DialogService.ShowMessageBoxAsync(
-      "Account creation with single sign-on",
-      "With single sign-on enabled, accounts are created automatically the first time a person signs in through the identity provider. You do not create accounts or send invitations here. Control who may sign in at the identity provider, and use Edit Permissions to manage what each account can do.",
-      yesText: "OK");
   }
 
   private string TruncateId(Guid id)

@@ -11,24 +11,14 @@
 
 <GridToolbar @bind-SearchValue="_searchString" OnRefresh="Refresh">
   <Actions>
-    <AuthorizeView Policy="@PolicyNames.RequireTenantUsersCreate">
+    <AuthorizeView Policy="@(_isSsoEnabled ? PolicyNames.RequireTenantUsersWrite : PolicyNames.RequireTenantUsersCreate)">
       <Authorized>
         <MudButton Variant="Variant.Outlined"
                    Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.PersonAdd"
-                   Disabled="@_isSsoEnabled"
                    OnClick="OpenCreateDialog">
           Create
         </MudButton>
-        @if (_isSsoEnabled)
-        {
-          <MudTooltip Text="How account creation works with single sign-on">
-            <MudIconButton Icon="@Icons.Material.Filled.HelpOutline"
-                           Color="Color.Info"
-                           aria-label="How account creation works with single sign-on"
-                           OnClick="ShowSsoInfo" />
-          </MudTooltip>
-        }
       </Authorized>
     </AuthorizeView>
   </Actions>

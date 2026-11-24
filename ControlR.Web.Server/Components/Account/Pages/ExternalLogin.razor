@@ -1,5 +1,8 @@
 ﻿@page "/Account/ExternalLogin"
+@using ControlR.Web.Server.Options
 @using ControlR.Web.Server.Services.Users
+@using ControlR.Web.Server.Startup
+@using Microsoft.Extensions.Options
 
 @inject SignInManager<AppUser> SignInManager
 @inject UserManager<AppUser> UserManager
@@ -7,6 +10,7 @@
 @inject IdentityRedirectManager RedirectManager
 @inject ILogger<ExternalLogin> Logger
 @inject IUserCreator UserCreator
+@inject IOptionsMonitor<OidcOptions> OidcOptionsMonitor
 
 <PageTitle>Register</PageTitle>
 
@@ -150,6 +154,27 @@
     else if (result.IsLockedOut)
     {
       RedirectManager.RedirectTo("Account/Lockout");
+    }
+
+    // A pre-provisioned account has no password and no login yet. Under single sign-on the
+    // provider vouches for the email, so claim that account instead of creating a duplicate.
+    if (OpenIdConnectRegistration.IsConfigured(OidcOptionsMonitor.CurrentValue))
+    {
+      var providerEmail = _externalLoginInfo.Principal.FindFirstValue(ClaimTypes.Email);
+      if (!string.IsNullOrWhiteSpace(providerEmail))
+      {
+        var existing = await UserManager.FindByEmailAsync(providerEmail);
+        if (existing is not null && !await UserManager.HasPasswordAsync(existing))
+        {
+          var addLogin = await UserManager.AddLoginAsync(existing, _externalLoginInfo);
+          if (addLogin.Succeeded)
+          {
+            await SignInManager.SignInAsync(existing, false, _externalLoginInfo.LoginProvider);
+            RedirectManager.RedirectTo(ReturnUrl);
+            return;
+          }
+        }
+      }
     }
 
     // If the user does not have an account, then ask the user to create an account.
