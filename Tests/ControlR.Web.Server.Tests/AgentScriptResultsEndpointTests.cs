@@ -11,9 +11,8 @@ namespace ControlR.Web.Server.Tests;
 
 /// <summary>
 ///   Pins the intake boundary. The signature proves which device is calling, but it does not cover the
-///   body, so the endpoint must accept a result only for a dispatch the server made to that same device.
-///   These cases are what stop a captured header or a compromised agent from writing into runs it was
-///   never targeted by.
+///   body, so a result naming a different device is refused here. Intake only enqueues. The batch sink
+///   is what stops a result from landing on a dispatch the server never made to that device.
 /// </summary>
 public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
 {
@@ -33,33 +32,6 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-  }
-
-  [Fact]
-  public async Task Upload_WhenExecutionIdDoesNotMatchTheDispatch_IsNotFound()
-  {
-    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
-    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
-    var (runId, _) = await SeedDispatchedRow(testServer, tenantId, deviceId);
-
-    var body = new ScriptResultRequestDto(deviceId, runId, Guid.NewGuid(), 0, "ok", false, string.Empty, false, false);
-    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
-    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
-
-    Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-  }
-
-  [Fact]
-  public async Task Upload_WhenNoDispatchMatches_IsNotFound()
-  {
-    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
-    var (client, _, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
-
-    var body = new ScriptResultRequestDto(deviceId, Guid.NewGuid(), Guid.NewGuid(), 0, "ok", false, string.Empty, false, false);
-    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
-    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
-
-    Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
   }
 
   [Fact]

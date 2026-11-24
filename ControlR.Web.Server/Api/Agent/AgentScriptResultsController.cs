@@ -9,8 +9,8 @@ namespace ControlR.Web.Server.Api.Agent;
 
 /// <summary>
 /// Accepts a finished background script result from the device that ran it. The caller proves it is the
-/// device by signing the request, and the result is accepted only for a dispatch the server actually made
-/// to that device in its own tenant. The endpoint validates and enqueues; the batch sink writes the rows.
+/// device by signing the request, and the body must name that same device. The endpoint only enqueues.
+/// The batch sink checks each result against the dispatch the server made and writes the rows.
 /// </summary>
 [Route(HttpConstants.Agent.ScriptResultsEndpoint)]
 [ApiController]
@@ -18,10 +18,8 @@ namespace ControlR.Web.Server.Api.Agent;
 [EndpointGroupName(OpenApiConstants.InternalGroupName)]
 public class AgentScriptResultsController(
   Channel<ScriptResultBatchItem> resultQueue,
-  IDbContextFactory<AppDb> dbContextFactory,
   ILogger<AgentScriptResultsController> logger) : ControllerBase
 {
-  private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<AgentScriptResultsController> _logger = logger;
   private readonly Channel<ScriptResultBatchItem> _resultQueue = resultQueue;
 
@@ -30,9 +28,8 @@ public class AgentScriptResultsController(
   [ScriptResultBodySize]
   [ProducesResponseType(StatusCodes.Status200OK)]
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
-  [ProducesResponseType(StatusCodes.Status404NotFound)]
   [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
-  public async Task<IActionResult> Upload([FromBody] ScriptResultRequestDto request, CancellationToken cancellationToken)
+  public IActionResult Upload([FromBody] ScriptResultRequestDto request)
   {
     if (!User.TryGetTenantId(out var tenantId) || !User.TryGetPrincipalId(out var deviceId))
     {
@@ -55,25 +52,10 @@ public class AgentScriptResultsController(
       return BadRequest();
     }
 
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-
-    var row = await db.ScriptRunResults
-      .IgnoreQueryFilters()
-      .FirstOrDefaultAsync(
-        x => x.RunId == request.RunId && x.DeviceId == request.DeviceId,
-        cancellationToken);
-
-    // NotFound rather than Forbid so the endpoint cannot serve as an existence oracle for runs the device
-    // was never targeted by. The execution id ties the result to the dispatch the server made.
-    if (row is null || row.TenantId != tenantId || row.ExecutionId != request.ExecutionId)
-    {
-      return NotFound();
-    }
-
     if (!_resultQueue.Writer.TryWrite(new ScriptResultBatchItem(request, tenantId)))
     {
-      // Retryable, not a loss. The queue is full, so the agent's store-and-forward uploads again once the
-      // sink catches up.
+      // Retryable, not a loss. The result is spooled on the agent's disk, so a full queue only delays it
+      // until the retry worker uploads again.
       return StatusCode(StatusCodes.Status429TooManyRequests);
     }
 
