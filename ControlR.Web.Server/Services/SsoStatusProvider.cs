@@ -1,8 +1,8 @@
-using ControlR.Web.Server.Startup;
+using ControlR.Web.Server.Authn;
 
 namespace ControlR.Web.Server.Services;
 
-// Runtime SSO state for DI consumers. Startup code reads OpenIdConnectRegistration directly
+// Runtime SSO state for DI consumers. Startup code reads OidcConfigurationRules directly
 // because it runs before the container exists.
 public interface ISsoStatusProvider
 {
@@ -11,5 +11,5 @@ public interface ISsoStatusProvider
 
 internal class SsoStatusProvider(IOptionsMonitor<OidcOptions> oidcOptions) : ISsoStatusProvider
 {
-  public bool IsEnabled => OpenIdConnectRegistration.IsConfigured(oidcOptions.CurrentValue);
+  public bool IsEnabled => OidcConfigurationRules.IsConfigured(oidcOptions.CurrentValue);
 }

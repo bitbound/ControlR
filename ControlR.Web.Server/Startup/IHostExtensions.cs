@@ -1,5 +1,6 @@
 ﻿using System.Security.Claims;
 using ControlR.Libraries.Shared.Helpers;
+using ControlR.Web.Server.Authn;
 
 namespace ControlR.Web.Server.Startup;
 
@@ -205,7 +206,7 @@ public static class HostExtensions
     var oidcOptions = host.Services.GetRequiredService<IOptions<OidcOptions>>().Value;
     var logger = host.Services.GetRequiredService<ILogger<Program>>();
 
-    var ssoConfigured = OpenIdConnectRegistration.IsConfigured(oidcOptions);
+    var ssoConfigured = OidcConfigurationRules.IsConfigured(oidcOptions);
 
     // Public registration and single sign-on are mutually exclusive. The raw flag is tested so the
     // first-user bootstrap, which works with the flag off, is unaffected.
@@ -258,7 +259,7 @@ public static class HostExtensions
       return;
     }
 
-    if (!OpenIdConnectRegistration.ResolveScopes(oidcOptions).Contains("openid", StringComparer.OrdinalIgnoreCase))
+    if (!OidcConfigurationRules.ResolveScopes(oidcOptions).Contains("openid", StringComparer.OrdinalIgnoreCase))
     {
       logger.LogWarning(
         "Single sign-on is disabled because the scopes listed in Oidc:Scopes do not include openid. The server sends the list as-is and adds no scopes of its own.");
