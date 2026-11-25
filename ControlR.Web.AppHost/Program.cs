@@ -35,14 +35,6 @@ var web = builder
     .WithEnvironment("ControlR_POSTGRES_PORT", pgEndpoint.Property(EndpointProperty.Port))
     .WithEnvironment("ControlR_RedisOptions__Enabled", "true")
     .WithEnvironment("ControlR_RedisOptions__ConnectionString", redis.Resource.ConnectionStringExpression)
-    // A local run writes the same rolling daily log file the container writes to its volume, so a
-    // support session produces a file to read either way.
-    .WithEnvironment(
-      "ControlR_ServerLogging__LogDirectory",
-      Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ControlR",
-        "logs"))
     .WithReference(postgres)
     .WaitFor(postgres)
     .WaitFor(redis);
