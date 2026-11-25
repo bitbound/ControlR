@@ -1,9 +1,12 @@
 using ControlR.Web.Server.Api.V1;
+using ControlR.Web.Server.Data;
+using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Services;
 using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Invites;
 
@@ -20,6 +23,45 @@ public class InvitesV1ControllerTests(ITestOutputHelper testOutput)
   private const string PublicBaseUrl = "https://invites.test";
 
   private readonly ITestOutputHelper _testOutput = testOutput;
+
+  [Fact]
+  public async Task AcceptInvite_WhenSsoEnabled_RefusesPendingInvite()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      extraConfiguration: new Dictionary<string, string?>
+      {
+        ["AppOptions:PublicBaseUrl"] = PublicBaseUrl,
+        ["Oidc:Authority"] = "https://idp.test/realms/controlr",
+        ["Oidc:ClientId"] = "controlr-client",
+        ["Oidc:ClientSecret"] = "secret",
+      });
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+    var tenant = await services.CreateTestTenant("Invites SSO Accept");
+    await services.CreateTestUser(tenant.Id, "pre-sso-invitee@test.local");
+
+    // The invite predates the SSO setting, so seed the row directly instead of creating it
+    // through the now-refused create path.
+    var dbFactory = services.GetRequiredService<IDbContextFactory<AppDb>>();
+    await using var db = await dbFactory.CreateDbContextAsync(TestContext.Current.CancellationToken);
+    db.TenantInvites.Add(new TenantInvite
+    {
+      ActivationCode = "pre-sso-activation-code",
+      InviteeEmail = "pre-sso-invitee@test.local",
+      TenantId = tenant.Id,
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var provider = services.GetRequiredService<ITenantInvitesProvider>();
+    var result = await provider.AcceptInvite(new InternalDtos.AcceptInvitationRequestDto(
+      "pre-sso-activation-code",
+      "pre-sso-invitee@test.local",
+      "NewPassword1!"));
+
+    Assert.False(result.IsSuccess);
+    Assert.Contains("single sign-on", result.Reason);
+  }
 
   [Fact]
   public async Task CreateInvite_WhenSsoEnabled_RefusesOnServer()

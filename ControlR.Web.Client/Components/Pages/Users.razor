@@ -113,16 +113,23 @@
       </TemplateColumn>
       <TemplateColumn T="InviteResponseDto" Sortable="false" Filterable="false" Title="Invite URL">
         <CellTemplate>
-          <MudTextField T="Uri"
-                        Label="Copy to share URL"
-                        ReadOnly="true"
-                        Variant="Variant.Filled"
-                        InputType="InputType.Password"
-                        AdornmentIcon="@Icons.Material.Filled.ContentCopy"
-                        OnAdornmentClick="@(() => CopyInviteUrl(context.Item.InviteUrl))"
-                        AdornmentColor="Color.Secondary"
-                        Adornment="Adornment.End"
-                        Value="context.Item.InviteUrl" />
+          <AuthorizeView Policy="@PolicyNames.RequireTenantUsersWrite" Context="authContext">
+            <Authorized>
+              <MudTextField T="Uri"
+                            Label="Copy to share URL"
+                            ReadOnly="true"
+                            Variant="Variant.Filled"
+                            InputType="InputType.Password"
+                            AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+                            OnAdornmentClick="@(() => CopyInviteUrl(context.Item.InviteUrl))"
+                            AdornmentColor="Color.Secondary"
+                            Adornment="Adornment.End"
+                            Value="context.Item.InviteUrl" />
+            </Authorized>
+            <NotAuthorized>
+              <MudText Typo="Typo.body2">View only</MudText>
+            </NotAuthorized>
+          </AuthorizeView>
         </CellTemplate>
       </TemplateColumn>
       <TemplateColumn T="InviteResponseDto" Sortable="false" Filterable="false" ShowColumnOptions="false" Title="Delete Invite">
