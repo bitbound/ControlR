@@ -19,7 +19,6 @@ public static class ClientRoutes
   public const string EffectivePermissions = "/effective-permissions";
   public const string Home = "/";
   public const string InstallerKeys = "/installer-keys";
-  public const string Invite = "/invite";
   public const string InviteConfirmation = InviteConfirmationBase + "/{activationCode?}";
   public const string InviteConfirmationBase = "/invite-confirmation";
   public const string NotFound = "/not-found";

@@ -106,11 +106,6 @@
           Tenant Service Accounts
         </MudNavLink>
       </AuthorizeView>
-      <AuthorizeView Policy="@(PolicyNames.RequireTenantUsersWrite)">
-        <MudNavLink Href="@(ClientRoutes.Invite)" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Email">
-          Invite
-        </MudNavLink>
-      </AuthorizeView>
       <AuthorizeView Policy="@(PolicyNames.RequirePermissionAssignmentsRead)">
         <MudNavLink Href="@(ClientRoutes.EffectivePermissions)" Match="NavLinkMatch.Prefix"
                     Icon="@Icons.Material.Filled.FactCheck">

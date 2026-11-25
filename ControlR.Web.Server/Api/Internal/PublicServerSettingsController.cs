@@ -19,6 +19,7 @@ public class PublicServerSettingsController(
     return new InternalDtos.PublicServerSettings(
       settings.IsPublicRegistrationEnabled,
       settings.IsLocalRegistrationEnabled,
+      settings.IsSsoEnabled,
       settings.DisableDesktopPreview,
       settings.PublicBaseUrl);
   }

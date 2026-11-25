@@ -19949,6 +19949,7 @@
         "required": [
           "isPublicRegistrationEnabled",
           "isLocalRegistrationEnabled",
+          "isSsoEnabled",
           "disableDesktopPreview"
         ],
         "type": "object",
@@ -19957,6 +19958,9 @@
             "type": "boolean"
           },
           "isLocalRegistrationEnabled": {
+            "type": "boolean"
+          },
+          "isSsoEnabled": {
             "type": "boolean"
           },
           "disableDesktopPreview": {

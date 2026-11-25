@@ -33,6 +33,7 @@ internal class PublicServerSettingsProviderClient(
     return new InternalDtos.PublicServerSettings(
       IsPublicRegistrationEnabled: false,
       IsLocalRegistrationEnabled: false,
+      IsSsoEnabled: false,
       DisableDesktopPreview: false,
       PublicBaseUrl: null);
   }

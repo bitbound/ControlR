@@ -190,13 +190,14 @@ public static class HostExtensions
   }
 
   /// <summary>
-  /// Surfaces single sign-on misconfiguration at startup instead of at first sign-in. Warns when the three
-  /// authority settings are only partially set, when the authority is not a usable absolute URI, when a
-  /// plain HTTP authority was accepted because <c>Oidc:RequireHttpsMetadata</c> is false, and when SSO is
-  /// configured but public registration is off, so new accounts cannot be created through the
-  /// provider on an ongoing basis. Also warns when the configured scopes omit openid, when DisableLocalAuth
-  /// refuses local sign-in while no usable provider is configured, and when DisableLocalAuth together
-  /// with DisableFirstUserSelfRegistration leaves an instance with no users and no interactive sign-in path.
+  /// Surfaces single sign-on misconfiguration at startup instead of at first sign-in. Throws when
+  /// <c>AppOptions:EnablePublicRegistration</c> is on while a usable provider is configured, because the
+  /// two are mutually exclusive. Warns when the three authority settings are only partially set, when the
+  /// authority is not a usable absolute URI, when a plain HTTP authority was accepted because
+  /// <c>Oidc:RequireHttpsMetadata</c> is false, and when the configured scopes omit openid. Also warns when
+  /// DisableLocalAuth refuses local sign-in while no usable provider is configured, and when DisableLocalAuth
+  /// together with DisableFirstUserSelfRegistration leaves an instance with no users and no interactive
+  /// sign-in path.
   /// </summary>
   public static async Task LogOidcConfigurationWarnings(this IHost host)
   {
@@ -204,7 +205,17 @@ public static class HostExtensions
     var oidcOptions = host.Services.GetRequiredService<IOptions<OidcOptions>>().Value;
     var logger = host.Services.GetRequiredService<ILogger<Program>>();
 
-    if (appOptions.DisableLocalAuth && !OpenIdConnectRegistration.IsConfigured(oidcOptions))
+    var ssoConfigured = OpenIdConnectRegistration.IsConfigured(oidcOptions);
+
+    // Public registration and single sign-on are mutually exclusive. The raw flag is tested so the
+    // first-user bootstrap, which works with the flag off, is unaffected.
+    if (appOptions.EnablePublicRegistration && ssoConfigured)
+    {
+      throw new InvalidOperationException(
+        "AppOptions:EnablePublicRegistration and single sign-on cannot both be enabled. With single sign-on the provider admits accounts, so public registration conflicts with it. Turn off EnablePublicRegistration or remove the Oidc configuration.");
+    }
+
+    if (appOptions.DisableLocalAuth && !ssoConfigured)
     {
       logger.LogWarning(
         "DisableLocalAuth is true but no usable single sign-on provider is configured, so local sign-in is refused and no provider is available. Set DisableLocalAuth to false or complete the Oidc configuration.");
@@ -216,15 +227,16 @@ public static class HostExtensions
       await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
       var hasUsers = await db.Users.AnyAsync();
 
-      var externalRegistrationOpen = appOptions.EnablePublicRegistration &&
-        (OpenIdConnectRegistration.IsConfigured(oidcOptions) ||
-          (!string.IsNullOrWhiteSpace(appOptions.GitHubClientId) && !string.IsNullOrWhiteSpace(appOptions.GitHubClientSecret)) ||
-          (!string.IsNullOrWhiteSpace(appOptions.MicrosoftClientId) && !string.IsNullOrWhiteSpace(appOptions.MicrosoftClientSecret)));
+      // An external provider signs identities in and creates their accounts regardless of the public
+      // registration flag, so any configured provider is an interactive path.
+      var externalSignInOpen = ssoConfigured ||
+        (!string.IsNullOrWhiteSpace(appOptions.GitHubClientId) && !string.IsNullOrWhiteSpace(appOptions.GitHubClientSecret)) ||
+        (!string.IsNullOrWhiteSpace(appOptions.MicrosoftClientId) && !string.IsNullOrWhiteSpace(appOptions.MicrosoftClientSecret));
 
-      if (!hasUsers && !externalRegistrationOpen)
+      if (!hasUsers && !externalSignInOpen)
       {
         logger.LogWarning(
-          "DisableLocalAuth and DisableFirstUserSelfRegistration are both true and this instance has no users, so no interactive sign-in path remains. Set Bootstrap:AdminEmail and Bootstrap:AdminPassword to create an admin, or enable EnablePublicRegistration with a configured external provider.");
+          "DisableLocalAuth and DisableFirstUserSelfRegistration are both true and this instance has no users, so no interactive sign-in path remains. Set Bootstrap:AdminEmail and Bootstrap:AdminPassword to create an admin, or configure an external sign-in provider.");
       }
     }
 
@@ -253,7 +265,7 @@ public static class HostExtensions
       return;
     }
 
-    if (!OpenIdConnectRegistration.IsConfigured(oidcOptions))
+    if (!ssoConfigured)
     {
       logger.LogWarning(
         "Single sign-on is disabled because Oidc:Authority '{Authority}' is not an absolute https URI (or http when Oidc:RequireHttpsMetadata is false).",
@@ -268,12 +280,6 @@ public static class HostExtensions
       logger.LogWarning(
         "Single sign-on is using the plain HTTP authority '{Authority}' because Oidc:RequireHttpsMetadata is false. Sign-in traffic and tokens travel unencrypted.",
         oidcOptions.Authority);
-    }
-
-    if (!appOptions.EnablePublicRegistration)
-    {
-      logger.LogWarning(
-        "Single sign-on is configured but EnablePublicRegistration is false. New accounts cannot be created through the provider on an ongoing basis. Enable EnablePublicRegistration to allow new SSO users to create accounts.");
     }
   }
 
