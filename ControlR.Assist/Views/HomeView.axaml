@@ -17,23 +17,26 @@
     <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
 
       <!-- Page header. -->
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+      <Grid ColumnDefinitions="Auto,*,Auto"
+            ColumnSpacing="12"
+            RowDefinitions="Auto,Auto"
+            RowSpacing="2">
         <Image Source="/Assets/appicon.png"
                Width="36"
                Height="36"
                VerticalAlignment="Center" />
-        <StackPanel Grid.Column="1"
-                    Spacing="2"
-                    VerticalAlignment="Center">
-          <TextBlock Classes="Primary"
-                     FontSize="36"
-                     FontWeight="Bold"
-                     Text="{x:Static brand:BrandingConstants.BrandName}" />
-          <TextBlock Classes="Secondary"
-                     TextWrapping="Wrap"
-                     Text="{x:Static local:Localization.HomeTagline}" />
-        </StackPanel>
+        <TextBlock Grid.Column="1"
+                   Classes="Primary"
+                   FontSize="36"
+                   FontWeight="Bold"
+                   Text="{x:Static brand:BrandingConstants.BrandName}" />
+        <TextBlock Grid.Row="1"
+                   Grid.Column="1"
+                   Classes="Secondary"
+                   TextWrapping="Wrap"
+                   Text="{x:Static local:Localization.HomeTagline}" />
         <StackPanel Grid.Column="2"
+                    Grid.RowSpan="2"
                     Orientation="Horizontal"
                     Spacing="4"
                     VerticalAlignment="Top">
