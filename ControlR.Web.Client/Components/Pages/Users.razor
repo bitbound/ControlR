@@ -76,6 +76,10 @@
 {
   <MudText Typo="Typo.h6" Class="mt-6 mb-2">Invitations</MudText>
 
+  <GridToolbar @bind-SearchValue="_inviteSearchString"
+               OnRefresh="RefreshInvites"
+               SearchPlaceholder="Search invitations" />
+
   <MudDataGrid T="InviteResponseDto"
                Items="InviteStore.Items"
                SortDefinitions="_inviteSortDefinitions"
@@ -85,20 +89,6 @@
                RowsPerPage="25"
                QuickFilter="InviteQuickFilter"
                Breakpoint="Breakpoint.Sm">
-    <ToolBarContent>
-      <MudTextField T="string"
-                    @bind-Value="_inviteSearchString"
-                    Placeholder="Search invitations"
-                    Variant="Variant.Text"
-                    Immediate="true"
-                    Class="flex-grow-1 mx-4" />
-      <MudTooltip Text="Refresh">
-        <MudIconButton Variant="Variant.Outlined"
-                       Color="Color.Info"
-                       Icon="@Icons.Material.Filled.Refresh"
-                       OnClick="RefreshInvites" />
-      </MudTooltip>
-    </ToolBarContent>
     <Columns>
       <PropertyColumn T="InviteResponseDto"
                       TProperty="string"
