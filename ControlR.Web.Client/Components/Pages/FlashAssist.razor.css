@@ -1,9 +1,64 @@
+/*
+ * Structure is here rather than in MudBlazor layout components, so the controls only have to fill the
+ * cell they land in. A grid track resolves its item's width, which is what MudSelect needs: it sizes
+ * its dropdown popover from the width of the element it sits in, so a control that was never given a
+ * width produces a dropdown narrow enough to wrap its own options.
+ */
 .assist-viewer-container {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   min-height: 60vh;
-  padding: 2rem;
+  padding: 2rem 1rem;
+}
+
+.assist-shell {
+  width: 100%;
+  max-width: 460px;
+}
+
+.assist-body {
+  display: grid;
+  gap: 1.75rem;
+}
+
+.assist-header {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+  text-align: center;
+}
+
+.assist-status {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+  text-align: center;
+}
+
+.assist-connect {
+  display: grid;
+  gap: 1rem;
+}
+
+/* The download block is the fallback path, so it reads as secondary to the code form above it. */
+.assist-download {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  border: 1px solid var(--mud-palette-lines-default);
+  border-radius: 10px;
+}
+
+.assist-download-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.assist-download-url {
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
 }
 
 /* MudMainContent doesn't give children a resolved height, and RemoteDisplay's
@@ -12,18 +67,8 @@
   height: calc(100vh - 6rem);
 }
 
-.assist-card {
-  max-width: 440px;
-  width: 100%;
-  border-radius: 16px;
-}
-
-/*
- * MudSelect's Class and Style parameters both land on its inner input control, never on the outer
- * .mud-select wrapper. In MudStack's centered column that wrapper is a flex item with no resolved
- * cross-axis width, so it shrinks to its content and the popover takes that as its max-width, which
- * wraps every option. ::deep is required because the wrapper belongs to MudSelect.
- */
-.assist-viewer-container ::deep .mud-select {
-  width: 100%;
+@media (max-width: 480px) {
+  .assist-download-row {
+    grid-template-columns: 1fr;
+  }
 }
