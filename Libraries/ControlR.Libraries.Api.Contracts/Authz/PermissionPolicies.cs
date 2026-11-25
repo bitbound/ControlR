@@ -102,7 +102,6 @@ public static class PermissionPolicies
       [PolicyNames.RequireTagsWrite] = new(PermissionNames.TenantTagsWrite, PermissionScopeKind.Tenant),
       [PolicyNames.RequireTenantSettingsRead] = new(PermissionNames.TenantSettingsRead, PermissionScopeKind.Tenant),
       [PolicyNames.RequireTenantSettingsWrite] = new(PermissionNames.TenantSettingsWrite, PermissionScopeKind.Tenant),
-      [PolicyNames.RequireTenantUsersCreate] = new(PermissionNames.TenantUsersCreate, PermissionScopeKind.Tenant),
       [PolicyNames.RequireTenantUsersDelete] = new(PermissionNames.TenantUsersDelete, PermissionScopeKind.Tenant),
       [PolicyNames.RequireTenantUsersWrite] = new(PermissionNames.TenantUsersWrite, PermissionScopeKind.Tenant),
       [PolicyNames.RequireUserGroupAssignUsers] = new(PermissionNames.UserGroupAssignUsers, PermissionScopeKind.UserGroup),

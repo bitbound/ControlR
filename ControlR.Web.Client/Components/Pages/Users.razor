@@ -11,7 +11,7 @@
 
 <GridToolbar @bind-SearchValue="_searchString" OnRefresh="Refresh">
   <Actions>
-    <AuthorizeView Policy="@(_isSsoEnabled ? PolicyNames.RequireTenantUsersWrite : PolicyNames.RequireTenantUsersCreate)">
+    <AuthorizeView Policy="@PolicyNames.RequireTenantUsersWrite">
       <Authorized>
         <MudButton Variant="Variant.Outlined"
                    Color="Color.Primary"

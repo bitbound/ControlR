@@ -76,7 +76,6 @@ public static class PermissionNames
   public const string TenantTagsWrite = "tenant.tags.write";
   public const string TenantUserGroupsRead = "tenant.user-groups.read";
   public const string TenantUserGroupsWrite = "tenant.user-groups.write";
-  public const string TenantUsersCreate = "tenant.users.create";
   public const string TenantUsersDelete = "tenant.users.delete";
   public const string TenantUsersRead = "tenant.users.read";
   public const string TenantUsersWrite = "tenant.users.write";

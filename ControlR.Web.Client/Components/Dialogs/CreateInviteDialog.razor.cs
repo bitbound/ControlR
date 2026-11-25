@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace ControlR.Web.Client.Components.Dialogs;
 
@@ -17,6 +18,14 @@ public partial class CreateInviteDialog : ComponentBase
   }
 
   private void Cancel() => MudDialog.Cancel();
+
+  private void HandleKeyDown(KeyboardEventArgs args)
+  {
+    if (args.Key == "Enter")
+    {
+      Submit();
+    }
+  }
 
   private void Submit()
   {

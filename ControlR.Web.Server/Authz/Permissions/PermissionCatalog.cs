@@ -92,7 +92,6 @@ public static class PermissionCatalog
     Add(PermissionNames.TenantSettingsRead, PermissionCategories.Tenants, "Read Tenant Settings", "View tenant configuration.", tenant);
     Add(PermissionNames.TenantSettingsWrite, PermissionCategories.Tenants, "Manage Tenant Settings", "Modify tenant configuration.", tenant);
     Add(PermissionNames.TenantUsersRead, PermissionCategories.Tenants, "Read Tenant Users", "View users within the tenant.", tenant);
-    Add(PermissionNames.TenantUsersCreate, PermissionCategories.Tenants, "Create Tenant Users", "Invite new users into the tenant by email.", tenant);
     Add(PermissionNames.TenantUsersWrite, PermissionCategories.Tenants, "Manage Tenant Users", "Create and update users within the tenant, manage user invitations, and reset user passwords.", tenant);
     Add(PermissionNames.TenantUsersDelete, PermissionCategories.Tenants, "Delete Tenant Users", "Remove users from the tenant.", tenant);
     Add(PermissionNames.TenantUserGroupsRead, PermissionCategories.Tenants, "Read User Groups", "View user groups within the tenant.", tenant);
