@@ -70,10 +70,11 @@ example `/opt/dotnet`, to the `env` block.
 
 ## Tools
 
-Each row lists the ControlR permission the server checks for that operation, from the controller and
-service authorization policies (`DeviceResourcePolicies` and `PermissionNames`). A token without the
-permission gets a 403 from the server, which the tool returns as a failed result. These are the
-account permissions, not the desktop or file-system permissions inside a remote device.
+Each row lists the ControlR permission the server checks for that operation, from the controller and service authorization policies (`DeviceResourcePolicies` and `PermissionNames`). These are the account permissions, not the desktop or file-system permissions inside a remote device.
+
+A missing permission usually surfaces as a 403, which the tool returns as a failed result. Three tools answer differently. `get_device` and `get_desktop_sessions` answer 404, because `DevicesController` returns `NotFound()` when its `device.read` check fails, so a 404 there does not prove the device is absent. `search_devices` does not fail at all. The hub filters the query to the devices the token can reach, so a token without `device.read` gets an empty page rather than an error.
+
+`device.script.execute` belongs to the experimental scripting feature, so the server hides it from the assignable permission list while `EnableScripting` is off. Grants made while it is hidden take effect once the flag is on, and the endpoint keeps evaluating the permission either way.
 
 | Tool | Required permission |
 | --- | --- |
@@ -93,7 +94,7 @@ account permissions, not the desktop or file-system permissions inside a remote 
 | `download_file` | `device.file-system.transfer-download` |
 | `download_archive` | `device.file-system.transfer-download` |
 | `upload_file` | `device.file-system.transfer-upload` |
-| `exec_pwsh` | `device.terminal.use` |
+| `exec_pwsh` | `device.script.execute` |
 
 `list_device_logs` is the one tool whose failure `reason` is only a status line, because the API
 client reads that endpoint without the problem+json body its siblings parse. Judge a failed
@@ -123,13 +124,9 @@ command at the cap is answered by the server's `timedOut` payload rather than ca
 
 ### ViewerHub session
 
-On startup the server opens a long-lived SignalR connection to `/hubs/viewer`, authenticated with the
-same personal access token, through the repository's strongly typed SignalR client convention
-(`AddStronglyTypedSignalrClient` in `ControlR.Libraries.Signalr.Client`), which owns the protocol and
-the reconnection policy. No tool calls it yet. It is there so the PAT-authenticated SignalR session
-exists and is observable in the log. The session is not invisible on the hub: while it is up, the PAT
-user shows as online in the server's statistics and the user's last-login time keeps advancing,
-tracking the lifetime of this process rather than a person viewing anything.
+On startup the server opens a long-lived SignalR connection to `/hubs/viewer`, authenticated with the same personal access token, through the repository's strongly typed SignalR client convention (`AddStronglyTypedSignalrClient` in `ControlR.Libraries.Signalr.Client`), which owns the protocol and the reconnection policy. No tool calls it yet. It is there so the PAT-authenticated SignalR session exists and is observable in the log.
+
+The session is not invisible on the hub. While it is up, the PAT user shows as online in the server's statistics, because `ViewerHub.OnConnectedAsync` sets `IsOnline` on the user row and only `OnDisconnectedAsync` clears it. The user's `LastLogin` is stamped once when the connection opens, not repeatedly, so a long-lived process writes it a single time and moves it again only on a reconnect or a restart. The timestamp that does keep advancing under this tool's traffic is the token's own `LastUsed`, which the server updates on every PAT-authenticated request.
 
 ## Agent skill
 
@@ -145,14 +142,14 @@ global `.qwen/` ignore rule.
 The stdio transport owns stdout for JSON-RPC, so all logging goes to stderr and to a daily file:
 
 ```
-%LOCALAPPDATA%\controlr-mcp\logs\controlr-mcp-yyyyMMdd.log   (Windows)
-~/.local/share/controlr-mcp/logs/controlr-mcp-yyyyMMdd.log   (elsewhere)
+%LOCALAPPDATA%\controlr-mcp\logs\controlr-mcp-yyyyMMdd.log                        (Windows)
+~/.local/share/controlr-mcp/logs/controlr-mcp-yyyyMMdd.log                        (Linux)
+~/Library/Application Support/controlr-mcp/logs/controlr-mcp-yyyyMMdd.log         (macOS)
 ```
 
-The path comes from the OS local-application-data folder, so `XDG_DATA_HOME` moves the non-Windows
-path from its default. That is where the hub request trail, the ViewerHub connection lifecycle, and
-tool failures land. If the log directory cannot be created the server still runs, logging to stderr
-only.
+The path comes from the OS local-application-data folder. On Windows that is `%LOCALAPPDATA%`. On Linux it is `$XDG_DATA_HOME`, falling back to `$HOME/.local/share`, so the variable moves the path from its default. On macOS it is the user's Application Support directory, and `XDG_DATA_HOME` plays no part there.
+
+The file holds the startup line, the ViewerHub connection lifecycle, and failures. It is not a request trail. A successful hub or REST call leaves no record, because the API client logs only failed requests. If the log directory cannot be created the server still runs, logging to stderr only.
 
 ## Build and test
 
