@@ -1,8 +1,8 @@
 using ControlR.Agent.Common.Interfaces;
 
-namespace ControlR.Agent.Common.Services;
+namespace ControlR.Agent.Common.Services.Linux;
 
-public class DesktopClientFileVerifierMac : IDesktopClientFileVerifier
+public class DesktopClientFileVerifierLinux : IDesktopClientFileVerifier
 {
   public Result VerifyFile(string executablePath)
   {
