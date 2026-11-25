@@ -5,6 +5,7 @@
 @inject SignInManager<AppUser> SignInManager
 @inject IUserStore<AppUser> UserStore
 @inject IdentityRedirectManager RedirectManager
+@inject IOptionsMonitor<AppOptions> AppOptions
 
 <PageTitle>Manage your external logins</PageTitle>
 
@@ -128,7 +129,11 @@
       passwordHash = await userPasswordStore.GetPasswordHashAsync(_user, HttpContext.RequestAborted);
     }
 
-    _showRemoveButton = passwordHash is not null || _currentLogins.Count > 1;
+    // A stored hash is not a way back in while DisableLocalAuth is on, because that switch refuses
+    // local credentials at every sign-in path. Unlinking the last provider then leaves the account
+    // with no interactive sign-in method at all.
+    var hasUsableLocalCredential = passwordHash is not null && !AppOptions.CurrentValue.DisableLocalAuth;
+    _showRemoveButton = hasUsableLocalCredential || _currentLogins.Count > 1;
 
     if (HttpMethods.IsGet(HttpContext.Request.Method) && Action == LinkLoginCallbackAction)
     {
@@ -141,6 +146,14 @@
     if (_user is null)
     {
       RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);
+      return;
+    }
+
+    // The button is hidden by the same decision, so this refuses a hand-built post as well.
+    if (!_showRemoveButton)
+    {
+      RedirectManager.RedirectToCurrentPageWithStatus(
+        "Error: The external login was not removed. It is the only sign-in method left on this account.", HttpContext);
       return;
     }
 
@@ -181,5 +194,4 @@
 
     RedirectManager.RedirectToCurrentPageWithStatus("The external login was added.", HttpContext);
   }
-
 }
