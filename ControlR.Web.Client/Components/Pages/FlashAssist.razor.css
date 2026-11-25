@@ -17,3 +17,13 @@
   width: 100%;
   border-radius: 16px;
 }
+
+/*
+ * MudSelect's Class and Style parameters both land on its inner input control, never on the outer
+ * .mud-select wrapper. In MudStack's centered column that wrapper is a flex item with no resolved
+ * cross-axis width, so it shrinks to its content and the popover takes that as its max-width, which
+ * wraps every option. ::deep is required because the wrapper belongs to MudSelect.
+ */
+.assist-viewer-container ::deep .mud-select {
+  width: 100%;
+}
