@@ -66,8 +66,8 @@ public sealed class OpenIdConnectRegistrationTests
     // authority itself is carried into that request and the discovery fails.
     var withQuery = CreateOptions(authority: "https://idp.example.com/realms/controlr?tenant=1");
     var withFragment = CreateOptions(authority: "https://idp.example.com/realms/controlr#realm");
-    // The handler consumes the raw option string, while Uri.TryCreate trims whitespace and reports an
-    // empty Query or Fragment for a bare delimiter, so these three parse yet break metadata discovery.
+    // The handler consumes the raw option string, so a padded authority or a bare delimiter parses
+    // yet still breaks metadata discovery.
     var padded = CreateOptions(authority: " https://idp.example.com/realms/controlr ");
     var bareQuery = CreateOptions(authority: "https://idp.example.com/realms/controlr?");
     var bareFragment = CreateOptions(authority: "https://idp.example.com/realms/controlr#");
