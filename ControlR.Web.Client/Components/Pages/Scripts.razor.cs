@@ -6,8 +6,8 @@ namespace ControlR.Web.Client.Components.Pages;
 
 public partial class Scripts
 {
-  private const string MyScriptsLabel = "My scripts";
-  private const string TenantLibraryLabel = "Tenant library";
+  private const string MyScriptsLabel = "My Scripts";
+  private const string TenantLibraryLabel = "Tenant Library";
 
   private readonly List<ScriptViewModel> _scriptItems = [];
 

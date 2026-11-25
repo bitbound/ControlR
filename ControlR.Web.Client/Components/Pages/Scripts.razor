@@ -111,33 +111,35 @@
     }
     else
     {
-      <div class="d-flex flex-wrap align-center gap-2 mb-3">
-        <MudTextField T="string" Value="@EditingName" ValueChanged="OnNameChanged" Label="Name"
-          Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400"
-          MaxLength="200" ReadOnly="@(!CanWriteSelectedScript)" Class="flex-grow-1" Style="max-width: 340px;" />
+      <div class="script-workspace">
+        <div class="d-flex flex-wrap align-center gap-2 mb-3">
+          <MudTextField T="string" Value="@EditingName" ValueChanged="OnNameChanged" Label="Name"
+            Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400"
+            MaxLength="200" ReadOnly="@(!CanWriteSelectedScript)" Class="flex-grow-1" Style="max-width: 340px;" />
 
-        <div class="d-flex align-center gap-1 ms-auto">
-          <MudTooltip Text="Save">
-            <MudIconButton Icon="@Icons.Material.Filled.Save" Color="Color.Primary"
-              OnClick="SaveScript" Disabled="@(!CanSave)" />
-          </MudTooltip>
-          <MudTooltip Text="Delete">
-            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
-              OnClick="DeleteSelectedScript" Disabled="@(IsBusy || !CanDeleteSelectedScript)" />
-          </MudTooltip>
+          <div class="d-flex align-center gap-1 ms-auto">
+            <MudTooltip Text="Save">
+              <MudIconButton Icon="@Icons.Material.Filled.Save" Color="Color.Primary"
+                OnClick="SaveScript" Disabled="@(!CanSave)" />
+            </MudTooltip>
+            <MudTooltip Text="Delete">
+              <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
+                OnClick="DeleteSelectedScript" Disabled="@(IsBusy || !CanDeleteSelectedScript)" />
+            </MudTooltip>
+          </div>
         </div>
-      </div>
 
-      <MudTextField T="string" Value="@EditingDescription" ValueChanged="OnDescriptionChanged" Label="Description"
-        Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400" FullWidth="true"
-        MaxLength="1000" ReadOnly="@(!CanWriteSelectedScript)" Class="mb-3" />
+        <MudTextField T="string" Value="@EditingDescription" ValueChanged="OnDescriptionChanged" Label="Description"
+          Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400" FullWidth="true"
+          MaxLength="1000" ReadOnly="@(!CanWriteSelectedScript)" Class="mb-3" />
 
-      <MudNumericField T="int" @bind-Value="EditingTimeoutSeconds" Label="Command timeout (seconds)"
-        Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" ReadOnly="@(!CanWriteSelectedScript)"
-        Class="mb-3" Style="max-width: 240px;" />
+        <MudNumericField T="int" @bind-Value="EditingTimeoutSeconds" Label="Command timeout (seconds)"
+          Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" ReadOnly="@(!CanWriteSelectedScript)"
+          Class="mb-3" Style="max-width: 240px;" />
 
-      <div style="height: calc(100vh - 300px); min-height: 320px;">
-        <CodeView @bind-CodeContent="EditingContent" IsEditable="@CanWriteSelectedScript" Language="@EditorLanguage" />
+        <div class="script-editor">
+          <CodeView @bind-CodeContent="EditingContent" IsEditable="@CanWriteSelectedScript" Language="@EditorLanguage" />
+        </div>
       </div>
     }
   </RightPanel>

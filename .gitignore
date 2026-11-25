@@ -379,6 +379,7 @@ FodyWeavers.xsd
 /Tests/ControlR.DesktopClient.Common.Tests/Resources/*
 .build/*
 .worktrees/*
+.playwright-mcp/*
 
 # Language servive cache files
 *.lscache

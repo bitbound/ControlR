@@ -61,6 +61,74 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task AuthenticateAgent_KnownDeviceWithMismatchedKeyAndSelfBootstrapDisabled_IsRejected()
+  {
+    await using var fixture = await HubFixture.Create(_testOutput, allowSelfBootstrap: false);
+
+    var deviceId = Guid.NewGuid();
+    var storedKeyPair = fixture.KeyProvider.GenerateKeyPair();
+    var storedPublicKeyBase64 = Convert.ToBase64String(storedKeyPair.PublicKey);
+    _ = await fixture.Services.CreateTestDevice(fixture.TenantId, deviceId, storedPublicKeyBase64);
+
+    var callerKeyPair = fixture.KeyProvider.GenerateKeyPair();
+    var signedDto = fixture.KeyProvider.Sign(
+      CreateDeviceDto(deviceId, fixture.TenantId),
+      callerKeyPair.PrivateKey,
+      Convert.ToBase64String(callerKeyPair.PublicKey));
+
+    var result = await fixture.Hub.AuthenticateAgent(signedDto);
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal("Signature verification failed.", result.Reason);
+
+    var device = await fixture.AppDb.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+    Assert.Equal(storedPublicKeyBase64, device.PublicKey);
+  }
+
+  [Fact]
+  public async Task AuthenticateAgent_KnownDeviceWithMismatchedKeyAndSelfBootstrapEnabled_ReadoptsCallerKey()
+  {
+    await using var fixture = await HubFixture.Create(_testOutput, allowSelfBootstrap: true);
+
+    var deviceId = Guid.NewGuid();
+    var storedKeyPair = fixture.KeyProvider.GenerateKeyPair();
+    _ = await fixture.Services.CreateTestDevice(
+      fixture.TenantId,
+      deviceId,
+      Convert.ToBase64String(storedKeyPair.PublicKey));
+
+    // A new keypair under the same device id, the state a dev machine lands in when its persisted
+    // key is lost but the row survives.
+    var callerKeyPair = fixture.KeyProvider.GenerateKeyPair();
+    var callerPublicKeyBase64 = Convert.ToBase64String(callerKeyPair.PublicKey);
+    var signedDto = fixture.KeyProvider.Sign(
+      CreateDeviceDto(deviceId, fixture.TenantId),
+      callerKeyPair.PrivateKey,
+      callerPublicKeyBase64);
+
+    var result = await fixture.Hub.AuthenticateAgent(signedDto);
+
+    Assert.True(result.IsSuccess, result.Reason);
+
+    var device = await fixture.AppDb.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+    Assert.Equal(callerPublicKeyBase64, device.PublicKey);
+    Assert.Equal(fixture.TenantId, device.TenantId);
+
+    // The replacement must persist, so the next handshake verifies against the stored key alone.
+    var secondHandshake = await fixture.Hub.AuthenticateAgent(signedDto);
+    Assert.True(secondHandshake.IsSuccess, secondHandshake.Reason);
+
+    var beatResult = await fixture.Hub.SendDeviceHeartbeat(CreateHeartbeatDto(deviceId));
+    Assert.True(beatResult.IsSuccess, beatResult.Reason);
+  }
+
+  [Fact]
   public async Task AuthenticateAgent_KnownDeviceWithSelfBootstrapDisabled_UsesServerTenant()
   {
     await using var fixture = await HubFixture.Create(_testOutput, allowSelfBootstrap: false);
@@ -114,6 +182,33 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
       .IgnoreQueryFilters()
       .FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
     Assert.Equal(publicKeyBase64, device.PublicKey);
+  }
+
+  [Fact]
+  public async Task AuthenticateAgent_MismatchedKeyWithoutCallerKeyAndSelfBootstrapEnabled_IsRejected()
+  {
+    await using var fixture = await HubFixture.Create(_testOutput, allowSelfBootstrap: true);
+
+    var deviceId = Guid.NewGuid();
+    var storedKeyPair = fixture.KeyProvider.GenerateKeyPair();
+    var storedPublicKeyBase64 = Convert.ToBase64String(storedKeyPair.PublicKey);
+    _ = await fixture.Services.CreateTestDevice(fixture.TenantId, deviceId, storedPublicKeyBase64);
+
+    var callerKeyPair = fixture.KeyProvider.GenerateKeyPair();
+    var signedDto = fixture.KeyProvider.Sign(
+      CreateDeviceDto(deviceId, fixture.TenantId),
+      callerKeyPair.PrivateKey);
+
+    var result = await fixture.Hub.AuthenticateAgent(signedDto);
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal("Signature verification failed.", result.Reason);
+
+    var device = await fixture.AppDb.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+    Assert.Equal(storedPublicKeyBase64, device.PublicKey);
   }
 
   [Fact]
@@ -666,7 +761,6 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
       await _testApp.DisposeAsync();
     }
   }
-
   private sealed class TestHubCallerContext : HubCallerContext
   {
     private readonly CancellationTokenSource _connectionAborted = new();
