@@ -7,9 +7,9 @@ using Microsoft.Extensions.Logging;
 namespace ControlR.Web.Server.Tests;
 
 // The server's file sink has to reach the disk through the Microsoft.Extensions.Logging pipeline,
-// because that is where a classified value is supposed to be handled before anything writes it. The
-// UseSerilog() host overload replaces ILoggerFactory instead and drops those behaviors, which would
-// put option secrets in a file an operator later attaches to a support ticket.
+// because that is where a classified value is supposed to be handled before anything writes it.
+// BootstrapSerilog installs Serilog's own ILoggerFactory to get there, which is also why the server
+// forwards that factory's events on to the other registered providers instead of starving them.
 public class ServerLogFileClassificationTests
 {
   [Fact]

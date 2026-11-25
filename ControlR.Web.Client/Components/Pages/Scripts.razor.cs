@@ -142,7 +142,7 @@ public partial class Scripts
   // script with an empty buffer. An empty string is a real, saved body and stays savable.
   private bool CanSave =>
     !IsBusy && CanWriteSelectedScript && SelectedScript is not null &&
-    !string.IsNullOrWhiteSpace(EditingName) && EditingContent is not null;
+    ScriptNameError(EditingName) is null && EditingContent is not null;
   private bool CanWriteSelectedLibrary =>
     SelectedFolderNode is { } node && CanWriteLibrary(node.LibraryOwnerId);
   private bool CanWriteSelectedScript =>
@@ -165,6 +165,12 @@ public partial class Scripts
       StateHasChanged();
     }
   }
+
+  /// <summary>
+  /// The editor's name check, shaped for a field's Validation parameter.
+  /// </summary>
+  private Func<string?, string?> ScriptNameValidator =>
+    candidate => ScriptNameError(candidate);
   private ScriptFolderNode? SelectedFolderNode
   {
     get => _selectedFolderNode;
@@ -189,6 +195,59 @@ public partial class Scripts
   {
     _scriptChangeRegistration?.Dispose();
     _folderChangeRegistration?.Dispose();
+  }
+
+  /// <summary>
+  /// Mirrors the server's folder name rules, so a create or rename prompt cannot submit a name the
+  /// server would reject. The slash rule exists because the move picker renders a folder as a
+  /// "Parent / Child" path, so a name carrying the separator makes two different folders print
+  /// identically.
+  /// </summary>
+  internal static string? FolderNameError(string? candidate, HashSet<string> takenNames)
+  {
+    var name = candidate?.Trim();
+
+    if (string.IsNullOrEmpty(name))
+    {
+      return "A folder needs a name.";
+    }
+
+    if (name.Length > DtoLimits.ScriptFolderNameMaxLength)
+    {
+      return $"A folder name may be at most {DtoLimits.ScriptFolderNameMaxLength} characters.";
+    }
+
+    if (name.Contains('/', StringComparison.Ordinal))
+    {
+      return "A folder name may not contain '/'.";
+    }
+
+    return takenNames.Contains(name)
+      ? $"A folder named '{name}' already exists here."
+      : null;
+  }
+
+  /// <summary>
+  /// Mirrors the server's script name rules. Uniqueness is per folder and per library, matching the
+  /// server's unique index, which is case-sensitive.
+  /// </summary>
+  internal static string? ScriptNameError(string? candidate, HashSet<string> takenNames)
+  {
+    var name = candidate?.Trim();
+
+    if (string.IsNullOrEmpty(name))
+    {
+      return "A script needs a name.";
+    }
+
+    if (name.Length > DtoLimits.ScriptNameMaxLength)
+    {
+      return $"A script name may be at most {DtoLimits.ScriptNameMaxLength} characters.";
+    }
+
+    return takenNames.Contains(name)
+      ? $"A script named '{name}' already exists here."
+      : null;
   }
 
   protected override async Task OnInitializedAsync()
@@ -219,8 +278,9 @@ public partial class Scripts
     }
   }
 
-  // The server's unique index is case-sensitive, so match it here. A stale local list can still
-  // lose a race to another editor; the server then answers 409 and the page shows it.
+  // Suggests a name that is not already taken so the create prompt opens valid. The server's unique
+  // index is case-sensitive, so the comparison is too. A stale local list can still lose a race to
+  // another editor. The server then answers 409 and the page shows it.
   private static string UniqueName(string baseName, IEnumerable<string> existingNames)
   {
     var taken = existingNames.ToHashSet(StringComparer.Ordinal);
@@ -283,17 +343,30 @@ public partial class Scripts
       return;
     }
 
+    var parentId = node.FolderId;
+    var personal = node.LibraryOwnerId is not null;
+    var takenNames = ScriptFolderStore.Items
+      .Where(f => f.ParentId == parentId && f.OwnerUserId == node.LibraryOwnerId)
+      .Select(f => f.Name)
+      .ToHashSet(StringComparer.Ordinal);
+    var promptName = await DialogService.ShowPrompt(
+      "New Folder",
+      inputLabel: "Name",
+      inputHintText: "Names must be unique within a folder and cannot contain '/'.",
+      initialValue: UniqueName("New folder", takenNames),
+      validator: candidate => FolderNameError(candidate, takenNames));
+
+    if (string.IsNullOrWhiteSpace(promptName))
+    {
+      return;
+    }
+
     IsBusy = true;
     try
     {
-      var parentId = node.FolderId;
-      var personal = node.LibraryOwnerId is not null;
-      var name = UniqueName("New folder", ScriptFolderStore.Items
-        .Where(f => f.ParentId == parentId && f.OwnerUserId == node.LibraryOwnerId)
-        .Select(f => f.Name));
       var result = await ControlrApi.V1.ScriptFolders.CreateFolder(
         tenantId,
-        new ScriptFolderCreateRequestDto(name, parentId, personal));
+        new ScriptFolderCreateRequestDto(promptName.Trim(), parentId, personal));
 
       if (!result.IsSuccess)
       {
@@ -317,17 +390,30 @@ public partial class Scripts
       return;
     }
 
+    var folderId = node.FolderId;
+    var personal = node.LibraryOwnerId is not null;
+    var takenNames = ScriptStore.Items
+      .Where(s => s.FolderId == folderId && s.OwnerUserId == node.LibraryOwnerId)
+      .Select(s => s.Name)
+      .ToHashSet(StringComparer.Ordinal);
+    var promptName = await DialogService.ShowPrompt(
+      "New Script",
+      inputLabel: "Name",
+      inputHintText: "Names must be unique within a folder.",
+      initialValue: UniqueName("Untitled script", takenNames),
+      validator: candidate => ScriptNameError(candidate, takenNames));
+
+    if (string.IsNullOrWhiteSpace(promptName))
+    {
+      return;
+    }
+
     IsBusy = true;
     try
     {
-      var folderId = node.FolderId;
-      var personal = node.LibraryOwnerId is not null;
-      var name = UniqueName("Untitled script", ScriptStore.Items
-        .Where(s => s.FolderId == folderId && s.OwnerUserId == node.LibraryOwnerId)
-        .Select(s => s.Name));
       var result = await ControlrApi.V1.Scripts.CreateScript(
         tenantId,
-        new ScriptCreateRequestDto(name, null, string.Empty, folderId, Personal: personal));
+        new ScriptCreateRequestDto(promptName.Trim(), null, string.Empty, folderId, Personal: personal));
 
       if (!result.IsSuccess)
       {
@@ -688,11 +774,17 @@ public partial class Scripts
       return;
     }
 
+    var takenNames = ScriptFolderStore.Items
+      .Where(f => f.Id != folder.Id && f.ParentId == folder.ParentId && f.OwnerUserId == folder.OwnerUserId)
+      .Select(f => f.Name)
+      .ToHashSet(StringComparer.Ordinal);
     var newName = await DialogService.ShowPrompt(
       "Rename Folder",
       subtitle: $"Currently \"{folder.Name}\".",
       inputLabel: "Name",
-      initialValue: folder.Name);
+      inputHintText: "Names must be unique within a folder and cannot contain '/'.",
+      initialValue: folder.Name,
+      validator: candidate => FolderNameError(candidate, takenNames));
 
     if (string.IsNullOrWhiteSpace(newName))
     {
@@ -780,6 +872,25 @@ public partial class Scripts
     {
       IsBusy = false;
     }
+  }
+
+  /// <summary>
+  /// Checks the name in the editor against the other scripts in the open script's folder and
+  /// library. The open script's own name is never a conflict.
+  /// </summary>
+  private string? ScriptNameError(string? candidate)
+  {
+    if (SelectedScript is not { } script)
+    {
+      return null;
+    }
+
+    var takenNames = ScriptStore.Items
+      .Where(s => s.Id != script.Id && s.FolderId == script.FolderId && s.OwnerUserId == script.OwnerUserId)
+      .Select(s => s.Name)
+      .ToHashSet(StringComparer.Ordinal);
+
+    return ScriptNameError(candidate, takenNames);
   }
 
   private async Task SelectScript(ScriptViewModel script)

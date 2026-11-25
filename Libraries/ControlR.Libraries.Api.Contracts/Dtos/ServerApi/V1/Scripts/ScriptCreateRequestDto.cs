@@ -1,18 +1,22 @@
+using ControlR.Libraries.Api.Contracts.Constants;
 using System.ComponentModel.DataAnnotations;
 
 namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 
 public record ScriptCreateRequestDto(
   [property: Required]
-  [property: StringLength(200, MinimumLength = 1)]
+  [property: StringLength(DtoLimits.ScriptNameMaxLength, MinimumLength = 1)]
   string Name,
 
-  [property: StringLength(1000)]
+  [property: StringLength(DtoLimits.ScriptDescriptionMaxLength)]
   string? Description,
 
+  [property: StringLength(DtoLimits.ScriptContentMaxLength)]
   string Content,
   Guid? FolderId,
-  int TimeoutSeconds = 120,
+
+  [property: Range(DtoLimits.ScriptTimeoutSecondsMin, DtoLimits.ScriptTimeoutSecondsMax)]
+  int TimeoutSeconds = DtoLimits.ScriptTimeoutSecondsDefault,
 
   // Places the script in the caller's personal library, at the root when FolderId is null or in one
   // of the caller's own folders. A personal request into a folder owned by the tenant or another

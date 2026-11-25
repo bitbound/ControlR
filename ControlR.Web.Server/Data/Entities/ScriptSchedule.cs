@@ -13,14 +13,6 @@ public class ScriptSchedule : TenantEntityBase
 {
 
   /// <summary>
-  /// A year in minutes. The interval is an int, and without a ceiling a schedule can be pushed out
-  /// past any window a reader would recognize as a schedule.
-  /// </summary>
-  public const int MaxIntervalMinutes = 525600;
-  public const int MaxNameLength = 200;
-  public const int MinIntervalMinutes = 1;
-
-  /// <summary>
   /// How long a claim is held before another instance may take the schedule. Dispatch is fire-and-forget,
   /// so the holder only needs the lease while it pushes the batch, not while the devices run. The
   /// per-device deadline, not this lease, is what expires a long run.
@@ -52,11 +44,11 @@ public class ScriptSchedule : TenantEntityBase
   /// running on a grant that no longer exists.
   /// </summary>
   public Guid CreatedById { get; set; }
-  public int IntervalMinutes { get; set; } = 60;
+  public int IntervalMinutes { get; set; } = DtoLimits.ScriptScheduleIntervalMinutesDefault;
   public bool IsEnabled { get; set; } = true;
   public DateTimeOffset? LastRunAt { get; set; }
 
-  [StringLength(MaxNameLength)]
+  [StringLength(DtoLimits.ScriptScheduleNameMaxLength)]
   public required string Name { get; set; }
   public DateTimeOffset? NextRunAt { get; set; }
 

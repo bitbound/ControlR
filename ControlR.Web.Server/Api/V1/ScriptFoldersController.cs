@@ -389,10 +389,10 @@ public class ScriptFoldersController(IScriptLibraryAccess libraryAccess) : Contr
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (name.Length > ScriptFolder.MaxNameLength)
+    if (name.Length > DtoLimits.ScriptFolderNameMaxLength)
     {
       return Problem(
-        detail: $"A folder name may be at most {ScriptFolder.MaxNameLength} characters.",
+        detail: $"A folder name may be at most {DtoLimits.ScriptFolderNameMaxLength} characters.",
         title: "Invalid name",
         statusCode: StatusCodes.Status400BadRequest);
     }

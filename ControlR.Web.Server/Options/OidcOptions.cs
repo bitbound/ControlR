@@ -28,10 +28,9 @@ public class OidcOptions
   /// The authority to sign in against, such as https://keycloak.example.com/realms/controlr.
   /// Its well-known configuration must be reachable by the server. Set together with
   /// <see cref="ClientId"/> and <see cref="ClientSecret"/> to enable single sign-on.
-  /// A first sign-in from an account the server has never seen is a registration, and is refused
-  /// while <c>AppOptions:EnablePublicRegistration</c> is off. The exception is first-user bootstrap,
-  /// which allows registration while the instance has no users and
-  /// <c>AppOptions:DisableFirstUserSelfRegistration</c> is off.
+  /// A first sign-in from an account the server has never seen creates that account, joining the
+  /// existing tenant or creating the first one. This is independent of
+  /// <c>AppOptions:EnablePublicRegistration</c>, which cannot be enabled alongside single sign-on.
   /// </summary>
   public string? Authority { get; init; }
 

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Options;
 using ControlR.Web.Server.Startup;
 using Microsoft.AspNetCore.Authentication;
@@ -65,8 +66,8 @@ public sealed class OpenIdConnectRegistrationTests
     // authority itself is carried into that request and the discovery fails.
     var withQuery = CreateOptions(authority: "https://idp.example.com/realms/controlr?tenant=1");
     var withFragment = CreateOptions(authority: "https://idp.example.com/realms/controlr#realm");
-    // The handler consumes the raw option string, while Uri.TryCreate trims whitespace and reports an
-    // empty Query or Fragment for a bare delimiter, so these three parse yet break metadata discovery.
+    // The handler consumes the raw option string, so a padded authority or a bare delimiter parses
+    // yet still breaks metadata discovery.
     var padded = CreateOptions(authority: " https://idp.example.com/realms/controlr ");
     var bareQuery = CreateOptions(authority: "https://idp.example.com/realms/controlr?");
     var bareFragment = CreateOptions(authority: "https://idp.example.com/realms/controlr#");
@@ -148,8 +149,8 @@ public sealed class OpenIdConnectRegistrationTests
       PrincipalWithClaim("_claim_names", "email"));
 
     var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
-    Assert.DoesNotContain(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
-    Assert.Contains(OpenIdConnectRegistration.AdmissionRefusedMessage, location, StringComparison.Ordinal);
+    Assert.DoesNotContain(OidcAdmissionGate.AdmissionOverageMessage, location, StringComparison.Ordinal);
+    Assert.Contains(OidcAdmissionGate.AdmissionRefusedMessage, location, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -164,7 +165,7 @@ public sealed class OpenIdConnectRegistrationTests
         PrincipalWithClaim("_claim_names", groupsClaim));
 
       var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
-      Assert.Contains(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
+      Assert.Contains(OidcAdmissionGate.AdmissionOverageMessage, location, StringComparison.Ordinal);
     }
   }
 
@@ -227,7 +228,7 @@ public sealed class OpenIdConnectRegistrationTests
     var context = await RunTicketReceivedAsync(oidcOptions, new ClaimsPrincipal(identity));
 
     var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
-    Assert.Contains(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
+    Assert.Contains(OidcAdmissionGate.AdmissionOverageMessage, location, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -237,11 +238,11 @@ public sealed class OpenIdConnectRegistrationTests
     // different claim must not turn an ordinary refusal into the overage explanation.
     var context = await RunTicketReceivedAsync(
       CreateOptions(requiredGroups: ["operators"], groupsClaim: "roles"),
-      PrincipalWithClaim(OpenIdConnectRegistration.GroupOverageClaimType, "true"));
+      PrincipalWithClaim(OidcAdmissionGate.GroupOverageClaimType, "true"));
 
     var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
-    Assert.DoesNotContain(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
-    Assert.Contains(OpenIdConnectRegistration.AdmissionRefusedMessage, location, StringComparison.Ordinal);
+    Assert.DoesNotContain(OidcAdmissionGate.AdmissionOverageMessage, location, StringComparison.Ordinal);
+    Assert.Contains(OidcAdmissionGate.AdmissionRefusedMessage, location, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -311,7 +312,7 @@ public sealed class OpenIdConnectRegistrationTests
       PrincipalWithOverage());
 
     var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
-    Assert.Contains(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
+    Assert.Contains(OidcAdmissionGate.AdmissionOverageMessage, location, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -322,8 +323,8 @@ public sealed class OpenIdConnectRegistrationTests
       PrincipalWithGroups("other-team"));
 
     var location = Uri.UnescapeDataString(context.HttpContext.Response.Headers.Location.ToString());
-    Assert.DoesNotContain(OpenIdConnectRegistration.AdmissionOverageMessage, location, StringComparison.Ordinal);
-    Assert.Contains(OpenIdConnectRegistration.AdmissionRefusedMessage, location, StringComparison.Ordinal);
+    Assert.DoesNotContain(OidcAdmissionGate.AdmissionOverageMessage, location, StringComparison.Ordinal);
+    Assert.Contains(OidcAdmissionGate.AdmissionRefusedMessage, location, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -418,7 +419,7 @@ public sealed class OpenIdConnectRegistrationTests
 
   // The shape an authority uses when the membership list is too long to inline.
   private static ClaimsPrincipal PrincipalWithOverage() =>
-    PrincipalWithClaim(OpenIdConnectRegistration.GroupOverageClaimType, "true");
+    PrincipalWithClaim(OidcAdmissionGate.GroupOverageClaimType, "true");
 
   private static async Task<TicketReceivedContext> RunTicketReceivedAsync(OidcOptions oidcOptions, ClaimsPrincipal principal)
   {

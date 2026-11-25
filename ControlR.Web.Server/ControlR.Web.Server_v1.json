@@ -19949,6 +19949,7 @@
         "required": [
           "isPublicRegistrationEnabled",
           "isLocalRegistrationEnabled",
+          "isSsoEnabled",
           "disableDesktopPreview"
         ],
         "type": "object",
@@ -19957,6 +19958,9 @@
             "type": "boolean"
           },
           "isLocalRegistrationEnabled": {
+            "type": "boolean"
+          },
+          "isSsoEnabled": {
             "type": "boolean"
           },
           "disableDesktopPreview": {
@@ -20116,6 +20120,8 @@
             ]
           },
           "content": {
+            "maxLength": 262144,
+            "minLength": 0,
             "type": "string"
           },
           "folderId": {
@@ -20126,6 +20132,8 @@
             "format": "uuid"
           },
           "timeoutSeconds": {
+            "maximum": 86400,
+            "minimum": 1,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
             "format": "int32",
@@ -20145,6 +20153,8 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 100,
+            "minLength": 1,
             "type": "string"
           },
           "parentId": {
@@ -20221,6 +20231,8 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 100,
+            "minLength": 1,
             "type": "string"
           },
           "parentId": {
@@ -20504,6 +20516,8 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 200,
+            "minLength": 1,
             "type": "string"
           },
           "scriptId": {
@@ -20511,6 +20525,8 @@
             "format": "uuid"
           },
           "intervalMinutes": {
+            "maximum": 525600,
+            "minimum": 1,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
             "format": "int32"
@@ -20670,6 +20686,8 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 200,
+            "minLength": 1,
             "type": "string"
           },
           "scriptId": {
@@ -20677,6 +20695,8 @@
             "format": "uuid"
           },
           "intervalMinutes": {
+            "maximum": 525600,
+            "minimum": 1,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
             "format": "int32"
@@ -20787,6 +20807,8 @@
             ]
           },
           "content": {
+            "maxLength": 262144,
+            "minLength": 0,
             "type": "string"
           },
           "folderId": {
@@ -20797,6 +20819,8 @@
             "format": "uuid"
           },
           "timeoutSeconds": {
+            "maximum": 86400,
+            "minimum": 1,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
             "format": "int32"

@@ -485,18 +485,18 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (name.Length > ScriptDefinition.MaxNameLength)
+    if (name.Length > DtoLimits.ScriptNameMaxLength)
     {
       return Problem(
-        detail: $"A script name may be at most {ScriptDefinition.MaxNameLength} characters.",
+        detail: $"A script name may be at most {DtoLimits.ScriptNameMaxLength} characters.",
         title: "Invalid name",
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (description?.Length > ScriptDefinition.MaxDescriptionLength)
+    if (description?.Length > DtoLimits.ScriptDescriptionMaxLength)
     {
       return Problem(
-        detail: $"A script description may be at most {ScriptDefinition.MaxDescriptionLength} characters.",
+        detail: $"A script description may be at most {DtoLimits.ScriptDescriptionMaxLength} characters.",
         title: "Invalid description",
         statusCode: StatusCodes.Status400BadRequest);
     }
@@ -510,26 +510,26 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (content.Length > ScriptDefinition.MaxContentLength)
+    if (content.Length > DtoLimits.ScriptContentMaxLength)
     {
       return Problem(
-        detail: $"A script body may be at most {ScriptDefinition.MaxContentLength} characters.",
+        detail: $"A script body may be at most {DtoLimits.ScriptContentMaxLength} characters.",
         title: "Script too large",
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (timeoutSeconds < ScriptDefinition.MinTimeoutSeconds)
+    if (timeoutSeconds < DtoLimits.ScriptTimeoutSecondsMin)
     {
       return Problem(
-        detail: $"The script timeout must be at least {ScriptDefinition.MinTimeoutSeconds} second.",
+        detail: $"The script timeout must be at least {DtoLimits.ScriptTimeoutSecondsMin} second.",
         title: "Invalid timeout",
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (timeoutSeconds > ScriptDefinition.MaxTimeoutSeconds)
+    if (timeoutSeconds > DtoLimits.ScriptTimeoutSecondsMax)
     {
       return Problem(
-        detail: $"The script timeout may be at most {ScriptDefinition.MaxTimeoutSeconds} seconds.",
+        detail: $"The script timeout may be at most {DtoLimits.ScriptTimeoutSecondsMax} seconds.",
         title: "Invalid timeout",
         statusCode: StatusCodes.Status400BadRequest);
     }

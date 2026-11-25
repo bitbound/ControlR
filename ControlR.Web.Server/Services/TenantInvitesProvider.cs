@@ -29,6 +29,7 @@ public class TenantInvitesProvider(
   IDbContextFactory<AppDb> dbContextFactory,
   UserManager<AppUser> userManager,
   IUserCreator userCreator,
+  ISsoStatusProvider ssoStatus,
   IPublicUrlProvider publicUrlProvider,
   IAuthorizationChangeLogFactory changeLogFactory,
   IPermissionAssignmentSeeder assignmentSeeder,
@@ -43,12 +44,22 @@ public class TenantInvitesProvider(
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<TenantInvitesProvider> _logger = logger;
   private readonly IPublicUrlProvider _publicUrlProvider = publicUrlProvider;
+  private readonly ISsoStatusProvider _ssoStatus = ssoStatus;
   private readonly IUserCreator _userCreator = userCreator;
   private readonly UserManager<AppUser> _userManager = userManager;
 
   public async Task<HttpResult<InternalDtos.AcceptInvitationResponseDto>> AcceptInvite(
     InternalDtos.AcceptInvitationRequestDto dto)
   {
+    // An invitation created before single sign-on was enabled must not remain a local
+    // account path, so acceptance refuses while the provider owns account creation.
+    if (_ssoStatus.IsEnabled)
+    {
+      return HttpResult.Fail<InternalDtos.AcceptInvitationResponseDto>(
+        HttpResultErrorCode.BadRequest,
+        "Invitations cannot be accepted while single sign-on is enabled. Accounts are created by the identity provider.");
+    }
+
     _logger.LogInformation("Accepting invitation for email: {Email}", dto.Email);
 
     await using var appDb = await _dbContextFactory.CreateDbContextAsync();
@@ -166,6 +177,15 @@ public class TenantInvitesProvider(
     Guid tenantId,
     CancellationToken cancellationToken = default)
   {
+    // Single sign-on admits accounts through the provider, so invitation accounts would bypass
+    // that model. Refuse on the server so both the V1 and internal surfaces are covered.
+    if (_ssoStatus.IsEnabled)
+    {
+      return HttpResult.Fail<InternalDtos.InviteResponseDto>(
+        HttpResultErrorCode.BadRequest,
+        "Invitations cannot be created while single sign-on is enabled. Accounts are created by the identity provider.");
+    }
+
     // The invite link is opened by the invitee's browser, so its origin comes only from the
     // configured PublicBaseUrl. Resolve it before creating the account, so a server that cannot
     // deliver the link does not leave an unusable user behind.

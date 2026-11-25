@@ -95,7 +95,8 @@ public static class DialogServiceExtensions
     string? inputLabel = null,
     string? inputHintText = null,
     MaxWidth maxWidth = MaxWidth.Small,
-    string? initialValue = null)
+    string? initialValue = null,
+    Func<string?, string?>? validator = null)
   {
     inputHintText ??= "Enter your response here.";
 
@@ -112,7 +113,8 @@ public static class DialogServiceExtensions
       { nameof(PromptDialog.Subtitle), subtitle },
       { nameof(PromptDialog.InputLabel), inputLabel },
       { nameof(PromptDialog.InputHintText), inputHintText },
-      { nameof(PromptDialog.InitialValue), initialValue }
+      { nameof(PromptDialog.InitialValue), initialValue },
+      { nameof(PromptDialog.Validator), validator }
     };
 
     var dialogRef = await dialogService.ShowAsync<PromptDialog>(title, parameters, dialogOptions);

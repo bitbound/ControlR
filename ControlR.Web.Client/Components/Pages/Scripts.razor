@@ -115,7 +115,9 @@
         <div class="d-flex flex-wrap align-center gap-2 mb-3">
           <MudTextField T="string" Value="@EditingName" ValueChanged="OnNameChanged" Label="Name"
             Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400"
-            MaxLength="200" ReadOnly="@(!CanWriteSelectedScript)" Class="flex-grow-1" Style="max-width: 340px;" />
+            MaxLength="@DtoLimits.ScriptNameMaxLength" ReadOnly="@(!CanWriteSelectedScript)"
+            Validation="@ScriptNameValidator"
+            Class="flex-grow-1" Style="max-width: 340px;" />
 
           <div class="d-flex align-center gap-1 ms-auto">
             <MudTooltip Text="Save">
@@ -131,10 +133,11 @@
 
         <MudTextField T="string" Value="@EditingDescription" ValueChanged="OnDescriptionChanged" Label="Description"
           Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400" FullWidth="true"
-          MaxLength="1000" ReadOnly="@(!CanWriteSelectedScript)" Class="mb-3" />
+          MaxLength="@DtoLimits.ScriptDescriptionMaxLength" ReadOnly="@(!CanWriteSelectedScript)" Class="mb-3" />
 
         <MudNumericField T="int" @bind-Value="EditingTimeoutSeconds" Label="Command timeout (seconds)"
-          Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" ReadOnly="@(!CanWriteSelectedScript)"
+          Variant="Variant.Outlined" Margin="Margin.Dense" Min="@DtoLimits.ScriptTimeoutSecondsMin"
+          Max="@DtoLimits.ScriptTimeoutSecondsMax" ReadOnly="@(!CanWriteSelectedScript)"
           Class="mb-3" Style="max-width: 240px;" />
 
         <div class="script-editor">

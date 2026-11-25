@@ -29,22 +29,12 @@ public sealed class OidcConfigurationWarningTests
   }
 
   [Fact]
-  public async Task LogOidcConfigurationWarnings_WithExternalRegistrationStillOpen_DoesNotWarnNoInteractivePath()
-  {
-    // Ongoing SSO signup is a way in even when the first-user bootstrap is disabled, so the
-    // locked-out warning must not fire while a provider can still register accounts.
-    var logs = await RunWarnings(CreateOptions(
-      disableLocalAuth: true,
-      disableFirstUserSelfRegistration: true,
-      enablePublicRegistration: true));
-
-    Assert.DoesNotContain(logs, x => x.Message.Contains("no interactive sign-in path"));
-  }
-
-  [Fact]
-  public async Task LogOidcConfigurationWarnings_WithLocalAuthAndBootstrapDisabledAndNoUsers_WarnsNoInteractivePath()
+  public async Task LogOidcConfigurationWarnings_WithLocalAuthAndBootstrapDisabledAndNoProvider_WarnsNoInteractivePath()
   {
     var logs = await RunWarnings(CreateOptions(
+      authority: null,
+      clientId: null,
+      clientSecret: null,
       disableLocalAuth: true,
       disableFirstUserSelfRegistration: true,
       enablePublicRegistration: false));
@@ -109,12 +99,24 @@ public sealed class OidcConfigurationWarningTests
   }
 
   [Fact]
-  public async Task LogOidcConfigurationWarnings_WithPublicRegistrationOff_WarnsNewAccountsAreRefused()
+  public async Task LogOidcConfigurationWarnings_WithPublicRegistrationAndSso_Throws()
   {
-    var logs = await RunWarnings(CreateOptions(enablePublicRegistration: false));
+    // Public registration and single sign-on are mutually exclusive, so enabling both fails at
+    // startup rather than leaving a conflicting instance running.
+    await Assert.ThrowsAsync<InvalidOperationException>(() => RunWarnings(CreateOptions(enablePublicRegistration: true)));
+  }
 
-    var warning = Assert.Single(logs);
-    Assert.Contains("EnablePublicRegistration is false", warning.Message);
+  [Fact]
+  public async Task LogOidcConfigurationWarnings_WithSsoConfigured_DoesNotWarnNoInteractivePath()
+  {
+    // A configured provider signs identities in and creates their accounts even with public
+    // registration off, so it is an interactive path while the first-user bootstrap is disabled.
+    var logs = await RunWarnings(CreateOptions(
+      disableLocalAuth: true,
+      disableFirstUserSelfRegistration: true,
+      enablePublicRegistration: false));
+
+    Assert.DoesNotContain(logs, x => x.Message.Contains("no interactive sign-in path"));
   }
 
   [Fact]
@@ -131,7 +133,7 @@ public sealed class OidcConfigurationWarningTests
     string? clientId = "controlr-client",
     string? clientSecret = "s3cret",
     bool requireHttpsMetadata = true,
-    bool enablePublicRegistration = true,
+    bool enablePublicRegistration = false,
     bool disableLocalAuth = false,
     bool disableFirstUserSelfRegistration = false) =>
     new(

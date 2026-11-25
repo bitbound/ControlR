@@ -25,21 +25,16 @@ var redis = builder
     .ExcludeFromManifest();
 
 var web = builder
-    .AddProject<Projects.ControlR_Web_Server>(ServiceNames.Controlr, launchProfileName: "https")
+    .AddDotnetProject(
+      ServiceNames.Controlr,
+      "../ControlR.Web.Server/ControlR.Web.Server.csproj",
+      options => options.LaunchProfileName = "https")
     .WithEnvironment("POSTGRES_USER", pgUser)
     .WithEnvironment("POSTGRES_PASSWORD", pgPassword)
     .WithEnvironment("ControlR_POSTGRES_HOST", pgEndpoint.Property(EndpointProperty.Host))
     .WithEnvironment("ControlR_POSTGRES_PORT", pgEndpoint.Property(EndpointProperty.Port))
     .WithEnvironment("ControlR_RedisOptions__Enabled", "true")
     .WithEnvironment("ControlR_RedisOptions__ConnectionString", redis.Resource.ConnectionStringExpression)
-    // A local run writes the same rolling daily log file the container writes to its volume, so a
-    // support session produces a file to read either way.
-    .WithEnvironment(
-      "ControlR_ServerLogging__LogDirectory",
-      Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ControlR",
-        "logs"))
     .WithReference(postgres)
     .WaitFor(postgres)
     .WaitFor(redis);
@@ -47,7 +42,10 @@ var web = builder
 var webEndpoint = web.GetEndpoint("http");
 
 var agent = builder
-  .AddProject<Projects.ControlR_Agent>(ServiceNames.ControlrAgent, "Run")
+  .AddDotnetProject(
+    ServiceNames.ControlrAgent,
+    "../ControlR.Agent/ControlR.Agent.csproj",
+    options => options.LaunchProfileName = "Run")
   .WithEnvironment("AppOptions__ServerUri", webEndpoint)
   .WaitFor(web)
   .ExcludeFromManifest();
@@ -55,7 +53,10 @@ var agent = builder
 // The agent's desktop client watcher skips launching in debug mode, so the AppHost starts it
 // the way the Full Stack IDE profile does. It retries the agent's pipe for 60s before exiting.
 builder
-  .AddProject<Projects.ControlR_DesktopClient>(ServiceNames.DesktopClient, "Run")
+  .AddDotnetProject(
+    ServiceNames.DesktopClient,
+    "../ControlR.DesktopClient/ControlR.DesktopClient.csproj",
+    options => options.LaunchProfileName = "Run")
   .WaitFor(agent)
   .ExcludeFromManifest();
 

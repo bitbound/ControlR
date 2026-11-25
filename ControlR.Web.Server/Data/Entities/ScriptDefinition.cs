@@ -9,25 +9,14 @@ namespace ControlR.Web.Server.Data.Entities;
 /// </summary>
 public class ScriptDefinition : TenantEntityBase
 {
-
-  /// <summary>
-  /// Ceiling on the script body, enforced before binding rather than by the database. A Monaco
-  /// buffer is free to type megabytes, and the server should refuse those before they reach Postgres.
-  /// </summary>
-  public const int MaxContentLength = 256 * 1024;
-  public const int MaxDescriptionLength = 1_000;
-  public const int MaxNameLength = 200;
-  public const int MaxTimeoutSeconds = 86_400;
-  public const int MinTimeoutSeconds = 1;
-
   public required string Content { get; set; }
 
-  [StringLength(MaxDescriptionLength)]
+  [StringLength(DtoLimits.ScriptDescriptionMaxLength)]
   public string? Description { get; set; }
   public ScriptFolder? Folder { get; set; }
   public Guid? FolderId { get; set; }
 
-  [StringLength(MaxNameLength)]
+  [StringLength(DtoLimits.ScriptNameMaxLength)]
   public required string Name { get; set; }
   public AppUser? OwnerUser { get; set; }
 
@@ -39,10 +28,9 @@ public class ScriptDefinition : TenantEntityBase
 
   /// <summary>
   /// How long the script may run on a device before the agent stops it. The author sets it because only
-  /// the author knows a sensible value for the work, bounded so a stray value cannot push the server's
-  /// deadline out beyond any useful window. The server derives its own deadline from this value rather
-  /// than trusting the agent to report back.
+  /// the author knows a sensible value for the work. The server derives its own deadline from this value
+  /// rather than trusting the agent to report back.
   /// </summary>
-  public int TimeoutSeconds { get; set; } = 120;
+  public int TimeoutSeconds { get; set; } = DtoLimits.ScriptTimeoutSecondsDefault;
   public DateTimeOffset? UpdatedAt { get; set; }
 }

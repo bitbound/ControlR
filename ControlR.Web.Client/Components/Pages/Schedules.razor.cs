@@ -9,7 +9,7 @@ public partial class Schedules
   private IDisposable? _deviceChangeRegistration;
   private List<DeviceGroupDto> _deviceGroups = [];
   private bool _editingCatchUpMissedRuns;
-  private int _editingIntervalMinutes = 60;
+  private int _editingIntervalMinutes = DtoLimits.ScriptScheduleIntervalMinutesDefault;
   private bool _editingIsEnabled = true;
   private string? _editingName;
   private Guid _editingScriptId;

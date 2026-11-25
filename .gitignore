@@ -362,12 +362,16 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 
+# Language servive cache files
+*.lscache
+
 # ControlR-specific negations
 !ControlR.ApiClient/Output/**
 !ControlR.Agent/Properties/PublishProfiles/**
 
 # ControlR-specific ignores
 .plans/*
+.reviews/*
 .kilo/*
 .qwen/*
 .zvec-grep/
@@ -380,6 +384,3 @@ FodyWeavers.xsd
 .build/*
 .worktrees/*
 .playwright-mcp/*
-
-# Language servive cache files
-*.lscache

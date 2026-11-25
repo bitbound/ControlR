@@ -1,6 +1,7 @@
 @attribute [Route(ClientRoutes.Users)]
 @attribute [Authorize(Policy = PolicyNames.RequireUsersRead)]
 @using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Users
+@using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Invites
 
 <PageTitle>Users</PageTitle>
 
@@ -8,7 +9,20 @@
   Users
 </PrimaryTitle>
 
-<GridToolbar @bind-SearchValue="_searchString" OnRefresh="Refresh" />
+<GridToolbar @bind-SearchValue="_searchString" OnRefresh="Refresh">
+  <Actions>
+    <AuthorizeView Policy="@PolicyNames.RequireTenantUsersWrite">
+      <Authorized>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.PersonAdd"
+                   OnClick="OpenCreateDialog">
+          Create
+        </MudButton>
+      </Authorized>
+    </AuthorizeView>
+  </Actions>
+</GridToolbar>
 
 <MudDataGrid T="UserResponseDto"
              Items="_users"
@@ -57,3 +71,70 @@
     <MudDataGridPager T="UserResponseDto" />
   </PagerContent>
 </MudDataGrid>
+
+@if (!_isSsoEnabled)
+{
+  <MudText Typo="Typo.h6" Class="mt-6 mb-2">Invitations</MudText>
+
+  <GridToolbar @bind-SearchValue="_inviteSearchString"
+               OnRefresh="RefreshInvites"
+               SearchPlaceholder="Search invitations" />
+
+  <MudDataGrid T="InviteResponseDto"
+               Items="InviteStore.Items"
+               SortDefinitions="_inviteSortDefinitions"
+               SortMode="SortMode.Multiple"
+               Hover="true"
+               Loading="_inviteLoading"
+               RowsPerPage="25"
+               QuickFilter="InviteQuickFilter"
+               Breakpoint="Breakpoint.Sm">
+    <Columns>
+      <PropertyColumn T="InviteResponseDto"
+                      TProperty="string"
+                      Sortable="true"
+                      Title="Invitee Email"
+                      Property="@(x => x.InviteeEmail)" />
+      <TemplateColumn T="InviteResponseDto" Sortable="true" Filterable="true" SortBy="@(x => x.CreatedAt)" Title="Created At">
+        <CellTemplate>
+          @(context.Item.CreatedAt.ToLocalTime())
+        </CellTemplate>
+      </TemplateColumn>
+      <TemplateColumn T="InviteResponseDto" Sortable="false" Filterable="false" Title="Invite URL">
+        <CellTemplate>
+          <AuthorizeView Policy="@PolicyNames.RequireTenantUsersWrite" Context="authContext">
+            <Authorized>
+              <MudTextField T="Uri"
+                            Label="Copy to share URL"
+                            ReadOnly="true"
+                            Variant="Variant.Filled"
+                            InputType="InputType.Password"
+                            AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+                            OnAdornmentClick="@(() => CopyInviteUrl(context.Item.InviteUrl))"
+                            AdornmentColor="Color.Secondary"
+                            Adornment="Adornment.End"
+                            Value="context.Item.InviteUrl" />
+            </Authorized>
+            <NotAuthorized>
+              <MudText Typo="Typo.body2">View only</MudText>
+            </NotAuthorized>
+          </AuthorizeView>
+        </CellTemplate>
+      </TemplateColumn>
+      <TemplateColumn T="InviteResponseDto" Sortable="false" Filterable="false" ShowColumnOptions="false" Title="Delete Invite">
+        <CellTemplate>
+          <AuthorizeView Policy="@PolicyNames.RequireTenantUsersWrite" Context="authContext">
+            <Authorized>
+              <MudTooltip Text="Delete Invitation">
+                <MudIconButton Icon="@Icons.Material.Filled.DeleteForever"
+                               ButtonType="ButtonType.Button"
+                               Color="Color.Error"
+                               OnClick="@(() => DeleteInvite(context.Item))" />
+              </MudTooltip>
+            </Authorized>
+          </AuthorizeView>
+        </CellTemplate>
+      </TemplateColumn>
+    </Columns>
+  </MudDataGrid>
+}

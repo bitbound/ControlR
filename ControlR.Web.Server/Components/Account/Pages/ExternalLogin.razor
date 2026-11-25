@@ -1,4 +1,5 @@
 ﻿@page "/Account/ExternalLogin"
+@using ControlR.Web.Server.Services
 @using ControlR.Web.Server.Services.Users
 
 @inject SignInManager<AppUser> SignInManager
@@ -7,6 +8,8 @@
 @inject IdentityRedirectManager RedirectManager
 @inject ILogger<ExternalLogin> Logger
 @inject IUserCreator UserCreator
+@inject ISsoStatusProvider SsoStatus
+@inject IDbContextFactory<AppDb> DbFactory
 
 <PageTitle>Register</PageTitle>
 
@@ -152,6 +155,12 @@
       RedirectManager.RedirectTo("Account/Lockout");
     }
 
+    if (await TryClaimExistingAccount())
+    {
+      RedirectManager.RedirectTo(ReturnUrl);
+      return;
+    }
+
     // If the user does not have an account, then ask the user to create an account.
     if (_externalLoginInfo.Principal.HasClaim(c => c.Type == ClaimTypes.Email))
     {
@@ -171,7 +180,6 @@
       Input.Email,
       _externalLoginInfo,
       ReturnUrl,
-      isPublicRegistration: true,
       cancellationToken: HttpContext.RequestAborted);
 
     if (!createUserResult.Succeeded)
@@ -205,6 +213,56 @@
     }
     await SignInManager.SignInAsync(user, false, _externalLoginInfo.LoginProvider);
     RedirectManager.RedirectTo(ReturnUrl);
+  }
+
+  // A pre-provisioned account has no password, and an invited account holds a server-generated
+  // password nobody knows. Both are unclaimed, so under single sign-on the provider's voucher
+  // can attach the login. A real password account is never claimed here.
+  private async Task<bool> TryClaimExistingAccount()
+  {
+    if (!SsoStatus.IsEnabled || _externalLoginInfo is not { } info)
+    {
+      return false;
+    }
+
+    var providerEmail = info.Principal.FindFirstValue(ClaimTypes.Email);
+    if (string.IsNullOrWhiteSpace(providerEmail))
+    {
+      return false;
+    }
+
+    var existing = await UserManager.FindByEmailAsync(providerEmail);
+    if (existing is null)
+    {
+      return false;
+    }
+
+    var hasPassword = await UserManager.HasPasswordAsync(existing);
+    var normalizedEmail = (existing.Email ?? string.Empty).Trim().ToLower();
+    await using var db = await DbFactory.CreateDbContextAsync();
+    var pendingInvite = await db.TenantInvites
+      .IgnoreQueryFilters()
+      .FirstOrDefaultAsync(x => x.InviteeEmail == normalizedEmail);
+
+    if (hasPassword && pendingInvite is null)
+    {
+      return false;
+    }
+
+    var addLogin = await UserManager.AddLoginAsync(existing, info);
+    if (!addLogin.Succeeded)
+    {
+      return false;
+    }
+
+    if (pendingInvite is not null)
+    {
+      db.TenantInvites.Remove(pendingInvite);
+      await db.SaveChangesAsync();
+    }
+
+    await SignInManager.SignInAsync(existing, false, info.LoginProvider);
+    return true;
   }
 
   private sealed class InputModel

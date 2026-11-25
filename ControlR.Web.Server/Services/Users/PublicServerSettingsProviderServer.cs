@@ -6,6 +6,7 @@ namespace ControlR.Web.Server.Services.Users;
 internal class PublicServerSettingsProviderServer(
   IDbContextFactory<AppDb> dbFactory,
   IOptionsMonitor<AppOptions> appOptions,
+  ISsoStatusProvider ssoStatus,
   ILogger<PublicServerSettingsProviderServer> logger,
   IPublicUrlProvider publicUrlProvider) : IPublicServerSettingsProvider
 {
@@ -13,9 +14,12 @@ internal class PublicServerSettingsProviderServer(
   private readonly IDbContextFactory<AppDb> _dbFactory = dbFactory;
   private readonly ILogger<PublicServerSettingsProviderServer> _logger = logger;
   private readonly IPublicUrlProvider _publicUrlProvider = publicUrlProvider;
+  private readonly ISsoStatusProvider _ssoStatus = ssoStatus;
 
   public async Task<PublicServerSettings> GetPublicServerSettings()
   {
+    var ssoEnabled = _ssoStatus.IsEnabled;
+
     try
     {
       var appOpts = _appOptions.CurrentValue;
@@ -27,6 +31,7 @@ internal class PublicServerSettingsProviderServer(
       return new PublicServerSettings(
         IsPublicRegistrationEnabled: registrationEnabled,
         IsLocalRegistrationEnabled: registrationEnabled && !appOpts.DisableLocalAuth,
+        IsSsoEnabled: ssoEnabled,
         DisableDesktopPreview: appOpts.DisableDesktopPreview,
         PublicBaseUrl: _publicUrlProvider.TryGetBaseUrl());
     }
@@ -36,6 +41,7 @@ internal class PublicServerSettingsProviderServer(
       return new PublicServerSettings(
         IsPublicRegistrationEnabled: false,
         IsLocalRegistrationEnabled: false,
+        IsSsoEnabled: ssoEnabled,
         DisableDesktopPreview: _appOptions.CurrentValue.DisableDesktopPreview,
         PublicBaseUrl: _publicUrlProvider.TryGetBaseUrl());
     }

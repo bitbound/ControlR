@@ -53,7 +53,8 @@ public static class SerilogHostExtensions
     string logFilePath,
     TimeSpan logRetention,
     Action<LoggerConfiguration>? extraLoggerConfig = null,
-    bool writeConsoleSink = true)
+    bool writeConsoleSink = true,
+    bool writeToProviders = false)
   {
     EnableSelfLog(logFilePath);
 
@@ -76,6 +77,11 @@ public static class SerilogHostExtensions
       WarnIfSinkDidNotOpen(probeLogger, logFilePath);
     }
 
+    // This AddSerilog overload installs Serilog's own ILoggerFactory, which takes the pipeline away
+    // from every provider registered with Microsoft.Extensions.Logging. Those providers then see
+    // nothing, because the framework factory that would have fed them is no longer resolved.
+    // writeToProviders makes Serilog forward to them, which a host needs when it registered a
+    // provider of its own, such as the OpenTelemetry log exporter that feeds the Aspire dashboard.
     services.AddSerilog(
       (serviceProvider, loggerConfig) =>
       {
@@ -84,7 +90,8 @@ public static class SerilogHostExtensions
           .ReadFrom.Services(serviceProvider);
 
         ApplySharedLoggerConfig(loggerConfig, logFilePath, logRetention, extraLoggerConfig, writeConsoleSink);
-      });
+      },
+      writeToProviders: writeToProviders);
 
     return services;
   }

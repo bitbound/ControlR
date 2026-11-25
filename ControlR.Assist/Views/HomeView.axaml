@@ -17,23 +17,26 @@
     <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
 
       <!-- Page header. -->
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+      <Grid ColumnDefinitions="Auto,*,Auto"
+            ColumnSpacing="12"
+            RowDefinitions="Auto,Auto"
+            RowSpacing="2">
         <Image Source="/Assets/appicon.png"
                Width="36"
                Height="36"
                VerticalAlignment="Center" />
-        <StackPanel Grid.Column="1"
-                    Spacing="2"
-                    VerticalAlignment="Center">
-          <TextBlock Classes="Primary"
-                     FontSize="36"
-                     FontWeight="Bold"
-                     Text="{x:Static brand:BrandingConstants.BrandName}" />
-          <TextBlock Classes="Secondary"
-                     TextWrapping="Wrap"
-                     Text="{x:Static local:Localization.HomeTagline}" />
-        </StackPanel>
+        <TextBlock Grid.Column="1"
+                   Classes="Primary"
+                   FontSize="36"
+                   FontWeight="Bold"
+                   Text="{x:Static brand:BrandingConstants.BrandName}" />
+        <TextBlock Grid.Row="1"
+                   Grid.Column="1"
+                   Classes="Secondary"
+                   TextWrapping="Wrap"
+                   Text="{x:Static local:Localization.HomeTagline}" />
         <StackPanel Grid.Column="2"
+                    Grid.RowSpan="2"
                     Orientation="Horizontal"
                     Spacing="4"
                     VerticalAlignment="Top">
@@ -47,7 +50,7 @@
                       Height="17"
                       HorizontalAlignment="Center"
                       VerticalAlignment="Center"
-                      Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
+                      Data="{DynamicResource settings}" />
           </controls:ThemeButton>
           <controls:ThemeButton Width="36"
                                 Height="36"
@@ -184,12 +187,12 @@
                   <PathIcon x:Name="CopyGlyph"
                             Width="16"
                             Height="16"
-                            Data="M16 1H4C2.9 1 2 1.9 2 3v14h2V3h12V1zm3 4H8C6.9 5 6 5.9 6 7v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z" />
+                            Data="{DynamicResource content_copy}" />
                   <PathIcon x:Name="CopiedGlyph"
                             Width="16"
                             Height="16"
                             IsVisible="False"
-                            Data="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                            Data="{DynamicResource check}" />
                 </Panel>
               </controls:ThemeButton>
             </Grid>

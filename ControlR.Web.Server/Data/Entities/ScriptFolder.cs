@@ -10,11 +10,9 @@ namespace ControlR.Web.Server.Data.Entities;
 /// </summary>
 public class ScriptFolder : TenantEntityBase
 {
-  public const int MaxNameLength = 100;
-
   public List<ScriptFolder> Children { get; set; } = [];
 
-  [StringLength(MaxNameLength)]
+  [StringLength(DtoLimits.ScriptFolderNameMaxLength)]
   public required string Name { get; set; }
   public AppUser? OwnerUser { get; set; }
 
