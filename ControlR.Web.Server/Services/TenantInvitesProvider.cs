@@ -3,7 +3,6 @@ using ControlR.Web.Client;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.Users;
-using ControlR.Web.Server.Startup;
 
 namespace ControlR.Web.Server.Services;
 
@@ -30,7 +29,7 @@ public class TenantInvitesProvider(
   IDbContextFactory<AppDb> dbContextFactory,
   UserManager<AppUser> userManager,
   IUserCreator userCreator,
-  IOptionsMonitor<OidcOptions> oidcOptions,
+  ISsoStatusProvider ssoStatus,
   IPublicUrlProvider publicUrlProvider,
   IAuthorizationChangeLogFactory changeLogFactory,
   IPermissionAssignmentSeeder assignmentSeeder,
@@ -44,14 +43,23 @@ public class TenantInvitesProvider(
   private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<TenantInvitesProvider> _logger = logger;
-  private readonly IOptionsMonitor<OidcOptions> _oidcOptions = oidcOptions;
   private readonly IPublicUrlProvider _publicUrlProvider = publicUrlProvider;
+  private readonly ISsoStatusProvider _ssoStatus = ssoStatus;
   private readonly IUserCreator _userCreator = userCreator;
   private readonly UserManager<AppUser> _userManager = userManager;
 
   public async Task<HttpResult<InternalDtos.AcceptInvitationResponseDto>> AcceptInvite(
     InternalDtos.AcceptInvitationRequestDto dto)
   {
+    // An invitation created before single sign-on was enabled must not remain a local
+    // account path, so acceptance refuses while the provider owns account creation.
+    if (_ssoStatus.IsEnabled)
+    {
+      return HttpResult.Fail<InternalDtos.AcceptInvitationResponseDto>(
+        HttpResultErrorCode.BadRequest,
+        "Invitations cannot be accepted while single sign-on is enabled. Accounts are created by the identity provider.");
+    }
+
     _logger.LogInformation("Accepting invitation for email: {Email}", dto.Email);
 
     await using var appDb = await _dbContextFactory.CreateDbContextAsync();
@@ -171,7 +179,7 @@ public class TenantInvitesProvider(
   {
     // Single sign-on admits accounts through the provider, so invitation accounts would bypass
     // that model. Refuse on the server so both the V1 and internal surfaces are covered.
-    if (OpenIdConnectRegistration.IsConfigured(_oidcOptions.CurrentValue))
+    if (_ssoStatus.IsEnabled)
     {
       return HttpResult.Fail<InternalDtos.InviteResponseDto>(
         HttpResultErrorCode.BadRequest,

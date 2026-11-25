@@ -149,7 +149,7 @@ ControlR_Oidc__ClientId: "your-client-id"
 ControlR_Oidc__ClientSecret: "your-client-secret"
 ```
 
-The login page now shows a Single Sign-On button; rename it with `Oidc:DisplayName`. On a brand-new instance the first account created, including through SSO, becomes the administrator. On an established instance, each person who signs in through the provider joins the existing tenant automatically. Public registration and invitations are disabled while single sign-on is enabled, so leave `EnablePublicRegistration` off.
+The login page now shows a Single Sign-On button. Rename it with `Oidc:DisplayName`. On a brand-new instance the first account created, including through SSO, becomes the administrator. On an established instance, each person who signs in through the provider joins the existing tenant automatically. Public registration and invitations are disabled while single sign-on is enabled, so leave `EnablePublicRegistration` off.
 
 ### 3. Restrict sign-in to groups or roles (optional)
 
