@@ -1,8 +1,8 @@
 namespace ControlR.Web.Server.Services.Scripts;
 
 /// <summary>
-/// Derives a run's aggregate counts and terminal status from its device rows. Shared by the result sink
-/// and the deadline sweep so the two writers agree on when a run finishes and what its counts are.
+/// Derives a run's aggregate counts and terminal status from its device rows. Every writer that finalizes
+/// a run goes through here, so they agree on when it finishes and what its counts are.
 /// </summary>
 public static class ScriptRunAggregator
 {

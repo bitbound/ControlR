@@ -112,7 +112,7 @@ public sealed class ScriptScheduleRunner(
         return await FinalizeRun(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Failed, cancellationToken);
       }
 
-      if (context.ScriptContent is null)
+      if (context.Script is null)
       {
         _logger.LogWarning(
           "Schedule {ScheduleId} points at script {ScriptId}, which no longer exists. Marking the run failed.",
@@ -170,6 +170,8 @@ public sealed class ScriptScheduleRunner(
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
+    var script = context.Script;
+
     foreach (var device in context.Devices)
     {
       var result = new ScriptRunResult
@@ -186,7 +188,7 @@ public sealed class ScriptScheduleRunner(
         result.Status = ScriptRunResultStatus.Unauthorized;
         result.Reason = context.CreatorUnavailableReason;
       }
-      else if (context.ScriptContent is null)
+      else if (script is null)
       {
         result.Status = ScriptRunResultStatus.Failed;
         result.Reason = "The script the schedule points at no longer exists.";
@@ -211,7 +213,7 @@ public sealed class ScriptScheduleRunner(
         {
           result.Status = ScriptRunResultStatus.Dispatched;
           result.ExecutionId = ScriptExecutionIds.For(run.Id, device.Id);
-          result.Deadline = now.AddSeconds(context.TimeoutSeconds).Add(_uploadGrace);
+          result.Deadline = now.AddSeconds(script.TimeoutSeconds).Add(_uploadGrace);
           dispatches.Add(new ScriptDispatch(device.Id));
         }
       }
@@ -296,7 +298,7 @@ public sealed class ScriptScheduleRunner(
       .IgnoreQueryFilters()
       .AsNoTracking()
       .Where(x => x.Id == schedule.ScriptId && x.TenantId == schedule.TenantId)
-      .Select(x => new { x.Content, x.TimeoutSeconds })
+      .Select(x => new ScriptScheduleScript(x.Content, x.TimeoutSeconds))
       .FirstOrDefaultAsync(cancellationToken);
 
     var (creator, creatorUnavailableReason) = await LoadCreator(db, schedule, cancellationToken);
@@ -311,8 +313,7 @@ public sealed class ScriptScheduleRunner(
 
     return new ScriptScheduleContext(
       schedule.TenantId,
-      script?.TimeoutSeconds ?? 0,
-      script?.Content,
+      script,
       creator,
       creatorUnavailableReason,
       devices);
@@ -390,14 +391,14 @@ public sealed class ScriptScheduleRunner(
     List<ScriptDispatch> dispatches,
     CancellationToken cancellationToken)
   {
-    if (dispatches.Count == 0 || context.ScriptContent is not { } content)
+    if (dispatches.Count == 0 || context.Script is not { } script)
     {
       return;
     }
 
     // One uniform payload goes to the whole batch. Each agent derives its own execution id from the run
     // and its device id, so the push carries no per-device state and a multi-client send can carry it.
-    var request = new ScriptDispatchRequestDto(run.Id, content, context.TimeoutSeconds);
+    var request = new ScriptDispatchRequestDto(run.Id, script.Content, script.TimeoutSeconds);
     var deviceIds = dispatches.Select(x => x.DeviceId).ToList();
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
@@ -501,9 +502,9 @@ public sealed class ScriptScheduleRunner(
   private sealed record ScriptDispatch(Guid DeviceId);
   private sealed record ScriptScheduleContext(
     Guid TenantId,
-    int TimeoutSeconds,
-    string? ScriptContent,
+    ScriptScheduleScript? Script,
     AppUser? Creator,
     string? CreatorUnavailableReason,
     List<Device> Devices);
+  private sealed record ScriptScheduleScript(string Content, int TimeoutSeconds);
 }

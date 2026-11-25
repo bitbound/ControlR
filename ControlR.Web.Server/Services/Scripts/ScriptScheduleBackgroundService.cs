@@ -148,9 +148,9 @@ public class ScriptScheduleBackgroundService(
 
   /// <summary>
   /// Derives the counts and terminal status of every run whose dispatch is done but that is still in
-  /// progress. Results are written by the intake endpoint as they arrive; this is the single place that
-  /// turns those rows into a run total, so a fleet finishing together costs one batched aggregate per
-  /// tick rather than a recompute per result.
+  /// progress. The result sink writes device rows in batches. This is the place that turns those rows
+  /// into a run total, so a fleet finishing together costs one batched aggregate per tick rather than a
+  /// recompute per result.
   /// </summary>
   private async Task RecomputeInProgressRuns(
     AppDb db,
