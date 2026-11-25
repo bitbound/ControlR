@@ -1,11 +1,13 @@
 using ControlR.Web.Client.StateManagement;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace ControlR.Web.Client.Components.Layout;
 
 public abstract class BaseLayout : LayoutComponentBase, IAsyncDisposable
 {
   private MudTheme? _customTheme;
+  private bool _isDisposed;
 
   [Inject]
   public required PersistentComponentState ApplicationState { get; set; }
@@ -53,6 +55,7 @@ public abstract class BaseLayout : LayoutComponentBase, IAsyncDisposable
 
   public virtual ValueTask DisposeAsync()
   {
+    _isDisposed = true;
     try
     {
       PersistingSubscription.Dispose();
@@ -80,6 +83,13 @@ public abstract class BaseLayout : LayoutComponentBase, IAsyncDisposable
 
   protected override async Task OnInitializedAsync()
   {
+    // Register before any await.  DisposeAsync releases only a subscription that already exists, so
+    // a layout abandoned mid-initialization would otherwise leave its callback registered.
+    if (!PersistentState.Exists)
+    {
+      PersistingSubscription = ApplicationState.RegisterOnPersisting(PersistLayoutState, RenderMode.InteractiveWebAssembly);
+    }
+
     await base.OnInitializedAsync();
 
     // Seed the main UI gate synchronously, before any await.  A gated page must never be
@@ -126,12 +136,6 @@ public abstract class BaseLayout : LayoutComponentBase, IAsyncDisposable
     //   - During SSR, GetSystemDarkMode() defaults to dark (JS unavailable).
     //   - During WASM hydration, it queries the actual browser preference.
     await UpdateIsDarkMode();
-
-    // During SSR, register a callback to persist state before the response is sent.
-    if (!PersistentState.Exists)
-    {
-      PersistingSubscription = ApplicationState.RegisterOnPersisting(PersistLayoutState);
-    }
 
     if (RendererInfo.IsInteractive)
     {
@@ -187,6 +191,12 @@ public abstract class BaseLayout : LayoutComponentBase, IAsyncDisposable
   // before UpdateIsDarkMode runs.  DO NOT REMOVE.
   private Task PersistLayoutState()
   {
+    // Skip a layout that was disposed while its callback was still registered.
+    if (_isDisposed)
+    {
+      return Task.CompletedTask;
+    }
+
     ApplicationState.PersistAsJson(PersistentStateKeys.IsDarkMode, IsDarkMode);
     ApplicationState.PersistAsJson(PersistentStateKeys.DefaultThemeMode, ServerDefaultThemeMode);
     ApplicationState.PersistAsJson(PersistentStateKeys.MainUiDisabled, IsMainUiDisabled);
