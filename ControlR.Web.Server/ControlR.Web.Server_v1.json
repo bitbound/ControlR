@@ -20120,6 +20120,8 @@
             ]
           },
           "content": {
+            "maxLength": 262144,
+            "minLength": 0,
             "type": "string"
           },
           "folderId": {
@@ -20143,6 +20145,8 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 100,
+            "minLength": 1,
             "type": "string"
           },
           "parentId": {
@@ -20219,6 +20223,8 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 100,
+            "minLength": 1,
             "type": "string"
           },
           "parentId": {
@@ -20497,6 +20503,8 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 200,
+            "minLength": 1,
             "type": "string"
           },
           "scriptId": {
@@ -20504,11 +20512,15 @@
             "format": "uuid"
           },
           "intervalMinutes": {
+            "maximum": 525600,
+            "minimum": 1,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
             "format": "int32"
           },
           "timeoutSeconds": {
+            "maximum": 300,
+            "minimum": 1,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
             "format": "int32"
@@ -20667,6 +20679,8 @@
         "type": "object",
         "properties": {
           "name": {
+            "maxLength": 200,
+            "minLength": 1,
             "type": "string"
           },
           "scriptId": {
@@ -20674,11 +20688,15 @@
             "format": "uuid"
           },
           "intervalMinutes": {
+            "maximum": 525600,
+            "minimum": 1,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
             "format": "int32"
           },
           "timeoutSeconds": {
+            "maximum": 300,
+            "minimum": 1,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
             "format": "int32"
@@ -20784,6 +20802,8 @@
             ]
           },
           "content": {
+            "maxLength": 262144,
+            "minLength": 0,
             "type": "string"
           },
           "folderId": {

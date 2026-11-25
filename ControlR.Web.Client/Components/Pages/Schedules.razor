@@ -63,7 +63,7 @@
         <div class="d-flex flex-wrap align-center gap-2 mb-3">
           <MudTextField T="string" Value="@_editingName" ValueChanged="OnNameChanged" Label="Name"
             Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400"
-            Class="flex-grow-1" Style="max-width: 340px;" />
+            MaxLength="@DtoLimits.ScriptScheduleNameMaxLength" Class="flex-grow-1" Style="max-width: 340px;" />
 
           <div class="d-flex align-center gap-1 ms-auto">
             <MudTooltip Text="Run now">
@@ -93,11 +93,13 @@
           </MudItem>
           <MudItem xs="6" sm="3">
             <MudNumericField T="int" Value="@_editingIntervalMinutes" ValueChanged="OnIntervalChanged"
-              Label="Every (minutes)" Min="1" Max="525600" Variant="Variant.Outlined" Margin="Margin.Dense" />
+              Label="Every (minutes)" Min="@DtoLimits.ScriptScheduleIntervalMinutesMin" Max="@DtoLimits.ScriptScheduleIntervalMinutesMax"
+              Variant="Variant.Outlined" Margin="Margin.Dense" />
           </MudItem>
           <MudItem xs="6" sm="3">
             <MudNumericField T="int" Value="@_editingTimeoutSeconds" ValueChanged="OnTimeoutChanged"
-              Label="Command timeout (s)" Min="1" Max="300" Variant="Variant.Outlined" Margin="Margin.Dense" />
+              Label="Command timeout (s)" Min="@DtoLimits.PwshCommandTimeoutSecondsMin" Max="@DtoLimits.PwshCommandTimeoutSecondsMax"
+              Variant="Variant.Outlined" Margin="Margin.Dense" />
           </MudItem>
           <MudItem xs="12">
             <MudSwitch T="bool" Value="@_editingIsEnabled" ValueChanged="OnEnabledChanged" Color="Color.Primary"

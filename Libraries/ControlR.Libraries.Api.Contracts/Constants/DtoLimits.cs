@@ -11,6 +11,34 @@ public static class DtoLimits
   public const int ExpirationMinutesMin = 1;
   public const int PermissionAssignmentIdsMaxCount = 1_000;
   public const int PermissionsMaxLength = 100;
+
+  /// <summary>
+  /// Ceiling on a single device command timeout, shared by the direct run endpoint and by script
+  /// schedules so a schedule cannot ask for longer than a manual run already allows.
+  /// </summary>
+  public const int PwshCommandTimeoutSecondsMax = 300;
+  public const int PwshCommandTimeoutSecondsMin = 1;
+
+  /// <summary>
+  /// Ceiling on the script body. A Monaco buffer is free to type megabytes, so the server refuses
+  /// those before they reach Postgres rather than relying on a column width.
+  /// </summary>
+  public const int ScriptContentMaxLength = 256 * 1024;
+  public const int ScriptDescriptionMaxLength = 1_000;
+  public const int ScriptFolderNameMaxLength = 100;
+  public const int ScriptNameMaxLength = 200;
+
+  public const int ScriptScheduleIntervalMinutesDefault = 60;
+
+  /// <summary>
+  /// A year in minutes. The interval is an int, and without a ceiling a schedule can be pushed out
+  /// past any window a reader would recognize as a schedule.
+  /// </summary>
+  public const int ScriptScheduleIntervalMinutesMax = 525_600;
+
+  public const int ScriptScheduleIntervalMinutesMin = 1;
+  public const int ScriptScheduleNameMaxLength = 200;
+  public const int ScriptScheduleTimeoutSecondsDefault = 120;
   public const int ServiceAccountDescriptionMaxLength = 500;
   public const int ServiceAccountNameMaxLength = 100;
   public const int ServiceAccountNameMinLength = 1;

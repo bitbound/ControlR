@@ -13,21 +13,6 @@ public class ScriptSchedule : TenantEntityBase
 {
 
   /// <summary>
-  /// A year in minutes. The interval is an int, and without a ceiling a schedule can be pushed out
-  /// past any window a reader would recognize as a schedule.
-  /// </summary>
-  public const int MaxIntervalMinutes = 525600;
-  public const int MaxNameLength = 200;
-
-  /// <summary>
-  /// Matches the ceiling the device PowerShell endpoint already enforces, so a schedule cannot ask for
-  /// a longer command timeout than a manual run could.
-  /// </summary>
-  public const int MaxTimeoutSeconds = 300;
-  public const int MinIntervalMinutes = 1;
-  public const int MinTimeoutSeconds = 1;
-
-  /// <summary>
   /// How long a claim is held before another instance may take the schedule. The holder renews it while
   /// it is still working, so this only has to outlive the gap between renewals, not the whole run. It
   /// stays well above the longest single command the model allows (300 seconds) plus the transport and
@@ -54,11 +39,11 @@ public class ScriptSchedule : TenantEntityBase
   /// running on a grant that no longer exists.
   /// </summary>
   public Guid CreatedById { get; set; }
-  public int IntervalMinutes { get; set; } = 60;
+  public int IntervalMinutes { get; set; } = DtoLimits.ScriptScheduleIntervalMinutesDefault;
   public bool IsEnabled { get; set; } = true;
   public DateTimeOffset? LastRunAt { get; set; }
 
-  [StringLength(MaxNameLength)]
+  [StringLength(DtoLimits.ScriptScheduleNameMaxLength)]
   public required string Name { get; set; }
   public DateTimeOffset? NextRunAt { get; set; }
 
@@ -72,6 +57,6 @@ public class ScriptSchedule : TenantEntityBase
   public ScriptDefinition? Script { get; set; }
   public Guid ScriptId { get; set; }
   public List<ScriptScheduleTarget> Targets { get; set; } = [];
-  public int TimeoutSeconds { get; set; } = 120;
+  public int TimeoutSeconds { get; set; } = DtoLimits.ScriptScheduleTimeoutSecondsDefault;
   public DateTimeOffset? UpdatedAt { get; set; }
 }

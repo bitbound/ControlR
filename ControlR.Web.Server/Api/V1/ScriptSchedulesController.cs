@@ -514,28 +514,32 @@ public class ScriptSchedulesController(
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (name.Length > ScriptSchedule.MaxNameLength)
+    if (name.Length > DtoLimits.ScriptScheduleNameMaxLength)
     {
       return Problem(
-        detail: $"A schedule name may be at most {ScriptSchedule.MaxNameLength} characters.",
+        detail: $"A schedule name may be at most {DtoLimits.ScriptScheduleNameMaxLength} characters.",
         title: "Invalid name",
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (intervalMinutes < ScriptSchedule.MinIntervalMinutes || intervalMinutes > ScriptSchedule.MaxIntervalMinutes)
+    if (intervalMinutes < DtoLimits.ScriptScheduleIntervalMinutesMin ||
+        intervalMinutes > DtoLimits.ScriptScheduleIntervalMinutesMax)
     {
       return Problem(
-        detail: $"The interval must be between {ScriptSchedule.MinIntervalMinutes} and {ScriptSchedule.MaxIntervalMinutes} minutes.",
+        detail:
+          $"The interval must be between {DtoLimits.ScriptScheduleIntervalMinutesMin} and " +
+          $"{DtoLimits.ScriptScheduleIntervalMinutesMax} minutes.",
         title: "Invalid interval",
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (timeoutSeconds < ScriptSchedule.MinTimeoutSeconds || timeoutSeconds > ScriptSchedule.MaxTimeoutSeconds)
+    if (timeoutSeconds < DtoLimits.PwshCommandTimeoutSecondsMin ||
+        timeoutSeconds > DtoLimits.PwshCommandTimeoutSecondsMax)
     {
       return Problem(
         detail:
-          $"The command timeout must be between {ScriptSchedule.MinTimeoutSeconds} and " +
-          $"{ScriptSchedule.MaxTimeoutSeconds} seconds.",
+          $"The command timeout must be between {DtoLimits.PwshCommandTimeoutSecondsMin} and " +
+          $"{DtoLimits.PwshCommandTimeoutSecondsMax} seconds.",
         title: "Invalid timeout",
         statusCode: StatusCodes.Status400BadRequest);
     }

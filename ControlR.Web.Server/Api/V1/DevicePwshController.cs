@@ -19,9 +19,6 @@ public class DevicePwshController(
   IDevicePwshDispatcher dispatcher,
   ILogger<DevicePwshController> logger) : ControllerBase
 {
-  private const int MaxTimeoutSeconds = 300;
-  private const int MinTimeoutSeconds = 1;
-
   private readonly IDevicePwshDispatcher _dispatcher = dispatcher;
   private readonly ILogger<DevicePwshController> _logger = logger;
 
@@ -56,9 +53,12 @@ public class DevicePwshController(
       return InvalidRequest("A command is required.");
     }
 
-    if (request.TimeoutSeconds < MinTimeoutSeconds || request.TimeoutSeconds > MaxTimeoutSeconds)
+    if (request.TimeoutSeconds < DtoLimits.PwshCommandTimeoutSecondsMin ||
+        request.TimeoutSeconds > DtoLimits.PwshCommandTimeoutSecondsMax)
     {
-      return InvalidRequest($"Timeout seconds must be between {MinTimeoutSeconds} and {MaxTimeoutSeconds}.");
+      return InvalidRequest(
+        $"Timeout seconds must be between {DtoLimits.PwshCommandTimeoutSecondsMin} and " +
+        $"{DtoLimits.PwshCommandTimeoutSecondsMax}.");
     }
 
     var outcome = await _dispatcher.Execute(

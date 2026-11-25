@@ -8,12 +8,12 @@ public partial class Schedules
 {
   private IDisposable? _deviceChangeRegistration;
   private List<DeviceGroupDto> _deviceGroups = [];
-  private int _editingIntervalMinutes = 60;
+  private int _editingIntervalMinutes = DtoLimits.ScriptScheduleIntervalMinutesDefault;
   private bool _editingIsEnabled = true;
   private string? _editingName;
   private Guid _editingScriptId;
   private List<ScriptScheduleTargetDto> _editingTargets = [];
-  private int _editingTimeoutSeconds = 120;
+  private int _editingTimeoutSeconds = DtoLimits.ScriptScheduleTimeoutSecondsDefault;
   private bool _isBusy;
   private bool _isLoading = true;
   private Guid _newTargetId;

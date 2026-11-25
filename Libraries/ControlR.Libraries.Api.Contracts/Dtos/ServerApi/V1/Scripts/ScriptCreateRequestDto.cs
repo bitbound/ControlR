@@ -1,15 +1,17 @@
+using ControlR.Libraries.Api.Contracts.Constants;
 using System.ComponentModel.DataAnnotations;
 
 namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 
 public record ScriptCreateRequestDto(
   [property: Required]
-  [property: StringLength(200, MinimumLength = 1)]
+  [property: StringLength(DtoLimits.ScriptNameMaxLength, MinimumLength = 1)]
   string Name,
 
-  [property: StringLength(1000)]
+  [property: StringLength(DtoLimits.ScriptDescriptionMaxLength)]
   string? Description,
 
+  [property: StringLength(DtoLimits.ScriptContentMaxLength)]
   string Content,
   Guid? FolderId,
 
