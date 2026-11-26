@@ -4,8 +4,7 @@ using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 namespace ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 
 /// <summary>
-///   Everything an agent reports about the machine it runs on. The handshake sends it signed and a beat
-///   sends it unsigned, so only the handshake's TenantId is trusted.
+///  Represents the information an agent reports about the machine it runs on.
 /// </summary>
 [MessagePackObject(keyAsPropertyName: true)]
 public record DeviceUpdateRequestDto(
