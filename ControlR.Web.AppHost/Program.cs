@@ -24,11 +24,15 @@ var redis = builder
     .AddRedis(ServiceNames.Redis)
     .ExcludeFromManifest();
 
+// The .NET projects stay on the legacy project resource (AddProject, not AddDotnetProject) for
+// hot reload. Once Aspire 17 v2 supports hot reload natively, these legacy project resources,
+// the new project APIs can be used.
+#pragma warning disable CS0618 // Type or member is obsolete
 var web = builder
-    .AddDotnetProject(
+    .AddProject(
       ServiceNames.Controlr,
       "../ControlR.Web.Server/ControlR.Web.Server.csproj",
-      options => options.LaunchProfileName = "https")
+      launchProfileName: "https")
     .WithEnvironment("POSTGRES_USER", pgUser)
     .WithEnvironment("POSTGRES_PASSWORD", pgPassword)
     .WithEnvironment("ControlR_POSTGRES_HOST", pgEndpoint.Property(EndpointProperty.Host))
@@ -42,10 +46,10 @@ var web = builder
 var webEndpoint = web.GetEndpoint("http");
 
 var agent = builder
-  .AddDotnetProject(
+  .AddProject(
     ServiceNames.ControlrAgent,
     "../ControlR.Agent/ControlR.Agent.csproj",
-    options => options.LaunchProfileName = "Run")
+    launchProfileName: "Run")
   .WithEnvironment("AppOptions__ServerUri", webEndpoint)
   .WaitFor(web)
   .ExcludeFromManifest();
@@ -53,11 +57,12 @@ var agent = builder
 // The agent's desktop client watcher skips launching in debug mode, so the AppHost starts it
 // the way the Full Stack IDE profile does. It retries the agent's pipe for 60s before exiting.
 builder
-  .AddDotnetProject(
+  .AddProject(
     ServiceNames.DesktopClient,
     "../ControlR.DesktopClient/ControlR.DesktopClient.csproj",
-    options => options.LaunchProfileName = "Run")
+    launchProfileName: "Run")
   .WaitFor(agent)
   .ExcludeFromManifest();
 
 builder.Build().Run();
+#pragma warning restore CS0618 // Type or member is obsolete

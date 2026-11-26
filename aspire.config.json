@@ -2,6 +2,9 @@
   "appHost": {
     "path": "ControlR.Web.AppHost/ControlR.Web.AppHost.csproj"
   },
+  "features": {
+    "defaultWatchEnabled": true
+  },
   "sdk": {
     "version": "17.0.0"
   }
