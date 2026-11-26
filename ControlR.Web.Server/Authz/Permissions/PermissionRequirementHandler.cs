@@ -34,7 +34,18 @@ public class PermissionRequirementHandler(
     var principal = context.User.ToPrincipalDescriptor();
     if (principal is null)
     {
-      _logger.LogWarning("Cannot build principal descriptor from claims. Denying {Permissions}.", string.Join(", ", requirement.PermissionNames));
+      // A static SSR render or an identity page evaluates UI policies for an anonymous caller.
+      // Only an authenticated principal that fails here points at claims the server wrote wrong.
+      var permissionNames = string.Join(", ", requirement.PermissionNames);
+      if (context.User.Identity?.IsAuthenticated == true)
+      {
+        _logger.LogWarning("Cannot build principal descriptor from claims. Denying {Permissions}.", permissionNames);
+      }
+      else
+      {
+        _logger.LogDebug("Cannot build principal descriptor from claims. Denying {Permissions}.", permissionNames);
+      }
+
       context.Fail(new AuthorizationFailureReason(this, "Missing required principal claims."));
       return;
     }
