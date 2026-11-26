@@ -71,11 +71,13 @@ public class AgentHeartbeatQueueTests
 
   private static AgentHeartbeatBatchItem CreateItem(Guid deviceId, string name = "Test Device")
   {
-    var dto = new AgentHeartbeatRequestDto(
+    var dto = new DeviceUpdateRequestDto(
       Name: name,
       AgentVersion: "1.0.0",
       CpuUtilization: 10,
       Id: deviceId,
+      // A beat's tenant is resolved by the handshake, so the value the report carries is never read here.
+      TenantId: Guid.Empty,
       Is64Bit: true,
       OsArchitecture: Architecture.X64,
       Platform: SystemPlatform.Windows,

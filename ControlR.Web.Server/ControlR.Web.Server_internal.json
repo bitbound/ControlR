@@ -7673,7 +7673,8 @@
             "type": "string",
             "default": ""
           }
-        }
+        },
+        "description": "Everything an agent reports about the machine it runs on. The handshake sends it signed and a beat\nsends it unsigned, so only the handshake's TenantId is trusted."
       },
       "DownloadArchiveRequestDto": {
         "required": [

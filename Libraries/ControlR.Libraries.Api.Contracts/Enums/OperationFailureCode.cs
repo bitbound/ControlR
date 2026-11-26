@@ -78,12 +78,6 @@ public enum OperationFailureCode
   HeartbeatConnectionSuperseded = 90,
 
   /// <summary>
-  /// The heartbeat payload cannot be persisted. A re-handshake does not help.
-  /// </summary>
-  [JsonStringEnumMemberName("heartbeat-malformed")]
-  HeartbeatMalformed = 100,
-
-  /// <summary>
   /// The server's heartbeat queue is full. A re-handshake does not help.
   /// </summary>
   [JsonStringEnumMemberName("heartbeat-server-saturated")]

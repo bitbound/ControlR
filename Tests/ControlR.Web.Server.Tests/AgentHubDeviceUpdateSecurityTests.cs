@@ -489,7 +489,7 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task SendDeviceHeartbeat_WithoutDriveData_IsRejected()
+  public async Task SendDeviceHeartbeat_WithoutDriveData_IsAccepted()
   {
     await using var fixture = await HubFixture.Create(_testOutput, allowSelfBootstrap: false);
 
@@ -505,14 +505,12 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
     var handshake = await fixture.Hub.AuthenticateAgent(signedDto);
     Assert.True(handshake.IsSuccess, handshake.Reason);
 
-    // The drain applies a whole batch in one pass and retries it once, so a beat it cannot apply throws
-    // for every other device riding along. Nothing on the DTO can reach the database without the drain,
-    // so refusing here is the only place the batch can be protected.
+    // A missing drive list is admitted, not refused. Refusing would strand a device whose agent has a
+    // persistent fault, since every later beat would be refused the same way.
     var result = await fixture.Hub.SendDeviceHeartbeat(CreateHeartbeatDto(deviceId) with { Drives = null! });
 
-    Assert.False(result.IsSuccess);
-    Assert.Equal(AgentHubRejectionReasons.MalformedHeartbeat, result.Reason);
-    Assert.Equal(0, fixture.HeartbeatQueue.Count);
+    Assert.True(result.IsSuccess, result.Reason);
+    Assert.Equal(1, fixture.HeartbeatQueue.Count);
   }
 
   [Fact]
@@ -587,16 +585,17 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
       DnsHostName: "test-device");
   }
 
-  private static AgentHeartbeatRequestDto CreateHeartbeatDto(Guid deviceId, string name = "Heartbeat Device")
+  private static DeviceUpdateRequestDto CreateHeartbeatDto(Guid deviceId, string name = "Heartbeat Device")
   {
-    // Every column the beat path owns differs from CreateDeviceDto, because a beat that started writing
-    // the row again is only observable in a column the two builders disagree on. Sharing a value here
-    // silently drops that column from the coverage of the test below.
-    return new AgentHeartbeatRequestDto(
+    // Every value differs from CreateDeviceDto, because a beat that started writing the row again is
+    // only observable in a column the two builders disagree on. The tenant is a stranger for the same
+    // reason, and the hub must keep taking it from the connection's identity rather than from here.
+    return new DeviceUpdateRequestDto(
       Name: name,
       AgentVersion: "9.9.9",
       CpuUtilization: 77,
       Id: deviceId,
+      TenantId: new Guid("99999999-9999-9999-9999-999999999999"),
       Is64Bit: false,
       OsArchitecture: System.Runtime.InteropServices.Architecture.Arm64,
       Platform: Libraries.Api.Contracts.Enums.SystemPlatform.Linux,
@@ -625,7 +624,7 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
 
   private static async Task<object> ReadRowAsync(AppDb appDb, Guid deviceId)
   {
-    // Reads the row rather than a projection so coverage cannot rot: a column added to the beat DTO is
+    // Reads the row rather than a projection so coverage cannot rot: a column added to the report DTO is
     // compared the moment Device owns it, with nothing left to remember to add here. Collections are
     // flattened to strings because the before and after values are two separate reads, and the array
     // members of an anonymous type compare by reference rather than by content.
@@ -637,6 +636,7 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
 
     return new
     {
+      row.TenantId,
       row.LastSeen,
       row.Name,
       row.CpuUtilization,

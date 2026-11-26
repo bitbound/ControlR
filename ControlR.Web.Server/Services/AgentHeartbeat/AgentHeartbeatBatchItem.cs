@@ -15,7 +15,7 @@ namespace ControlR.Web.Server.Services.AgentHeartbeat;
 ///   Captured when the beat arrived, not when it is written, or queue depth corrupts it.
 /// </param>
 public readonly record struct AgentHeartbeatBatchItem(
-  AgentHeartbeatRequestDto Dto,
+  DeviceUpdateRequestDto Dto,
   Guid TenantId,
   string ConnectionId,
   DateTimeOffset LastSeen);

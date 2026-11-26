@@ -6,15 +6,9 @@ using Microsoft.AspNetCore.SignalR;
 namespace ControlR.Web.Server.Services.AgentHeartbeat;
 
 /// <summary>
-///   Drains <see cref="IAgentHeartbeatQueue"/> and persists it. This is the only writer of beat
-///   telemetry, so the hub never touches the database on the beat path.
+///   Drains <see cref="IAgentHeartbeatQueue"/> and persists it, so the hub never touches the database on
+///   the beat path.
 /// </summary>
-/// <remarks>
-///   A drain issues one read and one write for the whole batch, then broadcasts to the viewer group
-///   from the values it just committed. It deliberately never assigns <c>IsOnline</c> or
-///   <c>ConnectionId</c>. Those belong to the connection handshake and to
-///   <see cref="IDeviceManager.MarkDeviceOffline"/>.
-/// </remarks>
 public class AgentHeartbeatSink(
   IAgentHeartbeatQueue heartbeatQueue,
   IDbContextFactory<AppDb> dbContextFactory,
@@ -29,30 +23,27 @@ public class AgentHeartbeatSink(
   private static readonly TimeSpan _drainFailureBackoff = TimeSpan.FromSeconds(5);
 
   /// <summary>
-  ///   How long the sink keeps persisting after the host asks it to stop. A batch can need this twice, once
-  ///   for a drain the shutdown cancelled and once for the final flush, so the budget has to stay well inside
-  ///   the container's stop grace. That grace is Docker's 10 second default, since neither the image nor the
-  ///   compose file sets <c>stop_grace_period</c>, and a SIGKILL partway through discards what is left.
+  ///   Has to stay well inside Docker's 10 second stop grace, which nothing here overrides, because a
+  ///   batch can need it twice: once for a cancelled drain and once for the final flush.
   /// </summary>
   private static readonly TimeSpan _shutdownPersistenceGrace = TimeSpan.FromSeconds(3);
 
   /// <summary>
-  ///   Beats the agents were told had landed and then had discarded because persisting them failed twice.
-  ///   The queue's own <see cref="IAgentHeartbeatQueue.DroppedCount"/> counts only capacity rejects, so
-  ///   without this the one number the sink publishes about loss misses these entirely.
+  ///   Acknowledged beats discarded after persistence failed twice.
+  ///   <see cref="IAgentHeartbeatQueue.DroppedCount"/> counts only capacity rejects, so loss needs both.
   /// </summary>
   private long _persistLostCount;
 
   internal long PersistLostCount => Interlocked.Read(ref _persistLostCount);
 
   /// <summary>
-  ///   Empties the queue without waiting for the coalesce window. Used on shutdown so a deploy does not
-  ///   discard a batch of <c>LastSeen</c> values, and by tests as the pump seam.
+  ///   Empties the queue without waiting for the coalesce window. Used on shutdown, and by tests as the
+  ///   pump seam.
   /// </summary>
   internal async Task Flush(CancellationToken cancellationToken = default)
   {
-    // Drains until empty, not one batch. Everything past a batch would be left in the queue, and on
-    // shutdown that is telemetry the agent was already told had landed.
+    // Loops until empty. One batch would leave the rest queued, and on shutdown those beats were already
+    // acknowledged to their agents.
     while (await Drain(retryOnFailure: false, cancellationToken) == MaxItemsPerDrain)
     {
     }
@@ -69,12 +60,9 @@ public class AgentHeartbeatSink(
         // Let beats already in flight land in this drain rather than starting another one.
         await Task.Delay(_drainCoalesceWindow, timeProvider, stoppingToken);
 
-        // Keep draining while a batch fills up. Stopping at one batch when the queue is deeper would
-        // park the rest until some agent beats again, which is five minutes. The cancellation test has to
-        // be here and not only in the outer loop. Once the token is cancelled every later drain throws
-        // straight back out of the save, and Drain rescues each of those under a fresh grace, so
-        // without it the shutdown grinds through the whole backlog one batch at a time on an unbounded
-        // budget and never reaches the final flush.
+        // Keeps draining while batches fill, or the rest waits up to five minutes for another beat. The
+        // stoppingToken check belongs here too, because Drain rescues every cancelled save under a fresh
+        // grace and the shutdown would otherwise grind through the whole backlog before the final flush.
         while (!stoppingToken.IsCancellationRequested &&
                await Drain(retryOnFailure: true, stoppingToken) == MaxItemsPerDrain)
         {
@@ -115,16 +103,13 @@ public class AgentHeartbeatSink(
 
     await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-    // Nothing below this line may mutate a tracked entity after the DetectChanges call in ApplyBatch
-    // without detecting again. Auto-detection is off so a batch pays one pass instead of three, and this
-    // context belongs to the drain, so nothing outside it can see the stale snapshot.
+    // Auto-detection is off to save two passes per batch, so nothing below may assign before
+    // DetectChanges without detecting again.
     db.ChangeTracker.AutoDetectChangesEnabled = false;
 
-    // The factory context carries no user claims, so the tenant query filter is absent. That is what
-    // lets one drain serve every tenant, and it is why the tenant check below has to be explicit.
-    // Order by Id so the change tracker materializes rows in the same order the batch is sorted, which
-    // is the order SaveChanges emits its UPDATEs; without it the lock order varies between drains and
-    // Postgres can reach deadlock_detected.
+    // No user claims on this context means no tenant query filter, which is why the tenant check below is
+    // explicit. OrderBy Id matches the batch order, so UPDATE lock order is stable and Postgres cannot
+    // reach deadlock_detected.
     var devices = await db.Devices
       .IgnoreQueryFilters()
       .Include(x => x.Tags)
@@ -156,26 +141,17 @@ public class AgentHeartbeatSink(
         continue;
       }
 
-      // Condition the write on the loaded row, not the cache. A superseded connection keeps its
-      // identity and its open socket until its own disconnect runs, so its beats still arrive here;
-      // the row's ConnectionId is the authority for who owns the device right now, and it is already
-      // loaded, so this costs no extra read. A beat queued before a disconnect also fails this check,
-      // which keeps LastSeen from moving backwards past the value the disconnect wrote.
+      // The loaded row decides, not the cache. A superseded connection keeps its identity until its own
+      // disconnect runs, so its beats still arrive, and this also stops LastSeen moving backwards past
+      // the value a disconnect wrote.
       if (!device.IsOnline || device.ConnectionId != item.ConnectionId)
       {
         continue;
       }
 
       // ConnectionId, IsOnline, and PublicKey belong to the handshake and to MarkDeviceOffline. The
-      // beat DTO does not carry them today, and naming them here keeps a future field on that DTO from
-      // quietly handing the agent a column it has never been allowed to write.
-      DevicePropertyWriter.ApplyDto(
-        db.Entry(device),
-        item.Dto,
-        nameof(Device.ConnectionId),
-        nameof(Device.IsOnline),
-        nameof(Device.PublicKey));
-      DevicePropertyWriter.ApplyDrives(device, item.Dto.Drives);
+      // writer names every column it may write, so a new DTO field reaches none of them on its own.
+      DevicePropertyWriter.ApplyDto(device, item.Dto);
 
       // Forward only. A beat queued before a disconnect would otherwise move the value the disconnect
       // wrote backwards and then be broadcast as the device coming back online.
@@ -192,17 +168,13 @@ public class AgentHeartbeatSink(
       return;
     }
 
-    // Required, not an optimization. Auto-detection is off for this context, so without this the
-    // assignments above would be invisible to SaveChanges.
+    // Required with auto-detection off, or the assignments above are invisible to SaveChanges.
     db.ChangeTracker.DetectChanges();
 
-    // Drives is the only collection a beat can change, and it is the only one that does not report itself
-    // on the Device entry. It is mapped with OwnsMany(...).ToJson(), so replacing it leaves the Device entry
-    // Unchanged and marks the owned entries Added and Deleted instead, with only the navigation's own
-    // IsModified flipping. Naming the navigation rather than testing every collection also keeps this off
-    // the skip navigation, whose IsModified walks the tracked entries per device, which at a full batch
-    // would be quadratic on a path that runs once a second. Anything else a beat can move is a scalar,
-    // which the entry state already reports, so a new beat-written collection has to be added here.
+    // Drives is the only collection a beat can change, and it does not report itself on the Device entry.
+    // ToJson marks the owned entries Added and Deleted, leaving only the navigation's IsModified to test.
+    // Testing every collection would walk the skip navigation per device and go quadratic, and a new
+    // beat-written collection has to be added here.
     var modifiedDeviceIds = db.ChangeTracker
       .Entries<Device>()
       .Where(static x => x.State == EntityState.Modified ||
@@ -217,18 +189,13 @@ public class AgentHeartbeatSink(
 
     await db.SaveChangesAsync(cancellationToken);
 
-    // Everything below is post-commit notification, not persistence. The rows are already saved, so a
-    // fault here must not propagate as a persistence failure and trigger a retry that re-applies an
-    // already-committed batch. Log and move on; the next beat republishes.
+    // Post-commit only. The rows are saved, so a fault here must not read as a persistence failure
+    // and re-apply the batch. Log it and let the next beat republish.
     try
     {
-      // The registry gate inside BroadcastChanges only proves the connection was still registered at the
-      // moment it was checked. A disconnect writes the offline row and broadcasts it together, so a device
-      // taken offline just after that check would have this beat broadcast as live and could reach the viewer
-      // group after the offline push. Reading back the two columns the disconnect owns shrinks that window to
-      // a disconnect committing between this read and the send. The dashboard reloads from the server on any
-      // push, so the surface that can keep the stale state is the device-access page, which assigns the pushed
-      // payload straight into its view. The sink still never writes these columns.
+      // The registry gate only proves registration at check time. A disconnect commits the offline row and
+      // broadcasts it, so re-reading the columns it owns narrows the gap to between read and send, and the
+      // device-access page renders this payload directly, where a stale live state outlasts a reload.
       var storedState = (await db.Devices
           .IgnoreQueryFilters()
           .AsNoTracking()
@@ -252,9 +219,8 @@ public class AgentHeartbeatSink(
   }
 
   /// <summary>
-  ///   Viewers render live CPU, memory, and disk from this group, so a beat that moved anything has to
-  ///   be forwarded. The payload comes from the entity that was just committed rather than from the
-  ///   beat, so online state is reported as stored rather than as claimed.
+  ///   Viewers render live CPU, memory, and disk from this group, so a beat that moved anything is
+  ///   forwarded from the committed row rather than the beat, which reports state as stored.
   /// </summary>
   private async Task BroadcastChanges(
     IEnumerable<(Device Device, AgentHeartbeatBatchItem Item)> changed,
@@ -265,16 +231,14 @@ public class AgentHeartbeatSink(
 
     foreach (var (device, item) in changed)
     {
-      // A broadcast is best-effort and separate from persistence: the row is already committed, so a
-      // gate read or send that throws for one device must not abort the rest of the batch or be
-      // mistaken for a persistence failure that triggers a retry of already-saved rows.
+      // Best-effort. The row is committed, so a throw for one device must not abort the batch or look
+      // like a persistence failure.
       try
       {
         // Computed before the gate so that nothing is awaited between the gate and the send.
         var isOutdated = await agentVersionProvider.IsAgentOutdated(device.AgentVersion, cancellationToken);
 
-        // Re-checked after the save, immediately before the send. The save is where a disconnect can
-        // land, and a beat that saved just before one would otherwise broadcast the device as live.
+        // Re-checked immediately before the send, because the save is where a disconnect can land.
         if (!await IsConnectionStillCurrent(item, cancellationToken))
         {
           continue;
@@ -299,9 +263,8 @@ public class AgentHeartbeatSink(
       return 0;
     }
 
-    // Dequeue order is dictionary order, which varies between drains. Locking a batch's rows in a
-    // varying order is how Postgres reaches 40P01 deadlock_detected, and that rolls back every device
-    // in the batch.
+    // Dequeue order varies between drains, and a varying lock order is how Postgres reaches 40P01,
+    // which rolls back every device in the batch.
     batch.Sort(static (x, y) => x.Dto.Id.CompareTo(y.Dto.Id));
 
     try
@@ -310,11 +273,9 @@ public class AgentHeartbeatSink(
     }
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && retryOnFailure)
     {
-      // The batch is already out of the queue, and the agent holding each of these beats was told it
-      // landed. Letting a SIGTERM that lands mid-write discard it costs a full batch of LastSeen values
-      // on an ordinary deploy, so finish it on a token the shutdown cannot cancel. Only the main loop
-      // gets this. The shutdown flush is itself the last chance, and re-arming on its own cancellation
-      // would turn its bounded budget into an unbounded one.
+      // The batch already left the queue and its agents were told it landed, so a SIGTERM mid-write
+      // would discard it on an ordinary deploy. Finish it on a token the shutdown cannot cancel. Only the
+      // main loop does this, since arming the shutdown flush again would make its budget unbounded.
       logger.LogInformation(
         "Shutdown cancelled a heartbeat drain of {BatchCount} beats partway through, finishing it on the shutdown grace.",
         batch.Count);
@@ -342,8 +303,8 @@ public class AgentHeartbeatSink(
     }
     catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
     {
-      // Npgsql surfaces a command timeout as TaskCanceledException (an OCE) even though the host is not
-      // stopping, so only a cancelled token means shutdown; a slow database must still retry/count.
+      // Npgsql throws TaskCanceledException for a command timeout even when the host is not
+      // stopping, so only a cancelled token means shutdown.
       logger.LogError(ex, "Failed to persist a batch of {BatchCount} heartbeats.", batch.Count);
 
       if (!retryOnFailure)
@@ -352,8 +313,8 @@ public class AgentHeartbeatSink(
         return;
       }
 
-      // These failures are usually transient. Retrying costs one extra drain; not retrying costs every
-      // device in the batch a stale LastSeen until its next beat, which is five minutes away.
+      // Usually transient. A retry costs one drain, and skipping it costs every device a stale LastSeen
+      // for five minutes.
       await Task.Delay(_drainFailureBackoff, timeProvider, cancellationToken);
 
       try
@@ -362,11 +323,9 @@ public class AgentHeartbeatSink(
       }
       catch (Exception retryEx) when (retryEx is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
       {
-        // The batch already left the queue and nothing puts it back, so every agent in it is holding an
-        // acknowledgement the server never honoured. Re-queueing is not the remedy: the queue's replace
-        // does not compare LastSeen, so a stale beat written back would overwrite a newer one that
-        // arrived during the backoff. Counting it is what is available, and the rethrow keeps the outer
-        // backoff that stops this looping against a database that is still sick.
+        // Nothing re-queues this batch, and writing it back is not the remedy because the queue's replace
+        // does not compare LastSeen, so a stale beat would overwrite a newer one from the backoff. Counting
+        // is what is left, and the rethrow keeps the outer backoff against a database that is still sick.
         Interlocked.Add(ref _persistLostCount, batch.Count);
         logger.LogError(
           retryEx,

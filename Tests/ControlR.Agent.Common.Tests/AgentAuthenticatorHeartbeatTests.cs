@@ -71,7 +71,7 @@ public class AgentAuthenticatorHeartbeatTests
 
     await sut.SendHeartbeat(TestContext.Current.CancellationToken);
 
-    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()), Times.Once);
+    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()), Times.Once);
     server.Verify(
       x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()),
       Times.Never);
@@ -81,7 +81,6 @@ public class AgentAuthenticatorHeartbeatTests
   [InlineData(AgentHubRejectionReasons.NotAuthenticated, 1)]
   [InlineData(AgentHubRejectionReasons.DeviceMismatch, 1)]
   [InlineData(AgentHubRejectionReasons.ConnectionSuperseded, 0)]
-  [InlineData(AgentHubRejectionReasons.MalformedHeartbeat, 0)]
   [InlineData(AgentHubRejectionReasons.ServerSaturated, 0)]
   public async Task SendHeartbeat_ReHandshakesOnlyForRefusalsAHandshakeCanClear(string reason, int expectedAuths)
   {
@@ -92,7 +91,7 @@ public class AgentAuthenticatorHeartbeatTests
 
     // Pin the beat itself, not just the absence of a handshake: an empty SendHeartbeat body would
     // otherwise satisfy a Times.Never assertion without ever reporting telemetry.
-    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()), Times.Once);
+    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()), Times.Once);
     server.Verify(
       x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()),
       Times.Exactly(expectedAuths));
@@ -120,7 +119,7 @@ public class AgentAuthenticatorHeartbeatTests
 
     await sut.SendHeartbeat(TestContext.Current.CancellationToken);
 
-    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()), Times.Never);
+    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()), Times.Never);
   }
 
   private static DeviceUpdateRequestDto CreateDeviceDto(Guid deviceId)
@@ -152,7 +151,7 @@ public class AgentAuthenticatorHeartbeatTests
   {
     var server = new Mock<IAgentHub>();
     server
-      .Setup(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()))
+      .Setup(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()))
       .ReturnsAsync(beatResult);
     server
       .Setup(x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()))

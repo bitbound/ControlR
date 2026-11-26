@@ -42,8 +42,7 @@ public partial class AgentHub(
 
   private InternalDtos.DeviceResponseDto? Device
   {
-    // Same dictionary as Identity, and SignalR does not serialize invocations on one connection, so
-    // guard reads and writes against a concurrent handshake or disconnect.
+    // Same dictionary and the same guard as Identity.
     get
     {
       lock (Context.Items)
@@ -66,8 +65,8 @@ public partial class AgentHub(
   /// </summary>
   private AgentConnectionIdentity? Identity
   {
-    // SignalR does not serialize invocations on one connection: a timer beat reads this while a
-    // concurrent re-handshake writes it. Context.Items is not guaranteed thread-safe, so guard it.
+    // SignalR does not serialize invocations on one connection, so a beat reads this while a
+    // re-handshake writes it. Context.Items is not thread-safe on its own, so lock it.
     get
     {
       lock (Context.Items)
@@ -280,10 +279,8 @@ public partial class AgentHub(
 
   /// <summary>
   ///   Accepts telemetry for a connection the handshake already vouched for and hands it to the sink.
-  ///   The admission gate reads the connection registry (and, on a miss or mismatch, the device row),
-  ///   so a store fault is caught and reported rather than thrown at the caller.
   /// </summary>
-  public async Task<HubResult> SendDeviceHeartbeat(AgentHeartbeatRequestDto dto)
+  public async Task<HubResult> SendDeviceHeartbeat(DeviceUpdateRequestDto dto)
   {
     if (Identity is not { } identity)
     {
@@ -301,39 +298,21 @@ public partial class AgentHub(
         dto.Id,
         Context.ConnectionId,
         identity.DeviceId);
+        
       return HubResult.Fail(AgentHubRejectionReasons.DeviceMismatch, OperationFailureCode.HeartbeatDeviceMismatch);
     }
 
-    // A beat is one shared batch, and the drain writes it in a single pass, so a payload the writer
-    // cannot apply would throw for every other device in that batch and take them all with it. The drain
-    // retries the same batch once, so it throws twice. Rejecting here costs one malformed report instead
-    // of the batch it rode in on. Drives is the only field with this reach, because every other null on
-    // this DTO is a column DevicePropertyWriter already declines to overwrite.
-    if (dto.Drives is null || dto.Drives.Any(static x => x is null))
-    {
-      _logger.LogWarning(
-        "Rejected heartbeat from connection {ConnectionId} for device {DeviceId}. Its drive collection is " +
-        "missing or contains a missing entry.",
-        Context.ConnectionId,
-        dto.Id);
-      return HubResult.Fail(AgentHubRejectionReasons.MalformedHeartbeat, OperationFailureCode.HeartbeatMalformed);
-    }
-
+    // No drive validation here. An agent with a persistent fault would have every beat refused and its
+    // LastSeen would never advance, so the writer sanitizes the list and the rest of the report lands.
     try
     {
-      // The queue coalesces by device, so whoever writes last owns the single pending slot. A connection
-      // the agent already gave up keeps its authenticated identity until its own disconnect runs, and
-      // without this gate its next beat evicts the live connection's beat, which the drain then has no way
-      // to tell from a legitimate one. The drain compares the same value after the save, which covers the
-      // beat that was queued while this connection was still current.
+      // The queue keeps one beat per device, so a connection the agent abandoned would evict the live
+      // connection's beat on arrival and the drain could not tell them apart.
       var currentConnection = await _deviceConnectionRegistry.GetConnectionId(dto.Id, Context.ConnectionAborted);
       if (!currentConnection.IsSuccess || currentConnection.Value != Context.ConnectionId)
       {
-        // The cache is an accelerator, not the authority. A miss means the row holds no online claim
-        // (the read-through factory returns the row's owner, never a bare absence), and a mismatch can
-        // be a stale entry, so both cases confirm against the row before deciding. Re-asserting on a
-        // miss without checking would resurrect a device the row has offlined; refusing on a mismatch
-        // without checking would strand a connection the row still names.
+        // The cache accelerates, but the row is the authority. A miss can be an offlined device and a
+        // mismatch can be a stale entry, so both are confirmed against the row before deciding.
         var rowConnection = await _deviceConnectionRegistry.GetRowConnectionId(dto.Id, Context.ConnectionAborted);
         if (rowConnection.IsSuccess && rowConnection.Value == Context.ConnectionId)
         {
@@ -346,8 +325,8 @@ public partial class AgentHub(
         }
         else if (rowConnection.IsSuccess)
         {
-          // The row names a different connection, so this one is a zombie whose beats would evict the
-          // live owner's telemetry. Re-handshaking would only let it take the claim back.
+          // The row names another connection, so this one is a zombie whose beats would evict the live
+          // owner's telemetry. A re-handshake would only let it take the claim back.
           _logger.LogWarning(
             "Rejected heartbeat from connection {ConnectionId} for device {DeviceId}. The device row " +
             "names {CurrentConnectionId} as its connection.",
@@ -358,8 +337,8 @@ public partial class AgentHub(
         }
         else
         {
-          // The row holds no live claim at all. A handshake is exactly the remedy here, so report the
-          // refusal the agent answers by re-authenticating, not the one it must not re-handshake on.
+          // The row holds no claim at all, and a handshake is the remedy. Report the refusal the agent
+          // re-authenticates on.
           _logger.LogWarning(
             "Rejected heartbeat from connection {ConnectionId} for device {DeviceId}. The device row " +
             "holds no online claim; a re-handshake will restore it.",
@@ -372,12 +351,9 @@ public partial class AgentHub(
       if (!_heartbeatQueue.TryEnqueue(
             new AgentHeartbeatBatchItem(dto, identity.TenantId, Context.ConnectionId, _timeProvider.GetLocalNow())))
       {
-        // The agent reads this result as the server acknowledging the beat, so a beat thrown away on a
-        // full queue has to say so. Otherwise the fleet is told its beat landed while LastSeen and the
-        // telemetry columns go stale for every device past the cap.
-        //
-        // No device id in the template. The dedupe key includes the arguments, so naming one here produces
-        // a line and a cache entry per device at the moment the server is behind by the whole capacity.
+        // A dropped beat has to report a failure, or the fleet is told its beat landed while the row
+        // goes stale. No device id in the template, because the dedupe key includes the arguments and
+        // this fires once per device exactly when the server is behind.
         _logger.LogWarningDeduped(
           "Dropping heartbeats. The heartbeat queue is at capacity, so beats past the cap are discarded " +
           "until the drain catches up. The sink logs the running total when it stops.");

@@ -20,12 +20,6 @@ public static class AgentHubRejectionReasons
   public const string DeviceMismatch = "The device does not match the authenticated connection.";
 
   /// <summary>
-  ///   The payload cannot be persisted, so the beat was discarded. Nothing a handshake changes affects
-  ///   what the agent reported, so the agent must not pay for one.
-  /// </summary>
-  public const string MalformedHeartbeat = "The heartbeat payload is not usable.";
-
-  /// <summary>
   ///   The connection never completed the handshake. Re-handshaking clears it.
   /// </summary>
   public const string NotAuthenticated = "The connection has not authenticated.";

@@ -3,6 +3,10 @@ using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 
 namespace ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 
+/// <summary>
+///   Everything an agent reports about the machine it runs on. The handshake sends it signed and a beat
+///   sends it unsigned, so only the handshake's TenantId is trusted.
+/// </summary>
 [MessagePackObject(keyAsPropertyName: true)]
 public record DeviceUpdateRequestDto(
     Guid Id,

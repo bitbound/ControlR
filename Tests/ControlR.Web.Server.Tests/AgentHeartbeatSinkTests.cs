@@ -366,11 +366,14 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
       DateTimeOffset? lastSeen = null)
     {
       return new AgentHeartbeatBatchItem(
-        new AgentHeartbeatRequestDto(
+        new DeviceUpdateRequestDto(
           Name: name,
           AgentVersion: "1.0.0",
           CpuUtilization: 10,
           Id: deviceId,
+          // The sink compares the batch item's tenant, which the handshake resolved. This field on the
+          // report is only read by the registration path.
+          TenantId: tenantId ?? TenantId,
           Is64Bit: true,
           OsArchitecture: Architecture.X64,
           Platform: Libraries.Api.Contracts.Enums.SystemPlatform.Windows,
