@@ -2,6 +2,8 @@ namespace ControlR.Web.Server.Constants;
 
 public static class CacheKeys
 {
+  public static string GetDeviceConnectionByDeviceId(Guid deviceId) => $"device-connection:{deviceId}";
+
   public static string GetPersonalAccessTokenAuthFailureByIp(string? remoteIp) => $"pat-auth-fail:ip:{remoteIp ?? "(unknown IP)"}";
 
   public static string GetPersonalAccessTokenAuthFailureByToken(string? tokenIdPrefix) => $"pat-auth-fail:token:{tokenIdPrefix ?? "(unknown token)"}";

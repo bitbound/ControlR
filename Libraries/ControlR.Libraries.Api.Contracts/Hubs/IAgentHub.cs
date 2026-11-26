@@ -27,10 +27,9 @@ public interface IAgentHub
 
   /// <summary>
   ///   Reports telemetry for an already-authenticated connection. The agent awaits the result and
-  ///   re-runs the handshake on a failure, so a rejection has to stay distinguishable from an
-  ///   accepted beat. The row itself is written later, by the drain.
+  ///   re-handshakes on failure, so a rejection has to stay distinguishable from an accepted beat.
   /// </summary>
-  Task<HubResult> SendDeviceHeartbeat(AgentHeartbeatRequestDto dto);
+  Task<HubResult> SendDeviceHeartbeat(DeviceUpdateRequestDto dto);
 
   Task SendDirectoryContentsStream(Guid streamId, bool directoryExists, ChannelReader<FileSystemEntryDto[]> entryChunks);
   Task<HubResult> SendFileContentStream(Guid streamId, ChannelReader<byte[]> fileChunks);

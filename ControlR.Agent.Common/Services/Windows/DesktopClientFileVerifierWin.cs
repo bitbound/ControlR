@@ -5,7 +5,7 @@ using ControlR.Agent.Common.Interfaces;
 using ControlR.Libraries.Shared.Services.FileSystem;
 using Microsoft.Security.Extensions;
 
-namespace ControlR.Agent.Common.Services;
+namespace ControlR.Agent.Common.Services.Windows;
 
 public class DesktopClientFileVerifierWin(
   ISystemEnvironment systemEnvironment,

@@ -35,28 +35,6 @@ public class DeviceConnectionRegistryTests
   }
 
   [Fact]
-  public async Task GetRowConnectionId_BypassesTheCacheAndLeavesItIntact()
-  {
-    var cancellationToken = TestContext.Current.CancellationToken;
-    var deviceId = Guid.NewGuid();
-    var (registry, source) = CreateRegistry();
-    await registry.Set(deviceId, "conn-cached", cancellationToken);
-    source.ConnectionId = "conn-row";
-
-    var rowResult = await registry.GetRowConnectionId(deviceId, cancellationToken);
-    var cachedResult = await registry.GetConnectionId(deviceId, cancellationToken);
-
-    Assert.True(rowResult.IsSuccess);
-    Assert.Equal("conn-row", rowResult.Value);
-    Assert.True(cachedResult.IsSuccess);
-    Assert.Equal("conn-cached", cachedResult.Value);
-
-    // One read, for the row bypass. The cached read that follows must be served from the entry
-    // Set wrote, or the bypass would have evicted it.
-    Assert.Equal(1, source.ReadCount);
-  }
-
-  [Fact]
   public async Task Remove_DoesNotEvictEntryOfNewerConnection()
   {
     var cancellationToken = TestContext.Current.CancellationToken;

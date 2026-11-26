@@ -26,7 +26,10 @@ public class AgentHeartbeatQueueTests
     var batch = queue.DequeueBatch(2);
     Assert.Equal(2, batch.Count);
     Assert.Equal(1, queue.Count);
-    Assert.Single(queue.DequeueBatch(10));
+
+    // Arrival order, because the drain applies beats as a sequence and the newest one has to land last.
+    Assert.Equal(ids.Take(2), batch.Select(x => x.Dto.Id));
+    Assert.Equal(ids[2], Assert.Single(queue.DequeueBatch(10)).Dto.Id);
     Assert.Equal(0, queue.Count);
   }
 
@@ -46,36 +49,37 @@ public class AgentHeartbeatQueueTests
     Assert.Equal(2, queue.Count);
     Assert.Equal(1, queue.DroppedCount);
 
-    // Enumeration order is the dictionary's, so membership is what can be asserted here, not sequence.
+    // Enumeration order is arrival order, so the two kept beats come back in the order they went in.
     var pendingIds = queue.DequeueBatch(10).Select(x => x.Dto.Id).ToList();
+    Assert.Equal(kept, pendingIds);
     Assert.DoesNotContain(dropped, pendingIds);
-    Assert.Contains(kept[0], pendingIds);
-    Assert.Contains(kept[1], pendingIds);
   }
 
   [Fact]
-  public void TryEnqueue_ReplacingAPendingBeatDoesNotConsumeAnotherSlot()
+  public void TryEnqueue_TwoBeatsForOneDevice_KeepsBothInArrivalOrder()
   {
-    var queue = new AgentHeartbeatQueue(capacity: 1);
+    var queue = new AgentHeartbeatQueue(capacity: 2);
     var deviceId = Guid.NewGuid();
 
     Assert.True(queue.TryEnqueue(CreateItem(deviceId, name: "first")));
     Assert.True(queue.TryEnqueue(CreateItem(deviceId, name: "second")));
 
-    // Crediting the replace as well as the insert would make this read 2 and the second beat above would
-    // have been dropped instead of folding into the slot this device already held.
-    Assert.Equal(1, queue.Count);
+    // Nothing is folded away. The drain applies both in order, so the row ends on the newest one and
+    // the batch still costs a single round trip.
+    Assert.Equal(2, queue.Count);
     Assert.Equal(0, queue.DroppedCount);
-    Assert.Equal("second", Assert.Single(queue.DequeueBatch(10)).Dto.Name);
+    Assert.Equal(["first", "second"], queue.DequeueBatch(10).Select(x => x.Dto.Name));
   }
 
   private static AgentHeartbeatBatchItem CreateItem(Guid deviceId, string name = "Test Device")
   {
-    var dto = new AgentHeartbeatRequestDto(
+    var dto = new DeviceUpdateRequestDto(
       Name: name,
       AgentVersion: "1.0.0",
       CpuUtilization: 10,
       Id: deviceId,
+      // A beat's tenant is resolved by the handshake, so the value the DTO carries is never read here.
+      TenantId: Guid.Empty,
       Is64Bit: true,
       OsArchitecture: Architecture.X64,
       Platform: SystemPlatform.Windows,

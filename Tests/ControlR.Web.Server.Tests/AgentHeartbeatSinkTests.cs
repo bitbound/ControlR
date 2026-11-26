@@ -27,6 +27,23 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Fact]
+  public async Task Drain_AppliesEveryBeatForADeviceAndEndsOnTheNewest()
+  {
+    await using var fixture = await SinkFixture.Create(_testOutput);
+    var deviceId = await fixture.CreateDeviceAsync();
+    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
+
+    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "first"));
+    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "second"));
+    Assert.Equal(2, fixture.Queue.Count);
+
+    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
+
+    var device = await fixture.ReadDeviceAsync(deviceId);
+    Assert.Equal("second", device.Name);
+  }
+
+  [Fact]
   public async Task Drain_BroadcastsOnlyWhatABeatActuallyChanged()
   {
     await using var fixture = await SinkFixture.Create(_testOutput);
@@ -47,51 +64,6 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task Drain_CannotBroadcastADeviceTheRowSaysIsOffline()
-  {
-    await using var fixture = await SinkFixture.Create(_testOutput);
-    var deviceId = await fixture.CreateDeviceAsync();
-    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
-
-    // The row's own connection is left pointing at the beat, so the connection half of the sink's
-    // broadcast filter passes and this case pins the IsOnline half on its own. MarkDeviceOffline blanks
-    // both columns in one ExecuteUpdate, so no production path produces this row shape today.
-    await fixture.ApplyAdminEditAsync(deviceId, isOnline: false, connectionId: connectionId);
-
-    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId));
-
-    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
-
-    var device = await fixture.ReadDeviceAsync(deviceId);
-    Assert.False(device.IsOnline);
-    Assert.Equal(connectionId, device.ConnectionId);
-
-    // The row says offline, so this beat has nothing to announce. Broadcasting it is how a device that
-    // is gone ends up rendered online, because this push and the disconnect's offline push are on
-    // different threads and only their arrival order decides what the viewer last believed.
-    Assert.Empty(fixture.Broadcasts);
-  }
-
-  [Fact]
-  public async Task Drain_CannotBroadcastADeviceWhoseRowNamesAnotherConnection()
-  {
-    await using var fixture = await SinkFixture.Create(_testOutput);
-    var deviceId = await fixture.CreateDeviceAsync();
-    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
-
-    // Online, and the registry still names the beat's connection, so the IsOnline half and the registry
-    // gate both pass and the connection comparison is the only thing left blocking the push.
-    await fixture.ApplyAdminEditAsync(deviceId, isOnline: true, connectionId: "a-different-connection");
-
-    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId));
-
-    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
-
-    Assert.Equal("a-different-connection", (await fixture.ReadDeviceAsync(deviceId)).ConnectionId);
-    Assert.Empty(fixture.Broadcasts);
-  }
-
-  [Fact]
   public async Task Drain_DropsOnlyTheDeviceWhoseTenantDisagrees()
   {
     await using var fixture = await SinkFixture.Create(_testOutput);
@@ -108,23 +80,6 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
 
     Assert.Equal("kept", (await fixture.ReadDeviceAsync(goodDeviceId)).Name);
     Assert.NotEqual("rejected", (await fixture.ReadDeviceAsync(badDeviceId)).Name);
-  }
-
-  [Fact]
-  public async Task Drain_KeepsOnlyTheNewestBeatForADevice()
-  {
-    await using var fixture = await SinkFixture.Create(_testOutput);
-    var deviceId = await fixture.CreateDeviceAsync();
-    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
-
-    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "first"));
-    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "second"));
-    Assert.Equal(1, fixture.Queue.Count);
-
-    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
-
-    var device = await fixture.ReadDeviceAsync(deviceId);
-    Assert.Equal("second", device.Name);
   }
 
   [Fact]
@@ -155,20 +110,67 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task Drain_SkipsABeatWhoseConnectionHasAlreadyBeenReplaced()
+  public async Task Drain_RestoresADeviceWronglyStoredOffline()
   {
     await using var fixture = await SinkFixture.Create(_testOutput);
     var deviceId = await fixture.CreateDeviceAsync();
-    _ = await fixture.ClaimConnectionAsync(deviceId, "the-replacement-connection");
+    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
 
-    // The agent that queued this beat is gone. Writing its LastSeen would move the value the
-    // disconnect stored backwards and broadcast the device as live.
-    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, "the-dead-connection", name: "stale"));
+    // The connection still names the beat, so only the flag is wrong. Anything outside the beat path
+    // can store this shape, and a beat arriving on the live connection is the proof that it is wrong.
+    await fixture.ApplyAdminEditAsync(deviceId, isOnline: false, connectionId: connectionId);
+
+    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId));
+
+    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
+
+    var device = await fixture.ReadDeviceAsync(deviceId);
+    Assert.True(device.IsOnline);
+    Assert.Equal(connectionId, device.ConnectionId);
+    Assert.Single(fixture.Broadcasts);
+  }
+
+  [Fact]
+  public async Task Drain_RestoresTheConnectionTheBeatArrivedOn()
+  {
+    await using var fixture = await SinkFixture.Create(_testOutput);
+    var deviceId = await fixture.CreateDeviceAsync();
+    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
+
+    // Every beat re-asserts the connection it arrived on, the way the signed update did before batching.
+    await fixture.ApplyAdminEditAsync(deviceId, isOnline: true, connectionId: "a-different-connection");
+
+    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId));
+
+    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
+
+    Assert.Equal(connectionId, (await fixture.ReadDeviceAsync(deviceId)).ConnectionId);
+    Assert.Single(fixture.Broadcasts);
+  }
+
+  [Fact]
+  public async Task Drain_SkipsABeatOlderThanTheLastEventTheRowRecorded()
+  {
+    await using var fixture = await SinkFixture.Create(_testOutput);
+    var deviceId = await fixture.CreateDeviceAsync();
+    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
+
+    // Batching lets a beat drain after the disconnect that followed it. The disconnect stamps a later
+    // LastSeen, so the queued beat is older than what the row already knows and must not undo it.
+    var stale = fixture.CreateItem(deviceId, connectionId, name: "stale");
+    await fixture.ApplyAdminEditAsync(
+      deviceId,
+      isOnline: false,
+      connectionId: string.Empty,
+      lastSeen: stale.LastSeen.AddMinutes(1));
+
+    fixture.Queue.TryEnqueue(stale);
 
     await fixture.Sink.Flush(TestContext.Current.CancellationToken);
 
     var device = await fixture.ReadDeviceAsync(deviceId);
     Assert.NotEqual("stale", device.Name);
+    Assert.False(device.IsOnline);
     Assert.Empty(fixture.Broadcasts);
   }
 
@@ -270,7 +272,6 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
         queue,
         services.GetRequiredService<IDbContextFactory<AppDb>>(),
         viewerHub.Object,
-        services.GetRequiredService<IDeviceConnectionRegistry>(),
         services.GetRequiredService<IServiceScopeFactory>(),
         services.GetRequiredService<TimeProvider>(),
         NullLogger<AgentHeartbeatSink>.Instance);
@@ -366,11 +367,14 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
       DateTimeOffset? lastSeen = null)
     {
       return new AgentHeartbeatBatchItem(
-        new AgentHeartbeatRequestDto(
+        new DeviceUpdateRequestDto(
           Name: name,
           AgentVersion: "1.0.0",
           CpuUtilization: 10,
           Id: deviceId,
+          // The sink compares the batch item's tenant, which the handshake resolved. This field on the
+          // DTO is only read by the registration path.
+          TenantId: tenantId ?? TenantId,
           Is64Bit: true,
           OsArchitecture: Architecture.X64,
           Platform: Libraries.Api.Contracts.Enums.SystemPlatform.Windows,

@@ -21,8 +21,8 @@ public sealed class DeviceRowConnectionSource(IServiceScopeFactory scopeFactory)
   {
     // The registry is a singleton and AppDb is scoped, so each read takes a short scope rather
     // than holding one context for the server's lifetime.
-    using var scope = _scopeFactory.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    await using var scope = _scopeFactory.CreateAsyncScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
     return await db.Devices
       .IgnoreQueryFilters()

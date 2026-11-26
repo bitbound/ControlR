@@ -1,146 +1,79 @@
-using System.Collections;
-using System.Collections.Concurrent;
-using System.Collections.Immutable;
-using System.Reflection;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 
 namespace ControlR.Web.Server.Services.DeviceManagement;
 
 /// <summary>
-///   Copies agent-reported values onto a <see cref="Device"/> entity one property at a time, leaving
-///   every column the agent does not own alone.
+///   Copies the agent's values onto a <see cref="Device"/> entity. Each column is assigned by name, so a
+///   field added to <see cref="DeviceUpdateRequestDto"/> reaches nothing until a line here admits it.
 /// </summary>
-/// <remarks>
-///   Callers mark the entity <see cref="EntityState.Unchanged"/> before applying, so snapshot change
-///   tracking narrows the resulting <c>UPDATE</c> to the columns that actually differ. Marking the
-///   entity <c>Modified</c> instead rewrites every column from whatever the read happened to return,
-///   which silently reverts a concurrent edit to <c>Alias</c>, <c>CustomerId</c>, or
-///   <c>DeviceGroupId</c> that lands between the read and the write. <c>Device</c> has no concurrency
-///   token, so nothing else would catch it.
-///   <para>
-///   Collections are only assigned when their contents differ. EF compares a reassigned array or owned
-///   collection by reference, so an unconditional reassignment of byte-identical content marks the
-///   column modified on every pass.
-///   </para>
-/// </remarks>
 internal static class DevicePropertyWriter
 {
-  private const BindingFlags DtoBindingFlags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy;
+  /// <summary>
+  ///   Applies an update DTO. Neither caller may write the row key, the tenant or <c>LastSeen</c>, so
+  ///   none of them appear here.
+  /// </summary>
+  internal static void ApplyDto(Device device, DeviceUpdateRequestDto dto)
+  {
+    device.AgentVersion = Bounded(dto.AgentVersion, device.AgentVersion, Device.MaxAgentVersionLength);
+    device.CpuUtilization = dto.CpuUtilization;
+    device.CurrentUsers = IfChanged(dto.CurrentUsers, device.CurrentUsers);
+    device.DnsHostName = Bounded(dto.DnsHostName, device.DnsHostName, Device.MaxDnsHostNameLength);
+    device.Is64Bit = dto.Is64Bit;
+    device.LocalIpV4 = Bounded(dto.LocalIpV4, device.LocalIpV4, Device.MaxLocalIpV4Length);
+    device.LocalIpV6 = Bounded(dto.LocalIpV6, device.LocalIpV6, Device.MaxLocalIpV6Length);
+    device.MacAddresses = IfChanged(dto.MacAddresses, device.MacAddresses);
+    device.Name = Bounded(dto.Name, device.Name, Device.MaxNameLength);
+    device.OsArchitecture = dto.OsArchitecture;
+    device.OsDescription = Bounded(dto.OsDescription, device.OsDescription, Device.MaxOsDescriptionLength);
+    device.Platform = dto.Platform;
+    device.ProcessorCount = dto.ProcessorCount;
+    device.TotalMemory = dto.TotalMemory;
+    device.TotalStorage = dto.TotalStorage;
+    device.UsedMemory = dto.UsedMemory;
+    device.UsedStorage = dto.UsedStorage;
 
-  private static readonly ConcurrentDictionary<Type, ImmutableDictionary<string, PropertyInfo>> _dtoProperties = [];
+    ApplyDrives(device, dto.Drives);
+  }
 
   /// <summary>
-  ///   Replaces the drives only when their contents differ. They are mapped with
-  ///   <c>OwnsMany(...).ToJson()</c>, so a reassigned list rewrites the whole JSON document. A null
-  ///   collection declines to overwrite, matching <see cref="ApplyDto"/>, so a caller that forgot the
-  ///   admission check cannot throw here.
+  ///   Replaces the drives only when usable entries differ. An empty result means the enumeration
+  ///   failed, since a machine always has a volume. The stored list stands for that and for a null.
   /// </summary>
-  internal static void ApplyDrives(Device device, IEnumerable<Drive>? drives)
+  private static void ApplyDrives(Device device, IReadOnlyList<Drive>? drives)
   {
-    if (drives is null)
+    // EF compares a reassigned collection by reference, so equal content still marks the column modified.
+    var incoming = drives?.Where(static x => x is not null).ToArray();
+
+    if (incoming is null || incoming.Length == 0 || device.Drives.SequenceEqual(incoming))
     {
       return;
     }
 
-    var newDrives = drives as IReadOnlyCollection<Drive> ?? drives.ToList();
-
-    if (ContentsEqual(device.Drives, newDrives))
-    {
-      return;
-    }
-
-    device.Drives = [.. newDrives];
+    device.Drives = [.. incoming];
   }
 
   /// <summary>
-  ///   Copies every entity property that the DTO also declares, except <paramref name="excludeProperties"/>.
-  ///   Strings longer than the column's maximum length are truncated rather than rejected.
+  ///   Keeps the stored value when the DTO omits the field, and truncates text past the column limit,
+  ///   because nothing upstream of here bounds an agent-supplied string.
   /// </summary>
-  internal static void ApplyDto<TDto>(EntityEntry entry, TDto dto, params string[] excludeProperties)
-    where TDto : notnull
+  private static string Bounded(string? incoming, string current, int maxLength)
   {
-    var dtoProps = _dtoProperties.GetOrAdd(
-      typeof(TDto),
-      t => t.GetProperties(DtoBindingFlags).ToImmutableDictionary(x => x.Name));
-
-    foreach (var prop in entry.Properties)
+    if (incoming is null)
     {
-      var propName = prop.Metadata.Name;
-
-      if (excludeProperties.Contains(propName) ||
-          !dtoProps.TryGetValue(propName, out var propInfo))
-      {
-        continue;
-      }
-
-      var dtoValue = propInfo.GetValue(dto);
-
-      if (dtoValue == null)
-      {
-        // Can't assign null to a non-nullable value type; skip.
-        if (prop.Metadata.ClrType.IsValueType && Nullable.GetUnderlyingType(prop.Metadata.ClrType) == null)
-        {
-          continue;
-        }
-
-        // Can't assign null to a non-nullable reference type; skip.
-        if (!prop.Metadata.ClrType.IsValueType && !prop.Metadata.IsNullable)
-        {
-          continue;
-        }
-      }
-      else if (ContentsEqual(prop.CurrentValue, dtoValue))
-      {
-        // Leaving CurrentValue untouched keeps the column out of the UPDATE.
-        continue;
-      }
-
-      var maxLength = prop.Metadata.GetMaxLength();
-
-      if (maxLength is > 0 &&
-          prop.Metadata.ClrType == typeof(string) &&
-          dtoValue is string dtoString &&
-          dtoString.Length > maxLength.Value)
-      {
-        prop.CurrentValue = dtoString[..maxLength.Value];
-      }
-      else
-      {
-        prop.CurrentValue = dtoValue;
-      }
+      return current;
     }
+
+    return incoming.Length > maxLength ? incoming[..maxLength] : incoming;
   }
 
-  /// <summary>
-  ///   Value comparison for what the agent reports. Everything arrives as a fresh instance over
-  ///   MessagePack, so reference equality never holds and this is what keeps an unchanged column out of
-  ///   the <c>UPDATE</c>. For a collection, EF compares a reassigned one by reference, so an
-  ///   unconditional reassignment of identical content marks the column modified anyway.
-  /// </summary>
-  private static bool ContentsEqual(object? current, object? incoming)
+  private static string[] IfChanged(string[]? incoming, string[] current)
   {
-    if (ReferenceEquals(current, incoming))
+    if (incoming is null || current.SequenceEqual(incoming))
     {
-      return true;
+      return current;
     }
 
-    if (current is null || incoming is null)
-    {
-      return false;
-    }
-
-    var currentSeq = current as IEnumerable;
-    var incomingSeq = incoming as IEnumerable;
-
-    if (current is string || incoming is string || currentSeq is null || incomingSeq is null)
-    {
-      return current.Equals(incoming);
-    }
-
-    // Both collection sides are always concrete arrays or lists here (the mapped collection columns and
-    // their DTO mirrors), so materializing costs nothing meaningful and avoids leaking a disposable
-    // enumerator from a lazily-yielded source.
-    return currentSeq.Cast<object?>().SequenceEqual(incomingSeq.Cast<object?>());
+    return incoming;
   }
 }

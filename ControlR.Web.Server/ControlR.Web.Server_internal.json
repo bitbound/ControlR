@@ -7772,8 +7772,13 @@
           "dnsHostName": {
             "type": "string",
             "default": ""
+          },
+          "force": {
+            "type": "boolean",
+            "default": false
           }
-        }
+        },
+        "description": "Represents the information an agent reports about the machine it runs on."
       },
       "DownloadArchiveRequestDto": {
         "required": [

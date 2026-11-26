@@ -71,7 +71,7 @@ public class AgentAuthenticatorHeartbeatTests
 
     await sut.SendHeartbeat(TestContext.Current.CancellationToken);
 
-    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()), Times.Once);
+    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()), Times.Once);
     server.Verify(
       x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()),
       Times.Never);
@@ -80,8 +80,6 @@ public class AgentAuthenticatorHeartbeatTests
   [Theory]
   [InlineData(AgentHubRejectionReasons.NotAuthenticated, 1)]
   [InlineData(AgentHubRejectionReasons.DeviceMismatch, 1)]
-  [InlineData(AgentHubRejectionReasons.ConnectionSuperseded, 0)]
-  [InlineData(AgentHubRejectionReasons.MalformedHeartbeat, 0)]
   [InlineData(AgentHubRejectionReasons.ServerSaturated, 0)]
   public async Task SendHeartbeat_ReHandshakesOnlyForRefusalsAHandshakeCanClear(string reason, int expectedAuths)
   {
@@ -92,7 +90,7 @@ public class AgentAuthenticatorHeartbeatTests
 
     // Pin the beat itself, not just the absence of a handshake: an empty SendHeartbeat body would
     // otherwise satisfy a Times.Never assertion without ever reporting telemetry.
-    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()), Times.Once);
+    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()), Times.Once);
     server.Verify(
       x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()),
       Times.Exactly(expectedAuths));
@@ -101,9 +99,9 @@ public class AgentAuthenticatorHeartbeatTests
   [Fact]
   public async Task SendHeartbeat_UsesFailureCodeOverReasonText_WhenCodePresent()
   {
-    // A superseded code must not re-handshake even if the sentence looks recoverable, and a recoverable
+    // A saturated code must not re-handshake even if the sentence looks recoverable, and a recoverable
     // code must re-handshake even if the sentence was reworded by a newer server.
-    var superseded = CreateServer(HubResult.Fail(AgentHubRejectionReasons.NotAuthenticated, OperationFailureCode.HeartbeatConnectionSuperseded));
+    var superseded = CreateServer(HubResult.Fail(AgentHubRejectionReasons.NotAuthenticated, OperationFailureCode.HeartbeatServerSaturated));
     await CreateSut(superseded.Object).SendHeartbeat(TestContext.Current.CancellationToken);
     superseded.Verify(x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()), Times.Never);
 
@@ -120,7 +118,7 @@ public class AgentAuthenticatorHeartbeatTests
 
     await sut.SendHeartbeat(TestContext.Current.CancellationToken);
 
-    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()), Times.Never);
+    server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()), Times.Never);
   }
 
   private static DeviceUpdateRequestDto CreateDeviceDto(Guid deviceId)
@@ -152,7 +150,7 @@ public class AgentAuthenticatorHeartbeatTests
   {
     var server = new Mock<IAgentHub>();
     server
-      .Setup(x => x.SendDeviceHeartbeat(It.IsAny<AgentHeartbeatRequestDto>()))
+      .Setup(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()))
       .ReturnsAsync(beatResult);
     server
       .Setup(x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()))

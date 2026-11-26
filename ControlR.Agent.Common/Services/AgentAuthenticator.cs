@@ -19,7 +19,7 @@ internal interface IAgentAuthenticator
   /// <summary>
   ///   Reports telemetry for the current connection. Cheap enough to run on the heartbeat timer.
   /// </summary>
-  Task SendHeartbeat(CancellationToken cancellationToken = default);
+  Task SendHeartbeat(CancellationToken cancellationToken = default, bool force = false);
 }
 
 internal class AgentAuthenticator(
@@ -90,7 +90,7 @@ internal class AgentAuthenticator(
     }
   }
 
-  public async Task SendHeartbeat(CancellationToken cancellationToken = default)
+  public async Task SendHeartbeat(CancellationToken cancellationToken = default, bool force = false)
   {
     try
     {
@@ -104,9 +104,8 @@ internal class AgentAuthenticator(
       }
 
       var device = await _deviceDataGenerator.GetDeviceInfo();
-      var dto = device.CloneAs<AgentHeartbeatRequestDto>();
 
-      var beatResult = await _hubConnection.Server.SendDeviceHeartbeat(dto);
+      var beatResult = await _hubConnection.Server.SendDeviceHeartbeat(device with { Force = force });
 
       if (!beatResult.IsSuccess)
       {
@@ -186,7 +185,6 @@ internal class AgentAuthenticator(
       }
 
       var device = await _deviceDataGenerator.GetDeviceInfo();
-      var dto = device.CloneAs<DeviceUpdateRequestDto>();
 
       var privateKeyBase64 = _optionsAccessor.PrivateKey;
       string? publicKeyBase64;
@@ -209,7 +207,7 @@ internal class AgentAuthenticator(
       }
 
       var privateKey = Convert.FromBase64String(privateKeyBase64);
-      var signedDto = _keyProvider.Sign(dto, privateKey, publicKeyBase64);
+      var signedDto = _keyProvider.Sign(device, privateKey, publicKeyBase64);
       var handshake = _hubConnection.Server.AuthenticateAgent(signedDto);
       _pendingHandshake = handshake;
       // The hub proxy has no token parameter, so the bound is applied to the await. Without it a

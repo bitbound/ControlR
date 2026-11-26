@@ -35,6 +35,12 @@
       Scripts
     </MudNavLink>
   </AuthorizeView>
+  <AuthorizeView Policy="@(PolicyNames.RequireScriptSchedulesRead)">
+    <MudNavLink Disabled="!_isAuthenticated" Href="@(ClientRoutes.Schedules)" Match="NavLinkMatch.Prefix"
+                Icon="@Icons.Material.Filled.EventRepeat">
+      Schedules
+    </MudNavLink>
+  </AuthorizeView>
   <AuthorizeView Policy="@(PolicyNames.RequireAssistSessionsConnect)">
     <MudNavLink Disabled="!_isAuthenticated" Href="@(ClientRoutes.AssistViewer)" Match="NavLinkMatch.Prefix"
                 Icon="@Icons.Material.Filled.SupportAgent">
@@ -93,11 +99,6 @@
       <AuthorizeView Policy="@(PolicyNames.RequireTagsWrite)">
         <MudNavLink Href="@(ClientRoutes.Tags)" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.NewLabel">
           Device Tags
-        </MudNavLink>
-      </AuthorizeView>
-      <AuthorizeView Policy="@(PolicyNames.RequireScriptSchedulesRead)">
-        <MudNavLink Href="@(ClientRoutes.Schedules)" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.EventRepeat">
-          Schedules
         </MudNavLink>
       </AuthorizeView>
       <AuthorizeView Policy="@(PolicyNames.RequireServiceAccountRead)">
@@ -209,7 +210,6 @@
     PolicyNames.RequireDeviceGroupsRead,
     PolicyNames.RequireCustomersRead,
     PolicyNames.RequireTagsWrite,
-    PolicyNames.RequireScriptSchedulesRead,
     PolicyNames.RequireServiceAccountRead,
     PolicyNames.RequireTenantSettingsRead,
     PolicyNames.RequireAuthorizationLogsRead,

@@ -61,14 +61,14 @@ public class DeviceManager(
       .IgnoreQueryFilters()
       .FirstOrDefaultAsync(x => x.Id == deviceDto.Id);
 
-    // Unchanged, not Modified. Snapshot change tracking then narrows the UPDATE to the columns that
-    // actually differ, so the beat cannot rewrite Alias, CustomerId, or DeviceGroupId out of the values
-    // it happened to read.
+    // Unchanged, not Modified. Snapshot tracking then narrows the UPDATE to the columns that differ, so the
+    // beat cannot rewrite Alias, CustomerId, or DeviceGroupId from the values it happened to read.
     var entityState = entity is null
       ? EntityState.Added
       : EntityState.Unchanged;
 
-    entity ??= new Device();
+    // A device proposes its own id at enrollment, so a new row takes the reported key.
+    entity ??= new Device { Id = deviceDto.Id };
 
     await UpdateDeviceEntity(entity, deviceDto, context, entityState, tagIds, publicKeyBase64, customerId);
 
@@ -78,8 +78,7 @@ public class DeviceManager(
   public async Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen)
   {
     // Conditional in SQL. Reading the row and then writing it unconditionally is the race: a handshake
-    // that lands in between is clobbered, leaving an agent that is connected stored as offline, and
-    // nothing recovers it because beats never write IsOnline and Device has no concurrency token.
+    // that lands in between is clobbered, leaving an agent that is connected stored as offline.
     // The fallback for non-relational providers keeps the predicate but is not atomic, which is fine
     // because only the relational provider is ever a real deployment.
     var rowsAffected = await _appDb.Devices
@@ -164,13 +163,9 @@ public class DeviceManager(
 
     entry.State = entityState;
 
-    DevicePropertyWriter.ApplyDto(
-      entry,
-      deviceDto,
-      nameof(DeviceUpdateRequestDto.TenantId)); // TenantId is handled separately
+    DevicePropertyWriter.ApplyDto(entity, deviceDto);
 
     entity.TenantId = deviceDto.TenantId;
-    DevicePropertyWriter.ApplyDrives(entity, deviceDto.Drives);
     if (tagIds is not null)
     {
       // Registration runs on an unfiltered context, so the tenant boundary is explicit here.

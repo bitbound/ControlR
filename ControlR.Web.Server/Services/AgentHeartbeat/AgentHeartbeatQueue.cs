@@ -12,14 +12,13 @@ public interface IAgentHeartbeatQueue
   long DroppedCount { get; }
 
   /// <summary>
-  ///   Removes and returns up to <paramref name="maxItems"/> devices, newest beat per device only.
+  ///   Removes and returns up to <paramref name="maxItems"/> beats, oldest first.
   /// </summary>
   List<AgentHeartbeatBatchItem> DequeueBatch(int maxItems);
 
   /// <summary>
-  ///   Queues a beat, replacing any older one for the same device. Keyed by <c>item.Dto.Id</c>.
-  ///   Returns false when the beat was discarded because the queue is at capacity, which the caller
-  ///   has to report rather than accept.
+  ///   Queues a beat. Returns false when it was discarded because the queue is at capacity, which the
+  ///   caller has to report rather than accept.
   /// </summary>
   bool TryEnqueue(AgentHeartbeatBatchItem item);
 
@@ -30,9 +29,8 @@ public interface IAgentHeartbeatQueue
 }
 
 /// <summary>
-///   Coalescing buffer between agent beats and the database. Holds at most one entry per device, so a
-///   backlog costs one slot per device rather than one per beat, and a device that beats twice inside
-///   one drain window is written once.
+///   Arrival-order buffer between agent beats and the database, so a drain writes many beats in one
+///   round trip instead of one each.
 /// </summary>
 /// <remarks>
 ///   Node-local, which <c>controlr-server-state.md</c> otherwise forbids for new in-process state.
@@ -45,7 +43,7 @@ public class AgentHeartbeatQueue(int capacity = AgentHeartbeatQueue.DefaultCapac
 
   private readonly int _capacity = capacity;
   private readonly AutoResetEventAsync _enqueueSignal = new(false);
-  private readonly ConcurrentDictionary<Guid, AgentHeartbeatBatchItem> _items = [];
+  private readonly ConcurrentQueue<AgentHeartbeatBatchItem> _items = [];
   private long _droppedCount;
   private int _size;
 
@@ -55,23 +53,12 @@ public class AgentHeartbeatQueue(int capacity = AgentHeartbeatQueue.DefaultCapac
 
   public List<AgentHeartbeatBatchItem> DequeueBatch(int maxItems)
   {
-    // Enumeration, not Keys. Keys takes every internal table lock and allocates an array of every
-    // pending key, which is 400 KB at capacity, to feed a batch this loop usually fills in a fraction.
     var batch = new List<AgentHeartbeatBatchItem>(Math.Min(maxItems, 256));
 
-    foreach (var entry in _items)
+    while (batch.Count < maxItems && _items.TryDequeue(out var item))
     {
-      if (batch.Count >= maxItems)
-      {
-        break;
-      }
-
-      // Only the winner of the removal takes the item, so two drains cannot write the same beat twice.
-      if (_items.TryRemove(entry.Key, out var item))
-      {
-        Interlocked.Decrement(ref _size);
-        batch.Add(item);
-      }
+      Interlocked.Decrement(ref _size);
+      batch.Add(item);
     }
 
     return batch;
@@ -79,40 +66,17 @@ public class AgentHeartbeatQueue(int capacity = AgentHeartbeatQueue.DefaultCapac
 
   public bool TryEnqueue(AgentHeartbeatBatchItem item)
   {
-    // Latest write wins. A beat arriving mid-drain is either folded into that drain or held for the
-    // next one, and both are correct.
-    //
-    // The replace is attempted before the capacity gate, because folding into a slot this device
-    // already holds costs nothing.
-    while (true)
+    // The slot is reserved before the insert rather than credited after it. Testing the count and then
+    // adding lets two producers each see room and both add, so Count would sit below the real entry
+    // count and stop being the bound this memory relies on.
+    if (Interlocked.Increment(ref _size) > _capacity)
     {
-      if (_items.TryGetValue(item.Dto.Id, out var pending) &&
-          _items.TryUpdate(item.Dto.Id, item, pending))
-      {
-        break;
-      }
-
-      // The slot is reserved before the insert rather than credited after it. Testing the count and then
-      // adding lets two producers for different devices each see room and both add, so Count would sit
-      // below the real entry count and stop being the bound this memory relies on. A producer that loses
-      // the insert gives its reservation back and loops, where the replace above folds its beat into the
-      // entry the winner created at no cost. Count can briefly lead the entry count, which only ever
-      // drops a beat early, never late.
-      if (Interlocked.Increment(ref _size) > _capacity)
-      {
-        Interlocked.Decrement(ref _size);
-        Interlocked.Increment(ref _droppedCount);
-        return false;
-      }
-
-      if (_items.TryAdd(item.Dto.Id, item))
-      {
-        break;
-      }
-
       Interlocked.Decrement(ref _size);
+      Interlocked.Increment(ref _droppedCount);
+      return false;
     }
 
+    _items.Enqueue(item);
     _enqueueSignal.Set();
     return true;
   }
