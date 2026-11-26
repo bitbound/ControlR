@@ -1,3 +1,4 @@
+using ControlR.Web.Server.Constants;
 using Microsoft.Extensions.Caching.Hybrid;
 
 namespace ControlR.Web.Server.Services.DeviceManagement;
@@ -63,7 +64,7 @@ public class HybridCacheDeviceConnectionRegistry(
 
     try
     {
-      await _cache.RemoveAsync(Key(deviceId), cancellationToken);
+      await _cache.RemoveAsync(CacheKeys.GetDeviceConnectionByDeviceId(deviceId), cancellationToken);
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
@@ -76,15 +77,17 @@ public class HybridCacheDeviceConnectionRegistry(
   {
     try
     {
-      await _cache.SetAsync(Key(deviceId), connectionId, options: _entryOptions, cancellationToken: cancellationToken);
+      await _cache.SetAsync(
+        CacheKeys.GetDeviceConnectionByDeviceId(deviceId),
+        connectionId,
+        options: _entryOptions,
+        cancellationToken: cancellationToken);
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
       // The cache is an accelerator; the row is the authority and is already updated by the caller.
     }
   }
-
-  private static string Key(Guid deviceId) => $"device-connection:{deviceId}";
 
   private static Result<string> ToResult(string? connectionId)
   {
@@ -99,7 +102,7 @@ public class HybridCacheDeviceConnectionRegistry(
     {
       return await _cache
         .GetOrCreateAsync(
-          Key(deviceId),
+          CacheKeys.GetDeviceConnectionByDeviceId(deviceId),
           deviceId,
           (id, ct) => new ValueTask<string?>(
             _connectionSource.GetCurrentConnectionId(id, ct)),
