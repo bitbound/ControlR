@@ -424,9 +424,11 @@ public partial class AgentHub(
       IsOnline: true
     );
 
+    // Self-bootstrap is the only path that may create a row or adopt a key. Every other handshake
+    // updates a device that already enrolled with a stored key.
     var updateResult = _developerOptions.Value.AllowAgentsToSelfBootstrap
-      ? await UpdateOrBootstrapDevice(deviceDto, connectionContext, newDevicePublicKey)
-      : await UpdateKnownDevice(deviceDto, connectionContext);
+      ? Result.Ok(await _deviceManager.AddOrUpdate(deviceDto, connectionContext, publicKeyBase64: newDevicePublicKey))
+      : await _deviceManager.UpdateDevice(deviceDto, connectionContext);
 
     if (!updateResult.IsSuccess)
     {
@@ -543,35 +545,4 @@ public partial class AgentHub(
       .Group(HubGroupNames.DeviceHeartbeat(deviceId))
       .ReceiveDeviceUpdate(dto);
   }
-
-  /// <summary>
-  /// Updates a device that is already enrolled with a stored public key. The stored key is
-  /// never replaced.
-  /// </summary>
-  private async Task<HubResult<Device>> UpdateKnownDevice(
-    DeviceUpdateRequestDto agentDto,
-    DeviceConnectionContext context)
-  {
-    var updateResult = await _deviceManager.UpdateDevice(agentDto, context);
-    if (updateResult.IsSuccess)
-    {
-      return HubResult.Ok(updateResult.Value);
-    }
-
-    return HubResult.Fail<Device>(updateResult.Reason);
-  }
-
-  /// <summary>
-  /// Creates a device the server has never seen, or updates a known one. Developer-only, reached
-  /// only when self-bootstrap is enabled. A non-null key is adopted here and nowhere else.
-  /// </summary>
-  private async Task<HubResult<Device>> UpdateOrBootstrapDevice(
-    DeviceUpdateRequestDto agentDto,
-    DeviceConnectionContext context,
-    string? newDevicePublicKey)
-  {
-    var updated = await _deviceManager.AddOrUpdate(agentDto, context, publicKeyBase64: newDevicePublicKey);
-    return HubResult.Ok(updated);
-  }
-
 }

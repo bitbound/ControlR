@@ -115,7 +115,10 @@ public class AgentHeartbeatSink(
       .ToListAsync(cancellationToken);
 
     var deviceLookup = devices.ToDictionary(x => x.Id);
-    var applicable = new List<(Device Device, AgentHeartbeatBatchItem Item)>(batch.Count);
+
+    // Every beat is applied, but a device is announced once per drain. Keyed by device so the newest
+    // beat is the one whose connection the broadcast is checked against.
+    var applicable = new Dictionary<Guid, DeviceBeat>(batch.Count);
 
     foreach (var item in batch)
     {
@@ -151,9 +154,13 @@ public class AgentHeartbeatSink(
       // store a live device offline, and the next beat is what corrects it.
       device.ConnectionId = item.ConnectionId;
       device.IsOnline = true;
-      device.LastSeen = item.LastSeen;
 
-      applicable.Add((device, item));
+      if (item.LastSeen > device.LastSeen)
+      {
+        device.LastSeen = item.LastSeen;
+      }
+
+      applicable[device.Id] = new DeviceBeat(device, item);
     }
 
     if (applicable.Count == 0)
@@ -209,7 +216,7 @@ public class AgentHeartbeatSink(
         .ToDictionary(x => x.Id);
 
       await BroadcastChanges(
-        applicable.Where(x =>
+        applicable.Values.Where(x =>
           announceDeviceIds.Contains(x.Device.Id) &&
           storedState.TryGetValue(x.Device.Id, out var row) &&
           row.IsOnline &&
@@ -227,7 +234,7 @@ public class AgentHeartbeatSink(
   ///   forwarded from the committed row rather than the beat, which reports state as stored.
   /// </summary>
   private async Task BroadcastChanges(
-    IEnumerable<(Device Device, AgentHeartbeatBatchItem Item)> changed,
+    IEnumerable<DeviceBeat> changed,
     CancellationToken cancellationToken)
   {
     using var scope = scopeFactory.CreateScope();
@@ -312,9 +319,9 @@ public class AgentHeartbeatSink(
       }
       catch (Exception retryEx) when (retryEx is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
       {
-        // Nothing re-queues this batch, and writing it back is not the remedy because the queue's replace
-        // does not compare LastSeen, so a stale beat would overwrite a newer one from the backoff. Counting
-        // is what is left, and the rethrow keeps the outer backoff against a database that is still sick.
+        // Nothing re-queues this batch, and putting it back would let a stale beat overwrite a newer one that
+        // arrived during the backoff. Counting is what is left, and the rethrow keeps the outer backoff
+        // against a database that is still sick.
         Interlocked.Add(ref _persistLostCount, batch.Count);
         logger.LogError(
           retryEx,
@@ -325,4 +332,9 @@ public class AgentHeartbeatSink(
       }
     }
   }
+
+  /// <summary>
+  ///   A device row from this drain paired with the newest beat applied to it.
+  /// </summary>
+  private readonly record struct DeviceBeat(Device Device, AgentHeartbeatBatchItem Item);
 }
