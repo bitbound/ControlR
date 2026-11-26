@@ -3,10 +3,10 @@ using System.Threading.Channels;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using Microsoft.AspNetCore.SignalR;
+using ControlR.Web.Server.Services.AgentAuthentication;
 using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Libraries.Shared.Logging;
-using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Extensions.Dtos.Internal;
 
 namespace ControlR.Web.Server.Hubs;
@@ -15,24 +15,22 @@ public partial class AgentHub(
   AppDb appDb,
   TimeProvider timeProvider,
   IHubContext<ViewerHub, IViewerHubClient> viewerHub,
+  IAgentAuthenticationManager authenticationManager,
   IDeviceManager deviceManager,
   IHubStreamStore hubStreamStore,
   IAgentVersionProvider agentVersionProvider,
-  IOptions<AppOptions> appOptions,
   IOptions<DeveloperOptions> developerOptions,
   IOptions<ServerLifecycleOptions> serverOptions,
-  IEd25519KeyProvider keyProvider,
   IAgentHeartbeatQueue heartbeatQueue,
   ILogger<AgentHub> logger) : HubWithItems<IAgentHubClient>, IAgentHub
 {
   private readonly IAgentVersionProvider _agentVersionProvider = agentVersionProvider;
   private readonly AppDb _appDb = appDb;
-  private readonly IOptions<AppOptions> _appOptions = appOptions;
+  private readonly IAgentAuthenticationManager _authenticationManager = authenticationManager;
   private readonly IOptions<DeveloperOptions> _developerOptions = developerOptions;
   private readonly IDeviceManager _deviceManager = deviceManager;
   private readonly IAgentHeartbeatQueue _heartbeatQueue = heartbeatQueue;
   private readonly IHubStreamStore _hubStreamStore = hubStreamStore;
-  private readonly IEd25519KeyProvider _keyProvider = keyProvider;
   private readonly ILogger<AgentHub> _logger = logger;
   private readonly IOptions<ServerLifecycleOptions> _serverOptions = serverOptions;
   private readonly TimeProvider _timeProvider = timeProvider;
@@ -92,18 +90,17 @@ public partial class AgentHub(
     try
     {
       var agentDto = signedDto.Dto;
-      var allowSelfBootstrap = _developerOptions.Value.AllowAgentsToSelfBootstrap;
       var device = await _appDb.Devices
         .IgnoreQueryFilters()
         .FirstOrDefaultAsync(x => x.Id == agentDto.Id);
 
-      var admission = CheckAdmission(agentDto.Id, device, allowSelfBootstrap);
+      var admission = _authenticationManager.CheckAdmission(agentDto.Id, device);
       if (!admission.IsSuccess)
       {
         return HubResult.Fail<InternalDtos.DeviceResponseDto>(admission.Reason);
       }
 
-      var trust = VerifySignature(signedDto, device, allowSelfBootstrap);
+      var trust = _authenticationManager.VerifySignature(signedDto, device);
       if (!trust.IsSuccess)
       {
         return HubResult.Fail<InternalDtos.DeviceResponseDto>(trust.Reason);
@@ -115,14 +112,17 @@ public partial class AgentHub(
         return HubResult.Fail<InternalDtos.DeviceResponseDto>("Server is decommissioned.");
       }
 
-      var tenant = await ResolveTenant(agentDto, device, allowSelfBootstrap);
+      var tenant = await _authenticationManager.ResolveTenant(agentDto, device);
       if (!tenant.IsSuccess)
       {
         return HubResult.Fail<InternalDtos.DeviceResponseDto>(tenant.Reason);
       }
 
-      var identity = new AgentConnectionIdentity(agentDto.Id, tenant.Value.TenantId);
-      var updateResult = await ApplyDeviceUpdate(tenant.Value, trust.Value);
+      var identity = new AgentConnectionIdentity(agentDto.Id, tenant.Value);
+
+      // The tenant is the server's decision, not the caller's, so it is put on the DTO here rather
+      // than carried back inside a look-alike copy from the resolver.
+      var updateResult = await ApplyDeviceUpdate(agentDto with { TenantId = tenant.Value }, trust.Value);
 
       // Only after the row is written. A connection that authenticated but failed to write would
       // otherwise keep accepting unsigned beats for a row the handshake never took.
@@ -409,7 +409,7 @@ public partial class AgentHub(
   }
 
   /// <summary>
-  ///   Persists a handshake's device report and broadcasts the result. Shared by
+  ///   Persists a handshake's device update and broadcasts the result. Shared by
   ///   <see cref="AuthenticateAgent"/> and the obsolete shim.
   /// </summary>
   private async Task<HubResult<InternalDtos.DeviceResponseDto>> ApplyDeviceUpdate(
@@ -443,31 +443,6 @@ public partial class AgentHub(
     await SendDeviceUpdate(deviceEntity.Id, Device);
 
     return HubResult.Ok(Device);
-  }
-
-  /// <summary>
-  ///   Decides whether this caller may handshake at all. Unknown devices need self-bootstrap, and a
-  ///   known device without a stored key must enroll with an installer key.
-  /// </summary>
-  private Result CheckAdmission(Guid deviceId, Device? device, bool allowSelfBootstrap)
-  {
-    if (device is null && !allowSelfBootstrap)
-    {
-      _logger.LogWarning(
-        "Rejecting update from unknown device {DeviceId}. Self-bootstrap is disabled.",
-        deviceId);
-      return Result.Fail("Unknown device.");
-    }
-
-    if (device is not null && string.IsNullOrEmpty(device.PublicKey))
-    {
-      _logger.LogWarning(
-        "Rejecting update from keyless device {DeviceId}. The device must be enrolled with an installer key.",
-        deviceId);
-      return Result.Fail("Device requires enrollment.");
-    }
-
-    return Result.Ok();
   }
 
   /// <summary>
@@ -562,61 +537,6 @@ public partial class AgentHub(
     }
   }
 
-  /// <summary>
-  ///   A known device's tenant is immutable, so the row wins over the caller-supplied value. An
-  ///   unassigned device takes the server's single tenant under self-bootstrap, never the caller's.
-  /// </summary>
-  private async Task<Result<DeviceUpdateRequestDto>> ResolveTenant(
-    DeviceUpdateRequestDto agentDto,
-    Device? device,
-    bool allowSelfBootstrap)
-  {
-    if (device is not null && device.TenantId != Guid.Empty)
-    {
-      return Result.Ok(agentDto with { TenantId = device.TenantId });
-    }
-
-    // Developer-only self-bootstrap. Take the tenant from the server, never the caller, and
-    // require exactly one tenant. Multi-tenant servers must use installer keys.
-    if (allowSelfBootstrap)
-    {
-      var tenants = await _appDb.Tenants
-        .OrderByDescending(x => x.CreatedAt)
-        .Take(2)
-        .ToListAsync();
-
-      if (tenants.Count == 0)
-      {
-        return Result.Fail<DeviceUpdateRequestDto>("No tenants found.");
-      }
-
-      if (tenants.Count > 1)
-      {
-        return Result.Fail<DeviceUpdateRequestDto>(
-          "Self-bootstrap is only allowed on single-tenant servers. Use an installer key instead.");
-      }
-
-      agentDto = agentDto with { TenantId = tenants[0].Id };
-    }
-
-    if (agentDto.TenantId == Guid.Empty)
-    {
-      return Result.Fail<DeviceUpdateRequestDto>("Invalid tenant ID.");
-    }
-
-    // Only a device that is being created, or one whose tenant has not been assigned yet, needs this
-    // check. For every other device the tenant came from the row itself.
-    if (device is null || device.TenantId == Guid.Empty)
-    {
-      if (!await _appDb.Tenants.AnyAsync(x => x.Id == agentDto.TenantId))
-      {
-        return Result.Fail<DeviceUpdateRequestDto>("Invalid tenant ID.");
-      }
-    }
-
-    return Result.Ok(agentDto);
-  }
-
   private async Task SendDeviceUpdate(Guid deviceId, InternalDtos.DeviceResponseDto dto)
   {
     await _viewerHub.Clients
@@ -654,76 +574,4 @@ public partial class AgentHub(
     return HubResult.Ok(updated);
   }
 
-  /// <summary>
-  ///   Verifies the handshake signature and the clock skew. Returns the caller key to adopt, or null
-  ///   when the stored key stays. Trust only the key stored for a known device. A caller-supplied key
-  ///   is accepted for a never-seen device, or as a dev re-adoption when self-bootstrap is enabled.
-  /// </summary>
-  private Result<string?> VerifySignature(
-    SignedDto<DeviceUpdateRequestDto> signedDto,
-    Device? device,
-    bool allowSelfBootstrap)
-  {
-    var agentDto = signedDto.Dto;
-    var storedPublicKey = device?.PublicKey;
-    var publicKeyBase64 = !string.IsNullOrEmpty(storedPublicKey)
-      ? storedPublicKey
-      : signedDto.PublicKey;
-
-    var keyValidationResult = _keyProvider.ValidatePublicKeyBase64(publicKeyBase64);
-    if (!keyValidationResult.IsSuccess)
-    {
-      _logger.LogWarning(
-        "Public key validation failed for device {DeviceId}: {Reason}",
-        agentDto.Id,
-        keyValidationResult.Reason);
-      return Result.Fail<string?>(keyValidationResult.Reason);
-    }
-
-    var verified = _keyProvider.Verify(signedDto, keyValidationResult.Value);
-    var keyToAdopt = verified && device is null ? publicKeyBase64 : null;
-
-    // A dev machine can lose its persisted private key while its device row survives, leaving a
-    // known id signing with a new key. Self-bootstrap already trusts unknown callers, so under the
-    // same flag accept a caller key that verifies and replace the stored one.
-    if (!verified &&
-      allowSelfBootstrap &&
-      device is not null &&
-      !string.IsNullOrEmpty(signedDto.PublicKey))
-    {
-      var callerKeyResult = _keyProvider.ValidatePublicKeyBase64(signedDto.PublicKey);
-      if (callerKeyResult.IsSuccess && _keyProvider.Verify(signedDto, callerKeyResult.Value))
-      {
-        verified = true;
-        keyToAdopt = signedDto.PublicKey;
-
-        _logger.LogWarning(
-          "Re-adopting the caller-supplied key for device {DeviceId}. The stored key did not verify " +
-          "and self-bootstrap is enabled.",
-          agentDto.Id);
-      }
-    }
-
-    if (!verified)
-    {
-      _logger.LogWarning(
-        "Signature verification failed. Device Id: {DeviceId}. Device Name: {DeviceName}",
-        agentDto.Id,
-        agentDto.Name);
-      return Result.Fail<string?>("Signature verification failed.");
-    }
-
-    // Disabled when AgentClockSkewTolerance is null.
-    var clockSkew = _appOptions.Value.AgentClockSkewTolerance;
-    if (clockSkew.HasValue && !_keyProvider.VerifyTimestamp(signedDto, clockSkew.Value))
-    {
-      _logger.LogWarning(
-        "Timestamp expired for device {DeviceId}. " +
-        "Are system clocks synchronized on both the server and the device?",
-        agentDto.Id);
-      return Result.Fail<string?>("Timestamp expired.");
-    }
-
-    return Result.Ok(keyToAdopt);
-  }
 }

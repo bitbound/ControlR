@@ -4,14 +4,14 @@ using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 namespace ControlR.Web.Server.Services.DeviceManagement;
 
 /// <summary>
-///   Copies agent-reported values onto a <see cref="Device"/> entity. Each column is assigned by name,
-///   so a field added to <see cref="DeviceUpdateRequestDto"/> reaches nothing until a line here admits it.
+///   Copies the agent's values onto a <see cref="Device"/> entity. Each column is assigned by name, so a
+///   field added to <see cref="DeviceUpdateRequestDto"/> reaches nothing until a line here admits it.
 /// </summary>
 internal static class DevicePropertyWriter
 {
   /// <summary>
-  ///   Applies a report. Neither caller may write the row key, the tenant or <c>LastSeen</c>, so none of
-  ///   them appear here.
+  ///   Applies an update DTO. Neither caller may write the row key, the tenant or <c>LastSeen</c>, so
+  ///   none of them appear here.
   /// </summary>
   internal static void ApplyDto(Device device, DeviceUpdateRequestDto dto)
   {
@@ -38,42 +38,42 @@ internal static class DevicePropertyWriter
 
   /// <summary>
   ///   Replaces the drives only when usable entries differ. An empty result means the enumeration
-  ///   failed, since a machine always reports a volume. The stored list stands for that and for a null.
+  ///   failed, since a machine always has a volume. The stored list stands for that and for a null.
   /// </summary>
   private static void ApplyDrives(Device device, IReadOnlyList<Drive>? drives)
   {
     // EF compares a reassigned collection by reference, so equal content still marks the column modified.
-    var reported = drives?.Where(static x => x is not null).ToArray();
+    var incoming = drives?.Where(static x => x is not null).ToArray();
 
-    if (reported is null || reported.Length == 0 || device.Drives.SequenceEqual(reported))
+    if (incoming is null || incoming.Length == 0 || device.Drives.SequenceEqual(incoming))
     {
       return;
     }
 
-    device.Drives = [.. reported];
+    device.Drives = [.. incoming];
   }
 
   /// <summary>
-  ///   Keeps the stored value when the report omits the field, and truncates text past the column limit,
-  ///   because nothing upstream of here bounds an agent-reported string.
+  ///   Keeps the stored value when the DTO omits the field, and truncates text past the column limit,
+  ///   because nothing upstream of here bounds an agent-supplied string.
   /// </summary>
-  private static string Bounded(string? reported, string current, int maxLength)
+  private static string Bounded(string? incoming, string current, int maxLength)
   {
-    if (reported is null)
+    if (incoming is null)
     {
       return current;
     }
 
-    return reported.Length > maxLength ? reported[..maxLength] : reported;
+    return incoming.Length > maxLength ? incoming[..maxLength] : incoming;
   }
 
-  private static string[] IfChanged(string[]? reported, string[] current)
+  private static string[] IfChanged(string[]? incoming, string[] current)
   {
-    if (reported is null || current.SequenceEqual(reported))
+    if (incoming is null || current.SequenceEqual(incoming))
     {
       return current;
     }
 
-    return reported;
+    return incoming;
   }
 }

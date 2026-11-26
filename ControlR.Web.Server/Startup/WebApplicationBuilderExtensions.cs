@@ -11,6 +11,7 @@ using ControlR.Web.Server.Services.Tenants;
 using ControlR.Web.Server.Services.LogonTokens;
 using ControlR.Web.Client.Services;
 using Microsoft.AspNetCore.Http.Features;
+using ControlR.Web.Server.Services.AgentAuthentication;
 using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Services.Assist;
@@ -303,6 +304,7 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddSingleton<IDeviceConnectionSource, DeviceRowConnectionSource>();
     builder.Services.AddSingleton<IDeviceConnectionRegistry, HybridCacheDeviceConnectionRegistry>();
     builder.Services.AddScoped<IDeviceManager, DeviceManager>();
+    builder.Services.AddScoped<IAgentAuthenticationManager, AgentAuthenticationManager>();
 
     // Both the hub and the sink take the queue, so it cannot be transient.
     builder.Services.AddSingleton<IAgentHeartbeatQueue, AgentHeartbeatQueue>();

@@ -78,7 +78,7 @@ public class AgentHeartbeatQueueTests
       AgentVersion: "1.0.0",
       CpuUtilization: 10,
       Id: deviceId,
-      // A beat's tenant is resolved by the handshake, so the value the report carries is never read here.
+      // A beat's tenant is resolved by the handshake, so the value the DTO carries is never read here.
       TenantId: Guid.Empty,
       Is64Bit: true,
       OsArchitecture: Architecture.X64,

@@ -27,6 +27,23 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Fact]
+  public async Task Drain_AppliesEveryBeatForADeviceAndEndsOnTheNewest()
+  {
+    await using var fixture = await SinkFixture.Create(_testOutput);
+    var deviceId = await fixture.CreateDeviceAsync();
+    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
+
+    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "first"));
+    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "second"));
+    Assert.Equal(2, fixture.Queue.Count);
+
+    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
+
+    var device = await fixture.ReadDeviceAsync(deviceId);
+    Assert.Equal("second", device.Name);
+  }
+
+  [Fact]
   public async Task Drain_BroadcastsOnlyWhatABeatActuallyChanged()
   {
     await using var fixture = await SinkFixture.Create(_testOutput);
@@ -44,6 +61,52 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
     fixture.Queue.TryEnqueue(item);
     await fixture.Sink.Flush(TestContext.Current.CancellationToken);
     Assert.Single(fixture.Broadcasts);
+  }
+
+  [Fact]
+  public async Task Drain_DropsOnlyTheDeviceWhoseTenantDisagrees()
+  {
+    await using var fixture = await SinkFixture.Create(_testOutput);
+    var goodDeviceId = await fixture.CreateDeviceAsync();
+    var badDeviceId = await fixture.CreateDeviceAsync();
+    var goodConnection = await fixture.ClaimConnectionAsync(goodDeviceId);
+    var badConnection = await fixture.ClaimConnectionAsync(badDeviceId);
+
+    fixture.Queue.TryEnqueue(fixture.CreateItem(goodDeviceId, goodConnection, name: "kept"));
+    fixture.Queue.TryEnqueue(
+      fixture.CreateItem(badDeviceId, badConnection, name: "rejected", tenantId: Guid.NewGuid()));
+
+    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
+
+    Assert.Equal("kept", (await fixture.ReadDeviceAsync(goodDeviceId)).Name);
+    Assert.NotEqual("rejected", (await fixture.ReadDeviceAsync(badDeviceId)).Name);
+  }
+
+  [Fact]
+  public async Task Drain_LeavesColumnsTheAgentDoesNotOwnAlone()
+  {
+    await using var fixture = await SinkFixture.Create(_testOutput);
+    var deviceId = await fixture.CreateDeviceAsync();
+    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
+
+    const string storedPublicKey = "stored-public-key";
+    await fixture.ApplyAdminEditAsync(deviceId, alias: "Lab laptop", publicKey: storedPublicKey);
+
+    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "Reported Name"));
+
+    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
+
+    var device = await fixture.ReadDeviceAsync(deviceId);
+
+    // The beat carries its own name, so the two admin assertions below are only meaningful alongside this
+    // one. Without it, a drain that wrote nothing at all would satisfy all three.
+    Assert.Equal("Reported Name", device.Name);
+    Assert.Equal("Lab laptop", device.Alias);
+    Assert.Equal(storedPublicKey, device.PublicKey);
+
+    // The other side of the broadcast gate.
+    var broadcast = Assert.Single(fixture.Broadcasts);
+    Assert.True(broadcast.IsOnline);
   }
 
   [Fact]
@@ -83,69 +146,6 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
 
     Assert.Equal(connectionId, (await fixture.ReadDeviceAsync(deviceId)).ConnectionId);
     Assert.Single(fixture.Broadcasts);
-  }
-
-  [Fact]
-  public async Task Drain_DropsOnlyTheDeviceWhoseTenantDisagrees()
-  {
-    await using var fixture = await SinkFixture.Create(_testOutput);
-    var goodDeviceId = await fixture.CreateDeviceAsync();
-    var badDeviceId = await fixture.CreateDeviceAsync();
-    var goodConnection = await fixture.ClaimConnectionAsync(goodDeviceId);
-    var badConnection = await fixture.ClaimConnectionAsync(badDeviceId);
-
-    fixture.Queue.TryEnqueue(fixture.CreateItem(goodDeviceId, goodConnection, name: "kept"));
-    fixture.Queue.TryEnqueue(
-      fixture.CreateItem(badDeviceId, badConnection, name: "rejected", tenantId: Guid.NewGuid()));
-
-    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
-
-    Assert.Equal("kept", (await fixture.ReadDeviceAsync(goodDeviceId)).Name);
-    Assert.NotEqual("rejected", (await fixture.ReadDeviceAsync(badDeviceId)).Name);
-  }
-
-  [Fact]
-  public async Task Drain_AppliesEveryBeatForADeviceAndEndsOnTheNewest()
-  {
-    await using var fixture = await SinkFixture.Create(_testOutput);
-    var deviceId = await fixture.CreateDeviceAsync();
-    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
-
-    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "first"));
-    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "second"));
-    Assert.Equal(2, fixture.Queue.Count);
-
-    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
-
-    var device = await fixture.ReadDeviceAsync(deviceId);
-    Assert.Equal("second", device.Name);
-  }
-
-  [Fact]
-  public async Task Drain_LeavesColumnsTheAgentDoesNotOwnAlone()
-  {
-    await using var fixture = await SinkFixture.Create(_testOutput);
-    var deviceId = await fixture.CreateDeviceAsync();
-    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
-
-    const string storedPublicKey = "stored-public-key";
-    await fixture.ApplyAdminEditAsync(deviceId, alias: "Lab laptop", publicKey: storedPublicKey);
-
-    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "Reported Name"));
-
-    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
-
-    var device = await fixture.ReadDeviceAsync(deviceId);
-
-    // The beat carries its own name, so the two admin assertions below are only meaningful alongside this
-    // one. Without it, a drain that wrote nothing at all would satisfy all three.
-    Assert.Equal("Reported Name", device.Name);
-    Assert.Equal("Lab laptop", device.Alias);
-    Assert.Equal(storedPublicKey, device.PublicKey);
-
-    // The other side of the broadcast gate.
-    var broadcast = Assert.Single(fixture.Broadcasts);
-    Assert.True(broadcast.IsOnline);
   }
 
   [Fact]
@@ -373,7 +373,7 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
           CpuUtilization: 10,
           Id: deviceId,
           // The sink compares the batch item's tenant, which the handshake resolved. This field on the
-          // report is only read by the registration path.
+          // DTO is only read by the registration path.
           TenantId: tenantId ?? TenantId,
           Is64Bit: true,
           OsArchitecture: Architecture.X64,

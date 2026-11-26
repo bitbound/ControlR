@@ -7,6 +7,7 @@ using ControlR.Web.Server.Hubs;
 using ControlR.Web.Server.Options;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services;
+using ControlR.Web.Server.Services.AgentAuthentication;
 using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Tests.Helpers;
@@ -539,7 +540,7 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
 
   private static async Task<object> ReadRowAsync(AppDb appDb, Guid deviceId)
   {
-    // Reads the row rather than a projection so coverage cannot rot: a column added to the report DTO is
+    // Reads the row rather than a projection so coverage cannot rot: a column added to the update DTO is
     // compared the moment Device owns it, with nothing left to remember to add here. Collections are
     // flattened to strings because the before and after values are two separate reads, and the array
     // members of an anonymous type compare by reference rather than by content.
@@ -640,21 +641,26 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
 
       var heartbeatQueue = new AgentHeartbeatQueue();
 
+      var developerOptions = Microsoft.Extensions.Options.Options.Create(new DeveloperOptions
+      {
+        AllowAgentsToSelfBootstrap = allowSelfBootstrap
+      });
+
       var hub = new AgentHub(
         appDb,
         services.GetRequiredService<TimeProvider>(),
         viewerHub.Object,
+        new AgentAuthenticationManager(
+          appDb,
+          services.GetRequiredService<IOptions<AppOptions>>(),
+          developerOptions,
+          keyProvider,
+          services.GetRequiredService<ILogger<AgentAuthenticationManager>>()),
         services.GetRequiredService<IDeviceManager>(),
-        services.GetRequiredService<IDeviceConnectionRegistry>(),
         hubStreamStore.Object,
         agentVersionProvider.Object,
-        services.GetRequiredService<IOptions<AppOptions>>(),
-        Microsoft.Extensions.Options.Options.Create(new DeveloperOptions
-        {
-          AllowAgentsToSelfBootstrap = allowSelfBootstrap
-        }),
+        developerOptions,
         services.GetRequiredService<IOptions<ServerLifecycleOptions>>(),
-        keyProvider,
         heartbeatQueue,
         services.GetRequiredService<ILogger<AgentHub>>());
       hub.Context = new TestHubCallerContext();

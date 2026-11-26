@@ -12,6 +12,9 @@ namespace ControlR.Web.Server.Tests;
 /// </summary>
 public class DevicePropertyWriterTests
 {
+  private static readonly Guid _incomingDeviceId = new("22222222-2222-2222-2222-222222222222");
+  private static readonly Guid _incomingTenantId = new("55555555-5555-5555-5555-555555555555");
+
   /// <summary>
   ///   Payload fields another code path owns. The row key is set at creation, and the tenant is assigned
   ///   only after DeviceManager checks who the device belongs to.
@@ -21,22 +24,20 @@ public class DevicePropertyWriterTests
     nameof(DeviceUpdateRequestDto.Id),
     nameof(DeviceUpdateRequestDto.TenantId)
   ];
-  private static readonly Guid _reportedDeviceId = new("22222222-2222-2222-2222-222222222222");
-  private static readonly Guid _reportedTenantId = new("55555555-5555-5555-5555-555555555555");
   private static readonly Guid _storedDeviceId = new("11111111-1111-1111-1111-111111111111");
   private static readonly Guid _storedTenantId = new("66666666-6666-6666-6666-666666666666");
 
   [Fact]
-  public void ApplyDto_KeepsStoredDrivesWhenTheReportedListIsUnusable()
+  public void ApplyDto_KeepsStoredDrivesWhenTheIncomingListIsUnusable()
   {
-    // A machine always reports a volume, so a missing list or one that is all holes means the
+    // A machine always has a volume, so a missing list or one that is all holes means the
     // enumeration failed. The stored list has to survive instead of a device with no storage.
-    AssertDrivesSurvive(Reported() with { Drives = null! });
-    AssertDrivesSurvive(Reported() with { Drives = [null!, null!] });
+    AssertDrivesSurvive(UpdateDto() with { Drives = null! });
+    AssertDrivesSurvive(UpdateDto() with { Drives = [null!, null!] });
   }
 
   [Fact]
-  public void ApplyDto_KeepsStoredValuesWhenTheReportedFieldsAreNull()
+  public void ApplyDto_KeepsStoredValuesWhenTheIncomingFieldsAreNull()
   {
     var stored = StoredDevice();
     var device = StoredDevice();
@@ -45,7 +46,7 @@ public class DevicePropertyWriterTests
     // land here without a write.
     DevicePropertyWriter.ApplyDto(
       device,
-      Reported() with { Name = null!, CurrentUsers = null!, MacAddresses = null! });
+      UpdateDto() with { Name = null!, CurrentUsers = null!, MacAddresses = null! });
 
     Assert.Equal(stored.Name, device.Name);
     Assert.Equal(stored.CurrentUsers, device.CurrentUsers);
@@ -58,7 +59,7 @@ public class DevicePropertyWriterTests
     var stored = StoredDevice();
     var device = StoredDevice();
 
-    DevicePropertyWriter.ApplyDto(device, Reported());
+    DevicePropertyWriter.ApplyDto(device, UpdateDto());
 
     AssertServerOwnedColumnsUnchanged(stored, device);
   }
@@ -67,22 +68,22 @@ public class DevicePropertyWriterTests
   public void ApplyDto_TruncatesAnOverLongStringToTheColumnLimit()
   {
     var device = StoredDevice();
-    var reported = new string('x', Device.MaxNameLength + 25);
+    var incoming = new string('x', Device.MaxNameLength + 25);
 
-    DevicePropertyWriter.ApplyDto(device, Reported() with { Name = reported });
+    DevicePropertyWriter.ApplyDto(device, UpdateDto() with { Name = incoming });
 
-    Assert.Equal(reported[..Device.MaxNameLength], device.Name);
+    Assert.Equal(incoming[..Device.MaxNameLength], device.Name);
   }
 
   [Fact]
   public void ApplyDto_WritesEveryColumnTheAgentOwns()
   {
-    var dto = Reported();
+    var dto = UpdateDto();
     var device = StoredDevice();
 
     DevicePropertyWriter.ApplyDto(device, dto);
 
-    AssertEveryReportedColumnWasWritten(dto, device);
+    AssertEveryDtoColumnWasWritten(dto, device);
   }
 
   private static void AssertDrivesSurvive(DeviceUpdateRequestDto dto)
@@ -93,7 +94,7 @@ public class DevicePropertyWriterTests
 
     Assert.Equal("stored-drive", Assert.Single(device.Drives).Name);
 
-    // The rest of the report still lands, which is the reason the drive list is sanitized rather than
+    // The rest of the update still lands, which is the reason the drive list is sanitized rather than
     // the beat refused.
     Assert.Equal(dto.Name, device.Name);
     Assert.Equal(dto.CpuUtilization, device.CpuUtilization);
@@ -103,24 +104,24 @@ public class DevicePropertyWriterTests
   ///   Walks the payload rather than a list of expectations, so a field added to the DTO and left
   ///   unassigned fails here instead of silently never reaching the row.
   /// </summary>
-  private static void AssertEveryReportedColumnWasWritten(DeviceUpdateRequestDto dto, Device device)
+  private static void AssertEveryDtoColumnWasWritten(DeviceUpdateRequestDto dto, Device device)
   {
-    foreach (var reported in typeof(DeviceUpdateRequestDto).GetProperties())
+    foreach (var incoming in typeof(DeviceUpdateRequestDto).GetProperties())
     {
-      if (_ownedElsewhere.Contains(reported.Name))
+      if (_ownedElsewhere.Contains(incoming.Name))
       {
         continue;
       }
 
-      var column = typeof(Device).GetProperty(reported.Name);
+      var column = typeof(Device).GetProperty(incoming.Name);
 
-      // A reported field with no column of the same name has nowhere to land.
+      // An incoming field with no column of the same name has nowhere to land.
       if (column is null)
       {
         continue;
       }
 
-      Assert.Equal(reported.GetValue(dto), column.GetValue(device));
+      Assert.Equal(incoming.GetValue(dto), column.GetValue(device));
     }
   }
 
@@ -141,28 +142,6 @@ public class DevicePropertyWriterTests
     Assert.Equal(stored.PublicIpV6, device.PublicIpV6);
     Assert.Equal(stored.PublicKey, device.PublicKey);
   }
-
-  private static DeviceUpdateRequestDto Reported() => new(
-    Id: _reportedDeviceId,
-    TenantId: _reportedTenantId,
-    Name: "reported-name",
-    AgentVersion: "9.9.9",
-    Is64Bit: true,
-    OsArchitecture: Architecture.Arm64,
-    OsDescription: "reported-os",
-    Platform: SystemPlatform.Linux,
-    ProcessorCount: 12,
-    CpuUtilization: 41.5,
-    TotalMemory: 2048,
-    TotalStorage: 4096,
-    UsedMemory: 1024,
-    UsedStorage: 2048,
-    CurrentUsers: ["reported-user"],
-    MacAddresses: ["AA:BB:CC:DD:EE:FF"],
-    LocalIpV4: "10.1.2.3",
-    LocalIpV6: "fe80::99",
-    Drives: [new Drive { Name = "reported-drive", TotalSize = 4096, FreeSpace = 2048 }],
-    DnsHostName: "reported-host");
 
   private static Device StoredDevice() => new()
   {
@@ -196,4 +175,26 @@ public class DevicePropertyWriterTests
     UsedMemory = 5,
     UsedStorage = 5
   };
+
+  private static DeviceUpdateRequestDto UpdateDto() => new(
+    Id: _incomingDeviceId,
+    TenantId: _incomingTenantId,
+    Name: "incoming-name",
+    AgentVersion: "9.9.9",
+    Is64Bit: true,
+    OsArchitecture: Architecture.Arm64,
+    OsDescription: "incoming-os",
+    Platform: SystemPlatform.Linux,
+    ProcessorCount: 12,
+    CpuUtilization: 41.5,
+    TotalMemory: 2048,
+    TotalStorage: 4096,
+    UsedMemory: 1024,
+    UsedStorage: 2048,
+    CurrentUsers: ["incoming-user"],
+    MacAddresses: ["AA:BB:CC:DD:EE:FF"],
+    LocalIpV4: "10.1.2.3",
+    LocalIpV6: "fe80::99",
+    Drives: [new Drive { Name = "incoming-drive", TotalSize = 4096, FreeSpace = 2048 }],
+    DnsHostName: "incoming-host");
 }
