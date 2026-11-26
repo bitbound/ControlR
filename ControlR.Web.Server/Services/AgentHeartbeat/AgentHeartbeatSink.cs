@@ -13,7 +13,6 @@ public class AgentHeartbeatSink(
   IAgentHeartbeatQueue heartbeatQueue,
   IDbContextFactory<AppDb> dbContextFactory,
   IHubContext<ViewerHub, IViewerHubClient> viewerHub,
-  IDeviceConnectionRegistry deviceConnectionRegistry,
   IServiceScopeFactory scopeFactory,
   TimeProvider timeProvider,
   ILogger<AgentHeartbeatSink> logger) : BackgroundService
@@ -108,13 +107,11 @@ public class AgentHeartbeatSink(
     db.ChangeTracker.AutoDetectChangesEnabled = false;
 
     // No user claims on this context means no tenant query filter, which is why the tenant check below is
-    // explicit. OrderBy Id matches the batch order, so UPDATE lock order is stable and Postgres cannot
-    // reach deadlock_detected.
+    // explicit.
     var devices = await db.Devices
       .IgnoreQueryFilters()
       .Include(x => x.Tags)
       .Where(x => deviceIds.Contains(x.Id))
-      .OrderBy(x => x.Id)
       .ToListAsync(cancellationToken);
 
     var deviceLookup = devices.ToDictionary(x => x.Id);
@@ -141,24 +138,20 @@ public class AgentHeartbeatSink(
         continue;
       }
 
-      // The loaded row decides, not the cache. A superseded connection keeps its identity until its own
-      // disconnect runs, so its beats still arrive, and this also stops LastSeen moving backwards past
-      // the value a disconnect wrote.
-      if (!device.IsOnline || device.ConnectionId != item.ConnectionId)
+      // A beat that arrived before the last event the row recorded is stale. Batching lets one drain
+      // after the disconnect that followed it, and that disconnect stamped a later LastSeen.
+      if (item.LastSeen < device.LastSeen)
       {
         continue;
       }
 
-      // ConnectionId, IsOnline, and PublicKey belong to the handshake and to MarkDeviceOffline. The
-      // writer names every column it may write, so a new DTO field reaches none of them on its own.
       DevicePropertyWriter.ApplyDto(device, item.Dto);
 
-      // Forward only. A beat queued before a disconnect would otherwise move the value the disconnect
-      // wrote backwards and then be broadcast as the device coming back online.
-      if (item.LastSeen > device.LastSeen)
-      {
-        device.LastSeen = item.LastSeen;
-      }
+      // Every beat re-asserts these, the way the signed update did before batching. Another writer can
+      // store a live device offline, and the next beat is what corrects it.
+      device.ConnectionId = item.ConnectionId;
+      device.IsOnline = true;
+      device.LastSeen = item.LastSeen;
 
       applicable.Add((device, item));
     }
@@ -235,14 +228,7 @@ public class AgentHeartbeatSink(
       // like a persistence failure.
       try
       {
-        // Computed before the gate so that nothing is awaited between the gate and the send.
         var isOutdated = await agentVersionProvider.IsAgentOutdated(device.AgentVersion, cancellationToken);
-
-        // Re-checked immediately before the send, because the save is where a disconnect can land.
-        if (!await IsConnectionStillCurrent(item, cancellationToken))
-        {
-          continue;
-        }
 
         await viewerHub.Clients
           .Group(HubGroupNames.DeviceHeartbeat(device.Id))
@@ -263,10 +249,8 @@ public class AgentHeartbeatSink(
       return 0;
     }
 
-    // Dequeue order varies between drains, and a varying lock order is how Postgres reaches 40P01,
-    // which rolls back every device in the batch.
-    batch.Sort(static (x, y) => x.Dto.Id.CompareTo(y.Dto.Id));
-
+    // Beats are applied in arrival order, so several for one device land as a sequence of writes and
+    // the newest one is what the row keeps.
     try
     {
       await PersistBatch(batch, retryOnFailure, cancellationToken);
@@ -277,19 +261,13 @@ public class AgentHeartbeatSink(
       // would discard it on an ordinary deploy. Finish it on a token the shutdown cannot cancel. Only the
       // main loop does this, since arming the shutdown flush again would make its budget unbounded.
       logger.LogInformation(
-        "Shutdown cancelled a heartbeat drain of {BatchCount} beats partway through, finishing it on the shutdown grace.",
+        "Shutdown cancelled a heartbeat drain of {BatchCount} beats partway through. Finishing it on the shutdown grace.",
         batch.Count);
       using var grace = new CancellationTokenSource(_shutdownPersistenceGrace);
       await PersistBatch(batch, retryOnFailure: false, grace.Token);
     }
 
     return batch.Count;
-  }
-
-  private async Task<bool> IsConnectionStillCurrent(AgentHeartbeatBatchItem item, CancellationToken cancellationToken)
-  {
-    var currentConnection = await deviceConnectionRegistry.GetConnectionId(item.Dto.Id, cancellationToken);
-    return currentConnection.IsSuccess && currentConnection.Value == item.ConnectionId;
   }
 
   private async Task PersistBatch(

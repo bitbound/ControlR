@@ -78,8 +78,7 @@ public class DeviceManager(
   public async Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen)
   {
     // Conditional in SQL. Reading the row and then writing it unconditionally is the race: a handshake
-    // that lands in between is clobbered, leaving an agent that is connected stored as offline, and
-    // nothing recovers it because beats never write IsOnline and Device has no concurrency token.
+    // that lands in between is clobbered, leaving an agent that is connected stored as offline.
     // The fallback for non-relational providers keeps the predicate but is not atomic, which is fine
     // because only the relational provider is ever a real deployment.
     var rowsAffected = await _appDb.Devices

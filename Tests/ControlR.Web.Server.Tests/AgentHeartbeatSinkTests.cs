@@ -47,15 +47,14 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task Drain_CannotBroadcastADeviceTheRowSaysIsOffline()
+  public async Task Drain_RestoresADeviceWronglyStoredOffline()
   {
     await using var fixture = await SinkFixture.Create(_testOutput);
     var deviceId = await fixture.CreateDeviceAsync();
     var connectionId = await fixture.ClaimConnectionAsync(deviceId);
 
-    // The row's own connection is left pointing at the beat, so the connection half of the sink's
-    // broadcast filter passes and this case pins the IsOnline half on its own. MarkDeviceOffline blanks
-    // both columns in one ExecuteUpdate, so no production path produces this row shape today.
+    // The connection still names the beat, so only the flag is wrong. Anything outside the beat path
+    // can store this shape, and a beat arriving on the live connection is the proof that it is wrong.
     await fixture.ApplyAdminEditAsync(deviceId, isOnline: false, connectionId: connectionId);
 
     fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId));
@@ -63,13 +62,9 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
     await fixture.Sink.Flush(TestContext.Current.CancellationToken);
 
     var device = await fixture.ReadDeviceAsync(deviceId);
-    Assert.False(device.IsOnline);
+    Assert.True(device.IsOnline);
     Assert.Equal(connectionId, device.ConnectionId);
-
-    // The row says offline, so this beat has nothing to announce. Broadcasting it is how a device that
-    // is gone ends up rendered online, because this push and the disconnect's offline push are on
-    // different threads and only their arrival order decides what the viewer last believed.
-    Assert.Empty(fixture.Broadcasts);
+    Assert.Single(fixture.Broadcasts);
   }
 
   [Fact]
@@ -79,8 +74,8 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
     var deviceId = await fixture.CreateDeviceAsync();
     var connectionId = await fixture.ClaimConnectionAsync(deviceId);
 
-    // Online, and the registry still names the beat's connection, so the IsOnline half and the registry
-    // gate both pass and the connection comparison is the only thing left blocking the push.
+    // Online, and the registry still names the beat's connection, so the connection comparison is the
+    // only thing left blocking the push.
     await fixture.ApplyAdminEditAsync(deviceId, isOnline: true, connectionId: "a-different-connection");
 
     fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId));

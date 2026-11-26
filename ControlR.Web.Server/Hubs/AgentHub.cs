@@ -302,52 +302,8 @@ public partial class AgentHub(
       return HubResult.Fail(AgentHubRejectionReasons.DeviceMismatch, OperationFailureCode.HeartbeatDeviceMismatch);
     }
 
-    // No drive validation here. An agent with a persistent fault would have every beat refused and its
-    // LastSeen would never advance, so the writer sanitizes the list and the rest of the report lands.
     try
     {
-      // The queue keeps one beat per device, so a connection the agent abandoned would evict the live
-      // connection's beat on arrival and the drain could not tell them apart.
-      var currentConnection = await _deviceConnectionRegistry.GetConnectionId(dto.Id, Context.ConnectionAborted);
-      if (!currentConnection.IsSuccess || currentConnection.Value != Context.ConnectionId)
-      {
-        // The cache accelerates, but the row is the authority. A miss can be an offlined device and a
-        // mismatch can be a stale entry, so both are confirmed against the row before deciding.
-        var rowConnection = await _deviceConnectionRegistry.GetRowConnectionId(dto.Id, Context.ConnectionAborted);
-        if (rowConnection.IsSuccess && rowConnection.Value == Context.ConnectionId)
-        {
-          _logger.LogWarning(
-            "Re-asserted the connection registry entry for device {DeviceId} on connection {ConnectionId}. " +
-            "The cached owner was absent or stale against the row.",
-            dto.Id, Context.ConnectionId);
-
-          await _deviceConnectionRegistry.Set(dto.Id, Context.ConnectionId, Context.ConnectionAborted);
-        }
-        else if (rowConnection.IsSuccess)
-        {
-          // The row names another connection, so this one is a zombie whose beats would evict the live
-          // owner's telemetry. A re-handshake would only let it take the claim back.
-          _logger.LogWarning(
-            "Rejected heartbeat from connection {ConnectionId} for device {DeviceId}. The device row " +
-            "names {CurrentConnectionId} as its connection.",
-            Context.ConnectionId,
-            dto.Id,
-            rowConnection.Value);
-          return HubResult.Fail(AgentHubRejectionReasons.ConnectionSuperseded, OperationFailureCode.HeartbeatConnectionSuperseded);
-        }
-        else
-        {
-          // The row holds no claim at all, and a handshake is the remedy. Report the refusal the agent
-          // re-authenticates on.
-          _logger.LogWarning(
-            "Rejected heartbeat from connection {ConnectionId} for device {DeviceId}. The device row " +
-            "holds no online claim; a re-handshake will restore it.",
-            Context.ConnectionId,
-            dto.Id);
-          return HubResult.Fail(AgentHubRejectionReasons.NotAuthenticated, OperationFailureCode.HeartbeatNotAuthenticated);
-        }
-      }
-
       var heartbeatItem = new AgentHeartbeatBatchItem(dto, identity.TenantId, Context.ConnectionId, _timeProvider.GetLocalNow());
       if (!_heartbeatQueue.TryEnqueue(heartbeatItem))
       {
