@@ -92,7 +92,14 @@ public static class DatabaseRegistrationExtensions
     dataSourceBuilder.UsePeriodicPasswordProvider(
       passwordProvider: async (_, cancellationToken) =>
       {
-        var tokenContext = new TokenRequestContext(["https://ossrdbms-aad.database.windows.net/.default"]);
+        var scope = hostBuilder.Configuration.GetValue<string>("POSTGRES_ENTRA_SCOPE");
+
+        if (string.IsNullOrWhiteSpace(scope))
+        {
+          scope = "https://ossrdbms-aad.database.windows.net/.default";
+        }
+
+        var tokenContext = new TokenRequestContext([scope]);
         var accessToken = await credential.GetTokenAsync(tokenContext, cancellationToken);
         return accessToken.Token;
       },
