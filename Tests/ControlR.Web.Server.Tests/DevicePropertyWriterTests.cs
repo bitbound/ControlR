@@ -21,11 +21,19 @@ public class DevicePropertyWriterTests
     nameof(DeviceUpdateRequestDto.Id),
     nameof(DeviceUpdateRequestDto.TenantId)
   ];
-
   private static readonly Guid _reportedDeviceId = new("22222222-2222-2222-2222-222222222222");
   private static readonly Guid _reportedTenantId = new("55555555-5555-5555-5555-555555555555");
   private static readonly Guid _storedDeviceId = new("11111111-1111-1111-1111-111111111111");
   private static readonly Guid _storedTenantId = new("66666666-6666-6666-6666-666666666666");
+
+  [Fact]
+  public void ApplyDto_KeepsStoredDrivesWhenTheReportedListIsUnusable()
+  {
+    // A machine always reports a volume, so a missing list or one that is all holes means the
+    // enumeration failed. The stored list has to survive instead of a device with no storage.
+    AssertDrivesSurvive(Reported() with { Drives = null! });
+    AssertDrivesSurvive(Reported() with { Drives = [null!, null!] });
+  }
 
   [Fact]
   public void ApplyDto_KeepsStoredValuesWhenTheReportedFieldsAreNull()
@@ -42,15 +50,6 @@ public class DevicePropertyWriterTests
     Assert.Equal(stored.Name, device.Name);
     Assert.Equal(stored.CurrentUsers, device.CurrentUsers);
     Assert.Equal(stored.MacAddresses, device.MacAddresses);
-  }
-
-  [Fact]
-  public void ApplyDto_KeepsStoredDrivesWhenTheReportedListIsUnusable()
-  {
-    // A machine always reports a volume, so a missing list or one that is all holes means the
-    // enumeration failed. The stored list has to survive instead of a device with no storage.
-    AssertDrivesSurvive(Reported() with { Drives = null! });
-    AssertDrivesSurvive(Reported() with { Drives = [null!, null!] });
   }
 
   [Fact]

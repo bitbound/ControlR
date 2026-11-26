@@ -298,7 +298,7 @@ public partial class AgentHub(
         dto.Id,
         Context.ConnectionId,
         identity.DeviceId);
-        
+
       return HubResult.Fail(AgentHubRejectionReasons.DeviceMismatch, OperationFailureCode.HeartbeatDeviceMismatch);
     }
 
@@ -348,8 +348,8 @@ public partial class AgentHub(
         }
       }
 
-      if (!_heartbeatQueue.TryEnqueue(
-            new AgentHeartbeatBatchItem(dto, identity.TenantId, Context.ConnectionId, _timeProvider.GetLocalNow())))
+      var heartbeatItem = new AgentHeartbeatBatchItem(dto, identity.TenantId, Context.ConnectionId, _timeProvider.GetLocalNow());
+      if (!_heartbeatQueue.TryEnqueue(heartbeatItem))
       {
         // A dropped beat has to report a failure, or the fleet is told its beat landed while the row
         // goes stale. No device id in the template, because the dedupe key includes the arguments and
@@ -780,4 +780,22 @@ public partial class AgentHub(
 
     return Result.Ok(keyToAdopt);
   }
+
+  /// <summary>
+  ///   A handshake that verified, before anything has been persisted.
+  /// </summary>
+  /// <param name="Identity">What to store on the connection.</param>
+  /// <param name="DeviceDto">The report with its tenant resolved by the server.</param>
+  /// <param name="ExistingDevice">
+  ///   The row as loaded during verification, or null for a device the server has never seen.
+  /// </param>
+  /// <param name="NewDevicePublicKey">
+  ///   The caller-supplied key, set for a never-seen device or a self-bootstrap re-adoption. Null
+  ///   leaves a known device's stored key unchanged.
+  /// </param>
+  private readonly record struct AuthenticatedAgentUpdate(
+    AgentConnectionIdentity Identity,
+    DeviceUpdateRequestDto DeviceDto,
+    Device? ExistingDevice,
+    string? NewDevicePublicKey);
 }
