@@ -8,5 +8,4 @@ namespace ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 [MessagePackObject(keyAsPropertyName: true)]
 public record ScriptDispatchAckDto(
   Guid DeviceId,
-  Guid RunId,
-  Guid ExecutionId);
+  Guid RunId);

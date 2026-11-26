@@ -29,7 +29,6 @@ public partial class AgentHub
       .Where(x =>
         x.RunId == dto.RunId &&
         x.DeviceId == dto.DeviceId &&
-        x.ExecutionId == dto.ExecutionId &&
         x.TenantId == identity.TenantId &&
         x.Status == ScriptRunResultStatus.Dispatched)
       .ExecuteUpdateAsync(

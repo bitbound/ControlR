@@ -840,9 +840,6 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<string>("DeviceName")
                         .HasColumnType("text");
 
-                    b.Property<Guid?>("ExecutionId")
-                        .HasColumnType("uuid");
-
                     b.Property<int?>("ExitCode")
                         .HasColumnType("integer");
 
@@ -882,8 +879,6 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DeviceId");
-
-                    b.HasIndex("ExecutionId");
 
                     b.HasIndex("TenantId");
 

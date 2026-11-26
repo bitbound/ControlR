@@ -85,7 +85,7 @@ public class ScriptResultSink(
         continue;
       }
 
-      if (row.TenantId != item.TenantId || row.ExecutionId != item.Dto.ExecutionId)
+      if (row.TenantId != item.TenantId)
       {
         continue;
       }

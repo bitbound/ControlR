@@ -18,12 +18,6 @@ public class ScriptRunResult : TenantEntityBase
   public Device? Device { get; set; }
   public Guid? DeviceId { get; set; }
   public string? DeviceName { get; set; }
-
-  /// <summary>
-  /// The id the dispatch carried, keying the agent's local job and its result upload. The intake matches
-  /// an incoming result to its row by this id.
-  /// </summary>
-  public Guid? ExecutionId { get; set; }
   public int? ExitCode { get; set; }
   public DateTimeOffset? FinishedAt { get; set; }
   public string? Reason { get; set; }

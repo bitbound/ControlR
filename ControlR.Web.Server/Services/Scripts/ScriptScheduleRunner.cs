@@ -212,7 +212,6 @@ public sealed class ScriptScheduleRunner(
         else
         {
           result.Status = ScriptRunResultStatus.Dispatched;
-          result.ExecutionId = ScriptExecutionIds.For(run.Id, device.Id);
           result.Deadline = now.AddSeconds(script.TimeoutSeconds).Add(_uploadGrace);
           dispatches.Add(new ScriptDispatch(device.Id));
         }

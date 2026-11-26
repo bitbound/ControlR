@@ -561,10 +561,6 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .Entity<ScriptRunResult>()
       .HasIndex(x => new { x.Status, x.Deadline });
 
-    builder
-      .Entity<ScriptRunResult>()
-      .HasIndex(x => x.ExecutionId);
-
     if (_tenantId is not null)
     {
       builder

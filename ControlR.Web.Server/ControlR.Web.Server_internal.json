@@ -8488,7 +8488,6 @@
         "required": [
           "deviceId",
           "runId",
-          "executionId",
           "exitCode",
           "stdout",
           "stdoutTruncated",
@@ -8503,10 +8502,6 @@
             "format": "uuid"
           },
           "runId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "executionId": {
             "type": "string",
             "format": "uuid"
           },
@@ -8531,7 +8526,7 @@
             "type": "boolean"
           }
         },
-        "description": "A finished background script result the agent uploads to the server. The device id is the calling\ndevice's own id, which the signature already proves, and the run and execution ids tie the result to\nthe dispatch the server made. Output is truncated agent-side before it reaches this payload."
+        "description": "A finished background script result the agent uploads to the server. The device id is the calling\ndevice's own id, which the signature already proves, and the run id ties the result to the dispatch\nthe server made. Output is truncated agent-side before it reaches this payload."
       },
       "ServerAlertRequestDto": {
         "required": [

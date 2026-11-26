@@ -49,21 +49,21 @@ internal class ScriptResultSpoolRetryService(
         var response = await _api.Agent.ScriptResults.UploadScriptResult(result, cancellationToken);
         if (response.IsSuccess)
         {
-          _spool.Remove(result.ExecutionId);
+          _spool.Remove(result.RunId);
         }
         else if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
           // A permanent refusal (gone run, mismatched device or body) will never succeed on retry. Drop
           // it rather than re-upload it every interval for the life of the agent.
           _logger.LogWarning(
-            "Dropping spooled script result {ExecutionId}; the server refused it with {StatusCode}.",
-            result.ExecutionId, response.StatusCode);
-          _spool.Remove(result.ExecutionId);
+            "Dropping spooled script result {RunId}; the server refused it with {StatusCode}.",
+            result.RunId, response.StatusCode);
+          _spool.Remove(result.RunId);
         }
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
-        _logger.LogWarning(ex, "Spooled script result {ExecutionId} upload failed; will retry.", result.ExecutionId);
+        _logger.LogWarning(ex, "Spooled script result {RunId} upload failed; will retry.", result.RunId);
       }
     }
   }

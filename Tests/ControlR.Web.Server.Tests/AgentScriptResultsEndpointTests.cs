@@ -23,11 +23,11 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
-    var (runId, executionId) = await SeedDispatchedRow(testServer, tenantId, deviceId);
+    var runId = await SeedDispatchedRow(testServer, tenantId, deviceId);
 
     // The signature proves the caller is deviceId, but the body names a different device. That is a
     // forged result regardless of whether a matching row exists.
-    var body = new ScriptResultRequestDto(Guid.NewGuid(), runId, executionId, 0, "ok", false, string.Empty, false, false);
+    var body = new ScriptResultRequestDto(Guid.NewGuid(), runId, 0, "ok", false, string.Empty, false, false);
     using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
@@ -39,9 +39,9 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
-    var (runId, executionId) = await SeedDispatchedRow(testServer, tenantId, deviceId);
+    var runId = await SeedDispatchedRow(testServer, tenantId, deviceId);
 
-    var body = new ScriptResultRequestDto(deviceId, runId, executionId, 0, "ok", false, string.Empty, false, false);
+    var body = new ScriptResultRequestDto(deviceId, runId, 0, "ok", false, string.Empty, false, false);
     using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
@@ -55,7 +55,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, _, deviceId, _, _) = await SetupTenantAndDevice(testServer);
 
-    var body = new ScriptResultRequestDto(deviceId, Guid.NewGuid(), Guid.NewGuid(), 0, "ok", false, string.Empty, false, false);
+    var body = new ScriptResultRequestDto(deviceId, Guid.NewGuid(), 0, "ok", false, string.Empty, false, false);
     var response = await client.PostAsJsonAsync(
       HttpConstants.Agent.ScriptResultsEndpoint,
       body,
@@ -79,7 +79,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     return request;
   }
 
-  private static async Task<(Guid RunId, Guid ExecutionId)> SeedDispatchedRow(
+  private static async Task<Guid> SeedDispatchedRow(
     TestWebServer testServer,
     Guid tenantId,
     Guid deviceId)
@@ -116,7 +116,6 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     db.ScriptRuns.Add(run);
     await db.SaveChangesAsync(ct);
 
-    var executionId = Guid.NewGuid();
     db.ScriptRunResults.Add(new ScriptRunResult
     {
       TenantId = tenantId,
@@ -125,12 +124,11 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       DeviceName = "Device",
       StartedAt = DateTimeOffset.UtcNow,
       Status = ScriptRunResultStatus.Dispatched,
-      ExecutionId = executionId,
       Deadline = DateTimeOffset.UtcNow.AddMinutes(5),
     });
     await db.SaveChangesAsync(ct);
 
-    return (run.Id, executionId);
+    return run.Id;
   }
 
   private async Task<(HttpClient Client, Guid TenantId, Guid DeviceId, IEd25519KeyProvider KeyProvider, Ed25519KeyPair KeyPair)> SetupTenantAndDevice(

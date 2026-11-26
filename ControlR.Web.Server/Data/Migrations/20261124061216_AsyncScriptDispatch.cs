@@ -34,23 +34,12 @@ namespace ControlR.Web.Server.Data.Migrations
                 type: "timestamp with time zone",
                 nullable: true);
 
-            migrationBuilder.AddColumn<Guid>(
-                name: "ExecutionId",
-                table: "ScriptRunResults",
-                type: "uuid",
-                nullable: true);
-
             migrationBuilder.AddColumn<int>(
                 name: "TimeoutSeconds",
                 table: "ScriptDefinitions",
                 type: "integer",
                 nullable: false,
                 defaultValue: 120);
-
-            migrationBuilder.CreateIndex(
-                name: "IX_ScriptRunResults_ExecutionId",
-                table: "ScriptRunResults",
-                column: "ExecutionId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_ScriptRunResults_Status_Deadline",
@@ -61,10 +50,6 @@ namespace ControlR.Web.Server.Data.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropIndex(
-                name: "IX_ScriptRunResults_ExecutionId",
-                table: "ScriptRunResults");
-
             migrationBuilder.DropIndex(
                 name: "IX_ScriptRunResults_Status_Deadline",
                 table: "ScriptRunResults");
@@ -79,10 +64,6 @@ namespace ControlR.Web.Server.Data.Migrations
 
             migrationBuilder.DropColumn(
                 name: "Deadline",
-                table: "ScriptRunResults");
-
-            migrationBuilder.DropColumn(
-                name: "ExecutionId",
                 table: "ScriptRunResults");
 
             migrationBuilder.DropColumn(

@@ -34,30 +34,28 @@ internal class ScriptDispatchHandler(
   public async Task Handle(ScriptDispatchRequestDto request, CancellationToken cancellationToken)
   {
     var deviceId = _optionsAccessor.DeviceId;
-    var executionId = ScriptExecutionIds.For(request.RunId, deviceId);
 
     try
     {
       var ack = await _hubConnection.Server.AcknowledgeScriptDispatch(
-        new ScriptDispatchAckDto(deviceId, request.RunId, executionId));
+        new ScriptDispatchAckDto(deviceId, request.RunId));
       if (!ack.IsSuccess)
       {
         _logger.LogWarning(
-          "Script dispatch {ExecutionId} was not acknowledged: {Reason}", executionId, ack.Reason);
+          "Script dispatch {RunId} was not acknowledged: {Reason}", request.RunId, ack.Reason);
       }
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
       // The script still runs. If the ack never lands, the server's ack sweep expires the dispatch.
-      _logger.LogWarning(ex, "Failed to acknowledge script dispatch {ExecutionId}.", executionId);
+      _logger.LogWarning(ex, "Failed to acknowledge script dispatch {RunId}.", request.RunId);
     }
 
-    var payload = await Execute(request, executionId, cancellationToken);
+    var payload = await Execute(request, cancellationToken);
 
     var result = new ScriptResultRequestDto(
       deviceId,
       request.RunId,
-      executionId,
       payload.ExitCode,
       payload.Stdout,
       payload.StdoutTruncated,
@@ -73,7 +71,7 @@ internal class ScriptDispatchHandler(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      _logger.LogWarning(ex, "Failed to spool script result {ExecutionId}; attempting direct upload.", executionId);
+      _logger.LogWarning(ex, "Failed to spool script result {RunId}; attempting direct upload.", request.RunId);
     }
 
     try
@@ -81,29 +79,29 @@ internal class ScriptDispatchHandler(
       var response = await _api.Agent.ScriptResults.UploadScriptResult(result, cancellationToken);
       if (response.IsSuccess)
       {
-        TryRemoveSpooled(result.ExecutionId);
+        TryRemoveSpooled(result.RunId);
       }
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
       _logger.LogWarning(
         ex,
-        "Script result upload for execution {ExecutionId} failed; it stays spooled for retry.",
-        result.ExecutionId);
+        "Script result upload for run {RunId} failed; it stays spooled for retry.",
+        result.RunId);
     }
   }
 
   private async Task<PwshExecuteResponseDto> Execute(
     ScriptDispatchRequestDto request,
-    Guid executionId,
     CancellationToken cancellationToken)
   {
     try
     {
+      // One run is one job on this device, so the run id keys it.
       var outcome = await _pwshRunner.Execute(
         request.Command,
         request.TimeoutSeconds,
-        executionId,
+        request.RunId,
         cancellationToken);
 
       return outcome is { IsSuccess: true, Value: { } value } ?
@@ -114,22 +112,22 @@ internal class ScriptDispatchHandler(
     {
       // A runspace or PowerShell load failure still has to produce a result, or the server learns of it
       // only from the deadline sweep.
-      _logger.LogError(ex, "Script execution {ExecutionId} threw before producing a result.", executionId);
+      _logger.LogError(ex, "Script run {RunId} threw before producing a result.", request.RunId);
       return new PwshExecuteResponseDto(1, string.Empty, false, "The script failed to run.", false, false);
     }
   }
 
-  private void TryRemoveSpooled(Guid executionId)
+  private void TryRemoveSpooled(Guid runId)
   {
     // The upload already succeeded. A cleanup failure is logged on its own so it is not mistaken for a
     // failed upload, and the retry worker may re-upload an already-accepted result harmlessly.
     try
     {
-      _spool.Remove(executionId);
+      _spool.Remove(runId);
     }
     catch (Exception ex)
     {
-      _logger.LogWarning(ex, "Uploaded script result {ExecutionId} but could not remove its spooled copy.", executionId);
+      _logger.LogWarning(ex, "Uploaded script result {RunId} but could not remove its spooled copy.", runId);
     }
   }
 }

@@ -136,7 +136,6 @@ public sealed class ScriptCatchUpService(
       DeviceName = device.Name,
       StartedAt = now,
       Status = ScriptRunResultStatus.Dispatched,
-      ExecutionId = ScriptExecutionIds.For(run.Id, device.Id),
       Deadline = now.AddSeconds(script.TimeoutSeconds).Add(_uploadGrace),
     });
     await db.SaveChangesAsync(cancellationToken);

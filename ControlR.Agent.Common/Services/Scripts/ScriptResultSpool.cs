@@ -7,7 +7,7 @@ namespace ControlR.Agent.Common.Services.Scripts;
 public interface IScriptResultSpool
 {
   Task<IReadOnlyList<ScriptResultRequestDto>> LoadPending(CancellationToken cancellationToken);
-  void Remove(Guid executionId);
+  void Remove(Guid runId);
   Task Save(ScriptResultRequestDto result);
 }
 
@@ -63,9 +63,9 @@ internal class ScriptResultSpool(
     return results;
   }
 
-  public void Remove(Guid executionId)
+  public void Remove(Guid runId)
   {
-    var path = PathFor(executionId);
+    var path = PathFor(runId);
     if (_fileSystem.FileExists(path))
     {
       _fileSystem.DeleteFile(path);
@@ -80,17 +80,17 @@ internal class ScriptResultSpool(
       _fileSystem.CreateDirectory(directory);
     }
 
-    var path = PathFor(result.ExecutionId);
+    var path = PathFor(result.RunId);
     await _fileSystem.WriteAllTextAsync(path, JsonSerializer.Serialize(result));
     _optionsAccessor.RestrictAccess(path);
   }
 
-  private string PathFor(Guid executionId)
+  private string PathFor(Guid runId)
   {
     return _fileSystem.JoinPaths(
       Path.DirectorySeparatorChar,
       _pathProvider.GetScriptResultSpoolDirectory(),
-      $"{executionId}.json");
+      $"{runId}.json");
   }
 
   private void TryQuarantine(string file)
