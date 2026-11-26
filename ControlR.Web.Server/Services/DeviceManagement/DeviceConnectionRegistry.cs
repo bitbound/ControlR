@@ -3,35 +3,19 @@ using Microsoft.Extensions.Caching.Hybrid;
 namespace ControlR.Web.Server.Services.DeviceManagement;
 
 /// <summary>
-/// Tracks the SignalR connection that currently belongs to each agent. The device row is the
-/// authority; this cache stands in front of it so beat admission and viewer forwarding do not read
-/// the database per message. The in-process L1 serves a single-instance server, and the Redis L2
-/// serves the same reads once the server scales out.
+/// Tracks the SignalR connection that currently belongs to each agent, so viewer forwarding does not
+/// read the database per message. The device row is the authority. The in-process L1 serves a
+/// single-instance server, and the Redis L2 serves the same reads once the server scales out.
 /// </summary>
 /// <remarks>
-/// <para>
-/// Members return tasks because the store behind them may be shared. The cached read reports
-/// absence as a failure result, because a missing entry is an ordinary outcome and the caller falls
-/// back to the device row. The two writes have no such outcome, and a store fault there is
-/// swallowed, because the cache is an accelerator and the caller has already updated the row.
-/// </para>
-/// <para>
-/// A cached entry can trail the row by its local TTL. Wrongly accepting a stale beat is corrected
-/// by the sink's post-save comparison, and a wrongly refused one self-heals because the agent
-/// re-handshakes on <see cref="AgentHubRejectionReasons.ConnectionSuperseded"/>, so the refusal
-/// path confirms against the row through <see cref="GetRowConnectionId"/> before it rejects.
-/// </para>
+/// Members return tasks because the store behind them may be shared. The cached read reports absence
+/// as a failure result, because a missing entry is an ordinary outcome and the caller falls back to the
+/// device row. The two writes have no such outcome, and a store fault there is swallowed, because the
+/// cache is an accelerator and the caller has already updated the row.
 /// </remarks>
 public interface IDeviceConnectionRegistry
 {
   Task<Result<string>> GetConnectionId(Guid deviceId, CancellationToken cancellationToken = default);
-
-  /// <summary>
-  /// Reads the connection claim straight from the device row, bypassing both cache levels. The
-  /// caller is the beat refusal path, where acting on a stale cache entry would evict a live
-  /// connection and cost the agent a re-handshake.
-  /// </summary>
-  Task<Result<string>> GetRowConnectionId(Guid deviceId, CancellationToken cancellationToken = default);
 
   Task Remove(Guid deviceId, string connectionId, CancellationToken cancellationToken = default);
 
@@ -42,10 +26,8 @@ public class HybridCacheDeviceConnectionRegistry(
   HybridCache cache,
   IDeviceConnectionSource connectionSource) : IDeviceConnectionRegistry
 {
-  // The TTLs sit above the 5-minute beat interval so the hot path is served from cache instead of
-  // paying a row read per beat. Ownership changes invalidate the entry on the owning node through
-  // Set/Remove, and the beat gate confirms against the row before it refuses, so a stale entry can
-  // only ever cost one re-assert, never a wrongly refused live connection.
+  // Ownership changes invalidate the entry on the owning node through Set/Remove, so a stale entry
+  // only trails the row across nodes until its local TTL runs out.
   private static readonly HybridCacheEntryOptions _entryOptions = new()
   {
     Expiration = TimeSpan.FromMinutes(15),
@@ -60,15 +42,6 @@ public class HybridCacheDeviceConnectionRegistry(
     CancellationToken cancellationToken = default)
   {
     var connectionId = await ReadCached(deviceId, cancellationToken);
-
-    return ToResult(connectionId);
-  }
-
-  public async Task<Result<string>> GetRowConnectionId(
-    Guid deviceId,
-    CancellationToken cancellationToken = default)
-  {
-    var connectionId = await _connectionSource.GetCurrentConnectionId(deviceId, cancellationToken);
 
     return ToResult(connectionId);
   }

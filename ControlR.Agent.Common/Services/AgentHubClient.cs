@@ -543,9 +543,9 @@ internal class AgentHubClient(
 
   public async Task RefreshDeviceInfo()
   {
-    // The handshake, not a heartbeat. The sink only broadcasts a beat that moved something, so a refresh
-    // of unchanged metrics would reach the viewer as silence. The handshake always broadcasts.
-    await _authenticator.Authenticate();
+    // A forced beat, not a handshake. The sink only announces a beat that moved something, so a refresh
+    // of unchanged metrics would reach the viewer as silence without the force flag.
+    await _authenticator.SendHeartbeat(force: true);
   }
 
   public async Task<HubResult> RequestDesktopPreview(DesktopPreviewRequestDto dto)

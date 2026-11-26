@@ -72,12 +72,6 @@ public enum OperationFailureCode
   HeartbeatDeviceMismatch = 80,
 
   /// <summary>
-  /// Another connection owns the device, so this one is a zombie. A re-handshake must not be attempted.
-  /// </summary>
-  [JsonStringEnumMemberName("heartbeat-connection-superseded")]
-  HeartbeatConnectionSuperseded = 90,
-
-  /// <summary>
   /// The server's heartbeat queue is full. A re-handshake does not help.
   /// </summary>
   [JsonStringEnumMemberName("heartbeat-server-saturated")]

@@ -379,95 +379,10 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
 
     Assert.False(result.IsSuccess);
 
-    // The other device's row still names the seed connection, so without the mismatch guard the
-    // registry gate would reject with ConnectionSuperseded and a bare failure check would stay green.
+    // The connection authenticated as a different device, so the identity check is what has to refuse
+    // this. A bare failure check would stay green on any other refusal.
     Assert.Equal(AgentHubRejectionReasons.DeviceMismatch, result.Reason);
     Assert.Equal(0, fixture.HeartbeatQueue.Count);
-  }
-
-  [Fact]
-  public async Task SendDeviceHeartbeat_ReclaimsTheClaimWhenTheCacheIsStaleAgainstTheRow()
-  {
-    await using var fixture = await HubFixture.Create(_testOutput, allowSelfBootstrap: false);
-
-    var deviceId = Guid.NewGuid();
-    var keyPair = fixture.KeyProvider.GenerateKeyPair();
-    var publicKeyBase64 = Convert.ToBase64String(keyPair.PublicKey);
-    _ = await fixture.Services.CreateTestDevice(fixture.TenantId, deviceId, publicKeyBase64);
-
-    var signedDto = fixture.KeyProvider.Sign(
-      CreateDeviceDto(deviceId, fixture.TenantId),
-      keyPair.PrivateKey,
-      publicKeyBase64);
-    var handshake = await fixture.Hub.AuthenticateAgent(signedDto);
-    Assert.True(handshake.IsSuccess, handshake.Reason);
-
-    var registry = fixture.Services.GetRequiredService<IDeviceConnectionRegistry>();
-    var claim = await registry.GetConnectionId(deviceId, TestContext.Current.CancellationToken);
-    Assert.True(claim.IsSuccess, "A completed handshake is supposed to leave a claim behind.");
-
-    // Poison the cache with a stale owner while the row still names the live connection. The gate must
-    // confirm against the row and re-assert, not refuse the live connection off a stale cache entry.
-    await registry.Set(deviceId, "a-stale-owner", TestContext.Current.CancellationToken);
-
-    var result = await fixture.Hub.SendDeviceHeartbeat(CreateHeartbeatDto(deviceId));
-
-    Assert.True(result.IsSuccess, result.Reason);
-
-    // It has to take the claim back rather than merely accept the beat, or every later beat pays the
-    // reclaim again and the drain's own ownership check has nothing to compare against.
-    var reclaimed = await registry.GetConnectionId(deviceId, TestContext.Current.CancellationToken);
-    Assert.True(reclaimed.IsSuccess, reclaimed.Reason);
-    Assert.Equal(claim.Value, reclaimed.Value);
-    var pending = Assert.Single(fixture.HeartbeatQueue.DequeueBatch(10));
-    Assert.Equal(claim.Value, pending.ConnectionId);
-  }
-
-  [Fact]
-  public async Task SendDeviceHeartbeat_WhenASecondConnectionTakesTheDevice_IsRejected()
-  {
-    await using var fixture = await HubFixture.Create(_testOutput, allowSelfBootstrap: false);
-
-    var deviceId = Guid.NewGuid();
-    var keyPair = fixture.KeyProvider.GenerateKeyPair();
-    var publicKeyBase64 = Convert.ToBase64String(keyPair.PublicKey);
-    _ = await fixture.Services.CreateTestDevice(fixture.TenantId, deviceId, publicKeyBase64);
-
-    var signedDto = fixture.KeyProvider.Sign(
-      CreateDeviceDto(deviceId, fixture.TenantId),
-      keyPair.PrivateKey,
-      publicKeyBase64);
-    var handshake = await fixture.Hub.AuthenticateAgent(signedDto);
-    Assert.True(handshake.IsSuccess, handshake.Reason);
-
-    var liveBeat = await fixture.Hub.SendDeviceHeartbeat(CreateHeartbeatDto(deviceId));
-    Assert.True(liveBeat.IsSuccess, liveBeat.Reason);
-
-    // A second agent with this device's identity takes the device the way a real takeover does,
-    // through the row claim a handshake writes. The registry is a cache over that row now, so a
-    // cache-only write would be the stale state the beat gate re-asserts through, not a takeover.
-    // The connection that loses the claim keeps its authenticated identity until its own disconnect
-    // runs, so this is the beat that would otherwise fold into the device's single pending slot and
-    // have the drain reject it for naming a connection nobody owns any more.
-    await fixture.Services.GetRequiredService<IDeviceManager>()
-      .UpdateDevice(
-        CreateDeviceDto(deviceId, fixture.TenantId),
-        new DeviceConnectionContext(
-          "the-second-connection",
-          RemoteIpAddress: null,
-          LastSeen: DateTimeOffset.UtcNow,
-          IsOnline: true));
-
-    var result = await fixture.Hub.SendDeviceHeartbeat(
-      CreateHeartbeatDto(deviceId, "Beat From The Superseded Connection"));
-
-    Assert.False(result.IsSuccess);
-    Assert.Equal(AgentHubRejectionReasons.ConnectionSuperseded, result.Reason);
-
-    // The live beat is still the one queued. Without the gate this assertion is the only thing that
-    // distinguishes a refused beat from one that silently replaced the slot, because both leave one entry.
-    var pending = Assert.Single(fixture.HeartbeatQueue.DequeueBatch(10));
-    Assert.Equal("Heartbeat Device", pending.Dto.Name);
   }
 
   [Fact]

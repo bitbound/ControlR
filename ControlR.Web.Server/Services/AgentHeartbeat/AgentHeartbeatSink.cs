@@ -175,31 +175,42 @@ public class AgentHeartbeatSink(
       .Select(static x => x.Entity.Id)
       .ToHashSet();
 
-    if (modifiedDeviceIds.Count == 0)
+    // A forced beat asks for the broadcast even when the row did not move, which is what a viewer
+    // refresh needs. Everything else only announces a change.
+    var announceDeviceIds = batch
+      .Where(static x => x.Dto.Force)
+      .Select(static x => x.Dto.Id)
+      .ToHashSet();
+    announceDeviceIds.UnionWith(modifiedDeviceIds);
+
+    if (announceDeviceIds.Count == 0)
     {
       return;
     }
 
-    await db.SaveChangesAsync(cancellationToken);
+    if (modifiedDeviceIds.Count > 0)
+    {
+      await db.SaveChangesAsync(cancellationToken);
+    }
 
     // Post-commit only. The rows are saved, so a fault here must not read as a persistence failure
     // and re-apply the batch. Log it and let the next beat republish.
     try
     {
-      // The registry gate only proves registration at check time. A disconnect commits the offline row and
-      // broadcasts it, so re-reading the columns it owns narrows the gap to between read and send, and the
-      // device-access page renders this payload directly, where a stale live state outlasts a reload.
+      // A disconnect commits the offline row and broadcasts it, so re-reading the columns it owns
+      // narrows the gap to between read and send. The device-access page renders this payload directly,
+      // where a stale live state outlasts a reload.
       var storedState = (await db.Devices
           .IgnoreQueryFilters()
           .AsNoTracking()
-          .Where(x => modifiedDeviceIds.Contains(x.Id))
+          .Where(x => announceDeviceIds.Contains(x.Id))
           .Select(x => new { x.Id, x.IsOnline, x.ConnectionId })
           .ToListAsync(cancellationToken))
         .ToDictionary(x => x.Id);
 
       await BroadcastChanges(
         applicable.Where(x =>
-          modifiedDeviceIds.Contains(x.Device.Id) &&
+          announceDeviceIds.Contains(x.Device.Id) &&
           storedState.TryGetValue(x.Device.Id, out var row) &&
           row.IsOnline &&
           row.ConnectionId == x.Item.ConnectionId),
@@ -207,7 +218,7 @@ public class AgentHeartbeatSink(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "Heartbeat batch committed but the post-save broadcast failed for {Count} devices.", modifiedDeviceIds.Count);
+      logger.LogWarning(ex, "Heartbeat batch committed but the post-save broadcast failed for {Count} devices.", announceDeviceIds.Count);
     }
   }
 

@@ -7,13 +7,6 @@ namespace ControlR.Libraries.Api.Contracts.Constants;
 public static class AgentHubRejectionReasons
 {
   /// <summary>
-  ///   Another connection holds the device's claim, so this one is a zombie whose beats would evict the
-  ///   live connection's pending telemetry. Re-handshaking would only let the zombie take the claim back,
-  ///   so the agent must not.
-  /// </summary>
-  public const string ConnectionSuperseded = "Another connection now owns this device.";
-
-  /// <summary>
   ///   The beat names a device other than the one the connection authenticated as, which happens after the
   ///   handshake assigns a new device id. Re-handshaking clears it.
   /// </summary>

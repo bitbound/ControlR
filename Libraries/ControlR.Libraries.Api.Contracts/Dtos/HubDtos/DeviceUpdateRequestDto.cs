@@ -27,5 +27,7 @@ public record DeviceUpdateRequestDto(
     string LocalIpV4,
     string LocalIpV6,
     IReadOnlyList<Drive> Drives,
-    string DnsHostName = ""
+    string DnsHostName = "",
+    // A beat that asks for a broadcast even when nothing changed. The handshake ignores it.
+    bool Force = false
 );

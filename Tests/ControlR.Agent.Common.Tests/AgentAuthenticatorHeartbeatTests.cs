@@ -80,7 +80,6 @@ public class AgentAuthenticatorHeartbeatTests
   [Theory]
   [InlineData(AgentHubRejectionReasons.NotAuthenticated, 1)]
   [InlineData(AgentHubRejectionReasons.DeviceMismatch, 1)]
-  [InlineData(AgentHubRejectionReasons.ConnectionSuperseded, 0)]
   [InlineData(AgentHubRejectionReasons.ServerSaturated, 0)]
   public async Task SendHeartbeat_ReHandshakesOnlyForRefusalsAHandshakeCanClear(string reason, int expectedAuths)
   {
@@ -100,9 +99,9 @@ public class AgentAuthenticatorHeartbeatTests
   [Fact]
   public async Task SendHeartbeat_UsesFailureCodeOverReasonText_WhenCodePresent()
   {
-    // A superseded code must not re-handshake even if the sentence looks recoverable, and a recoverable
+    // A saturated code must not re-handshake even if the sentence looks recoverable, and a recoverable
     // code must re-handshake even if the sentence was reworded by a newer server.
-    var superseded = CreateServer(HubResult.Fail(AgentHubRejectionReasons.NotAuthenticated, OperationFailureCode.HeartbeatConnectionSuperseded));
+    var superseded = CreateServer(HubResult.Fail(AgentHubRejectionReasons.NotAuthenticated, OperationFailureCode.HeartbeatServerSaturated));
     await CreateSut(superseded.Object).SendHeartbeat(TestContext.Current.CancellationToken);
     superseded.Verify(x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()), Times.Never);
 

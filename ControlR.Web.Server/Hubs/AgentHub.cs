@@ -16,7 +16,6 @@ public partial class AgentHub(
   TimeProvider timeProvider,
   IHubContext<ViewerHub, IViewerHubClient> viewerHub,
   IDeviceManager deviceManager,
-  IDeviceConnectionRegistry deviceConnectionRegistry,
   IHubStreamStore hubStreamStore,
   IAgentVersionProvider agentVersionProvider,
   IOptions<AppOptions> appOptions,
@@ -30,7 +29,6 @@ public partial class AgentHub(
   private readonly AppDb _appDb = appDb;
   private readonly IOptions<AppOptions> _appOptions = appOptions;
   private readonly IOptions<DeveloperOptions> _developerOptions = developerOptions;
-  private readonly IDeviceConnectionRegistry _deviceConnectionRegistry = deviceConnectionRegistry;
   private readonly IDeviceManager _deviceManager = deviceManager;
   private readonly IAgentHeartbeatQueue _heartbeatQueue = heartbeatQueue;
   private readonly IHubStreamStore _hubStreamStore = hubStreamStore;
@@ -123,26 +121,20 @@ public partial class AgentHub(
         return HubResult.Fail<InternalDtos.DeviceResponseDto>(tenant.Reason);
       }
 
-      var authenticated = new AuthenticatedAgentUpdate(
-        new AgentConnectionIdentity(agentDto.Id, tenant.Value.TenantId),
-        tenant.Value,
-        device,
-        trust.Value);
+      var identity = new AgentConnectionIdentity(agentDto.Id, tenant.Value.TenantId);
+      var updateResult = await ApplyDeviceUpdate(tenant.Value, trust.Value);
 
-      var updateResult = await ApplyDeviceUpdate(authenticated);
-
-      // Only after the row is claimed. A connection that authenticated but failed to write would
+      // Only after the row is written. A connection that authenticated but failed to write would
       // otherwise keep accepting unsigned beats for a row the handshake never took.
       if (updateResult.IsSuccess)
       {
         var previous = Identity;
-        Identity = authenticated.Identity;
+        Identity = identity;
 
         // A handshake can assign a new device id. The old row still names this connection, so release
-        // that claim or the previous device stays "online" forever with nobody beating for it. Compare
-        // against the value just adopted, not a re-read of the shared property a concurrent handshake
-        // could have changed.
-        if (previous is { } old && old.DeviceId != authenticated.Identity.DeviceId)
+        // it or the previous device stays online with nobody beating for it. Compare against the value
+        // just adopted, not a re-read of the shared property a concurrent handshake could have changed.
+        if (previous is { } old && old.DeviceId != identity.DeviceId)
         {
           await _deviceManager.MarkDeviceOffline(old.DeviceId, Context.ConnectionId, _timeProvider.GetLocalNow());
         }
@@ -417,11 +409,12 @@ public partial class AgentHub(
   }
 
   /// <summary>
-  ///   Persists a handshake's full device report, claims the row for this connection, and broadcasts
-  ///   the result. Shared by <see cref="AuthenticateAgent"/> and the obsolete shim.
+  ///   Persists a handshake's device report and broadcasts the result. Shared by
+  ///   <see cref="AuthenticateAgent"/> and the obsolete shim.
   /// </summary>
   private async Task<HubResult<InternalDtos.DeviceResponseDto>> ApplyDeviceUpdate(
-    AuthenticatedAgentUpdate authenticated)
+    DeviceUpdateRequestDto deviceDto,
+    string? newDevicePublicKey)
   {
     var remoteIp = Context.GetHttpContext()?.Connection.RemoteIpAddress;
     var connectionContext = new DeviceConnectionContext(
@@ -432,11 +425,8 @@ public partial class AgentHub(
     );
 
     var updateResult = _developerOptions.Value.AllowAgentsToSelfBootstrap
-      ? await UpdateOrBootstrapDevice(
-        authenticated.DeviceDto,
-        connectionContext,
-        authenticated.NewDevicePublicKey)
-      : await UpdateKnownDevice(authenticated.DeviceDto, connectionContext);
+      ? await UpdateOrBootstrapDevice(deviceDto, connectionContext, newDevicePublicKey)
+      : await UpdateKnownDevice(deviceDto, connectionContext);
 
     if (!updateResult.IsSuccess)
     {
@@ -736,22 +726,4 @@ public partial class AgentHub(
 
     return Result.Ok(keyToAdopt);
   }
-
-  /// <summary>
-  ///   A handshake that verified, before anything has been persisted.
-  /// </summary>
-  /// <param name="Identity">What to store on the connection.</param>
-  /// <param name="DeviceDto">The report with its tenant resolved by the server.</param>
-  /// <param name="ExistingDevice">
-  ///   The row as loaded during verification, or null for a device the server has never seen.
-  /// </param>
-  /// <param name="NewDevicePublicKey">
-  ///   The caller-supplied key, set for a never-seen device or a self-bootstrap re-adoption. Null
-  ///   leaves a known device's stored key unchanged.
-  /// </param>
-  private readonly record struct AuthenticatedAgentUpdate(
-    AgentConnectionIdentity Identity,
-    DeviceUpdateRequestDto DeviceDto,
-    Device? ExistingDevice,
-    string? NewDevicePublicKey);
 }

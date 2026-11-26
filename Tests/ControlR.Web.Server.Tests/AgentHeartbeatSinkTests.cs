@@ -68,22 +68,21 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task Drain_CannotBroadcastADeviceWhoseRowNamesAnotherConnection()
+  public async Task Drain_RestoresTheConnectionTheBeatArrivedOn()
   {
     await using var fixture = await SinkFixture.Create(_testOutput);
     var deviceId = await fixture.CreateDeviceAsync();
     var connectionId = await fixture.ClaimConnectionAsync(deviceId);
 
-    // Online, and the registry still names the beat's connection, so the connection comparison is the
-    // only thing left blocking the push.
+    // Every beat re-asserts the connection it arrived on, the way the signed update did before batching.
     await fixture.ApplyAdminEditAsync(deviceId, isOnline: true, connectionId: "a-different-connection");
 
     fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId));
 
     await fixture.Sink.Flush(TestContext.Current.CancellationToken);
 
-    Assert.Equal("a-different-connection", (await fixture.ReadDeviceAsync(deviceId)).ConnectionId);
-    Assert.Empty(fixture.Broadcasts);
+    Assert.Equal(connectionId, (await fixture.ReadDeviceAsync(deviceId)).ConnectionId);
+    Assert.Single(fixture.Broadcasts);
   }
 
   [Fact]
@@ -106,7 +105,7 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task Drain_KeepsOnlyTheNewestBeatForADevice()
+  public async Task Drain_AppliesEveryBeatForADeviceAndEndsOnTheNewest()
   {
     await using var fixture = await SinkFixture.Create(_testOutput);
     var deviceId = await fixture.CreateDeviceAsync();
@@ -114,7 +113,7 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
 
     fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "first"));
     fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId, name: "second"));
-    Assert.Equal(1, fixture.Queue.Count);
+    Assert.Equal(2, fixture.Queue.Count);
 
     await fixture.Sink.Flush(TestContext.Current.CancellationToken);
 
@@ -150,20 +149,28 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task Drain_SkipsABeatWhoseConnectionHasAlreadyBeenReplaced()
+  public async Task Drain_SkipsABeatOlderThanTheLastEventTheRowRecorded()
   {
     await using var fixture = await SinkFixture.Create(_testOutput);
     var deviceId = await fixture.CreateDeviceAsync();
-    _ = await fixture.ClaimConnectionAsync(deviceId, "the-replacement-connection");
+    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
 
-    // The agent that queued this beat is gone. Writing its LastSeen would move the value the
-    // disconnect stored backwards and broadcast the device as live.
-    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, "the-dead-connection", name: "stale"));
+    // Batching lets a beat drain after the disconnect that followed it. The disconnect stamps a later
+    // LastSeen, so the queued beat is older than what the row already knows and must not undo it.
+    var stale = fixture.CreateItem(deviceId, connectionId, name: "stale");
+    await fixture.ApplyAdminEditAsync(
+      deviceId,
+      isOnline: false,
+      connectionId: string.Empty,
+      lastSeen: stale.LastSeen.AddMinutes(1));
+
+    fixture.Queue.TryEnqueue(stale);
 
     await fixture.Sink.Flush(TestContext.Current.CancellationToken);
 
     var device = await fixture.ReadDeviceAsync(deviceId);
     Assert.NotEqual("stale", device.Name);
+    Assert.False(device.IsOnline);
     Assert.Empty(fixture.Broadcasts);
   }
 
@@ -265,7 +272,6 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
         queue,
         services.GetRequiredService<IDbContextFactory<AppDb>>(),
         viewerHub.Object,
-        services.GetRequiredService<IDeviceConnectionRegistry>(),
         services.GetRequiredService<IServiceScopeFactory>(),
         services.GetRequiredService<TimeProvider>(),
         NullLogger<AgentHeartbeatSink>.Instance);
