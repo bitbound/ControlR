@@ -11,13 +11,11 @@ public interface IScriptDispatchHandler
 }
 
 /// <summary>
-/// Runs a background script the server pushed without waiting for it. Acknowledges receipt over the hub,
-/// executes the script under the runner's own timeout, and uploads the result over the signed API. The
-/// result is spooled before the first upload so a restart or a transient outage delays it rather than
-/// losing it.
+/// Runs a background script the server pushed without waiting for it, under the runner's own timeout,
+/// and uploads the result over the signed API. The result is spooled before the first upload so a restart
+/// or a transient outage delays it rather than losing it.
 /// </summary>
 internal class ScriptDispatchHandler(
-  IHubConnection<IAgentHub> hubConnection,
   IPwshCommandRunner pwshRunner,
   IControlrApi api,
   IScriptResultSpool spool,
@@ -25,7 +23,6 @@ internal class ScriptDispatchHandler(
   ILogger<ScriptDispatchHandler> logger) : IScriptDispatchHandler
 {
   private readonly IControlrApi _api = api;
-  private readonly IHubConnection<IAgentHub> _hubConnection = hubConnection;
   private readonly ILogger<ScriptDispatchHandler> _logger = logger;
   private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
   private readonly IPwshCommandRunner _pwshRunner = pwshRunner;
@@ -33,28 +30,10 @@ internal class ScriptDispatchHandler(
 
   public async Task Handle(ScriptDispatchRequestDto request, CancellationToken cancellationToken)
   {
-    var deviceId = _optionsAccessor.DeviceId;
-
-    try
-    {
-      var ack = await _hubConnection.Server.AcknowledgeScriptDispatch(
-        new ScriptDispatchAckDto(deviceId, request.RunId));
-      if (!ack.IsSuccess)
-      {
-        _logger.LogWarning(
-          "Script dispatch {RunId} was not acknowledged: {Reason}", request.RunId, ack.Reason);
-      }
-    }
-    catch (Exception ex) when (ex is not OperationCanceledException)
-    {
-      // The script still runs. If the ack never lands, the server's ack sweep expires the dispatch.
-      _logger.LogWarning(ex, "Failed to acknowledge script dispatch {RunId}.", request.RunId);
-    }
-
     var payload = await Execute(request, cancellationToken);
 
     var result = new ScriptResultRequestDto(
-      deviceId,
+      _optionsAccessor.DeviceId,
       request.RunId,
       payload.ExitCode,
       payload.Stdout,
@@ -111,7 +90,7 @@ internal class ScriptDispatchHandler(
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
       // A runspace or PowerShell load failure still has to produce a result, or the server learns of it
-      // only from the deadline sweep.
+      // only when the row's deadline passes.
       _logger.LogError(ex, "Script run {RunId} threw before producing a result.", request.RunId);
       return new PwshExecuteResponseDto(1, string.Empty, false, "The script failed to run.", false, false);
     }

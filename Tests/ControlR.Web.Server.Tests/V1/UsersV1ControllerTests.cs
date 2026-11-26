@@ -407,7 +407,6 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
     {
       TenantId = tenant.Id,
       StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunStatus.Completed,
       Results =
       [
         new ScriptRunResult
@@ -446,7 +445,6 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
     {
       TenantId = tenant.Id,
       StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunStatus.Completed,
       Results =
       [
         new ScriptRunResult

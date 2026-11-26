@@ -6,21 +6,19 @@ using Microsoft.AspNetCore.SignalR;
 namespace ControlR.Web.Server.Services.Scripts;
 
 /// <summary>
-/// Executes one schedule that has already been claimed: resolves its targets, re-checks that the
-/// identity stored on the schedule still reaches each device, and records what came back.
+/// Dispatches one schedule: resolves its targets, re-checks that the identity stored on the schedule
+/// still reaches each device, writes a row per device, and pushes the script. It does not wait for a
+/// result. The API controller writes those, and the tick expires whatever never arrives.
 /// </summary>
 public interface IScriptScheduleRunner
 {
+  Task<ScriptRun?> Run(Guid scheduleId, CancellationToken cancellationToken);
+
   /// <summary>
-  /// Runs <paramref name="scheduleId"/> as the holder of <paramref name="claimToken"/>. Returns null
-  /// when the claim no longer belongs to <paramref name="claimedBy"/>, which means another instance
-  /// took the schedule over and nothing was dispatched.
+  /// Dispatches one schedule to a single device that just came online. Shares the whole path with
+  /// <see cref="Run"/>, so a catch-up run is recorded and authorized the same way as a scheduled one.
   /// </summary>
-  Task<ScriptRun?> Run(
-    Guid scheduleId,
-    string claimedBy,
-    long claimToken,
-    CancellationToken cancellationToken);
+  Task RunForDevice(Guid scheduleId, Guid deviceId, CancellationToken cancellationToken);
 }
 
 /// <inheritdoc cref="IScriptScheduleRunner"/>
@@ -35,9 +33,9 @@ public sealed class ScriptScheduleRunner(
   private const int DispatchBatchSize = 256;
 
   /// <summary>
-  /// Added to the script timeout to form the server's deadline. It covers the upload after the agent
-  /// stops the script and the clock skew the signature path tolerates, so a skewed agent clock does not
-  /// cause a false timeout.
+  /// Added to the script timeout to form the row's deadline. It covers the upload after the agent stops
+  /// the script and the clock skew the signature path tolerates, so a skewed agent clock does not cause
+  /// a false timeout.
   /// </summary>
   private static readonly TimeSpan _uploadGrace = TimeSpan.FromMinutes(5);
 
@@ -48,136 +46,63 @@ public sealed class ScriptScheduleRunner(
   private readonly IScriptScheduleTargetResolver _targetResolver = targetResolver;
   private readonly TimeProvider _timeProvider = timeProvider;
 
-  /// <inheritdoc/>
-  public async Task<ScriptRun?> Run(
-    Guid scheduleId,
-    string claimedBy,
-    long claimToken,
-    CancellationToken cancellationToken)
+  public async Task<ScriptRun?> Run(Guid scheduleId, CancellationToken cancellationToken)
   {
-    ScriptRun run;
-    ScriptSchedule? schedule;
-    List<Guid> deviceIds;
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-    await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
+    var schedule = await db.ScriptSchedules
+      .IgnoreQueryFilters()
+      .Include(x => x.Targets)
+      .FirstOrDefaultAsync(x => x.Id == scheduleId, cancellationToken);
+
+    if (schedule is null)
     {
-      schedule = await db.ScriptSchedules
-        .IgnoreQueryFilters()
-        .Include(x => x.Targets)
-        .FirstOrDefaultAsync(
-          x => x.Id == scheduleId && x.ClaimedBy == claimedBy && x.ClaimToken == claimToken,
-          cancellationToken);
-
-      if (schedule is null)
-      {
-        return null;
-      }
-
-      deviceIds = await _targetResolver.ResolveDeviceIds(db, schedule, cancellationToken);
-
-      run = new ScriptRun
-      {
-        TenantId = schedule.TenantId,
-        ScheduleId = schedule.Id,
-        StartedAt = _timeProvider.GetUtcNow(),
-        Status = ScriptRunStatus.InProgress,
-        TotalTargets = deviceIds.Count,
-        ScheduleClaimToken = claimToken,
-      };
-
-      db.ScriptRuns.Add(run);
-
-      // Persisted before anything is dispatched. A process that dies mid-run leaves the row in
-      // progress, which the sweep reconciles once the claim is gone.
-      await db.SaveChangesAsync(cancellationToken);
+      return null;
     }
 
-    try
+    var deviceIds = await _targetResolver.ResolveDeviceIds(db, schedule, cancellationToken);
+
+    if (deviceIds.Count == 0)
     {
-      ScriptScheduleContext context;
-
-      await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
-      {
-        context = await LoadContext(db, schedule, deviceIds, cancellationToken);
-      }
-
-      if (run.TotalTargets == 0)
-      {
-        // Every target was lost since the schedule was saved. A green Completed run here would hide
-        // that the schedule stopped reaching anything.
-        _logger.LogWarning(
-          "Schedule {ScheduleId} resolved to no devices. Marking the run failed.",
-          scheduleId);
-
-        return await FinalizeRun(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Failed, cancellationToken);
-      }
-
-      if (context.Script is null)
-      {
-        _logger.LogWarning(
-          "Schedule {ScheduleId} points at script {ScriptId}, which no longer exists. Marking the run failed.",
-          scheduleId,
-          run.ScheduleId);
-
-        return await FinalizeRun(scheduleId, run.Id, claimedBy, claimToken, ScriptRunStatus.Failed, cancellationToken);
-      }
-
-      var dispatches = await CreateResultRows(run, context, cancellationToken);
-
-      await PushDispatches(scheduleId, claimedBy, claimToken, run, context, dispatches, cancellationToken);
-
-      // Dispatch is fire-and-forget, so the claim is released now rather than held for the whole run. The
-      // run stays in progress until its device rows reach a terminal state through results or the sweep.
-      await MarkDispatchCompleted(run.Id, cancellationToken);
-      await ReleaseClaim(scheduleId, claimedBy, claimToken, cancellationToken);
-
-      if (dispatches.Count == 0)
-      {
-        // Every device failed before dispatch, so the run is already terminal and nothing will report back.
-        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-        await ScriptRunAggregator.RecomputeRuns(db, [run.Id], _timeProvider.GetUtcNow(), cancellationToken);
-      }
-
-      await using var readDb = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-      return await readDb.ScriptRuns
-        .IgnoreQueryFilters()
-        .AsNoTracking()
-        .FirstOrDefaultAsync(x => x.Id == run.Id, cancellationToken);
+      // Every target was lost since the schedule was saved. The run is still recorded, and with no
+      // device rows it reads as failed rather than as a green run that reached nothing.
+      _logger.LogWarning("Schedule {ScheduleId} resolved to no devices.", scheduleId);
     }
-    catch (Exception ex)
-    {
-      // A run that was created has to reach a terminal status even when dispatch is cut short by
-      // shutdown or an unexpected failure, or it reports InProgress forever and holds the lease.
-      var status = ex is OperationCanceledException && cancellationToken.IsCancellationRequested ?
-        ScriptRunStatus.Canceled :
-        ScriptRunStatus.Failed;
 
-      await TryFinalize(scheduleId, run.Id, claimedBy, claimToken, status);
-      throw;
-    }
+    return await Dispatch(db, schedule, deviceIds, cancellationToken);
   }
 
-  private async Task<List<ScriptDispatch>> CreateResultRows(
-    ScriptRun run,
+  public async Task RunForDevice(Guid scheduleId, Guid deviceId, CancellationToken cancellationToken)
+  {
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+    var schedule = await db.ScriptSchedules
+      .IgnoreQueryFilters()
+      .FirstOrDefaultAsync(x => x.Id == scheduleId, cancellationToken);
+
+    if (schedule is null)
+    {
+      return;
+    }
+
+    await Dispatch(db, schedule, [deviceId], cancellationToken);
+  }
+
+  private async Task<List<ScriptRunResult>> BuildResultRows(
     ScriptScheduleContext context,
     CancellationToken cancellationToken)
   {
     var now = _timeProvider.GetUtcNow();
-    var dispatches = new List<ScriptDispatch>();
+    var rows = new List<ScriptRunResult>();
 
     using var scope = _scopeFactory.CreateScope();
     var deviceAuthorization = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizationService>();
 
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-
-    var script = context.Script;
-
     foreach (var device in context.Devices)
     {
-      var result = new ScriptRunResult
+      var row = new ScriptRunResult
       {
         TenantId = context.TenantId,
-        RunId = run.Id,
         DeviceId = device.Id,
         DeviceName = device.Name,
         StartedAt = now,
@@ -185,13 +110,13 @@ public sealed class ScriptScheduleRunner(
 
       if (context.Creator is null)
       {
-        result.Status = ScriptRunResultStatus.Unauthorized;
-        result.Reason = context.CreatorUnavailableReason;
+        row.Status = ScriptRunResultStatus.Unauthorized;
+        row.Reason = context.CreatorUnavailableReason;
       }
-      else if (script is null)
+      else if (context.Script is not { } script)
       {
-        result.Status = ScriptRunResultStatus.Failed;
-        result.Reason = "The script the schedule points at no longer exists.";
+        row.Status = ScriptRunResultStatus.Failed;
+        row.Reason = "The script the schedule points at no longer exists.";
       }
       else
       {
@@ -202,32 +127,30 @@ public sealed class ScriptScheduleRunner(
         {
           _logger.LogInformation(
             "Schedule run on device {DeviceId} was denied: {Reason}", device.Id, decision.DenialReason);
-          result.Status = ScriptRunResultStatus.Unauthorized;
-          result.Reason = "The schedule's creator does not have permission to run commands on this device.";
+          row.Status = ScriptRunResultStatus.Unauthorized;
+          row.Reason = "The schedule's creator does not have permission to run commands on this device.";
         }
         else if (!device.IsOnline || string.IsNullOrWhiteSpace(device.ConnectionId))
         {
-          result.Status = ScriptRunResultStatus.DeviceOffline;
+          row.Status = ScriptRunResultStatus.DeviceOffline;
         }
         else
         {
-          result.Status = ScriptRunResultStatus.Dispatched;
-          result.Deadline = now.AddSeconds(script.TimeoutSeconds).Add(_uploadGrace);
-          dispatches.Add(new ScriptDispatch(device.Id));
+          row.Status = ScriptRunResultStatus.Pending;
+          row.Deadline = now.AddSeconds(script.TimeoutSeconds).Add(_uploadGrace);
         }
       }
 
-      // A device that failed before dispatch is terminal immediately; only a dispatched row waits.
-      if (result.Status != ScriptRunResultStatus.Dispatched)
+      // A device that will not be dispatched is already finished. Only a dispatched row waits.
+      if (row.Status != ScriptRunResultStatus.Pending)
       {
-        result.FinishedAt = now;
+        row.FinishedAt = now;
       }
 
-      db.ScriptRunResults.Add(result);
+      rows.Add(row);
     }
 
-    await db.SaveChangesAsync(cancellationToken);
-    return dispatches;
+    return rows;
   }
 
   /// <summary>
@@ -242,7 +165,7 @@ public sealed class ScriptScheduleRunner(
   {
     await db.ScriptSchedules
       .IgnoreQueryFilters()
-      .Where(x => x.Id == schedule.Id && x.ClaimToken == schedule.ClaimToken)
+      .Where(x => x.Id == schedule.Id)
       .ExecuteUpdateAsync(
         setters => setters
           .SetProperty(x => x.IsEnabled, false)
@@ -250,41 +173,36 @@ public sealed class ScriptScheduleRunner(
         cancellationToken);
   }
 
-  private async Task<ScriptRun?> FinalizeRun(
-    Guid scheduleId,
-    Guid runId,
-    string claimedBy,
-    long claimToken,
-    ScriptRunStatus status,
+  private async Task<ScriptRun?> Dispatch(
+    AppDb db,
+    ScriptSchedule schedule,
+    List<Guid> deviceIds,
     CancellationToken cancellationToken)
   {
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+    var context = await LoadContext(db, schedule, deviceIds, cancellationToken);
+    var rows = await BuildResultRows(context, cancellationToken);
 
-    var finishedAt = _timeProvider.GetUtcNow();
+    var run = new ScriptRun
+    {
+      TenantId = schedule.TenantId,
+      ScheduleId = schedule.Id,
+      StartedAt = _timeProvider.GetUtcNow(),
+    };
 
-    await db.ScriptRuns
-      .IgnoreQueryFilters()
-      .Where(x => x.Id == runId)
-      .ExecuteUpdateAsync(
-        setters => setters
-          .SetProperty(x => x.Status, status)
-          .SetProperty(x => x.FinishedAt, finishedAt),
-        cancellationToken);
+    foreach (var row in rows)
+    {
+      row.Run = run;
+    }
 
-    // Guarded on the claim so a node that fell behind cannot release a lease another node now holds.
-    await db.ScriptSchedules
-      .IgnoreQueryFilters()
-      .Where(x => x.Id == scheduleId && x.ClaimedBy == claimedBy && x.ClaimToken == claimToken)
-      .ExecuteUpdateAsync(
-        setters => setters
-          .SetProperty(x => x.ClaimedBy, (string?)null)
-          .SetProperty(x => x.ClaimExpiresAt, (DateTimeOffset?)null),
-        cancellationToken);
+    // The run and every device row land together. A run therefore always has its rows, so nothing has
+    // to reconcile a half-written one, and a crash before this point leaves no run at all.
+    db.ScriptRuns.Add(run);
+    db.ScriptRunResults.AddRange(rows);
+    await db.SaveChangesAsync(cancellationToken);
 
-    return await db.ScriptRuns
-      .IgnoreQueryFilters()
-      .AsNoTracking()
-      .FirstOrDefaultAsync(x => x.Id == runId, cancellationToken);
+    await PushDispatches(db, run.Id, context, rows, cancellationToken);
+
+    return run;
   }
 
   private async Task<ScriptScheduleContext> LoadContext(
@@ -370,39 +288,29 @@ public sealed class ScriptScheduleRunner(
     return (creator, null);
   }
 
-  private async Task MarkDispatchCompleted(Guid runId, CancellationToken cancellationToken)
-  {
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-    await db.ScriptRuns
-      .IgnoreQueryFilters()
-      .Where(x => x.Id == runId)
-      .ExecuteUpdateAsync(
-        setters => setters.SetProperty(x => x.DispatchCompleted, true),
-        cancellationToken);
-  }
-
   private async Task PushDispatches(
-    Guid scheduleId,
-    string claimedBy,
-    long claimToken,
-    ScriptRun run,
+    AppDb db,
+    Guid runId,
     ScriptScheduleContext context,
-    List<ScriptDispatch> dispatches,
+    List<ScriptRunResult> rows,
     CancellationToken cancellationToken)
   {
-    if (dispatches.Count == 0 || context.Script is not { } script)
+    if (context.Script is not { } script)
     {
       return;
     }
 
-    // One uniform payload goes to the whole batch. Each agent derives its own execution id from the run
-    // and its device id, so the push carries no per-device state and a multi-client send can carry it.
-    var request = new ScriptDispatchRequestDto(run.Id, script.Content, script.TimeoutSeconds);
-    var deviceIds = dispatches.Select(x => x.DeviceId).ToList();
+    var deviceIds = rows
+      .Where(x => x.Status == ScriptRunResultStatus.Pending)
+      .Select(x => x.DeviceId!.Value)
+      .ToList();
 
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+    if (deviceIds.Count == 0)
+    {
+      return;
+    }
 
-    // Re-read the live connection ids so a device that reconnected since the rows were created is reached
+    // Re-read the live connection ids so a device that reconnected since the rows were built is reached
     // on its current connection rather than a stale one.
     var connectionIds = await db.Devices
       .IgnoreQueryFilters()
@@ -410,100 +318,30 @@ public sealed class ScriptScheduleRunner(
       .Select(x => x.ConnectionId!)
       .ToListAsync(cancellationToken);
 
+    // One uniform payload goes to the whole batch. The run id keys the agent's local job, and the agent
+    // already knows its own device id, so the push carries no per-device state.
+    var request = new ScriptDispatchRequestDto(runId, script.Content, script.TimeoutSeconds);
+
     foreach (var batch in connectionIds.Chunk(DispatchBatchSize))
     {
-      if (!await RenewClaim(scheduleId, claimedBy, claimToken, cancellationToken))
-      {
-        return;
-      }
-
       try
       {
         await _agentHub.Clients.Clients(batch).DispatchScript(request);
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
-        // A lost push leaves the rows Dispatched; the ack sweep expires them rather than failing the run.
+        // A lost push leaves the rows pending, and their deadline ends them.
         _logger.LogWarning(ex, "Failed to dispatch a script batch of {Count} devices.", batch.Length);
       }
     }
   }
 
-  private async Task ReleaseClaim(
-    Guid scheduleId,
-    string claimedBy,
-    long claimToken,
-    CancellationToken cancellationToken)
-  {
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-    await db.ScriptSchedules
-      .IgnoreQueryFilters()
-      .Where(x => x.Id == scheduleId && x.ClaimedBy == claimedBy && x.ClaimToken == claimToken)
-      .ExecuteUpdateAsync(
-        setters => setters
-          .SetProperty(x => x.ClaimedBy, (string?)null)
-          .SetProperty(x => x.ClaimExpiresAt, (DateTimeOffset?)null),
-        cancellationToken);
-  }
-
-  /// <summary>
-  /// Extends the lease for one more period, but only while this instance still holds it. Returning
-  /// false means somebody else owns the schedule now, so the caller must stop dispatching.
-  /// </summary>
-  /// <remarks>
-  /// Guarded on the holder and the token rather than on the expiry, so a node that paused past its lease
-  /// can heal its own claim but can never extend one another instance already took. A competing claim
-  /// and this renewal serialize on the row, and whichever lands first is the one that stands.
-  /// </remarks>
-  private async Task<bool> RenewClaim(
-    Guid scheduleId,
-    string claimedBy,
-    long claimToken,
-    CancellationToken cancellationToken)
-  {
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-
-    var rows = await db.ScriptSchedules
-      .IgnoreQueryFilters()
-      .Where(x => x.Id == scheduleId && x.ClaimedBy == claimedBy && x.ClaimToken == claimToken)
-      .ExecuteUpdateAsync(
-        setters => setters.SetProperty(
-          x => x.ClaimExpiresAt,
-          _timeProvider.GetUtcNow().Add(ScriptSchedule.LeaseDuration)),
-        cancellationToken);
-
-    return rows == 1;
-  }
-
-  private async Task TryFinalize(
-    Guid scheduleId,
-    Guid runId,
-    string claimedBy,
-    long claimToken,
-    ScriptRunStatus status)
-  {
-    try
-    {
-      // The caller's token may already be cancelled, and the cleanup still has to land. If it
-      // cannot, the sweep reconciles the run once the claim is gone.
-      await FinalizeRun(scheduleId, runId, claimedBy, claimToken, status, CancellationToken.None);
-    }
-    catch (Exception ex)
-    {
-      _logger.LogError(
-        ex,
-        "Unable to finalize run {RunId} for schedule {ScheduleId} after dispatch failed.",
-        runId,
-        scheduleId);
-    }
-  }
-
-  private sealed record ScriptDispatch(Guid DeviceId);
   private sealed record ScriptScheduleContext(
     Guid TenantId,
     ScriptScheduleScript? Script,
     AppUser? Creator,
     string? CreatorUnavailableReason,
     List<Device> Devices);
+
   private sealed record ScriptScheduleScript(string Content, int TimeoutSeconds);
 }

@@ -772,43 +772,19 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
-                    b.Property<int>("CompletedCount")
-                        .HasColumnType("integer");
-
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-                    b.Property<bool>("DispatchCompleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<int>("FailedCount")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<long>("ScheduleClaimToken")
-                        .HasColumnType("bigint");
-
                     b.Property<Guid>("ScheduleId")
                         .HasColumnType("uuid");
-
-                    b.Property<int>("SkippedCount")
-                        .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
-
-                    b.Property<int>("TotalTargets")
-                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -899,15 +875,6 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<bool>("CatchUpMissedRuns")
                         .HasColumnType("boolean");
-
-                    b.Property<DateTimeOffset?>("ClaimExpiresAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<long>("ClaimToken")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("ClaimedBy")
-                        .HasColumnType("text");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()

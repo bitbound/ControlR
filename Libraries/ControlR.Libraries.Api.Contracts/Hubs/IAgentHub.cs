@@ -1,18 +1,11 @@
 using System.Threading.Channels;
 using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
-using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 
 namespace ControlR.Libraries.Api.Contracts.Hubs;
 
 public interface IAgentHub
 {
-  /// <summary>
-  ///   Confirms the agent received a background script dispatch, before it runs the script. Moves the
-  ///   device's run record from Dispatched to Running. Carries no result; the result uploads later over
-  ///   the signed API.
-  /// </summary>
-  Task<HubResult> AcknowledgeScriptDispatch(ScriptDispatchAckDto dto);
   /// <summary>
   ///   Proves the caller owns the device's keypair and adopts its identity. Carries everything that
   ///   needs the signature: the key bootstrap for a never-seen device, tenant resolution, and

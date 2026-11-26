@@ -92,20 +92,6 @@ public static class EntityToV1DtoExtensions
       deviceIds);
   }
 
-  public static V1Dtos.Scripts.ScriptRunDto ToV1RunDto(this ScriptRun run)
-  {
-    return new V1Dtos.Scripts.ScriptRunDto(
-      run.Id,
-      run.ScheduleId,
-      run.StartedAt,
-      run.FinishedAt,
-      run.Status,
-      run.TotalTargets,
-      run.CompletedCount,
-      run.FailedCount,
-      run.SkippedCount);
-  }
-
   public static V1Dtos.Scripts.ScriptRunResultDto ToV1RunResultDto(this ScriptRunResult result)
   {
     return new V1Dtos.Scripts.ScriptRunResultDto(

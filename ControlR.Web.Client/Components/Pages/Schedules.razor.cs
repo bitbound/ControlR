@@ -482,11 +482,8 @@ public partial class Schedules
     return status switch
     {
       ScriptRunResultStatus.Succeeded => Color.Success,
-      ScriptRunResultStatus.Dispatched or ScriptRunResultStatus.Running => Color.Info,
-      ScriptRunResultStatus.TimedOut => Color.Warning,
-      ScriptRunResultStatus.DeviceOffline or ScriptRunResultStatus.NoResponse => Color.Warning,
-      ScriptRunResultStatus.Canceled => Color.Default,
-      ScriptRunResultStatus.Unauthorized or ScriptRunResultStatus.DeviceNotFound => Color.Error,
+      ScriptRunResultStatus.Pending => Color.Info,
+      ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.DeviceOffline => Color.Warning,
       _ => Color.Error
     };
   }
@@ -498,7 +495,6 @@ public partial class Schedules
       ScriptRunStatus.Completed => Color.Success,
       ScriptRunStatus.PartiallyCompleted => Color.Warning,
       ScriptRunStatus.Failed => Color.Error,
-      ScriptRunStatus.Canceled => Color.Default,
       _ => Color.Info
     };
   }

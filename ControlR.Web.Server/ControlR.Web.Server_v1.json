@@ -20503,7 +20503,8 @@
         }
       },
       "ScriptRunStatus": {
-        "type": "integer"
+        "type": "integer",
+        "description": "Read from a run's device rows rather than stored. A run with any pending row is still in progress."
       },
       "ScriptScheduleCreateRequestDto": {
         "required": [

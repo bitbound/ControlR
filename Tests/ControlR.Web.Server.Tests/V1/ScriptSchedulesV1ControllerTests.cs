@@ -194,8 +194,6 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       TenantId = tenant.Id,
       ScheduleId = scheduleId,
       StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunStatus.Completed,
-      TotalTargets = 2,
     };
     db.ScriptRuns.Add(run);
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -320,8 +318,6 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       TenantId = tenantB.Id,
       ScheduleId = scheduleBId,
       StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunStatus.Completed,
-      TotalTargets = 1,
     };
     db.ScriptRuns.Add(runB);
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);

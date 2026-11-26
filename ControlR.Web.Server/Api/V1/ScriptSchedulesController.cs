@@ -259,12 +259,66 @@ public class ScriptSchedulesController(
       .Where(x => x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId)
       .OrderByDescending(x => x.StartedAt)
       .Take(ScriptRun.MaxReturnedRuns)
+      .Select(x => new { x.Id, x.ScheduleId, x.StartedAt })
       .ToListAsync(cancellationToken);
 
-    return Ok(new ScriptRunsResponseDto
+    var runIds = runs.Select(x => x.Id).ToList();
+
+    // A run's outcome is read from its device rows rather than stored alongside them, so nothing has to
+    // keep a second copy in step as results land.
+    var counts = await appDb.ScriptRunResults
+      .AsNoTracking()
+      .Where(x => runIds.Contains(x.RunId))
+      .GroupBy(x => x.RunId)
+      .Select(g => new
+      {
+        RunId = g.Key,
+        Total = g.Count(),
+        Succeeded = g.Count(x => x.Status == ScriptRunResultStatus.Succeeded),
+        Failed = g.Count(x =>
+          x.Status == ScriptRunResultStatus.Failed ||
+          x.Status == ScriptRunResultStatus.TimedOut),
+        Skipped = g.Count(x =>
+          x.Status == ScriptRunResultStatus.DeviceOffline ||
+          x.Status == ScriptRunResultStatus.DeviceNotFound ||
+          x.Status == ScriptRunResultStatus.Unauthorized),
+        Pending = g.Count(x => x.Status == ScriptRunResultStatus.Pending),
+        FinishedAt = g.Max(x => x.FinishedAt),
+      })
+      .ToListAsync(cancellationToken);
+
+    var byRun = counts.ToDictionary(x => x.RunId);
+    var items = new List<ScriptRunDto>();
+
+    foreach (var run in runs)
     {
-      Items = runs.Select(run => run.ToV1RunDto()).ToList(),
-    });
+      var c = byRun.GetValueOrDefault(run.Id);
+      var total = c?.Total ?? 0;
+      var succeeded = c?.Succeeded ?? 0;
+      var failed = c?.Failed ?? 0;
+      var skipped = c?.Skipped ?? 0;
+      var pending = c?.Pending ?? 0;
+
+      // A run that reached no device at all has no rows, and reads as failed rather than as a green run.
+      var status =
+        pending > 0 ? ScriptRunStatus.InProgress :
+        total == 0 || succeeded == 0 ? ScriptRunStatus.Failed :
+        failed > 0 || skipped > 0 ? ScriptRunStatus.PartiallyCompleted :
+        ScriptRunStatus.Completed;
+
+      items.Add(new ScriptRunDto(
+        run.Id,
+        run.ScheduleId,
+        run.StartedAt,
+        pending > 0 ? null : c?.FinishedAt,
+        status,
+        total,
+        succeeded,
+        failed,
+        skipped));
+    }
+
+    return Ok(new ScriptRunsResponseDto { Items = items });
   }
 
   [HttpPost("{scheduleId:guid}/run")]

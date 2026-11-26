@@ -5,14 +5,15 @@ using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ControlR.Web.Server.Tests;
 
 /// <summary>
 ///   Pins the intake boundary. The signature proves which device is calling, but it does not cover the
-///   body, so a result naming a different device is refused here. Intake only enqueues. The batch sink
-///   is what stops a result from landing on a dispatch the server never made to that device.
+///   body, so a result naming a different device is refused here. Only a row still waiting on a result
+///   is written, so a late upload cannot reopen one the tick already timed out.
 /// </summary>
 public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
 {
@@ -35,9 +36,45 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Upload_WhenTheRowAlreadyTimedOut_IsNotFoundAndLeavesTheRowAlone()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedDispatchedRow(testServer, tenantId, deviceId);
+
+    using (var scope = testServer.TestServer.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Where(x => x.RunId == runId && x.DeviceId == deviceId)
+        .ExecuteUpdateAsync(
+          setters => setters
+            .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
+            .SetProperty(x => x.TimedOut, true),
+          TestContext.Current.CancellationToken);
+    }
+
+    var body = new ScriptResultRequestDto(deviceId, runId, 0, "ok", false, string.Empty, false, false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriptRunResultStatus.TimedOut, row.Status);
+    Assert.Null(row.Stdout);
+  }
+
+  [Fact]
   public async Task Upload_WithAValidDispatch_ReturnsOk()
   {
-    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
     var runId = await SeedDispatchedRow(testServer, tenantId, deviceId);
 
@@ -45,7 +82,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
-    // A 2xx means the result was accepted onto the queue; the batch sink writes the row asynchronously.
+    // A 200 means the row is written, not queued, so the agent may drop its spooled copy.
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
   }
 
@@ -109,9 +146,6 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       TenantId = tenantId,
       ScheduleId = schedule.Id,
       StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunStatus.InProgress,
-      TotalTargets = 1,
-      DispatchCompleted = true,
     };
     db.ScriptRuns.Add(run);
     await db.SaveChangesAsync(ct);
@@ -123,7 +157,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       DeviceId = deviceId,
       DeviceName = "Device",
       StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunResultStatus.Dispatched,
+      Status = ScriptRunResultStatus.Pending,
       Deadline = DateTimeOffset.UtcNow.AddMinutes(5),
     });
     await db.SaveChangesAsync(ct);

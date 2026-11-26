@@ -11,9 +11,10 @@ public enum ScriptRunResultStatus
   DeviceOffline = 3,
   DeviceNotFound = 4,
   Unauthorized = 5,
-  NoResponse = 6,
-  Canceled = 7,
-  Unexpected = 8,
-  Dispatched = 9,
-  Running = 10
+
+  /// <summary>
+  /// Dispatched and waiting on the device. The row's deadline is the only thing that ends this state
+  /// without a result.
+  /// </summary>
+  Pending = 9
 }
