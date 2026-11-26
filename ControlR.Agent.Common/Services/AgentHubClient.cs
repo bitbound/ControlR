@@ -975,7 +975,7 @@ internal class AgentHubClient(
     {
       // Not tied to ApplicationStopping: a shutdown must not be reported as a script timeout, and the
       // upload of a finished result must not be cancelled mid-flight. The spool preserves the result
-      // across a restart; a script cut short by shutdown is reconciled by the server's deadline sweep.
+      // across a restart. A script cut short by shutdown is reconciled by the server's deadline sweep.
       await _scriptDispatchHandler.Handle(request, CancellationToken.None);
     }
     catch (Exception ex)
