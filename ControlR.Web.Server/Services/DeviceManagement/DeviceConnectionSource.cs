@@ -1,8 +1,8 @@
 namespace ControlR.Web.Server.Services.DeviceManagement;
 
 /// <summary>
-/// Reads the authoritative connection claim for the connection registry cache. Kept behind an
-/// interface so the registry's cache-over-row contract can be tested without a database.
+/// Reads the connection claim from the device row for the registry cache. The interface lets the
+/// registry be tested without a database.
 /// </summary>
 public interface IDeviceConnectionSource
 {
@@ -19,8 +19,8 @@ public sealed class DeviceRowConnectionSource(IServiceScopeFactory scopeFactory)
 
   public async Task<string?> GetCurrentConnectionId(Guid deviceId, CancellationToken cancellationToken)
   {
-    // The registry is a singleton and AppDb is scoped, so each read takes a short scope rather
-    // than holding one context for the server's lifetime.
+    // The registry is a singleton and AppDb is scoped, so each read takes a short scope instead of
+    // holding one context for the server's lifetime.
     await using var scope = _scopeFactory.CreateAsyncScope();
     await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 

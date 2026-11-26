@@ -4,14 +4,13 @@ using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 namespace ControlR.Web.Server.Services.DeviceManagement;
 
 /// <summary>
-///   Copies the agent's values onto a <see cref="Device"/> entity. Each column is assigned by name, so a
-///   field added to <see cref="DeviceUpdateRequestDto"/> reaches nothing until a line here admits it.
+///   Copies the agent's values onto a <see cref="Device"/> entity. Columns are admitted by name here,
+///   so a new field on <see cref="DeviceUpdateRequestDto"/> is not persisted until someone adds it.
 /// </summary>
 internal static class DevicePropertyWriter
 {
   /// <summary>
-  ///   Applies an update DTO. Neither caller may write the row key, the tenant or <c>LastSeen</c>, so
-  ///   none of them appear here.
+  ///   Applies an update DTO. The row key, tenant, and <c>LastSeen</c> are server-owned and not written here.
   /// </summary>
   internal static void ApplyDto(Device device, DeviceUpdateRequestDto dto)
   {
@@ -37,8 +36,8 @@ internal static class DevicePropertyWriter
   }
 
   /// <summary>
-  ///   Replaces the drives only when usable entries differ. An empty result means the enumeration
-  ///   failed, since a machine always has a volume. The stored list stands for that and for a null.
+  ///   Replaces the drives only when the list changed. A null or empty list means the enumeration
+  ///   failed, so the stored list stands.
   /// </summary>
   private static void ApplyDrives(Device device, IReadOnlyList<Drive>? drives)
   {
@@ -54,8 +53,8 @@ internal static class DevicePropertyWriter
   }
 
   /// <summary>
-  ///   Keeps the stored value when the DTO omits the field, and truncates text past the column limit,
-  ///   because nothing upstream of here bounds an agent-supplied string.
+  ///   Keeps the stored value when the field is omitted, and truncates past the column limit. Nothing
+  ///   upstream bounds an agent-supplied string.
   /// </summary>
   private static string Bounded(string? incoming, string current, int maxLength)
   {
