@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Management.Automation.Host;
 using System.Text;
+using ControlR.Libraries.Branding;
 
 namespace ControlR.Agent.Common.Services.Pwsh;
 
@@ -19,7 +20,7 @@ internal class PwshExecutionHost(StringBuilder standardOutput, StringBuilder sta
 
   public override Guid InstanceId => _instanceId;
 
-  public override string Name => "ControlR Pwsh Execution Host";
+  public override string Name => $"{BrandingConstants.BrandName} Pwsh Execution Host";
 
   /// <summary>
   /// Set when the command itself calls <c>exit</c>. Null when it did not.
