@@ -38,11 +38,15 @@ public class ScriptResultSpoolTests
   }
 
   [Fact]
-  public async Task LoadPending_WhenTheSpoolDirectoryDoesNotExist_ReturnsNothing()
+  public async Task LoadPending_WhenTheSpoolDirectoryDoesNotExist_ReturnsNothingWithoutListing()
   {
     var harness = new SpoolHarness();
+    var spool = harness.CreateSpool(directoryExists: false);
 
-    Assert.Empty(await harness.CreateSpool().LoadPending(TestContext.Current.CancellationToken));
+    // The agent has never finished a script here, so there is nothing to enumerate. Reading the directory
+    // anyway would throw rather than return empty.
+    Assert.Empty(await spool.LoadPending(TestContext.Current.CancellationToken));
+    harness.FileSystem!.Verify(x => x.GetFiles(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
   }
 
   [Fact]
@@ -123,11 +127,13 @@ public class ScriptResultSpoolTests
     private readonly Mock<IOptionsAccessor> _options = new();
 
     public Dictionary<string, string> Files { get; } = [];
+    public Mock<IFileSystem>? FileSystem { get; private set; }
     public IReadOnlyList<string> Log => _log;
 
-    public ScriptResultSpool CreateSpool()
+    public ScriptResultSpool CreateSpool(bool directoryExists = true)
     {
       var fileSystem = new Mock<IFileSystem>();
+      FileSystem = fileSystem;
 
       fileSystem
         .Setup(x => x.JoinPaths(It.IsAny<char>(), It.IsAny<string[]>()))
@@ -135,7 +141,7 @@ public class ScriptResultSpoolTests
 
       fileSystem
         .Setup(x => x.DirectoryExists(SpoolDirectory))
-        .Returns(true);
+        .Returns(directoryExists);
 
       fileSystem
         .Setup(x => x.FileExists(It.IsAny<string>()))

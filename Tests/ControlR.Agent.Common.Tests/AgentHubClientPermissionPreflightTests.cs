@@ -112,12 +112,20 @@ public class AgentHubClientPermissionPreflightTests
     // A script runs off the hub dispatch loop, so a long one cannot delay other messages on this
     // connection. Awaits the handler here, or runs the script inline, would undo that.
     var dispatchQueue = new Mock<IScriptDispatchQueue>();
-    var sut = CreateSut(Mock.Of<IIpcServerStore>(), dispatchQueue);
+    var pwshRunner = new Mock<IPwshCommandRunner>();
+    var sut = CreateSut(Mock.Of<IIpcServerStore>(), dispatchQueue, pwshRunner);
     var request = new ScriptDispatchRequestDto(Guid.NewGuid(), "Write-Host 'hi'", TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+
+    // The queue declines a run id it already holds, which is the agent's own duplicate-dispatch guard.
+    // Declining is not an error the hub callback should surface.
+    _ = dispatchQueue.Setup(x => x.TryAdd(request)).Returns(false);
 
     await sut.DispatchScript(request);
 
     dispatchQueue.Verify(x => x.TryAdd(request), Times.Once);
+    pwshRunner.Verify(
+      x => x.Execute(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+      Times.Never);
   }
 
   [Fact]
@@ -164,7 +172,10 @@ public class AgentHubClientPermissionPreflightTests
     return serverStore;
   }
 
-  private static AgentHubClient CreateSut(IIpcServerStore serverStore, Mock<IScriptDispatchQueue>? dispatchQueue = null)
+  private static AgentHubClient CreateSut(
+    IIpcServerStore serverStore,
+    Mock<IScriptDispatchQueue>? dispatchQueue = null,
+    Mock<IPwshCommandRunner>? pwshRunner = null)
   {
     var systemEnvironment = new Mock<ISystemEnvironment>();
     systemEnvironment.SetupGet(x => x.IsDebug).Returns(true);
@@ -181,7 +192,7 @@ public class AgentHubClientPermissionPreflightTests
       Mock.Of<IOptionsAccessor>(),
       Mock.Of<IProcessManager>(),
       Mock.Of<IPowerControl>(),
-      Mock.Of<IPwshCommandRunner>(),
+      pwshRunner?.Object ?? Mock.Of<IPwshCommandRunner>(),
       Mock.Of<ILocalSocketProxy>(),
       Mock.Of<IFileManager>(),
       Mock.Of<IFileSystem>(),

@@ -21,6 +21,27 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
 {
   private readonly ITestOutputHelper _testOutput = testOutput;
 
+  [Theory]
+  [InlineData("stdout")]
+  [InlineData("stderr")]
+  public async Task Upload_WhenAStreamIsNull_IsBadRequest(string stream)
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    // Both streams are non-nullable on the contract, so only an explicit null in the JSON reaches the
+    // handler as null. Storing one would put a value the read paths do not expect into the column.
+    var body = stream == "stdout"
+      ? $$"""{"deviceId":"{{deviceId}}","runId":"{{runId}}","status":1,"exitCode":1,"stdout":null,"stderr":"","stdoutTruncated":false,"stderrTruncated":false}"""
+      : $$"""{"deviceId":"{{deviceId}}","runId":"{{runId}}","status":1,"exitCode":1,"stdout":"boom","stderr":null,"stdoutTruncated":false,"stderrTruncated":false}""";
+
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+  }
+
   [Fact]
   public async Task Upload_WhenBodyNamesAnotherDevice_IsForbidden()
   {
@@ -37,22 +58,36 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
   }
 
-  [Fact]
-  public async Task Upload_WhenTheBodyOmitsStatus_IsBadRequest()
+  [Theory]
+  [InlineData("""
+    "exitCode":1,"stdout":"boom","stdoutTruncated":false,"stderr":"","stderrTruncated":false
+    """)]
+  [InlineData("""
+    "status":null,"exitCode":1,"stdout":"boom","stdoutTruncated":false,"stderr":"","stderrTruncated":false
+    """)]
+  public async Task Upload_WhenTheBodyCarriesNoStatus_IsBadRequestAndTheRowKeepsWaiting(string tail)
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
     var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
 
-    // A missing constructor parameter binds to its default, and the default of this enum is Succeeded. So
-    // a body that reports a non-zero exit code but names no status would be recorded as a success unless
-    // the field is required rather than merely not one of two rejected values.
-    var body = $"{{\"deviceId\":\"{deviceId}\",\"runId\":\"{runId}\",\"exitCode\":1," +
-      "\"stdout\":\"boom\",\"stdoutTruncated\":false,\"stderr\":\"\",\"stderrTruncated\":false}}";
+    // An omitted status binds to Succeeded, which is zero and inside the accepted set, so the field has to
+    // be required at the contract rather than filtered by value. A body that reports exit code 1 with no
+    // status would otherwise be written as a success.
+    var body = $$"""{"deviceId":"{{deviceId}}","runId":"{{runId}}",{{tail}}}""";
     using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriptRunResultStatus.Pending, row.Status);
+    Assert.Null(row.ExitCode);
   }
 
   [Fact]

@@ -1,0 +1,116 @@
+using ControlR.Agent.Common.Services.Scripts;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace ControlR.Agent.Common.Tests;
+
+/// <summary>
+///   What the worker adds on top of the queue: a run id that failed still has to be freed, and a device
+///   runs a bounded number of scripts at once rather than one per message the server pushed.
+/// </summary>
+public class ScriptDispatchWorkerTests
+{
+  [Fact]
+  public async Task Drain_NeverRunsMoreThanTwoJobsAtOnce()
+  {
+    var queue = new ScriptDispatchQueue(TimeProvider.System);
+    var handler = new ConcurrencyHandler();
+    var worker = new ScriptDispatchWorker(queue, handler, NullLogger<ScriptDispatchWorker>.Instance);
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+    await worker.StartAsync(cts.Token);
+
+    var requests = new[] { CreateRequest(), CreateRequest(), CreateRequest() };
+    foreach (var request in requests)
+    {
+      Assert.True(queue.TryAdd(request));
+    }
+
+    await handler.TwoRunning.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
+    handler.ReleaseAll();
+    await handler.AllFinished.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
+    await worker.StopAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(3, handler.Completed);
+    Assert.Equal(2, handler.PeakConcurrent);
+  }
+
+  [Fact]
+  public async Task Drain_WhenTheHandlerThrows_FreesTheRunIdSoTheScheduleCanRunAgain()
+  {
+    var queue = new ScriptDispatchQueue(TimeProvider.System);
+    var handler = new ThrowingHandler();
+    var worker = new ScriptDispatchWorker(queue, handler, NullLogger<ScriptDispatchWorker>.Instance);
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    var request = CreateRequest();
+
+    await worker.StartAsync(cts.Token);
+
+    Assert.True(queue.TryAdd(request));
+    await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
+    handler.AllowFailure();
+
+    // Stopping joins the drain loop, and the loop only ends after its finally block ran. Asserting here
+    // instead of mid-loop is what keeps the wait a join rather than a poll.
+    await worker.StopAsync(TestContext.Current.CancellationToken);
+
+    Assert.True(queue.TryAdd(request));
+  }
+
+  private static ScriptDispatchRequestDto CreateRequest()
+  {
+    return new ScriptDispatchRequestDto(
+      Guid.NewGuid(),
+      "Write-Host 'hi'",
+      TimeSpan.FromMinutes(1),
+      TimeSpan.FromMinutes(1));
+  }
+
+  private sealed class ConcurrencyHandler : IScriptDispatchHandler
+  {
+    private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private int _active;
+    private int _completed;
+
+    public TaskCompletionSource AllFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public int Completed => _completed;
+    public int PeakConcurrent { get; private set; }
+    public TaskCompletionSource TwoRunning { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task Handle(ScriptJob job, CancellationToken cancellationToken)
+    {
+      var live = Interlocked.Increment(ref _active);
+      PeakConcurrent = Math.Max(PeakConcurrent, live);
+      if (live >= 2)
+      {
+        TwoRunning.TrySetResult();
+      }
+
+      await _release.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
+      _ = Interlocked.Decrement(ref _active);
+
+      if (Interlocked.Increment(ref _completed) == 3)
+      {
+        AllFinished.TrySetResult();
+      }
+    }
+
+    public void ReleaseAll() => _release.TrySetResult();
+  }
+  private sealed class ThrowingHandler : IScriptDispatchHandler
+  {
+    private readonly TaskCompletionSource _allowed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void AllowFailure() => _allowed.TrySetResult();
+
+    public async Task Handle(ScriptJob job, CancellationToken cancellationToken)
+    {
+      Entered.TrySetResult();
+      await _allowed.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
+      throw new InvalidOperationException("The script host failed.");
+    }
+  }
+}

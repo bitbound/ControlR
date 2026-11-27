@@ -6,7 +6,8 @@ namespace ControlR.Web.Server.Tests.Helpers;
 
 internal class TestWebServer(
   FakeTimeProvider timeProvider,
-  WebApplicationFactory<Program> factory) : IDisposable
+  WebApplicationFactory<Program> factory,
+  string? postgresConnectionString) : IDisposable
 {
   private HttpClient? _httpClient;
 
@@ -25,7 +26,13 @@ internal class TestWebServer(
     // Each test gets its own database name, which makes its own Npgsql pool that no other test can reuse.
     // Npgsql keeps a pool's idle connections for 300 seconds by default, longer than a whole suite run, so
     // without this the count only ever rises until the shared container refuses at its connection limit.
-    NpgsqlConnection.ClearAllPools();
+    // Only this test's pool is released. ClearAllPools would also flag connections that tests running in
+    // parallel still hold, and each of those would pay a reconnect when it returns one.
+    if (postgresConnectionString is { } connectionString)
+    {
+      using var connection = new NpgsqlConnection(connectionString);
+      NpgsqlConnection.ClearPool(connection);
+    }
 
     GC.SuppressFinalize(this);
   }

@@ -85,6 +85,23 @@ public sealed class ScriptScheduleRunner(
       return;
     }
 
+    // Catch-up read this device's last result before it got here, and the scheduled tick can claim the
+    // same window in between. Reading the waiting rows again at the last moment narrows that overlap to
+    // this call's own insert, which is as tight as the shape gets without a filtered unique index on the
+    // schedule and device pair for non-terminal statuses.
+    var alreadyWaiting = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .AnyAsync(
+        x => x.Run!.ScheduleId == scheduleId &&
+          x.DeviceId == deviceId &&
+          (x.Status == ScriptRunResultStatus.Pending || x.Status == ScriptRunResultStatus.Dispatched),
+        cancellationToken);
+
+    if (alreadyWaiting)
+    {
+      return;
+    }
+
     await Dispatch(db, schedule, [deviceId], cancellationToken);
   }
 

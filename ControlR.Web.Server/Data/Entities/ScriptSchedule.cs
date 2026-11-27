@@ -26,7 +26,7 @@ public class ScriptSchedule : TenantEntityBase
 
   /// <summary>
   /// How long to wait after a run before the next one. The bounds are enforced where the value is accepted,
-  /// in the schedule request DTOs and in ScriptsController's own validation. EF Core does not evaluate
+  /// in the schedule request DTOs and in ScriptSchedulesController's own validation. EF Core does not evaluate
   /// attributes on save, so a range here would read as a guard while letting any value through.
   /// </summary>
   public int IntervalMinutes { get; set; } = DtoLimits.ScriptScheduleIntervalMinutesDefault;

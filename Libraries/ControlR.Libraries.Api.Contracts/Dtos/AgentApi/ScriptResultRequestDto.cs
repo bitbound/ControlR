@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 
 /// <summary>
@@ -8,10 +10,16 @@ namespace ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 /// <remarks>
 /// The agent reports the outcome rather than a flag, because a job that expired in the queue never ran
 /// and so has no exit code or timeout to describe it.
+/// <para>
+/// <see cref="Status"/> is marked required because its default is a legal value. A body that leaves it
+/// out would otherwise bind to <see cref="ScriptRunResultStatus.Succeeded"/>, which is zero, and the
+/// endpoint would record a failure as a success.
+/// </para>
 /// </remarks>
 public record ScriptResultRequestDto(
   Guid DeviceId,
   Guid RunId,
+  [property: JsonRequired]
   ScriptRunResultStatus Status,
   int? ExitCode,
   string Stdout,

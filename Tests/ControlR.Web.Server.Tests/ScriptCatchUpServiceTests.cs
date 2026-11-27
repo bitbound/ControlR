@@ -83,6 +83,10 @@ public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
     await Task.WhenAll(first, second);
 
     Assert.Equal(1, runner.PeakConcurrent);
+
+    // Both passes have to reach the runner for the serialization to mean anything. A lock that starved or
+    // dropped the second pass would satisfy the assertion above on its own.
+    Assert.Equal(2, runner.Dispatches);
   }
 
   private sealed class CatchUpFixture : IAsyncDisposable
@@ -199,8 +203,11 @@ public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
   {
     private readonly TaskCompletionSource _entered = new();
     private readonly TaskCompletionSource _release = new();
-    private int _active;
 
+    private int _active;
+    private int _dispatches;
+
+    public int Dispatches => _dispatches;
     public Task Entered => _entered.Task;
     public int PeakConcurrent { get; private set; }
 
@@ -215,6 +222,7 @@ public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
       _entered.TrySetResult();
       await _release.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
       _ = Interlocked.Decrement(ref _active);
+      Interlocked.Increment(ref _dispatches);
     }
   }
   private sealed class RecordingRunner : IScriptScheduleRunner
