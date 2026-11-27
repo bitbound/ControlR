@@ -55,31 +55,38 @@ public class AgentScriptResultsController(
       return BadRequest();
     }
 
+    // A result describes a finished attempt that the device itself observed. Accepting anything else would
+    // let an upload reopen a row, store a status no query matches, or claim a server-assigned outcome. A
+    // body that omits status binds to Succeeded, which is zero, so the list has to be the four the agent
+    // is allowed to report rather than a denial of the two it is not.
+    if (request.Status is not (ScriptRunResultStatus.Succeeded or ScriptRunResultStatus.Failed
+      or ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.Expired))
+    {
+      return BadRequest();
+    }
+
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-    var status = request.TimedOut ? ScriptRunResultStatus.TimedOut :
-      request.ExitCode == 0 ? ScriptRunResultStatus.Succeeded :
-      ScriptRunResultStatus.Failed;
-
-    // Only a row still waiting on a result is written. A row the tick already timed out stays timed out,
-    // so a late upload cannot reopen it.
+    // A row the tick already timed out is still writable. The tick only inferred a timeout from silence,
+    // and the agent's report says what actually happened, which may be that the job expired in the queue
+    // and never ran. Succeeded and Failed stay closed, so a duplicate cannot rewrite a real outcome.
     var rows = await db.ScriptRunResults
       .IgnoreQueryFilters()
       .Where(x =>
         x.RunId == request.RunId &&
         x.DeviceId == request.DeviceId &&
         x.TenantId == tenantId &&
-        x.Status == ScriptRunResultStatus.Pending)
+        (x.Status == ScriptRunResultStatus.Pending ||
+         x.Status == ScriptRunResultStatus.Dispatched ||
+         x.Status == ScriptRunResultStatus.TimedOut))
       .ExecuteUpdateAsync(
         setters => setters
-          .SetProperty(x => x.Status, status)
+          .SetProperty(x => x.Status, request.Status)
           .SetProperty(x => x.ExitCode, request.ExitCode)
           .SetProperty(x => x.Stdout, request.Stdout)
           .SetProperty(x => x.StdoutTruncated, request.StdoutTruncated)
           .SetProperty(x => x.Stderr, request.Stderr)
           .SetProperty(x => x.StderrTruncated, request.StderrTruncated)
-          .SetProperty(x => x.TimedOut, request.TimedOut)
-          .SetProperty(x => x.Reason, (string?)null)
           .SetProperty(x => x.FinishedAt, DateTimeOffset.UtcNow),
         cancellationToken);
 

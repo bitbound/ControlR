@@ -27,10 +27,12 @@ public class ScriptDefinition : TenantEntityBase
   public Guid? OwnerUserId { get; set; }
 
   /// <summary>
-  /// How long the script may run on a device before the agent stops it. The author sets it because only
-  /// the author knows a sensible value for the work. The server derives its own deadline from this value
-  /// rather than trusting the agent to report back.
+  /// How long the script may run on a device before the agent stops it. Only the author knows a sensible
+  /// value for the work, so there is no default and the author has to supply one. The bounds are enforced
+  /// where the value is accepted, in the create and update request DTOs and in ScriptsController's own
+  /// validation, rather than here: EF Core does not evaluate attributes on save, so a range on this
+  /// property would read as a guard while letting any value through to the column.
   /// </summary>
-  public int TimeoutSeconds { get; set; } = DtoLimits.ScriptTimeoutSecondsDefault;
+  public int TimeoutSeconds { get; set; }
   public DateTimeOffset? UpdatedAt { get; set; }
 }

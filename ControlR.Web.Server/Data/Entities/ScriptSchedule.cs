@@ -22,6 +22,12 @@ public class ScriptSchedule : TenantEntityBase
   /// running on a grant that no longer exists.
   /// </summary>
   public Guid CreatedById { get; set; }
+
+  /// <summary>
+  /// How long to wait after a run before the next one. The bounds are enforced where the value is accepted,
+  /// in the schedule request DTOs and in ScriptsController's own validation. EF Core does not evaluate
+  /// attributes on save, so a range here would read as a guard while letting any value through.
+  /// </summary>
   public int IntervalMinutes { get; set; } = DtoLimits.ScriptScheduleIntervalMinutesDefault;
   public bool IsEnabled { get; set; } = true;
   public DateTimeOffset? LastRunAt { get; set; }

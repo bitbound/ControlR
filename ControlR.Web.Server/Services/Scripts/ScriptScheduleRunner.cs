@@ -33,7 +33,7 @@ public sealed class ScriptScheduleRunner(
   private const int DispatchBatchSize = 256;
 
   /// <summary>
-  /// Added to the script timeout to form the row's deadline. It covers the upload after the agent stops
+  /// Added to the dispatch cutoff to form the row's deadline. It covers the upload after the agent stops
   /// the script and the clock skew the signature path tolerates, so a skewed agent clock does not cause
   /// a false timeout.
   /// </summary>
@@ -113,7 +113,7 @@ public sealed class ScriptScheduleRunner(
         row.Status = ScriptRunResultStatus.Unauthorized;
         row.Reason = context.CreatorUnavailableReason;
       }
-      else if (context.Script is not { } script)
+      else if (context.Script is null)
       {
         row.Status = ScriptRunResultStatus.Failed;
         row.Reason = "The script the schedule points at no longer exists.";
@@ -137,7 +137,7 @@ public sealed class ScriptScheduleRunner(
         else
         {
           row.Status = ScriptRunResultStatus.Pending;
-          row.Deadline = now.AddSeconds(script.TimeoutSeconds).Add(_uploadGrace);
+          row.Deadline = context.CutoffAt.Add(_uploadGrace);
         }
       }
 
@@ -205,6 +205,27 @@ public sealed class ScriptScheduleRunner(
     return run;
   }
 
+  /// <summary>
+  /// The instant a dispatch stops being worth running. The next scheduled window bounds it, so a script
+  /// that outlives its interval is cut off rather than overlapping the next run. Only a window still ahead
+  /// may bound it. A blocked schedule keeps its window in the past until the tick claims it again, and
+  /// catch-up dispatches without claiming, so a past window would travel as a negative duration and the
+  /// agent would report the script as never worth running. Where there is no future window to honour, the
+  /// author's timeout alone is the cutoff.
+  /// </summary>
+  private DateTimeOffset GetCutoffAt(ScriptSchedule schedule, ScriptScheduleScript? script)
+  {
+    var now = _timeProvider.GetUtcNow();
+
+    if (script is not { } value)
+    {
+      return now;
+    }
+
+    var byTimeout = now.AddSeconds(value.TimeoutSeconds);
+    return schedule.NextRunAt is { } next && next > now && next < byTimeout ? next : byTimeout;
+  }
+
   private async Task<ScriptScheduleContext> LoadContext(
     AppDb db,
     ScriptSchedule schedule,
@@ -233,7 +254,8 @@ public sealed class ScriptScheduleRunner(
       script,
       creator,
       creatorUnavailableReason,
-      devices);
+      devices,
+      GetCutoffAt(schedule, script));
   }
 
   private async Task<(AppUser? Creator, string? UnavailableReason)> LoadCreator(
@@ -312,21 +334,40 @@ public sealed class ScriptScheduleRunner(
 
     // Re-read the live connection ids so a device that reconnected since the rows were built is reached
     // on its current connection rather than a stale one.
-    var connectionIds = await db.Devices
+    var targets = await db.Devices
       .IgnoreQueryFilters()
       .Where(x => x.TenantId == context.TenantId && deviceIds.Contains(x.Id) && x.IsOnline && x.ConnectionId != null)
-      .Select(x => x.ConnectionId!)
+      .Select(x => new { x.Id, x.ConnectionId })
       .ToListAsync(cancellationToken);
 
     // One uniform payload goes to the whole batch. The run id keys the agent's local job, and the agent
-    // already knows its own device id, so the push carries no per-device state.
-    var request = new ScriptDispatchRequestDto(runId, script.Content, script.TimeoutSeconds);
+    // already knows its own device id, so the push carries no per-device state. The cutoff travels as a
+    // duration so the agent can stamp it on its own clock when the message arrives.
+    var request = new ScriptDispatchRequestDto(
+      runId,
+      script.Content,
+      TimeSpan.FromSeconds(script.TimeoutSeconds),
+      context.CutoffAt - _timeProvider.GetUtcNow());
 
-    foreach (var batch in connectionIds.Chunk(DispatchBatchSize))
+    foreach (var batch in targets.Chunk(DispatchBatchSize))
     {
       try
       {
-        await _agentHub.Clients.Clients(batch).DispatchScript(request);
+        var connectionIds = batch.Select(x => x.ConnectionId!).ToArray();
+        await _agentHub.Clients.Clients(connectionIds).DispatchScript(request);
+
+        // The send completed, so the dispatch reached those connections. Moving the rows off Pending
+        // lets a reader tell a device the push reached from one it never got to.
+        var batchDeviceIds = batch.Select(x => x.Id).ToArray();
+        await db.ScriptRunResults
+          .IgnoreQueryFilters()
+          .Where(x =>
+            x.RunId == runId &&
+            x.Status == ScriptRunResultStatus.Pending &&
+            batchDeviceIds.Contains(x.DeviceId!.Value))
+          .ExecuteUpdateAsync(
+            setters => setters.SetProperty(x => x.Status, ScriptRunResultStatus.Dispatched),
+            cancellationToken);
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
@@ -341,7 +382,7 @@ public sealed class ScriptScheduleRunner(
     ScriptScheduleScript? Script,
     AppUser? Creator,
     string? CreatorUnavailableReason,
-    List<Device> Devices);
-
+    List<Device> Devices,
+    DateTimeOffset CutoffAt);
   private sealed record ScriptScheduleScript(string Content, int TimeoutSeconds);
 }

@@ -19,5 +19,4 @@ public record ScriptRunResultDto(
   bool StdoutTruncated,
   string? Stderr,
   bool StderrTruncated,
-  bool TimedOut,
   string? Reason);

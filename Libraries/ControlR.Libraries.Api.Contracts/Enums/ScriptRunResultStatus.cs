@@ -13,8 +13,18 @@ public enum ScriptRunResultStatus
   Unauthorized = 5,
 
   /// <summary>
-  /// Dispatched and waiting on the device. The row's deadline is the only thing that ends this state
-  /// without a result.
+  /// The agent reached the job in its queue after the cutoff had passed, so the script never ran.
   /// </summary>
-  Pending = 9
+  Expired = 6,
+
+  /// <summary>
+  /// Written when the row is created, before the dispatch is sent. The row's deadline ends this state
+  /// if no result arrives.
+  /// </summary>
+  Pending = 9,
+
+  /// <summary>
+  /// The dispatch was sent to the device's connection. The agent has not reported back yet.
+  /// </summary>
+  Dispatched = 10
 }

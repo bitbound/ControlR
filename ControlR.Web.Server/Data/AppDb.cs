@@ -555,11 +555,13 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasIndex(x => new { x.RunId, x.DeviceId })
       .IsUnique();
 
-    // The deadline sweep finds dispatched and running rows whose deadline has passed without reading
-    // every result row on every tick.
+    // Only rows still waiting on a result are indexed. The sweep and the overlap check both ask about
+    // those, and the set stays small however much history the table accumulates, so neither reads the
+    // finished rows. The values come from the enum so the filter cannot drift from it.
     builder
       .Entity<ScriptRunResult>()
-      .HasIndex(x => new { x.Status, x.Deadline });
+      .HasIndex(x => new { x.Status, x.Deadline })
+      .HasFilter($"\"Status\" IN ({(int)ScriptRunResultStatus.Pending}, {(int)ScriptRunResultStatus.Dispatched})");
 
     if (_tenantId is not null)
     {

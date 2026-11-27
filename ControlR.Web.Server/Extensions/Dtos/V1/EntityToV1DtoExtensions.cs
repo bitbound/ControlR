@@ -107,7 +107,6 @@ public static class EntityToV1DtoExtensions
       result.StdoutTruncated,
       result.Stderr,
       result.StderrTruncated,
-      result.TimedOut,
       result.Reason);
   }
 

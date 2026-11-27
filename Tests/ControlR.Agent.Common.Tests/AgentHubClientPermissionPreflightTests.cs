@@ -9,6 +9,7 @@ using ControlR.Agent.Common.Services.Terminal;
 using ControlR.Agent.Shared.Interfaces;
 using ControlR.Agent.Shared.Services;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 using ControlR.Libraries.Api.Contracts.Dtos.IpcDtos;
 using ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 using ControlR.Libraries.Api.Contracts.Hubs;
@@ -106,6 +107,20 @@ public class AgentHubClientPermissionPreflightTests
   }
 
   [Fact]
+  public async Task DispatchScript_QueuesTheJob_InsteadOfRunningItOnTheHubCallback()
+  {
+    // A script runs off the hub dispatch loop, so a long one cannot delay other messages on this
+    // connection. Awaits the handler here, or runs the script inline, would undo that.
+    var dispatchQueue = new Mock<IScriptDispatchQueue>();
+    var sut = CreateSut(Mock.Of<IIpcServerStore>(), dispatchQueue);
+    var request = new ScriptDispatchRequestDto(Guid.NewGuid(), "Write-Host 'hi'", TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+
+    await sut.DispatchScript(request);
+
+    dispatchQueue.Verify(x => x.TryAdd(request), Times.Once);
+  }
+
+  [Fact]
   public async Task RequestDesktopPreview_FailsBeforeForwarding_WhenPreflightIsDenied()
   {
     var targetProcessId = 4243;
@@ -149,7 +164,7 @@ public class AgentHubClientPermissionPreflightTests
     return serverStore;
   }
 
-  private static AgentHubClient CreateSut(IIpcServerStore serverStore)
+  private static AgentHubClient CreateSut(IIpcServerStore serverStore, Mock<IScriptDispatchQueue>? dispatchQueue = null)
   {
     var systemEnvironment = new Mock<ISystemEnvironment>();
     systemEnvironment.SetupGet(x => x.IsDebug).Returns(true);
@@ -176,7 +191,7 @@ public class AgentHubClientPermissionPreflightTests
       Mock.Of<IAgentMaintenanceService>(),
       Mock.Of<IWakeOnLanService>(),
       Mock.Of<IAgentAuthenticator>(),
-      Mock.Of<IScriptDispatchHandler>(),
+      dispatchQueue?.Object ?? Mock.Of<IScriptDispatchQueue>(),
       Mock.Of<IRetryer>(),
       Mock.Of<ILogger<AgentHubClient>>());
   }

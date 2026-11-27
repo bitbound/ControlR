@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Data;
@@ -12,8 +13,9 @@ namespace ControlR.Web.Server.Tests;
 
 /// <summary>
 ///   Pins the intake boundary. The signature proves which device is calling, but it does not cover the
-///   body, so a result naming a different device is refused here. Only a row still waiting on a result
-///   is written, so a late upload cannot reopen one the tick already timed out.
+///   body, so a result naming a different device is refused here. A row the tick timed out is still
+///   writable, because the tick only inferred that from silence, while a row that already recorded a real
+///   outcome is closed.
 /// </summary>
 public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
 {
@@ -24,11 +26,11 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
-    var runId = await SeedDispatchedRow(testServer, tenantId, deviceId);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
 
     // The signature proves the caller is deviceId, but the body names a different device. That is a
     // forged result regardless of whether a matching row exists.
-    var body = new ScriptResultRequestDto(Guid.NewGuid(), runId, 0, "ok", false, string.Empty, false, false);
+    var body = new ScriptResultRequestDto(Guid.NewGuid(), runId, ScriptRunResultStatus.Succeeded, 0, "ok", false, string.Empty, false);
     using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
@@ -36,28 +38,40 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task Upload_WhenTheRowAlreadyTimedOut_IsNotFoundAndLeavesTheRowAlone()
+  public async Task Upload_WhenTheBodyOmitsStatus_IsBadRequest()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    // A missing constructor parameter binds to its default, and the default of this enum is Succeeded. So
+    // a body that reports a non-zero exit code but names no status would be recorded as a success unless
+    // the field is required rather than merely not one of two rejected values.
+    var body = $"{{\"deviceId\":\"{deviceId}\",\"runId\":\"{runId}\",\"exitCode\":1," +
+      "\"stdout\":\"boom\",\"stdoutTruncated\":false,\"stderr\":\"\",\"stderrTruncated\":false}}";
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+  }
+
+  [Fact]
+  public async Task Upload_WhenTheRowAlreadyRecordedAResult_IsNotFoundAndStaysClosed()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
-    var runId = await SeedDispatchedRow(testServer, tenantId, deviceId);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
 
-    using (var scope = testServer.TestServer.Services.CreateScope())
+    var first = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "first result", false, string.Empty, false);
+    using (var firstRequest = CreateSignedPost(keyProvider, keyPair, deviceId, first))
     {
-      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-      await db.ScriptRunResults
-        .IgnoreQueryFilters()
-        .Where(x => x.RunId == runId && x.DeviceId == deviceId)
-        .ExecuteUpdateAsync(
-          setters => setters
-            .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
-            .SetProperty(x => x.TimedOut, true),
-          TestContext.Current.CancellationToken);
+      var firstResponse = await client.SendAsync(firstRequest, TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
     }
 
-    var body = new ScriptResultRequestDto(deviceId, runId, 0, "ok", false, string.Empty, false, false);
-    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
-    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+    var second = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Failed, 1, "second result", false, string.Empty, false);
+    using var secondRequest = CreateSignedPost(keyProvider, keyPair, deviceId, second);
+    var response = await client.SendAsync(secondRequest, TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
@@ -67,8 +81,65 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       .IgnoreQueryFilters()
       .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
 
-    Assert.Equal(ScriptRunResultStatus.TimedOut, row.Status);
-    Assert.Null(row.Stdout);
+    Assert.Equal(ScriptRunResultStatus.Succeeded, row.Status);
+    Assert.Equal("first result", row.Stdout);
+  }
+
+  [Fact]
+  public async Task Upload_WhenTheRowAlreadyTimedOut_IsSupersededByTheAgentsReport()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    using (var scope = testServer.TestServer.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Where(x => x.RunId == runId && x.DeviceId == deviceId)
+        .ExecuteUpdateAsync(
+          setters => setters.SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut),
+          TestContext.Current.CancellationToken);
+    }
+
+    // The job sat in the agent's queue past its cutoff, so it never ran. The tick could only guess at a
+    // timeout from silence, and this report says what actually happened.
+    var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Expired, null, string.Empty, false, string.Empty, false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriptRunResultStatus.Expired, row.Status);
+    Assert.Null(row.ExitCode);
+  }
+
+  [Theory]
+  [InlineData(ScriptRunResultStatus.Pending)]
+  [InlineData(ScriptRunResultStatus.Dispatched)]
+  [InlineData(ScriptRunResultStatus.DeviceOffline)]
+  [InlineData(ScriptRunResultStatus.Unauthorized)]
+  [InlineData(999)]
+  public async Task Upload_WithAStatusTheAgentMayNotReport_IsBadRequest(ScriptRunResultStatus status)
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    // The agent reports what it observed on the device. Anything else is either a waiting state, which an
+    // upload must not reopen, or a state only the server assigns, or a number that is not a state at all.
+    var body = new ScriptResultRequestDto(deviceId, runId, status, null, string.Empty, false, string.Empty, false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
   }
 
   [Fact]
@@ -76,9 +147,9 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
-    var runId = await SeedDispatchedRow(testServer, tenantId, deviceId);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
 
-    var body = new ScriptResultRequestDto(deviceId, runId, 0, "ok", false, string.Empty, false, false);
+    var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "ok", false, string.Empty, false);
     using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
@@ -92,7 +163,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, _, deviceId, _, _) = await SetupTenantAndDevice(testServer);
 
-    var body = new ScriptResultRequestDto(deviceId, Guid.NewGuid(), 0, "ok", false, string.Empty, false, false);
+    var body = new ScriptResultRequestDto(deviceId, Guid.NewGuid(), ScriptRunResultStatus.Succeeded, 0, "ok", false, string.Empty, false);
     var response = await client.PostAsJsonAsync(
       HttpConstants.Agent.ScriptResultsEndpoint,
       body,
@@ -116,7 +187,26 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     return request;
   }
 
-  private static async Task<Guid> SeedDispatchedRow(
+  /// <summary>
+  /// Signs a body written by hand, for the shapes the contract type cannot express because a missing field
+  /// binds to a value before the endpoint ever sees it.
+  /// </summary>
+  private static HttpRequestMessage CreateSignedPost(
+    IEd25519KeyProvider keyProvider,
+    Ed25519KeyPair keyPair,
+    Guid deviceId,
+    string body)
+  {
+    var attestation = new AgentRequestAttestationDto(deviceId, HttpMethod.Post.Method, HttpConstants.Agent.ScriptResultsEndpoint);
+    var signedDto = keyProvider.Sign(attestation, keyPair.PrivateKey, Convert.ToBase64String(keyPair.PublicKey));
+
+    var request = new HttpRequestMessage(HttpMethod.Post, HttpConstants.Agent.ScriptResultsEndpoint);
+    request.Headers.TryAddWithoutValidation(AgentSignatureHeader.Name, AgentSignatureHeader.Encode(signedDto));
+    request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+    return request;
+  }
+
+  private static async Task<Guid> SeedWaitingRow(
     TestWebServer testServer,
     Guid tenantId,
     Guid deviceId)

@@ -83,7 +83,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     var result = await controller.Create(
       db,
       tenant.Id,
-      new ScriptCreateRequestDto("Run.ps1", null, null!, null),
+      new ScriptCreateRequestDto("Run.ps1", null, null!, null, 60),
       TestContext.Current.CancellationToken);
 
     var problem = Assert.IsType<ObjectResult>(result.Result);
@@ -106,7 +106,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     var result = await controller.Create(
       db,
       tenant.Id,
-      new ScriptCreateRequestDto("Run.ps1", new string('x', 1001), "Write-Host 'hi'", null),
+      new ScriptCreateRequestDto("Run.ps1", new string('x', 1001), "Write-Host 'hi'", null, 60),
       TestContext.Current.CancellationToken);
 
     var problem = Assert.IsType<ObjectResult>(result.Result);
@@ -132,7 +132,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     var result = await scriptController.Create(
       db,
       otherTenant.Id,
-      new ScriptCreateRequestDto("Run.ps1", null, "Write-Host 'hi'", folderId),
+      new ScriptCreateRequestDto("Run.ps1", null, "Write-Host 'hi'", folderId, 60),
       TestContext.Current.CancellationToken);
 
     var problem = Assert.IsType<ObjectResult>(result.Result);
@@ -635,7 +635,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     var result = await controller.Create(
       db,
       tenantId,
-      new ScriptCreateRequestDto(name, null, "Write-Host 'hi'", folderId),
+      new ScriptCreateRequestDto(name, null, "Write-Host 'hi'", folderId, 60),
       TestContext.Current.CancellationToken);
 
     var created = Assert.IsType<CreatedAtActionResult>(result.Result);

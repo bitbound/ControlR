@@ -40,10 +40,13 @@ public static class DtoLimits
   public const int ScriptScheduleNameMaxLength = 200;
 
   /// <summary>
-  /// Ceiling the script author may set on how long the script runs on a device. Nothing downstream gates
-  /// on it, so its only job is to stop a stray value from meaning never.
+  /// Ceiling the script author may set on how long the script runs on a device. One day. Nothing
+  /// downstream gates on it, so its only job is to stop a stray value from meaning never. There is no
+  /// default, because a script may be expected to finish in five seconds or to run for hours, and only
+  /// the author knows. The value is seconds rather than a <see cref="TimeSpan"/> because the
+  /// <see cref="System.ComponentModel.DataAnnotations.RangeAttribute"/> bounds on the DTO and the entity
+  /// have to be compile-time constants.
   /// </summary>
-  public const int ScriptTimeoutSecondsDefault = 120;
   public const int ScriptTimeoutSecondsMax = 86_400;
   public const int ScriptTimeoutSecondsMin = 1;
   public const int ServiceAccountDescriptionMaxLength = 500;

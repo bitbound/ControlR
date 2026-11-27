@@ -45,7 +45,7 @@ internal class AgentHubClient(
   IAgentMaintenanceService agentUpdater,
   IWakeOnLanService wakeOnLan,
   IAgentAuthenticator authenticator,
-  IScriptDispatchHandler scriptDispatchHandler,
+  IScriptDispatchQueue scriptDispatchQueue,
   IRetryer retryer,
   ILogger<AgentHubClient> logger) : IAgentHubClient
 {
@@ -69,7 +69,7 @@ internal class AgentHubClient(
   private readonly IProcessManager _processManager = processManager;
   private readonly IPwshCommandRunner _pwshRunner = pwshRunner;
   private readonly IRetryer _retryer = retryer;
-  private readonly IScriptDispatchHandler _scriptDispatchHandler = scriptDispatchHandler;
+  private readonly IScriptDispatchQueue _scriptDispatchQueue = scriptDispatchQueue;
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
   private readonly ITerminalStore _terminalStore = terminalStore;
   private readonly IWakeOnLanService _wakeOnLan = wakeOnLan;
@@ -296,9 +296,9 @@ internal class AgentHubClient(
 
   public Task DispatchScript(ScriptDispatchRequestDto request)
   {
-    // Run off the hub dispatch loop so a long script does not delay other messages on this connection.
-    // The server does not await this; the result uploads over the API when the script finishes.
-    _ = RunScriptInBackground(request);
+    // Queued rather than run here, so the hub dispatch loop is never held by a script and the device
+    // runs a bounded number at once. The result uploads over the API when the job finishes.
+    _scriptDispatchQueue.TryAdd(request);
     return Task.CompletedTask;
   }
 
@@ -362,7 +362,7 @@ internal class AgentHubClient(
     {
       return (await _pwshRunner.Execute(
         request.Command,
-        request.TimeoutSeconds,
+        TimeSpan.FromSeconds(request.TimeoutSeconds),
         request.ExecutionId,
         _appLifetime.ApplicationStopping)).ToHubResult();
     }
@@ -967,21 +967,6 @@ internal class AgentHubClient(
       response.Reason ?? "None");
 
     return response;
-  }
-
-  private async Task RunScriptInBackground(ScriptDispatchRequestDto request)
-  {
-    try
-    {
-      // Not tied to ApplicationStopping: a shutdown must not be reported as a script timeout, and the
-      // upload of a finished result must not be cancelled mid-flight. The spool preserves the result
-      // across a restart. A script cut short by shutdown is reconciled by the server's deadline sweep.
-      await _scriptDispatchHandler.Handle(request, CancellationToken.None);
-    }
-    catch (Exception ex)
-    {
-      _logger.LogError(ex, "Background script dispatch for run {RunId} failed.", request.RunId);
-    }
   }
 
   private async Task SendFileStream(Guid streamId, string fileSystemPath, bool isTempFile)

@@ -229,6 +229,61 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task GetRuns_WhenRowsAreDispatchedAndExpired_ReportsInProgressAndSkipped()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenant = await scope.ServiceProvider.CreateTestTenant("Run Counts Tenant");
+    var user = await scope.ServiceProvider.CreateTestUser(tenant.Id, "run-counts@test.local");
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Count.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Count schedule");
+    var waitingDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var skippedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var run = new ScriptRun
+    {
+      TenantId = tenant.Id,
+      ScheduleId = scheduleId,
+      StartedAt = DateTimeOffset.UtcNow,
+    };
+    db.ScriptRuns.Add(run);
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      Run = run,
+      DeviceId = waitingDevice.Id,
+      DeviceName = waitingDevice.Name,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Dispatched,
+    });
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      Run = run,
+      DeviceId = skippedDevice.Id,
+      DeviceName = skippedDevice.Name,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Expired,
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var controller = await scope.CreateControllerWithServerPrincipal<ScriptSchedulesController>();
+    var result = await controller.GetRuns(db, scheduleId, tenant.Id, TestContext.Current.CancellationToken);
+
+    var dto = Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+    var item = Assert.Single(dto.Items);
+
+    // A device the push reached is still waiting, so the run is in progress and carries no finish time.
+    // A device whose job expired in its queue was reached but never ran, which is a skip.
+    Assert.Equal(ScriptRunStatus.InProgress, item.Status);
+    Assert.Equal(2, item.TotalTargets);
+    Assert.Equal(1, item.SkippedCount);
+    Assert.Null(item.FinishedAt);
+  }
+
+  [Fact]
   public async Task RunNow_ReturnsTheSchedulesTargets()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);

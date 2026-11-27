@@ -16,7 +16,7 @@ public interface IPwshCommandRunner
 
   Task<Result<PwshExecuteResponseDto>> Execute(
     string command,
-    int timeoutSeconds,
+    TimeSpan timeout,
     Guid executionId,
     CancellationToken cancellationToken);
 }
@@ -54,7 +54,7 @@ internal class PwshCommandRunner(
 
   public async Task<Result<PwshExecuteResponseDto>> Execute(
     string command,
-    int timeoutSeconds,
+    TimeSpan timeout,
     Guid executionId,
     CancellationToken cancellationToken)
   {
@@ -81,7 +81,7 @@ internal class PwshCommandRunner(
     PSDataCollection<PSObject> successStream = [];
     var timedOut = false;
     using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-    timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+    timeoutCts.CancelAfter(timeout);
 
     try
     {

@@ -814,7 +814,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("DeviceName")
-                        .HasColumnType("text");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<int?>("ExitCode")
                         .HasColumnType("integer");
@@ -823,7 +824,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Reason")
-                        .HasColumnType("text");
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<Guid>("RunId")
                         .HasColumnType("uuid");
@@ -849,9 +851,6 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
-                    b.Property<bool>("TimedOut")
-                        .HasColumnType("boolean");
-
                     b.HasKey("Id");
 
                     b.HasIndex("DeviceId");
@@ -861,7 +860,8 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.HasIndex("RunId", "DeviceId")
                         .IsUnique();
 
-                    b.HasIndex("Status", "Deadline");
+                    b.HasIndex("Status", "Deadline")
+                        .HasFilter("\"Status\" IN (9, 10)");
 
                     b.ToTable("ScriptRunResults");
                 });

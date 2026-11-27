@@ -76,7 +76,9 @@ public class ScriptScheduleBackgroundService(
       !db.ScriptRuns
         .IgnoreQueryFilters()
         .Any(run => run.ScheduleId == x.Id &&
-          run.Results.Any(result => result.Status == ScriptRunResultStatus.Pending));
+          run.Results.Any(result =>
+            result.Status == ScriptRunResultStatus.Pending ||
+            result.Status == ScriptRunResultStatus.Dispatched));
 
     var candidates = await db.ScriptSchedules
       .IgnoreQueryFilters()
@@ -126,8 +128,10 @@ public class ScriptScheduleBackgroundService(
   }
 
   /// <summary>
-  /// Ends a device row the agent never reported on. The deadline was set from the script's own timeout
-  /// when the row was dispatched, so this is the only timeout the system has.
+  /// Ends a device row the agent never reported on. The deadline is the dispatch cutoff plus room for the
+  /// upload to arrive, and the cutoff is whichever comes first of the author's timeout and the next
+  /// scheduled window, so this ends both a script that hung and a schedule that fell behind. The agent
+  /// reports its own timeouts, so a row reaching here means nothing came back at all.
   /// </summary>
   private async Task ExpireOverdueResults(AppDb db, CancellationToken cancellationToken)
   {
@@ -135,11 +139,12 @@ public class ScriptScheduleBackgroundService(
 
     await db.ScriptRunResults
       .IgnoreQueryFilters()
-      .Where(x => x.Status == ScriptRunResultStatus.Pending && x.Deadline < now)
+      .Where(x =>
+        (x.Status == ScriptRunResultStatus.Pending || x.Status == ScriptRunResultStatus.Dispatched) &&
+        x.Deadline < now)
       .ExecuteUpdateAsync(
         setters => setters
           .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
-          .SetProperty(x => x.TimedOut, true)
           .SetProperty(x => x.FinishedAt, now),
         cancellationToken);
   }

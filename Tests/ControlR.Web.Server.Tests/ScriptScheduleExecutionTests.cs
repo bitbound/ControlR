@@ -314,6 +314,84 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task RunAsync_WhenTheNextWindowIsAlreadyPast_DoesNotCutTheRunOff()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (_, _, scriptId, scheduleId, deviceId) = await CreateScheduleAsync(
+      scope,
+      "Stale Window Tenant",
+      "stale@test.local",
+      PermissionPresets.TenantAdministrator,
+      PermissionPresets.DeviceSuperUser);
+
+    var now = testApp.TimeProvider.GetUtcNow();
+    var script = await db.ScriptDefinitions.FirstAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken);
+    script.TimeoutSeconds = 3600;
+
+    // This is the state a blocked schedule is left in, and the state catch-up dispatches from, because
+    // RunForDevice never advances the window.
+    var schedule = await db.ScriptSchedules.FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+    schedule.NextRunAt = now.AddMinutes(-10);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
+    var run = await runner.Run(scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(run);
+    var row = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == run!.Id && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    // A window behind the clock leaves nothing to run inside, so it must not become the cutoff. The agent
+    // reads the duration derived from it, and a past cutoff means it reports the script as never worth
+    // running rather than running it.
+    Assert.True(row.Deadline > now);
+    Assert.Equal(ScriptRunResultStatus.Dispatched, row.Status);
+  }
+
+  [Fact]
+  public async Task RunAsync_WhenTheNextWindowIsSoonerThanTheTimeout_BoundsTheDeadlineByIt()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (_, _, scriptId, scheduleId, deviceId) = await CreateScheduleAsync(
+      scope,
+      "Cutoff Tenant",
+      "cutoff@test.local",
+      PermissionPresets.TenantAdministrator,
+      PermissionPresets.DeviceSuperUser);
+
+    var now = testApp.TimeProvider.GetUtcNow();
+    var script = await db.ScriptDefinitions.FirstAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken);
+    script.TimeoutSeconds = 3600;
+
+    var schedule = await db.ScriptSchedules.FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+    schedule.NextRunAt = now.AddMinutes(1);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
+    var run = await runner.Run(scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(run);
+    var row = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == run!.Id && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    // The author allowed an hour but the next window is a minute away, so the dispatch is cut off at the
+    // window rather than left to overlap the next run.
+    Assert.True(row.Deadline < now.AddSeconds(script.TimeoutSeconds));
+
+    // The push completed, so the row records that the device was reached rather than only that it was
+    // written.
+    Assert.Equal(ScriptRunResultStatus.Dispatched, row.Status);
+  }
+
+  [Fact]
   public async Task Sweep_ExpiresOnlyRowsPastTheirDeadline()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
@@ -328,6 +406,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       PermissionPresets.TenantAdministrator);
 
     var otherDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var thirdDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
     var now = testApp.TimeProvider.GetUtcNow();
     var run = new ScriptRun
     {
@@ -344,6 +423,17 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       DeviceId = deviceId,
       StartedAt = now.AddHours(-2),
       Status = ScriptRunResultStatus.Pending,
+      Deadline = now.AddMinutes(-1),
+    });
+    // A row the push already handed to the device is the state most waiting rows are in, so the sweep has
+    // to end these too. Left out, they never expire and the schedule is never claimed again.
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      Run = run,
+      DeviceId = thirdDevice.Id,
+      StartedAt = now.AddHours(-2),
+      Status = ScriptRunResultStatus.Dispatched,
       Deadline = now.AddMinutes(-1),
     });
     db.ScriptRunResults.Add(new ScriptRunResult
@@ -366,12 +456,20 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       .Where(x => x.RunId == run.Id)
       .ToListAsync(TestContext.Current.CancellationToken);
 
-    var expired = rows.Single(x => x.DeviceId == deviceId);
-    Assert.Equal(ScriptRunResultStatus.TimedOut, expired.Status);
-    Assert.True(expired.TimedOut);
-    Assert.NotNull(expired.FinishedAt);
+    var expired = rows
+      .Where(x => x.Status == ScriptRunResultStatus.TimedOut)
+      .Select(x => x.DeviceId!.Value)
+      .OrderBy(x => x)
+      .ToArray();
+    Guid[] expected = [deviceId, thirdDevice.Id];
+    Assert.Equal(expected.OrderBy(x => x).ToArray(), expired);
 
-    var stillRunning = rows.Single(x => x.DeviceId != deviceId);
+    foreach (var row in expired)
+    {
+      Assert.NotNull(rows.Single(x => x.DeviceId == row).FinishedAt);
+    }
+
+    var stillRunning = rows.Single(x => x.DeviceId == otherDevice.Id);
     Assert.Equal(ScriptRunResultStatus.Pending, stillRunning.Status);
     Assert.Null(stillRunning.FinishedAt);
   }
@@ -417,8 +515,11 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     Assert.Contains(secondId, runner.Calls);
   }
 
-  [Fact]
-  public async Task Sweep_WhenADeviceIsStillWaitingOnAResult_SkipsTheSchedule()
+  [Theory]
+  [InlineData(ScriptRunResultStatus.Pending)]
+  [InlineData(ScriptRunResultStatus.Dispatched)]
+  public async Task Sweep_WhenADeviceIsStillWaitingOnAResult_SkipsTheSchedule(
+    ScriptRunResultStatus waitingStatus)
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
@@ -453,7 +554,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       Run = run,
       DeviceId = deviceId,
       StartedAt = now.AddMinutes(-1),
-      Status = ScriptRunResultStatus.Pending,
+      Status = waitingStatus,
       Deadline = now.AddHours(1),
     };
     db.ScriptRuns.Add(run);

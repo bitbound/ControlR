@@ -211,7 +211,7 @@
                   <MudChip T="string" Size="Size.Small" Color="@ResultColor(context.Status)">@context.Status</MudChip>
                 </MudTd>
                 <MudTd>@(context.ExitCode?.ToString() ?? "-")</MudTd>
-                <MudTd>@(context.Reason ?? (context.TimedOut ? "Timed out" : string.Empty))</MudTd>
+                <MudTd>@context.Reason</MudTd>
               </RowTemplate>
             </MudTable>
           }

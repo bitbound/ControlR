@@ -8518,12 +8518,12 @@
         "required": [
           "deviceId",
           "runId",
+          "status",
           "exitCode",
           "stdout",
           "stdoutTruncated",
           "stderr",
-          "stderrTruncated",
-          "timedOut"
+          "stderrTruncated"
         ],
         "type": "object",
         "properties": {
@@ -8535,9 +8535,15 @@
             "type": "string",
             "format": "uuid"
           },
+          "status": {
+            "$ref": "#/components/schemas/ScriptRunResultStatus"
+          },
           "exitCode": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
+            "type": [
+              "null",
+              "integer"
+            ],
             "format": "int32"
           },
           "stdout": {
@@ -8551,12 +8557,12 @@
           },
           "stderrTruncated": {
             "type": "boolean"
-          },
-          "timedOut": {
-            "type": "boolean"
           }
         },
         "description": "A finished background script result the agent uploads to the server. The device id is the calling\ndevice's own id, which the signature already proves, and the run id ties the result to the dispatch\nthe server made. Output is truncated agent-side before it reaches this payload."
+      },
+      "ScriptRunResultStatus": {
+        "type": "integer"
       },
       "ServerAlertRequestDto": {
         "required": [

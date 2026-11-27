@@ -281,8 +281,11 @@ public class ScriptSchedulesController(
         Skipped = g.Count(x =>
           x.Status == ScriptRunResultStatus.DeviceOffline ||
           x.Status == ScriptRunResultStatus.DeviceNotFound ||
-          x.Status == ScriptRunResultStatus.Unauthorized),
-        Pending = g.Count(x => x.Status == ScriptRunResultStatus.Pending),
+          x.Status == ScriptRunResultStatus.Unauthorized ||
+          x.Status == ScriptRunResultStatus.Expired),
+        Pending = g.Count(x =>
+          x.Status == ScriptRunResultStatus.Pending ||
+          x.Status == ScriptRunResultStatus.Dispatched),
         FinishedAt = g.Max(x => x.FinishedAt),
       })
       .ToListAsync(cancellationToken);

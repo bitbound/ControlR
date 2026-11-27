@@ -16,7 +16,7 @@ public record ScriptCreateRequestDto(
   Guid? FolderId,
 
   [property: Range(DtoLimits.ScriptTimeoutSecondsMin, DtoLimits.ScriptTimeoutSecondsMax)]
-  int TimeoutSeconds = DtoLimits.ScriptTimeoutSecondsDefault,
+  int TimeoutSeconds,
 
   // Places the script in the caller's personal library, at the root when FolderId is null or in one
   // of the caller's own folders. A personal request into a folder owned by the tenant or another

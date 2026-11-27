@@ -20102,7 +20102,8 @@
           "name",
           "description",
           "content",
-          "folderId"
+          "folderId",
+          "timeoutSeconds"
         ],
         "type": "object",
         "properties": {
@@ -20136,8 +20137,7 @@
             "minimum": 1,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
-            "format": "int32",
-            "default": 120
+            "format": "int32"
           },
           "personal": {
             "type": "boolean",
@@ -20396,7 +20396,6 @@
           "stdoutTruncated",
           "stderr",
           "stderrTruncated",
-          "timedOut",
           "reason"
         ],
         "type": "object",
@@ -20457,9 +20456,6 @@
             ]
           },
           "stderrTruncated": {
-            "type": "boolean"
-          },
-          "timedOut": {
             "type": "boolean"
           },
           "reason": {

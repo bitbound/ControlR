@@ -19,7 +19,7 @@ public partial class Scripts
   private string? _editingContent;
   private string? _editingDescription;
   private string? _editingName;
-  private int _editingTimeoutSeconds = 120;
+  private int? _editingTimeoutSeconds;
   private IDisposable? _folderChangeRegistration;
   private List<TreeItemData<ScriptFolderNode>> _folderItems = [];
   private bool _isBusy;
@@ -79,7 +79,7 @@ public partial class Scripts
       StateHasChanged();
     }
   }
-  public int EditingTimeoutSeconds
+  public int? EditingTimeoutSeconds
   {
     get => _editingTimeoutSeconds;
     set
@@ -139,10 +139,11 @@ public partial class Scripts
     SelectedScript is { } script && CanDeleteLibrary(script.OwnerUserId);
 
   // A null body means the fetch has not landed (or failed); saving then would overwrite the stored
-  // script with an empty buffer. An empty string is a real, saved body and stays savable.
+  // script with an empty buffer. An empty string is a real, saved body and stays savable. A null timeout
+  // means the author has not chosen one yet, and there is no default to fall back on.
   private bool CanSave =>
     !IsBusy && CanWriteSelectedScript && SelectedScript is not null &&
-    ScriptNameError(EditingName) is null && EditingContent is not null;
+    ScriptNameError(EditingName) is null && EditingContent is not null && EditingTimeoutSeconds is not null;
   private bool CanWriteSelectedLibrary =>
     SelectedFolderNode is { } node && CanWriteLibrary(node.LibraryOwnerId);
   private bool CanWriteSelectedScript =>
@@ -408,12 +409,28 @@ public partial class Scripts
       return;
     }
 
+    // There is no default timeout, so the author chooses one before the script exists.
+    var promptTimeout = await DialogService.ShowPrompt(
+      "New Script",
+      inputLabel: "Script timeout (seconds)",
+      inputHintText: "How long the script may run on a device before the agent stops it.",
+      validator: candidate => int.TryParse(candidate, out var seconds) &&
+        seconds >= DtoLimits.ScriptTimeoutSecondsMin &&
+        seconds <= DtoLimits.ScriptTimeoutSecondsMax
+          ? null
+          : $"Enter a whole number between {DtoLimits.ScriptTimeoutSecondsMin} and {DtoLimits.ScriptTimeoutSecondsMax}.");
+
+    if (!int.TryParse(promptTimeout, out var timeoutSeconds))
+    {
+      return;
+    }
+
     IsBusy = true;
     try
     {
       var result = await ControlrApi.V1.Scripts.CreateScript(
         tenantId,
-        new ScriptCreateRequestDto(promptName.Trim(), null, string.Empty, folderId, Personal: personal));
+        new ScriptCreateRequestDto(promptName.Trim(), null, string.Empty, folderId, timeoutSeconds, personal));
 
       if (!result.IsSuccess)
       {
@@ -833,7 +850,9 @@ public partial class Scripts
 
   private async Task SaveScript()
   {
-    if (SelectedScript is not { } script || string.IsNullOrWhiteSpace(EditingName))
+    if (SelectedScript is not { } script ||
+        string.IsNullOrWhiteSpace(EditingName) ||
+        EditingTimeoutSeconds is not { } timeoutSeconds)
     {
       return;
     }
@@ -854,7 +873,7 @@ public partial class Scripts
           EditingDescription,
           EditingContent ?? string.Empty,
           script.FolderId,
-          EditingTimeoutSeconds));
+          timeoutSeconds));
 
       if (!result.IsSuccess)
       {

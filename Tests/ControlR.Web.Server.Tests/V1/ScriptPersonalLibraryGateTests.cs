@@ -63,7 +63,7 @@ public class ScriptPersonalLibraryGateTests(ITestOutputHelper testOutput)
     var result = await controller.Create(
       db,
       tenant.Id,
-      new ScriptCreateRequestDto("Mine.ps1", null, "Write-Host 'hi'", tenantFolder.Id, Personal: true),
+      new ScriptCreateRequestDto("Mine.ps1", null, "Write-Host 'hi'", tenantFolder.Id, 60, true),
       TestContext.Current.CancellationToken);
 
     // An explicit personal request must not be silently published into the tenant library.
@@ -91,7 +91,7 @@ public class ScriptPersonalLibraryGateTests(ITestOutputHelper testOutput)
     var result = await controller.Create(
       db,
       tenant.Id,
-      new ScriptCreateRequestDto("Mine.ps1", null, "Write-Host 'hi'", null, Personal: true),
+      new ScriptCreateRequestDto("Mine.ps1", null, "Write-Host 'hi'", null, 60, true),
       TestContext.Current.CancellationToken);
 
     Assert.IsType<ForbidResult>(result.Result);
@@ -115,7 +115,7 @@ public class ScriptPersonalLibraryGateTests(ITestOutputHelper testOutput)
     var result = await controller.Create(
       db,
       tenant.Id,
-      new ScriptCreateRequestDto("Mine.ps1", null, "Write-Host 'hi'", null, Personal: true),
+      new ScriptCreateRequestDto("Mine.ps1", null, "Write-Host 'hi'", null, 60, true),
       TestContext.Current.CancellationToken);
 
     var created = Assert.IsType<CreatedAtActionResult>(result.Result);

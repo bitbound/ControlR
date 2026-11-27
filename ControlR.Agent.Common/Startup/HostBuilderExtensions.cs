@@ -121,6 +121,7 @@ internal static class HostApplicationBuilderExtensions
     services.AddSingleton<ITerminalStore, TerminalStore>();
     services.AddSingleton<IPwshCommandRunner, PwshCommandRunner>();
     services.AddSingleton<IScriptDispatchHandler, ScriptDispatchHandler>();
+    services.AddSingleton<IScriptDispatchQueue, ScriptDispatchQueue>();
     services.AddSingleton<IScriptResultSpool, ScriptResultSpool>();
     services.AddSingleton<IIpcServerStore, IpcServerStore>();
     services.AddSingleton<IIpcClientAuthenticator, IpcClientAuthenticator>();
@@ -173,6 +174,7 @@ internal static class HostApplicationBuilderExtensions
       // Registered by concrete type so the load tester's RemoveImplementation<AgentHeartbeatTimer> can
       // actually find the descriptor, which the factory overload hid from it.
       services.AddHostedService<AgentHeartbeatTimer>();
+      services.AddHostedService<ScriptDispatchWorker>();
       services.AddHostedService<ScriptResultSpoolRetryService>();
       services.AddHostedService<MessageHandler>();
       services.AddHostedService<HostLifetimeEventResponder>();
