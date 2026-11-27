@@ -1,0 +1,236 @@
+using ControlR.Libraries.Shared.Services.Locks;
+using ControlR.Web.Server.Data;
+using ControlR.Web.Server.Data.Entities;
+using ControlR.Web.Server.Services.Scripts;
+using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+
+namespace ControlR.Web.Server.Tests;
+
+/// <summary>
+/// What decides whether a device that just came online gets a catch-up run, and what keeps a flapping
+/// connection from starting two of them at once. The dispatch itself is the ordinary schedule path, so it
+/// is covered by <see cref="ScriptScheduleExecutionTests"/>.
+/// </summary>
+public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
+{
+  private readonly ITestOutputHelper _testOutput = testOutput;
+
+  [Fact]
+  public async Task RunMissedForDevice_TakesOneLockNamedForTheDeviceAndReleasesIt()
+  {
+    await using var fixture = await CatchUpFixture.Create(_testOutput);
+    var lockMock = new Mock<IAsyncLock>();
+    var handle = new CountingHandle();
+    _ = lockMock.Setup(x => x.Acquire(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(handle);
+
+    await fixture.CreateService(new RecordingRunner(), lockMock.Object).RunMissedForDevice(
+      fixture.DeviceId, fixture.TenantId, TestContext.Current.CancellationToken);
+
+    lockMock.Verify(x => x.Acquire($"script-catchup:{fixture.DeviceId}", It.IsAny<CancellationToken>()), Times.Once);
+    Assert.Equal(1, handle.DisposedCount);
+  }
+
+  [Fact]
+  public async Task RunMissedForDevice_WhenTheLastAttemptNeverRan_DispatchesIt()
+  {
+    await using var fixture = await CatchUpFixture.Create(_testOutput);
+    var runner = new RecordingRunner();
+
+    fixture.AddResult(ScriptRunResultStatus.DeviceOffline, DateTimeOffset.UtcNow);
+
+    await fixture.CreateService(runner).RunMissedForDevice(
+      fixture.DeviceId, fixture.TenantId, TestContext.Current.CancellationToken);
+
+    Assert.Equal([fixture.ScheduleId], runner.ScheduleIds);
+  }
+
+  [Fact]
+  public async Task RunMissedForDevice_WhenTheLastAttemptRan_SkipsTheSchedule()
+  {
+    await using var fixture = await CatchUpFixture.Create(_testOutput);
+    var runner = new RecordingRunner();
+
+    // A device whose last attempt produced any answer other than offline owes nothing, so a script that
+    // ran and failed is not run again just because the agent reconnected.
+    fixture.AddResult(ScriptRunResultStatus.Failed, DateTimeOffset.UtcNow);
+
+    await fixture.CreateService(runner).RunMissedForDevice(
+      fixture.DeviceId, fixture.TenantId, TestContext.Current.CancellationToken);
+
+    Assert.Empty(runner.ScheduleIds);
+  }
+
+  [Fact]
+  public async Task RunMissedForDevice_WhenTwoHandshakesOverlap_NeverRunsBothPassesAtOnce()
+  {
+    await using var fixture = await CatchUpFixture.Create(_testOutput);
+    var runner = new GatedRunner();
+    var service = fixture.CreateService(runner, new KeyedLock());
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+    var first = service.RunMissedForDevice(fixture.DeviceId, fixture.TenantId, cts.Token);
+    await runner.Entered.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
+
+    // The first pass is still inside the critical section here, so the device's schedules are being read
+    // while a second pass starts. Without the lock both read the same empty result set.
+    var second = service.RunMissedForDevice(fixture.DeviceId, fixture.TenantId, cts.Token);
+    runner.ReleaseFirstPass();
+    await Task.WhenAll(first, second);
+
+    Assert.Equal(1, runner.PeakConcurrent);
+  }
+
+  private sealed class CatchUpFixture : IAsyncDisposable
+  {
+    public required AppDb Db { get; init; }
+    public required Guid DeviceId { get; init; }
+    public required Guid ScheduleId { get; init; }
+    public required IServiceScope Scope { get; init; }
+    public required Guid TenantId { get; init; }
+    public required TestApp TestApp { get; init; }
+
+    public static async Task<CatchUpFixture> Create(ITestOutputHelper testOutput)
+    {
+      var testApp = await TestAppBuilder.CreateTestApp(testOutput);
+      var scope = testApp.CreateScope();
+      var services = scope.ServiceProvider;
+      var db = services.GetRequiredService<AppDb>();
+
+      var tenant = await services.CreateTestTenant("Catch Up Tenant");
+      var creator = await services.CreateTestUser(tenant.Id, "catchup@test.local");
+      var device = await services.CreateTestDevice(tenant.Id);
+
+      var script = new ScriptDefinition
+      {
+        TenantId = tenant.Id,
+        Name = "Run.ps1",
+        Content = "Write-Host 'hi'",
+        TimeoutSeconds = 30,
+      };
+      db.ScriptDefinitions.Add(script);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+      var schedule = new ScriptSchedule
+      {
+        TenantId = tenant.Id,
+        CreatedById = creator.Id,
+        ScriptId = script.Id,
+        Name = "Catch me",
+        IntervalMinutes = 60,
+        IsEnabled = true,
+        CatchUpMissedRuns = true,
+        LastRunAt = DateTimeOffset.UtcNow.AddMinutes(-120),
+        NextRunAt = DateTimeOffset.UtcNow.AddMinutes(60),
+        Targets = [new ScriptScheduleTarget { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Device, DeviceId = device.Id }],
+      };
+      db.ScriptSchedules.Add(schedule);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+      return new CatchUpFixture
+      {
+        TestApp = testApp,
+        Scope = scope,
+        Db = db,
+        TenantId = tenant.Id,
+        DeviceId = device.Id,
+        ScheduleId = schedule.Id,
+      };
+    }
+
+    public void AddResult(ScriptRunResultStatus status, DateTimeOffset startedAt)
+    {
+      Db.ScriptRuns.Add(new ScriptRun
+      {
+        TenantId = TenantId,
+        ScheduleId = ScheduleId,
+        StartedAt = startedAt,
+        Results =
+        [
+          new ScriptRunResult
+          {
+            TenantId = TenantId,
+            DeviceId = DeviceId,
+            Status = status,
+            StartedAt = startedAt,
+            FinishedAt = startedAt,
+          },
+        ],
+      });
+      _ = Db.SaveChanges();
+    }
+
+    public ScriptCatchUpService CreateService(IScriptScheduleRunner runner, IAsyncLock? asyncLock = null)
+    {
+      return new ScriptCatchUpService(
+        Scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>(),
+        new ScriptScheduleTargetResolver(),
+        runner,
+        asyncLock ?? new KeyedLock(),
+        NullLogger<ScriptCatchUpService>.Instance);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+      Scope.Dispose();
+      await TestApp.DisposeAsync();
+    }
+  }
+  private sealed class CountingHandle : IAsyncDisposable
+  {
+    public int DisposedCount { get; private set; }
+
+    public ValueTask DisposeAsync()
+    {
+      DisposedCount++;
+      return ValueTask.CompletedTask;
+    }
+  }
+
+  /// <summary>
+  /// Holds each dispatch until the test releases it, so a second pass can be observed arriving while the
+  /// first is still inside.
+  /// </summary>
+  private sealed class GatedRunner : IScriptScheduleRunner
+  {
+    private readonly TaskCompletionSource _entered = new();
+    private readonly TaskCompletionSource _release = new();
+    private int _active;
+
+    public Task Entered => _entered.Task;
+    public int PeakConcurrent { get; private set; }
+
+    public void ReleaseFirstPass() => _release.TrySetResult();
+
+    public Task<ScriptRun?> Run(Guid scheduleId, CancellationToken cancellationToken) => Task.FromResult<ScriptRun?>(null);
+
+    public async Task RunForDevice(Guid scheduleId, Guid deviceId, CancellationToken cancellationToken)
+    {
+      var live = Interlocked.Increment(ref _active);
+      PeakConcurrent = Math.Max(PeakConcurrent, live);
+      _entered.TrySetResult();
+      await _release.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
+      _ = Interlocked.Decrement(ref _active);
+    }
+  }
+  private sealed class RecordingRunner : IScriptScheduleRunner
+  {
+    public List<Guid> ScheduleIds { get; } = [];
+
+    public Task<ScriptRun?> Run(Guid scheduleId, CancellationToken cancellationToken)
+    {
+      ScheduleIds.Add(scheduleId);
+      return Task.FromResult<ScriptRun?>(null);
+    }
+
+    public Task RunForDevice(Guid scheduleId, Guid deviceId, CancellationToken cancellationToken)
+    {
+      ScheduleIds.Add(scheduleId);
+      return Task.CompletedTask;
+    }
+  }
+}

@@ -521,16 +521,16 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
     if (timeoutSeconds < DtoLimits.ScriptTimeoutSecondsMin)
     {
       return Problem(
-        detail: $"The script timeout must be at least {DtoLimits.ScriptTimeoutSecondsMin} second.",
-        title: "Invalid timeout",
+        detail: $"The script timeout must be between {DtoLimits.ScriptTimeoutSecondsMin} and {DtoLimits.ScriptTimeoutSecondsMax} seconds.",
+        title: "Timeout too small",
         statusCode: StatusCodes.Status400BadRequest);
     }
 
     if (timeoutSeconds > DtoLimits.ScriptTimeoutSecondsMax)
     {
       return Problem(
-        detail: $"The script timeout may be at most {DtoLimits.ScriptTimeoutSecondsMax} seconds.",
-        title: "Invalid timeout",
+        detail: $"The script timeout must be between {DtoLimits.ScriptTimeoutSecondsMin} and {DtoLimits.ScriptTimeoutSecondsMax} seconds.",
+        title: "Timeout too large",
         statusCode: StatusCodes.Status400BadRequest);
     }
 

@@ -292,12 +292,11 @@ public partial class Schedules
 
   private async Task LoadRuns()
   {
-    _runs = [];
-    _results = [];
-    _selectedRun = null;
-
     if (SelectedSchedule is not { } schedule || schedule.Id == Guid.Empty)
     {
+      _runs = [];
+      _results = [];
+      _selectedRun = null;
       StateHasChanged();
       return;
     }
@@ -315,6 +314,22 @@ public partial class Schedules
     }
 
     _runs = result.Value.Items.ToList();
+
+    // A run that was still in flight when the pane was last read has finished by now, so a refresh keeps
+    // the selection and refetches its device rows. Clearing it here would empty the pane the technician
+    // is watching. Selecting a different schedule runs LoadEditor, which drops the selection first, so
+    // this can never carry a run across from another schedule.
+    if (_selectedRun is { } selected)
+    {
+      _selectedRun = _runs.FirstOrDefault(x => x.Id == selected.Id);
+      if (_selectedRun is not null)
+      {
+        await LoadResults(_selectedRun);
+        return;
+      }
+    }
+
+    _results = [];
     StateHasChanged();
   }
 
@@ -557,9 +572,9 @@ public partial class Schedules
             _editingName!.Trim(),
             _editingScriptId,
             _editingIntervalMinutes,
-            _editingIsEnabled,
-            targets,
-            _editingCatchUpMissedRuns));
+            IsEnabled: _editingIsEnabled,
+            Targets: targets,
+            CatchUpMissedRuns: _editingCatchUpMissedRuns));
 
         if (!created.IsSuccess)
         {
@@ -579,9 +594,9 @@ public partial class Schedules
             _editingName!.Trim(),
             _editingScriptId,
             _editingIntervalMinutes,
-            _editingIsEnabled,
-            targets,
-            _editingCatchUpMissedRuns));
+            IsEnabled: _editingIsEnabled,
+            Targets: targets,
+            CatchUpMissedRuns: _editingCatchUpMissedRuns));
 
         if (!updated.IsSuccess)
         {

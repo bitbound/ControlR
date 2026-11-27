@@ -97,9 +97,7 @@ public interface IFileSystemPathProvider
   string GetMacAppBundlePath();
 
   /// <summary>
-  /// Returns the directory where finished script results wait for upload. A result is written here before
-  /// its first upload attempt and removed once the server acknowledges it, so a restart or a long outage
-  /// does not lose it.
+  /// Returns the directory where finished script results wait for upload.
   /// </summary>
   string GetScriptResultSpoolDirectory();
 
@@ -312,9 +310,7 @@ public class FileSystemPathProvider(
 
   public string GetScriptResultSpoolDirectory()
   {
-    var dir = _fileSystem.JoinPaths(GetPathSeparator(), GetSettingsDirectory(), "ScriptResults");
-    _ = _fileSystem.CreateDirectory(dir).FullName;
-    return dir;
+    return _fileSystem.JoinPaths(GetPathSeparator(), GetSettingsDirectory(), "ScriptResults");
   }
 
   public string GetServiceFilePath()

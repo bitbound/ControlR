@@ -81,8 +81,15 @@ internal class ScriptResultSpool(
     }
 
     var path = PathFor(result.RunId);
-    await _fileSystem.WriteAllTextAsync(path, JsonSerializer.Serialize(result));
-    _optionsAccessor.RestrictAccess(path);
+
+    // Written under a name the retry pass never reads, then moved onto the real one. A drain that runs
+    // while this is writing either sees nothing or sees the finished file, so a partial write cannot be
+    // mistaken for a corrupt result and quarantined. The lock is applied before the move, because the
+    // retry pass reads by the final name.
+    var stagingPath = path + ".tmp";
+    await _fileSystem.WriteAllTextAsync(stagingPath, JsonSerializer.Serialize(result));
+    _optionsAccessor.RestrictAccess(stagingPath);
+    _fileSystem.MoveFile(stagingPath, path, overwrite: true);
   }
 
   private string PathFor(Guid runId)

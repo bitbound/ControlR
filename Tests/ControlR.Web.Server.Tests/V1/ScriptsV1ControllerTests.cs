@@ -139,6 +139,62 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
   }
 
+  [Theory]
+  [InlineData(0)]
+  [InlineData(-1)]
+  [InlineData(DtoLimits.ScriptTimeoutSecondsMax + 1)]
+  public async Task CreateScript_WhenTimeoutIsOutsideTheAcceptedRange_ReturnsBadRequest(int timeoutSeconds)
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Timeout Range Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptCreateRequestDto("Run.ps1", null, "Write-Host 'hi'", null, timeoutSeconds),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+    Assert.Empty(await db.ScriptDefinitions.ToListAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Theory]
+  [InlineData(DtoLimits.ScriptTimeoutSecondsMin)]
+  [InlineData(DtoLimits.ScriptTimeoutSecondsMax)]
+  public async Task CreateScript_WhenTimeoutSitsOnABoundary_StoresItAndReturnsIt(int timeoutSeconds)
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Timeout Bounds Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptCreateRequestDto("Run.ps1", null, "Write-Host 'hi'", null, timeoutSeconds),
+      TestContext.Current.CancellationToken);
+
+    var created = Assert.IsType<CreatedAtActionResult>(result.Result);
+    var response = Assert.IsType<ScriptResponseDto>(created.Value);
+    Assert.Equal(timeoutSeconds, response.TimeoutSeconds);
+
+    var stored = await db.ScriptDefinitions.SingleOrDefaultAsync(
+      x => x.Id == response.Id,
+      TestContext.Current.CancellationToken);
+    Assert.Equal(timeoutSeconds, stored!.TimeoutSeconds);
+  }
+
   [Fact]
   public async Task DeleteFolder_WhenFolderStillHasContents_ReturnsConflict()
   {
@@ -606,6 +662,36 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var parent = await db.ScriptFolders.FindAsync([parentId], TestContext.Current.CancellationToken);
     Assert.Null(parent?.ParentId);
+  }
+
+  [Fact]
+  public async Task UpdateScript_WhenTimeoutChanges_StoresTheNewValue()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Timeout Update Tenant",
+      "owner@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Run.ps1", null);
+
+    var result = await controller.Update(
+      db,
+      scriptId,
+      tenant.Id,
+      new ScriptUpdateRequestDto("Run.ps1", null, "Write-Host 'hi'", null, 4321),
+      TestContext.Current.CancellationToken);
+
+    var ok = Assert.IsType<OkObjectResult>(result.Result);
+    var response = Assert.IsType<ScriptResponseDto>(ok.Value);
+    Assert.Equal(4321, response.TimeoutSeconds);
+
+    var stored = await db.ScriptDefinitions.SingleOrDefaultAsync(
+      x => x.Id == scriptId,
+      TestContext.Current.CancellationToken);
+    Assert.Equal(4321, stored!.TimeoutSeconds);
   }
 
   private static async Task<Guid> CreateFolderAsync(

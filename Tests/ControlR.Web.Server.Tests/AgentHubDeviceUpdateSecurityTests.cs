@@ -294,6 +294,42 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task AuthenticateAgent_WhenTheHandshakeSucceeds_TriggersCatchUpOnTheServersTenant()
+  {
+    var catchUp = new Mock<IScriptCatchUpService>();
+    var triggered = new TaskCompletionSource<(Guid Device, Guid Tenant)>();
+    _ = catchUp
+      .Setup(x => x.RunMissedForDevice(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+      .Callback<Guid, Guid, CancellationToken>((device, tenant, _) => triggered.TrySetResult((device, tenant)))
+      .Returns(Task.CompletedTask);
+
+    await using var fixture = await HubFixture.Create(_testOutput, allowSelfBootstrap: false, catchUp);
+
+    var deviceId = Guid.NewGuid();
+    var keyPair = fixture.KeyProvider.GenerateKeyPair();
+    _ = await fixture.Services.CreateTestDevice(
+      fixture.TenantId,
+      deviceId,
+      Convert.ToBase64String(keyPair.PublicKey));
+
+    // The DTO names a tenant that does not exist. Catch-up must not receive it, because a run dispatched
+    // under a caller-chosen tenant would let one device earn work belonging to another tenant's schedules.
+    var signedDto = fixture.KeyProvider.Sign(
+      CreateDeviceDto(deviceId, Guid.NewGuid()),
+      keyPair.PrivateKey,
+      Convert.ToBase64String(keyPair.PublicKey));
+
+    var result = await fixture.Hub.AuthenticateAgent(signedDto);
+    Assert.True(result.IsSuccess, result.Reason);
+
+    var (calledDeviceId, calledTenantId) = await triggered.Task
+      .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+    Assert.Equal(deviceId, calledDeviceId);
+    Assert.Equal(fixture.TenantId, calledTenantId);
+  }
+
+  [Fact]
   public async Task SendDeviceHeartbeat_AfterTheHandshake_IsQueuedWithTheServerResolvedTenant()
   {
     await using var fixture = await HubFixture.Create(_testOutput, allowSelfBootstrap: false);
@@ -596,6 +632,11 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
     public AppDb AppDb { get; private init; } = default!;
 
     /// <summary>
+    ///   The catch-up service the hub was built with, when a test supplied one.
+    /// </summary>
+    public Mock<IScriptCatchUpService>? CatchUp { get; private init; }
+
+    /// <summary>
     ///   The app-wide clock. Tests advance it when they need a value that must differ from one an earlier
     ///   call stamped, since the clock is frozen at the moment the fixture is created.
     /// </summary>
@@ -609,7 +650,8 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
 
     public static async Task<HubFixture> Create(
       ITestOutputHelper testOutput,
-      bool allowSelfBootstrap)
+      bool allowSelfBootstrap,
+      Mock<IScriptCatchUpService>? catchUp = null)
     {
       var extraConfig = new Dictionary<string, string?>
       {
@@ -663,7 +705,7 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
         developerOptions,
         services.GetRequiredService<IOptions<ServerLifecycleOptions>>(),
         heartbeatQueue,
-        Mock.Of<IScriptCatchUpService>(),
+        (catchUp ?? new Mock<IScriptCatchUpService>()).Object,
         services.GetRequiredService<ILogger<AgentHub>>());
       hub.Context = new TestHubCallerContext();
       hub.Clients = new Mock<IHubCallerClients<IAgentHubClient>>().Object;
@@ -671,6 +713,7 @@ public class AgentHubDeviceUpdateSecurityTests(ITestOutputHelper testOutput)
       return new HubFixture(testApp, scope, hub, tenant.Id)
       {
         AppDb = appDb,
+        CatchUp = catchUp,
         HeartbeatQueue = heartbeatQueue,
         KeyProvider = keyProvider
       };

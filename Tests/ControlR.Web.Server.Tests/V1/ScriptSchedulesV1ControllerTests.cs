@@ -22,6 +22,55 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Fact]
+  public async Task CreateAndUpdate_CarryCatchUpMissedRunsIntoTheRowAndBackOut()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Catch Up Flag Tenant",
+      "catchup-flag@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Nightly.ps1");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    IReadOnlyList<ScriptScheduleTargetDto> targets =
+      [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)];
+
+    var created = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptScheduleCreateRequestDto(
+        "Nightly", scriptId, 60, true, targets, CatchUpMissedRuns: true),
+      TestContext.Current.CancellationToken);
+
+    var accepted = Assert.IsType<CreatedAtActionResult>(created.Result);
+    var createdDto = Assert.IsType<ScriptScheduleDto>(accepted.Value);
+    Assert.True(createdDto.CatchUpMissedRuns);
+
+    var stored = await db.ScriptSchedules.AsNoTracking().FirstAsync(
+      x => x.Id == createdDto.Id,
+      TestContext.Current.CancellationToken);
+    Assert.True(stored.CatchUpMissedRuns);
+
+    var updated = await controller.Update(
+      db,
+      createdDto.Id,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Nightly", scriptId, 60, true, targets, CatchUpMissedRuns: false),
+      TestContext.Current.CancellationToken);
+
+    var updatedDto = Assert.IsType<ScriptScheduleDto>(Assert.IsType<OkObjectResult>(updated.Result).Value);
+    Assert.False(updatedDto.CatchUpMissedRuns);
+
+    var afterUpdate = await db.ScriptSchedules.AsNoTracking().FirstAsync(
+      x => x.Id == createdDto.Id,
+      TestContext.Current.CancellationToken);
+    Assert.False(afterUpdate.CatchUpMissedRuns);
+  }
+
+  [Fact]
   public async Task CreateSchedule_WhenScriptBelongsToAnotherTenant_ReturnsNotFound()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);

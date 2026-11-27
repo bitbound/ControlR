@@ -552,7 +552,7 @@ public partial class AgentHub(
     {
       try
       {
-        await _scriptCatchUp.RunMissedForDevice(deviceId, tenantId, CancellationToken.None);
+        await _scriptCatchUp.RunMissedForDevice(deviceId, tenantId, Context.ConnectionAborted);
       }
       catch (Exception ex)
       {

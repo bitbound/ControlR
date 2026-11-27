@@ -335,6 +335,7 @@ public partial class Scripts
     _editingName = null;
     _editingDescription = null;
     _editingContent = null;
+    _editingTimeoutSeconds = null;
   }
 
   private async Task CreateFolder()
@@ -940,6 +941,14 @@ public partial class Scripts
       if (!result.IsSuccess)
       {
         Snackbar.Add(result.Reason, Severity.Error);
+        return;
+      }
+
+      // An edit made while this fetch was in flight is the technician's, not the server's. Writing the
+      // fetched body over it would discard input they can still see on screen, and leave the tree showing
+      // an unsaved dot for an edit that no longer exists.
+      if (script.HasUnsavedChanges)
+      {
         return;
       }
 
