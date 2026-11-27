@@ -1,4 +1,5 @@
 using ControlR.Libraries.Shared.Services.Locks;
+using ControlR.Web.Server.Constants;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Services.Scripts;
@@ -31,7 +32,9 @@ public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
     await fixture.CreateService(new RecordingRunner(), lockMock.Object).RunMissedForDevice(
       fixture.DeviceId, fixture.TenantId, TestContext.Current.CancellationToken);
 
-    lockMock.Verify(x => x.Acquire($"script-catchup:{fixture.DeviceId}", It.IsAny<CancellationToken>()), Times.Once);
+    lockMock.Verify(
+      x => x.Acquire(LockKeys.GetScriptCatchUpDevice(fixture.DeviceId), It.IsAny<CancellationToken>()),
+      Times.Once);
     Assert.Equal(1, handle.DisposedCount);
   }
 

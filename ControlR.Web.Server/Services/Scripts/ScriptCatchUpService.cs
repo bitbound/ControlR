@@ -1,4 +1,5 @@
 using ControlR.Libraries.Shared.Services.Locks;
+using ControlR.Web.Server.Constants;
 
 namespace ControlR.Web.Server.Services.Scripts;
 
@@ -33,7 +34,7 @@ public sealed class ScriptCatchUpService(
     // The decision to dispatch is a read of the last result followed by an insert of a new one, and
     // nothing in the schema stops two rows for the same schedule and device. Holding the device's lock
     // across both makes the second pass see what the first one wrote.
-    await using var deviceLock = await _asyncLock.Acquire($"script-catchup:{deviceId}", cancellationToken);
+    await using var deviceLock = await _asyncLock.Acquire(LockKeys.GetScriptCatchUpDevice(deviceId), cancellationToken);
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 

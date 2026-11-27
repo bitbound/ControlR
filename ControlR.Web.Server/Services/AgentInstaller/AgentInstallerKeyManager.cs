@@ -1,5 +1,6 @@
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Shared.Services.Locks;
+using ControlR.Web.Server.Constants;
 using ControlR.Web.Server.Extensions.Dtos.Internal;
 using ControlR.Web.Server.Primitives;
 
@@ -240,7 +241,7 @@ public class AgentInstallerKeyManager(
     // Serialize the read-usage-count-then-consume sequence per key so a usage-based key can
     // never be consumed more than its AllowedUses under concurrent requests on a single server
     // instance. The wait honors the caller's token so a disconnected client can abandon it.
-    await using var lockHandle = await _asyncLock.Acquire($"installer-key:{keyId}", cancellationToken);
+    await using var lockHandle = await _asyncLock.Acquire(LockKeys.GetInstallerKey(keyId), cancellationToken);
 
     var result = await ValidateKeyImpl(keyId, keySecret, consumeUsage: true, deviceId, remoteIpAddress);
     if (!result.IsSuccess)

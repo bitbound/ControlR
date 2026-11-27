@@ -1,5 +1,6 @@
 using ControlR.Libraries.Shared.Services.Locks;
 using ControlR.Web.Server.Authz.Permissions;
+using ControlR.Web.Server.Constants;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.Authorization.PermissionRules;
@@ -498,9 +499,10 @@ public class PermissionAssignmentManager(
     // the read → delete → insert → change-log atomically inside a transaction. The lock
     // prevents two replaces from interleaving (single instance); the transaction keeps the
     // batch all-or-nothing.
-    var lockKey = $"{principalKind}:{principalId}";
     (HttpResultErrorCode Code, string Reason)? deleteAuthorityError = null;
-    await using (await _asyncLock.Acquire(lockKey, cancellationToken))
+    await using (await _asyncLock.Acquire(
+      LockKeys.GetPermissionPrincipalReplace(principalKind, principalId),
+      cancellationToken))
     {
       try
       {
