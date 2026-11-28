@@ -118,7 +118,8 @@ public static class EntityToV1DtoExtensions
         target.Kind,
         target.DeviceId,
         target.DeviceGroupId,
-        target.TagId))
+        target.TagId,
+        target.CustomerId))
       .ToList() ?? [];
 
     return new V1Dtos.Scripts.ScriptScheduleDto(
@@ -135,7 +136,8 @@ public static class EntityToV1DtoExtensions
       schedule.CreatedAt,
       schedule.UpdatedAt,
       targets,
-      schedule.CatchUpMissedRuns);
+      schedule.CatchUpMissedRuns,
+      schedule.RequireAllTargetKinds);
   }
 
   public static V1Dtos.Scripts.ScriptSummaryDto ToV1SummaryDto(this ScriptDefinition script)

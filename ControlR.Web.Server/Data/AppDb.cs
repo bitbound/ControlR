@@ -520,6 +520,13 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .OnDelete(DeleteBehavior.Cascade);
 
     builder
+      .Entity<ScriptScheduleTarget>()
+      .HasOne(x => x.Customer)
+      .WithMany()
+      .HasForeignKey(x => x.CustomerId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
       .Entity<ScriptSchedule>()
       .HasIndex(x => new { x.TenantId, x.Name })
       .IsUnique();

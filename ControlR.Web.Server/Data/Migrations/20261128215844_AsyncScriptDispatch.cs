@@ -69,12 +69,25 @@ namespace ControlR.Web.Server.Data.Migrations
                 nullable: false,
                 defaultValue: 0);
 
+            migrationBuilder.AddColumn<Guid>(
+                name: "CustomerId",
+                table: "ScriptScheduleTargets",
+                type: "uuid",
+                nullable: true);
+
             migrationBuilder.AddColumn<bool>(
                 name: "CatchUpMissedRuns",
                 table: "ScriptSchedules",
                 type: "boolean",
                 nullable: false,
                 defaultValue: false);
+
+            migrationBuilder.AddColumn<bool>(
+                name: "RequireAllTargetKinds",
+                table: "ScriptSchedules",
+                type: "boolean",
+                nullable: false,
+                defaultValue: true);
 
             migrationBuilder.AddColumn<DateTime>(
                 name: "StartAt",
@@ -125,21 +138,50 @@ namespace ControlR.Web.Server.Data.Migrations
                 defaultValue: 120);
 
             migrationBuilder.CreateIndex(
+                name: "IX_ScriptScheduleTargets_CustomerId",
+                table: "ScriptScheduleTargets",
+                column: "CustomerId");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ScriptRunResults_Status_Deadline",
                 table: "ScriptRunResults",
                 columns: new[] { "Status", "Deadline" },
                 filter: "\"Status\" IN (9, 10)");
+
+            migrationBuilder.AddForeignKey(
+                name: "FK_ScriptScheduleTargets_Customers_CustomerId",
+                table: "ScriptScheduleTargets",
+                column: "CustomerId",
+                principalTable: "Customers",
+                principalColumn: "Id",
+                onDelete: ReferentialAction.Cascade);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropForeignKey(
+                name: "FK_ScriptScheduleTargets_Customers_CustomerId",
+                table: "ScriptScheduleTargets");
+
+            migrationBuilder.DropIndex(
+                name: "IX_ScriptScheduleTargets_CustomerId",
+                table: "ScriptScheduleTargets");
+
             migrationBuilder.DropIndex(
                 name: "IX_ScriptRunResults_Status_Deadline",
                 table: "ScriptRunResults");
 
             migrationBuilder.DropColumn(
+                name: "CustomerId",
+                table: "ScriptScheduleTargets");
+
+            migrationBuilder.DropColumn(
                 name: "CatchUpMissedRuns",
+                table: "ScriptSchedules");
+
+            migrationBuilder.DropColumn(
+                name: "RequireAllTargetKinds",
                 table: "ScriptSchedules");
 
             migrationBuilder.DropColumn(

@@ -16,4 +16,5 @@ public record ScriptScheduleCreateRequestDto(
   string TimeZoneId,
   bool IsEnabled,
   IReadOnlyList<ScriptScheduleTargetDto> Targets,
-  bool CatchUpMissedRuns = false);
+  bool CatchUpMissedRuns = false,
+  bool RequireAllTargetKinds = true);

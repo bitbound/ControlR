@@ -61,6 +61,17 @@ internal partial class V1Api
         cancellationToken));
   }
 
+  async Task<ApiResult<ScriptTargetPreviewResponseDto>> IScriptSchedulesApi.PreviewTargets(Guid tenantId, ScriptTargetPreviewRequestDto request, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+    {
+      using var response = await _client.HttpClient.PostAsJsonAsync(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/target-preview?tenantId={tenantId}", request, cancellationToken);
+      await response.EnsureSuccessStatusCodeWithDetails();
+      return await response.Content.ReadFromJsonAsync<ScriptTargetPreviewResponseDto>(cancellationToken);
+    });
+  }
+
   async Task<ApiResult<ScriptScheduleDto>> IScriptSchedulesApi.RunSchedule(Guid scheduleId, Guid tenantId, CancellationToken cancellationToken)
   {
     return await _client.ExecuteApiCall(async () =>

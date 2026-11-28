@@ -82,6 +82,7 @@ public class ScriptSchedulesController(
       StartAt = request.StartAt,
       TimeZoneId = request.TimeZoneId,
       CatchUpMissedRuns = request.CatchUpMissedRuns,
+      RequireAllTargetKinds = request.RequireAllTargetKinds,
       IsEnabled = request.IsEnabled,
       CreatedById = createdById,
       Targets = [.. request.Targets.Select(target => new ScriptScheduleTarget
@@ -91,6 +92,7 @@ public class ScriptSchedulesController(
         DeviceId = target.DeviceId,
         DeviceGroupId = target.DeviceGroupId,
         TagId = target.TagId,
+        CustomerId = target.CustomerId,
       })],
     };
 
@@ -332,6 +334,58 @@ public class ScriptSchedulesController(
     return Ok(new ScriptRunsResponseDto { Items = items });
   }
 
+  [HttpPost("target-preview")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+  [ProducesResponseType<ScriptTargetPreviewResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptTargetPreviewResponseDto>> PreviewTargets(
+    [FromServices] AppDb appDb,
+    [FromServices] IScriptScheduleTargetResolver targetResolver,
+    [FromQuery] Guid tenantId,
+    [FromBody] ScriptTargetPreviewRequestDto request,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    if (await ValidateTargets(appDb, resolvedTenantId, request.Targets, cancellationToken) is { } targetsProblem)
+    {
+      return targetsProblem;
+    }
+
+    // The editor previews unsaved edits, so the targets come from the request rather than a stored row.
+    var targets = request.Targets
+      .Select(target => new ScriptScheduleTarget
+      {
+        TenantId = resolvedTenantId,
+        Kind = target.Kind,
+        DeviceId = target.DeviceId,
+        DeviceGroupId = target.DeviceGroupId,
+        TagId = target.TagId,
+        CustomerId = target.CustomerId,
+      })
+      .ToList();
+
+    var matched = await targetResolver.ResolveDeviceIds(
+      appDb, resolvedTenantId, targets, request.RequireAllTargetKinds, cancellationToken);
+
+    var readable = await GetExecutableDevices(appDb, resolvedTenantId, matched, cancellationToken);
+    var ordered = readable.OrderBy(x => x.Name).ToList();
+
+    var page = Math.Max(0, request.Page);
+    var pageSize = Math.Clamp(request.PageSize, 1, 200);
+
+    return Ok(new ScriptTargetPreviewResponseDto(
+      [.. ordered.Skip(page * pageSize).Take(pageSize).Select(x =>
+        new ScriptTargetPreviewDeviceDto(x.Id, x.Name, x.IsOnline, x.Customer?.Name))],
+      ordered.Count));
+  }
+
   [HttpPost("{scheduleId:guid}/run")]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
   [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status202Accepted)]
@@ -430,6 +484,7 @@ public class ScriptSchedulesController(
     schedule.StartAt = request.StartAt;
     schedule.TimeZoneId = request.TimeZoneId;
     schedule.CatchUpMissedRuns = request.CatchUpMissedRuns;
+    schedule.RequireAllTargetKinds = request.RequireAllTargetKinds;
     schedule.UpdatedAt = _timeProvider.GetUtcNow();
 
     // A moved anchor or unit invalidates the stamped window, which would wait out a cadence it no longer has.
@@ -449,6 +504,7 @@ public class ScriptSchedulesController(
       DeviceId = target.DeviceId,
       DeviceGroupId = target.DeviceGroupId,
       TagId = target.TagId,
+      CustomerId = target.CustomerId,
     })];
 
     await appDb.SaveChangesAsync(cancellationToken);
@@ -481,18 +537,31 @@ public class ScriptSchedulesController(
     List<ScriptRunResult> results,
     CancellationToken cancellationToken)
   {
-    if (User.ToPrincipalDescriptor() is not { } principal)
-    {
-      return [];
-    }
-
     var deviceIds = results
       .Where(result => result.DeviceId is not null)
       .Select(result => result.DeviceId!.Value)
       .Distinct()
       .ToList();
 
-    if (deviceIds.Count == 0)
+    var allowed = await GetExecutableDevices(appDb, tenantId, deviceIds, cancellationToken);
+    var allowedDeviceIds = allowed.Select(x => x.Id).ToHashSet();
+
+    return results
+      .Where(result => result.DeviceId is { } deviceId && allowedDeviceIds.Contains(deviceId))
+      .ToList();
+  }
+
+  /// <summary>
+  /// The named devices the caller may run scripts on. A run across ten devices shows just the rows for
+  /// the devices the caller reaches, and a device that is gone has nothing to authorize against.
+  /// </summary>
+  private async Task<List<Device>> GetExecutableDevices(
+    AppDb appDb,
+    Guid tenantId,
+    List<Guid> deviceIds,
+    CancellationToken cancellationToken)
+  {
+    if (User.ToPrincipalDescriptor() is not { } principal || deviceIds.Count == 0)
     {
       return [];
     }
@@ -500,6 +569,7 @@ public class ScriptSchedulesController(
     var devices = await appDb.Devices
       .AsNoTracking()
       .Include(x => x.DeviceGroupMembers)
+      .Include(x => x.Customer)
       .Where(x => x.TenantId == tenantId && deviceIds.Contains(x.Id))
       .ToListAsync(cancellationToken);
 
@@ -515,14 +585,7 @@ public class ScriptSchedulesController(
       [.. requests.Select(entry => entry.Request)],
       cancellationToken);
 
-    var allowedDeviceIds = requests
-      .Where(entry => decisions[entry.Request].Allowed)
-      .Select(entry => entry.Device.Id)
-      .ToHashSet();
-
-    return results
-      .Where(result => result.DeviceId is { } deviceId && allowedDeviceIds.Contains(deviceId))
-      .ToList();
+    return [.. requests.Where(entry => decisions[entry.Request].Allowed).Select(entry => entry.Device)];
   }
 
   private ObjectResult NameConflict(string name) =>
@@ -638,7 +701,7 @@ public class ScriptSchedulesController(
     if (targets is null || targets.Count == 0)
     {
       return Problem(
-        detail: "A schedule needs at least one device, device group, or tag to run against.",
+        detail: "A schedule needs at least one device, device group, tag, or customer to run against.",
         title: "Invalid targets",
         statusCode: StatusCodes.Status400BadRequest);
     }
@@ -648,13 +711,14 @@ public class ScriptSchedulesController(
       ScriptScheduleTargetKind.Device => target.DeviceId is null,
       ScriptScheduleTargetKind.DeviceGroup => target.DeviceGroupId is null,
       ScriptScheduleTargetKind.Tag => target.TagId is null,
+      ScriptScheduleTargetKind.Customer => target.CustomerId is null,
       _ => true,
     });
 
     if (incomplete)
     {
       return Problem(
-        detail: "Each target must name the device, device group, or tag that its kind asks for.",
+        detail: "Each target must name the device, device group, tag, or customer that its kind asks for.",
         title: "Invalid targets",
         statusCode: StatusCodes.Status400BadRequest);
     }
@@ -677,9 +741,16 @@ public class ScriptSchedulesController(
       .Distinct()
       .ToList();
 
+    var customerIds = targets
+      .Where(x => x.Kind == ScriptScheduleTargetKind.Customer)
+      .Select(x => x.CustomerId!.Value)
+      .Distinct()
+      .ToList();
+
     return await CheckTargets(appDb.Devices, deviceIds, "device")
       ?? await CheckTargets(appDb.DeviceGroups, groupIds, "device group")
-      ?? await CheckTargets(appDb.Tags, tagIds, "tag");
+      ?? await CheckTargets(appDb.Tags, tagIds, "tag")
+      ?? await CheckTargets(appDb.Customers, customerIds, "customer");
 
     async Task<ObjectResult?> CheckTargets<TEntity>(DbSet<TEntity> set, List<Guid> ids, string kind)
       where TEntity : TenantEntityBase

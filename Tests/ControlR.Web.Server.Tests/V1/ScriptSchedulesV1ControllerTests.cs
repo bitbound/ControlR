@@ -3,6 +3,7 @@ using ControlR.Web.Server.Api.V1;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
+using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -408,6 +409,52 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     Assert.Equal(2, item.TotalTargets);
     Assert.Equal(1, item.SkippedCount);
     Assert.Null(item.FinishedAt);
+  }
+
+  [Fact]
+  public async Task PreviewTargets_ReturnsOnlyTheCustomersDevicesWithTheirCustomerName()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Preview Tenant",
+      "preview@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var customer = new Customer { TenantId = tenant.Id, Name = "Acme" };
+    db.Customers.Add(customer);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var owned = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var unowned = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var ownedDevice = await db.Devices.FirstAsync(x => x.Id == owned.Id, TestContext.Current.CancellationToken);
+    ownedDevice.CustomerId = customer.Id;
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    // Script execute is an experimental permission, so the admin preset does not carry it.
+    await SeedDeviceGrant(scope, user.Id, tenant.Id, owned.Id, PermissionNames.DeviceScriptExecute);
+    await SeedDeviceGrant(scope, user.Id, tenant.Id, unowned.Id, PermissionNames.DeviceScriptExecute);
+
+    IReadOnlyList<ScriptScheduleTargetDto> targets =
+      [new(ScriptScheduleTargetKind.Customer, null, null, null, customer.Id)];
+
+    var resolver = scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>();
+    var result = await controller.PreviewTargets(
+      db,
+      resolver,
+      tenant.Id,
+      new ScriptTargetPreviewRequestDto(targets),
+      TestContext.Current.CancellationToken);
+
+    var response = Assert.IsType<ScriptTargetPreviewResponseDto>(Assert.IsType<OkObjectResult>(result.Result).Value);
+
+    Assert.Equal(1, response.TotalDevices);
+    Assert.Equal([owned.Id], response.Devices.Select(x => x.Id));
+    Assert.Equal("Acme", response.Devices[0].CustomerName);
+    Assert.DoesNotContain(unowned.Id, response.Devices.Select(x => x.Id));
   }
 
   [Fact]

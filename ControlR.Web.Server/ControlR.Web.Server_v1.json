@@ -9846,6 +9846,137 @@
         ]
       }
     },
+    "/api/v1/script-schedules/target-preview": {
+      "post": {
+        "tags": [
+          "ScriptSchedules"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "api-version",
+            "in": "query",
+            "description": "The requested API version",
+            "schema": {
+              "enum": [
+                "1.0"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptTargetPreviewRequestDto"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptTargetPreviewRequestDto"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptTargetPreviewRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptTargetPreviewResponseDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptTargetPreviewResponseDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptTargetPreviewResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ServiceAccountCredential": [ ]
+          },
+          {
+            "Cookie": [ ]
+          },
+          {
+            "PersonalAccessToken": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/script-schedules/{scheduleId}/run": {
       "post": {
         "tags": [
@@ -20552,6 +20683,10 @@
           "catchUpMissedRuns": {
             "type": "boolean",
             "default": false
+          },
+          "requireAllTargetKinds": {
+            "type": "boolean",
+            "default": true
           }
         }
       },
@@ -20570,7 +20705,8 @@
           "createdAt",
           "updatedAt",
           "targets",
-          "catchUpMissedRuns"
+          "catchUpMissedRuns",
+          "requireAllTargetKinds"
         ],
         "type": "object",
         "properties": {
@@ -20635,6 +20771,9 @@
           },
           "catchUpMissedRuns": {
             "type": "boolean"
+          },
+          "requireAllTargetKinds": {
+            "type": "boolean"
           }
         }
       },
@@ -20679,6 +20818,13 @@
             "format": "uuid"
           },
           "tagId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "customerId": {
             "type": [
               "null",
               "string"
@@ -20736,6 +20882,10 @@
           "catchUpMissedRuns": {
             "type": "boolean",
             "default": false
+          },
+          "requireAllTargetKinds": {
+            "type": "boolean",
+            "default": true
           }
         }
       },
@@ -20805,6 +20955,84 @@
           }
         },
         "description": "A script as the library list shows it. The body is deliberately absent; a tenant can hold hundreds\nof scripts and the tree only needs to know they exist. Fetch one script to get its content."
+      },
+      "ScriptTargetPreviewDeviceDto": {
+        "required": [
+          "id",
+          "name",
+          "isOnline",
+          "customerName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isOnline": {
+            "type": "boolean"
+          },
+          "customerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ScriptTargetPreviewRequestDto": {
+        "required": [
+          "targets"
+        ],
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScriptScheduleTargetDto"
+            }
+          },
+          "requireAllTargetKinds": {
+            "type": "boolean",
+            "default": true
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32",
+            "default": 50
+          }
+        }
+      },
+      "ScriptTargetPreviewResponseDto": {
+        "required": [
+          "devices",
+          "totalDevices"
+        ],
+        "type": "object",
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScriptTargetPreviewDeviceDto"
+            }
+          },
+          "totalDevices": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "description": "The devices a target list reaches, counting only those the caller may run scripts on."
       },
       "ScriptUpdateRequestDto": {
         "required": [

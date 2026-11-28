@@ -901,6 +901,9 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<int>("RepeatInterval")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("RequireAllTargetKinds")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("RunOnDemand")
                         .HasColumnType("boolean");
 
@@ -945,6 +948,9 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("DeviceGroupId")
                         .HasColumnType("uuid");
 
@@ -964,6 +970,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
 
                     b.HasIndex("DeviceGroupId");
 
@@ -1784,6 +1792,11 @@ namespace ControlR.Web.Server.Data.Migrations
 
             modelBuilder.Entity("ControlR.Web.Server.Data.Entities.ScriptScheduleTarget", b =>
                 {
+                    b.HasOne("ControlR.Web.Server.Data.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("ControlR.Web.Server.Data.Entities.DeviceGroup", "DeviceGroup")
                         .WithMany()
                         .HasForeignKey("DeviceGroupId")
@@ -1810,6 +1823,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Customer");
 
                     b.Navigation("Device");
 

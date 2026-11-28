@@ -32,6 +32,12 @@ public class ScriptSchedule : TenantEntityBase
   public ScriptRepeatInterval RepeatInterval { get; set; } = ScriptRepeatInterval.Hourly;
 
   /// <summary>
+  /// Targets of one kind always combine by union. This decides how the kinds combine with each other,
+  /// and narrowing is the default so adding a tag to a customer shrinks the set instead of widening it.
+  /// </summary>
+  public bool RequireAllTargetKinds { get; set; } = true;
+
+  /// <summary>
   /// Set by a run-now request and cleared by the instance that dispatches it. A schedule that is turned
   /// off still honours it, because starting one by hand is deliberate and not a return to the interval
   /// it was left on.

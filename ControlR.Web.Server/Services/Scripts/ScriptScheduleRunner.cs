@@ -60,7 +60,8 @@ public sealed class ScriptScheduleRunner(
       return null;
     }
 
-    var deviceIds = await _targetResolver.ResolveDeviceIds(db, schedule, cancellationToken);
+    var deviceIds = await _targetResolver.ResolveDeviceIds(
+      db, schedule.TenantId, schedule.Targets, schedule.RequireAllTargetKinds, cancellationToken);
 
     if (deviceIds.Count == 0)
     {

@@ -24,6 +24,9 @@ public interface IScriptSchedulesApi
   [ApiRoute($"{HttpConstants.V1.ScriptSchedulesEndpoint}/{{scheduleId}}/runs?tenantId={{tenantId}}", "GET")]
   Task<ApiResult<ScriptRunsResponseDto>> GetScheduleRuns(Guid scheduleId, Guid tenantId, CancellationToken cancellationToken = default);
 
+  [ApiRoute($"{HttpConstants.V1.ScriptSchedulesEndpoint}/target-preview?tenantId={{tenantId}}", "POST")]
+  Task<ApiResult<ScriptTargetPreviewResponseDto>> PreviewTargets(Guid tenantId, ScriptTargetPreviewRequestDto request, CancellationToken cancellationToken = default);
+
   [ApiRoute($"{HttpConstants.V1.ScriptSchedulesEndpoint}/{{scheduleId}}/run?tenantId={{tenantId}}", "POST")]
   Task<ApiResult<ScriptScheduleDto>> RunSchedule(Guid scheduleId, Guid tenantId, CancellationToken cancellationToken = default);
 

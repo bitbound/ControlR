@@ -54,23 +54,29 @@
     @if (SelectedSchedule is null)
     {
       <MudAlert Severity="Severity.Info" Class="mt-4">
-        Select a schedule, or create one to run a stored script across devices on an interval.
+        Select a schedule, or create one to run a stored script across devices on a calendar interval.
       </MudAlert>
     }
     else
     {
       <div class="schedule-detail">
-        <div class="d-flex flex-wrap align-center gap-2 mb-3">
+        <div class="d-flex flex-wrap align-center gap-3 mb-3">
           <MudTextField T="string" Value="@_editingName" ValueChanged="OnNameChanged" Label="Name"
             Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400"
-            MaxLength="@DtoLimits.ScriptScheduleNameMaxLength" Class="flex-grow-1" Style="max-width: 340px;" />
+            MaxLength="@DtoLimits.ScriptScheduleNameMaxLength" Class="flex-grow-1" Style="max-width: 340px;"
+            Error="@(string.IsNullOrWhiteSpace(_editingName))" ErrorText="A schedule needs a name." />
+
+          <MudTooltip Text="Off stops the schedule firing on its own. Run now still works.">
+            <MudSwitch T="bool" Value="@_editingIsEnabled" ValueChanged="OnEnabledChanged" Color="Color.Primary"
+              Label="Enabled" />
+          </MudTooltip>
 
           <div class="d-flex align-center gap-1 ms-auto">
             <MudTooltip Text="Run now">
               <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Color="Color.Info"
                 OnClick="RunNow" Disabled="@IsBusy" />
             </MudTooltip>
-            <MudTooltip Text="Save">
+            <MudTooltip Text="@(SaveBlockedReason ?? "Save")">
               <MudIconButton Icon="@Icons.Material.Filled.Save" Color="Color.Primary"
                 OnClick="SaveSchedule" Disabled="@(!CanSave)" />
             </MudTooltip>
@@ -84,7 +90,7 @@
         <MudGrid Spacing="3">
           <MudItem xs="12" sm="6">
             <MudSelect T="Guid" Value="@_editingScriptId" ValueChanged="OnScriptChanged" Label="Script"
-              Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+              Variant="Variant.Outlined" Margin="Margin.Dense">
               @foreach (var script in ScriptStore.Items)
               {
                 <MudSelectItem T="Guid" Value="@script.Id">@script.Name</MudSelectItem>
@@ -93,7 +99,7 @@
           </MudItem>
           <MudItem xs="6" sm="3">
             <MudSelect T="ScriptRepeatInterval" Value="@_editingRepeatInterval" ValueChanged="OnRepeatIntervalChanged"
-              Label="Repeats" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+              Label="Repeats" Variant="Variant.Outlined" Margin="Margin.Dense">
               <MudSelectItem T="ScriptRepeatInterval" Value="ScriptRepeatInterval.Hourly">Hourly</MudSelectItem>
               <MudSelectItem T="ScriptRepeatInterval" Value="ScriptRepeatInterval.Daily">Daily</MudSelectItem>
               <MudSelectItem T="ScriptRepeatInterval" Value="ScriptRepeatInterval.Weekly">Weekly</MudSelectItem>
@@ -115,23 +121,29 @@
               Variant="Variant.Outlined" Margin="Margin.Dense" AmPm="true" />
           </MudItem>
           <MudItem xs="12" sm="5">
-            <MudAutocomplete T="string" Value="@_editingTimeZoneId" ValueChanged="OnTimeZoneChanged"
-              Label="Time zone" SearchFunc="SearchTimeZones" Variant="Variant.Outlined" Margin="Margin.Dense"
-              Dense="true" MaxItems="50" CoerceValue="true" />
-          </MudItem>
-          <MudItem xs="12">
-            <MudText Typo="Typo.caption" Class="mud-text-secondary">
-              Every run keeps this time. Hourly keeps the minute, daily the hour, weekly the weekday, and
-              monthly the day of the month.
-            </MudText>
-          </MudItem>
-          <MudItem xs="12">
-            <MudSwitch T="bool" Value="@_editingIsEnabled" ValueChanged="OnEnabledChanged" Color="Color.Primary"
-              Label="Run on its interval" />
+            <MudSelect T="string" Value="@_editingTimeZoneId" ValueChanged="OnTimeZoneChanged"
+              Label="Time zone" Variant="Variant.Outlined" Margin="Margin.Dense" MaxHeight="400">
+              @foreach (var zone in _timeZones)
+              {
+                <MudSelectItem T="string" Value="@zone.Id">@zone.Label</MudSelectItem>
+              }
+            </MudSelect>
           </MudItem>
         </MudGrid>
 
-        <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">Targets</MudText>
+        <div class="d-flex flex-wrap align-center justify-space-between gap-2 mt-4 mb-1">
+          <MudText Typo="Typo.subtitle2">Targets</MudText>
+          <div class="d-flex align-center gap-2">
+            <MudTooltip Text="On: a device must satisfy every kind you add, so adding a tag narrows a customer. Off: a device matching any target is included. Targets of the same kind always add to each other.">
+              <MudSwitch T="bool" Value="@_editingRequireAllKinds" ValueChanged="OnRequireAllKindsChanged"
+                Color="Color.Primary" Label="@(_editingRequireAllKinds ? "Match all kinds" : "Match any kind")" />
+            </MudTooltip>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Visibility"
+              OnClick="PreviewTargets" Disabled="@(_editingTargets.Count == 0)">
+              Preview
+            </MudButton>
+          </div>
+        </div>
 
         @if (_editingTargets.Count == 0)
         {
@@ -153,26 +165,35 @@
 
         <div class="d-flex flex-wrap align-center gap-2">
           <MudSelect T="ScriptScheduleTargetKind" Value="@_newTargetKind" ValueChanged="OnNewTargetKindChanged"
-            Label="Kind" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 160px;"
-            AnchorOrigin="Origin.BottomCenter">
+            Label="Kind" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 160px;">
             <MudSelectItem T="ScriptScheduleTargetKind" Value="ScriptScheduleTargetKind.Device">Device</MudSelectItem>
             <MudSelectItem T="ScriptScheduleTargetKind" Value="ScriptScheduleTargetKind.DeviceGroup">Device group</MudSelectItem>
             <MudSelectItem T="ScriptScheduleTargetKind" Value="ScriptScheduleTargetKind.Tag">Tag</MudSelectItem>
+            <MudSelectItem T="ScriptScheduleTargetKind" Value="ScriptScheduleTargetKind.Customer">Customer</MudSelectItem>
           </MudSelect>
 
-          <MudSelect T="Guid" Value="@_newTargetId" ValueChanged="OnNewTargetIdChanged" Label="What"
-            Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 240px;"
-            AnchorOrigin="Origin.BottomCenter">
-            @foreach (var option in TargetOptions())
-            {
-              <MudSelectItem T="Guid" Value="@option.Id">@option.Name</MudSelectItem>
-            }
-          </MudSelect>
+          @if (_newTargetKind == ScriptScheduleTargetKind.Device)
+          {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+              StartIcon="@Icons.Material.Filled.Devices" OnClick="PickDevices">
+              Choose devices
+            </MudButton>
+          }
+          else
+          {
+            <MudSelect T="Guid?" Value="@_newTargetId" ValueChanged="OnNewTargetIdChanged" Label="What"
+              Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 240px;" Clearable="true">
+              @foreach (var option in TargetOptions())
+              {
+                <MudSelectItem T="Guid?" Value="@option.Id">@option.Name</MudSelectItem>
+              }
+            </MudSelect>
 
-          <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-            StartIcon="@Icons.Material.Filled.Add" OnClick="AddTarget" Disabled="@(_newTargetId == Guid.Empty)">
-            Add target
-          </MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+              StartIcon="@Icons.Material.Filled.Add" OnClick="AddTarget" Disabled="@(_newTargetId is null)">
+              Add target
+            </MudButton>
+          }
         </div>
 
         <div class="d-flex align-center justify-space-between mt-5 mb-1">

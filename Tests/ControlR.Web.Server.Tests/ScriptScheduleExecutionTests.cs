@@ -21,6 +21,47 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 {
   private readonly ITestOutputHelper _testOutput = testOutput;
 
+  [Theory]
+  [InlineData(true, 1)]
+  [InlineData(false, 3)]
+  public async Task ResolveDeviceIds_CombinesKindsByIntersectionOrUnion(bool requireAll, int expectedCount)
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenant = await scope.ServiceProvider.CreateTestTenant("Combine Tenant");
+    var customer = new Customer { TenantId = tenant.Id, Name = "Acme" };
+    var tag = new Tag { Id = Guid.NewGuid(), Name = "Prod", TenantId = tenant.Id };
+    db.Customers.Add(customer);
+    db.Tags.Add(tag);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var both = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var customerOnly = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var tagOnly = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    await SetCustomer(db, both.Id, customer.Id);
+    await SetCustomer(db, customerOnly.Id, customer.Id);
+    await SetTag(db, both.Id, tag);
+    await SetTag(db, tagOnly.Id, tag);
+
+    List<ScriptScheduleTarget> targets =
+    [
+      new() { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Customer, CustomerId = customer.Id },
+      new() { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Tag, TagId = tag.Id },
+    ];
+
+    var resolver = new ScriptScheduleTargetResolver();
+    var deviceIds = await resolver.ResolveDeviceIds(
+      db, tenant.Id, targets, requireAll, TestContext.Current.CancellationToken);
+
+    Assert.Equal(expectedCount, deviceIds.Count);
+    Assert.Contains(both.Id, deviceIds);
+    Assert.Equal(!requireAll, deviceIds.Contains(customerOnly.Id));
+    Assert.Equal(!requireAll, deviceIds.Contains(tagOnly.Id));
+  }
+
   [Fact]
   public async Task ResolveDeviceIds_ExpandsGroupsAndTagsAndIgnoresOtherTenantDevices()
   {
@@ -54,6 +95,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       Name = "Resolve me",
       StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
       TimeZoneId = "UTC",
+      RequireAllTargetKinds = false,
       Targets =
       [
         new ScriptScheduleTarget { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Device, DeviceId = foreignDevice.Id },
@@ -63,12 +105,65 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     };
 
     var resolver = new ScriptScheduleTargetResolver();
-    var deviceIds = await resolver.ResolveDeviceIds(db, schedule, TestContext.Current.CancellationToken);
+    var deviceIds = await resolver.ResolveDeviceIds(
+      db, tenant.Id, schedule.Targets, schedule.RequireAllTargetKinds, TestContext.Current.CancellationToken);
 
     Assert.Equal(2, deviceIds.Count);
     Assert.Contains(groupDevice.Id, deviceIds);
     Assert.Contains(taggedDevice.Id, deviceIds);
     Assert.DoesNotContain(foreignDevice.Id, deviceIds);
+  }
+
+  [Fact]
+  public async Task ResolveSchedulesForDevice_WhenRequireAllKinds_ExcludesADeviceMissingOneKind()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenant = await scope.ServiceProvider.CreateTestTenant("Inverse Combine Tenant");
+    var creator = await scope.ServiceProvider.CreateTestUser(tenant.Id, "inverse@test.local");
+    var customer = new Customer { TenantId = tenant.Id, Name = "Acme" };
+    var tag = new Tag { Id = Guid.NewGuid(), Name = "Prod", TenantId = tenant.Id };
+    db.Customers.Add(customer);
+    db.Tags.Add(tag);
+
+    var script = new ScriptDefinition { TenantId = tenant.Id, Name = "Run.ps1", Content = "Write-Host 'hi'", TimeoutSeconds = 30 };
+    db.ScriptDefinitions.Add(script);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var both = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var customerOnly = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    await SetCustomer(db, both.Id, customer.Id);
+    await SetCustomer(db, customerOnly.Id, customer.Id);
+    await SetTag(db, both.Id, tag);
+
+    var schedule = new ScriptSchedule
+    {
+      TenantId = tenant.Id,
+      CreatedById = creator.Id,
+      ScriptId = script.Id,
+      Name = "Narrowed",
+      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+      TimeZoneId = "UTC",
+      Targets =
+      [
+        new ScriptScheduleTarget { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Customer, CustomerId = customer.Id },
+        new ScriptScheduleTarget { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Tag, TagId = tag.Id },
+      ],
+    };
+    db.ScriptSchedules.Add(schedule);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var resolver = new ScriptScheduleTargetResolver();
+
+    var forBoth = await resolver.ResolveSchedulesForDevice(
+      db, tenant.Id, both.Id, TestContext.Current.CancellationToken);
+    var forCustomerOnly = await resolver.ResolveSchedulesForDevice(
+      db, tenant.Id, customerOnly.Id, TestContext.Current.CancellationToken);
+
+    Assert.Equal([schedule.Id], forBoth.Select(x => x.Id));
+    Assert.Empty(forCustomerOnly);
   }
 
   [Fact]
@@ -837,6 +932,15 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 
+  private static async Task SetCustomer(AppDb db, Guid deviceId, Guid customerId)
+  {
+    await db.Devices
+      .Where(x => x.Id == deviceId)
+      .ExecuteUpdateAsync(
+        setters => setters.SetProperty(x => x.CustomerId, customerId),
+        TestContext.Current.CancellationToken);
+  }
+
   private static async Task SetDeviceOffline(AppDb db, Guid deviceId)
   {
     await db.Devices
@@ -846,6 +950,13 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
           .SetProperty(x => x.IsOnline, false)
           .SetProperty(x => x.ConnectionId, string.Empty),
         TestContext.Current.CancellationToken);
+  }
+
+  private static async Task SetTag(AppDb db, Guid deviceId, Tag tag)
+  {
+    var device = await db.Devices.FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+    device.Tags = [tag];
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 
   private async Task<(Tenant Tenant, AppUser User, Guid ScriptId, Guid ScheduleId, Guid DeviceId)> CreateScheduleAsync(

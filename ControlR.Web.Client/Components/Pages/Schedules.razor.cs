@@ -1,3 +1,4 @@
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Customers;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.DeviceGroups;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -6,14 +7,19 @@ namespace ControlR.Web.Client.Components.Pages;
 
 public partial class Schedules
 {
-  private static readonly string[] _timeZoneIds = [.. TimeZoneInfo.GetSystemTimeZones().Select(x => x.Id)];
+  private static readonly TimeZoneOption[] _timeZones =
+  [.. TimeZoneInfo.GetSystemTimeZones()
+    .Select(x => new TimeZoneOption(x.Id, BuildTimeZoneLabel(x)))
+    .OrderBy(x => x.Label)];
 
+  private List<CustomerDto> _customers = [];
   private IDisposable? _deviceChangeRegistration;
   private List<DeviceGroupDto> _deviceGroups = [];
   private bool _editingCatchUpMissedRuns;
   private bool _editingIsEnabled = true;
   private string? _editingName;
   private ScriptRepeatInterval _editingRepeatInterval = ScriptRepeatInterval.Hourly;
+  private bool _editingRequireAllKinds = true;
   private Guid _editingScriptId;
   private DateTime? _editingStartDate;
   private TimeSpan? _editingStartTime;
@@ -21,7 +27,7 @@ public partial class Schedules
   private string _editingTimeZoneId = TimeZoneInfo.Local.Id;
   private bool _isBusy;
   private bool _isLoading = true;
-  private Guid _newTargetId;
+  private Guid? _newTargetId;
   private ScriptScheduleTargetKind _newTargetKind = ScriptScheduleTargetKind.Device;
   private List<ScriptRunResultDto> _results = [];
   private List<ScriptRunDto> _runs = [];
@@ -42,6 +48,7 @@ public partial class Schedules
 
   [Inject]
   public required IDialogService DialogService { get; init; }
+
   public bool IsBusy
   {
     get => _isBusy;
@@ -51,6 +58,7 @@ public partial class Schedules
       StateHasChanged();
     }
   }
+
   public bool IsLoading
   {
     get => _isLoading;
@@ -63,6 +71,7 @@ public partial class Schedules
 
   [Inject]
   public required IScriptStore ScriptStore { get; init; }
+
   public ScriptScheduleDto? SelectedSchedule
   {
     get => _selectedSchedule;
@@ -79,15 +88,7 @@ public partial class Schedules
   [Inject]
   public required ITagStore TagStore { get; init; }
 
-  private bool CanSave =>
-    !IsBusy &&
-    SelectedSchedule is not null &&
-    !string.IsNullOrWhiteSpace(_editingName) &&
-    _editingScriptId != Guid.Empty &&
-    !string.IsNullOrWhiteSpace(_editingTimeZoneId) &&
-    _editingStartDate is not null &&
-    _editingStartTime is not null &&
-    _editingTargets.Count > 0;
+  private bool CanSave => !IsBusy && SaveBlockedReason is null;
 
   // The pickers hold a wall clock, and DateTime.Today carries a Kind the API refuses.
   private DateTime EditingStartAt => DateTime.SpecifyKind(
@@ -102,8 +103,42 @@ public partial class Schedules
      EditingStartAt != schedule.StartAt ||
      _editingTimeZoneId != schedule.TimeZoneId ||
      _editingCatchUpMissedRuns != schedule.CatchUpMissedRuns ||
+     _editingRequireAllKinds != schedule.RequireAllTargetKinds ||
      _editingIsEnabled != schedule.IsEnabled ||
      !_editingTargets.SequenceEqual(schedule.Targets));
+
+  private string? SaveBlockedReason
+  {
+    get
+    {
+      if (SelectedSchedule is null)
+      {
+        return "Select a schedule.";
+      }
+
+      if (string.IsNullOrWhiteSpace(_editingName))
+      {
+        return "Give the schedule a name.";
+      }
+
+      if (_editingScriptId == Guid.Empty)
+      {
+        return "Choose the script to run.";
+      }
+
+      if (_editingStartDate is null || _editingStartTime is null)
+      {
+        return "Choose the date and time of the first run.";
+      }
+
+      if (string.IsNullOrWhiteSpace(_editingTimeZoneId))
+      {
+        return "Choose a time zone.";
+      }
+
+      return _editingTargets.Count == 0 ? "Add at least one target." : null;
+    }
+  }
 
   public void Dispose()
   {
@@ -126,10 +161,23 @@ public partial class Schedules
       await TagStore.Refresh();
       await LoadSchedules();
     }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not load schedules. {ex.Message}", Severity.Error);
+    }
     finally
     {
       IsLoading = false;
     }
+  }
+
+  private static string BuildTimeZoneLabel(TimeZoneInfo zone)
+  {
+    var offset = zone.GetUtcOffset(DateTime.UtcNow);
+    var sign = offset < TimeSpan.Zero ? "-" : "+";
+    var magnitude = offset.Duration();
+
+    return $"(UTC{sign}{magnitude.Hours:00}:{magnitude.Minutes:00}) {zone.Id.Replace('_', ' ')}";
   }
 
   private static string NameFor(IEnumerable<string> names)
@@ -139,25 +187,30 @@ public partial class Schedules
 
   private void AddTarget()
   {
-    if (_newTargetId == Guid.Empty)
+    if (_newTargetId is not { } id)
     {
       return;
     }
 
-    var target = _newTargetKind switch
+    AddTargetId(_newTargetKind, id);
+    _newTargetId = null;
+    StateHasChanged();
+  }
+
+  private void AddTargetId(ScriptScheduleTargetKind kind, Guid id)
+  {
+    var target = kind switch
     {
-      ScriptScheduleTargetKind.Device => new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, _newTargetId, null, null),
-      ScriptScheduleTargetKind.DeviceGroup => new ScriptScheduleTargetDto(ScriptScheduleTargetKind.DeviceGroup, null, _newTargetId, null),
-      _ => new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Tag, null, null, _newTargetId)
+      ScriptScheduleTargetKind.Device => new ScriptScheduleTargetDto(kind, id, null, null),
+      ScriptScheduleTargetKind.DeviceGroup => new ScriptScheduleTargetDto(kind, null, id, null),
+      ScriptScheduleTargetKind.Tag => new ScriptScheduleTargetDto(kind, null, null, id),
+      _ => new ScriptScheduleTargetDto(kind, null, null, null, id)
     };
 
     if (!_editingTargets.Any(x => x == target))
     {
       _editingTargets.Add(target);
     }
-
-    _newTargetId = Guid.Empty;
-    StateHasChanged();
   }
 
   private async Task<bool> ConfirmDiscard()
@@ -172,32 +225,66 @@ public partial class Schedules
 
   private async Task CreateSchedule()
   {
-    // One unsaved draft at a time. Two of them look identical in the list and saving either clears
-    // both, so a second click opens the draft that is already there instead of adding another.
-    if (_scheduleItems.FirstOrDefault(x => x.Id == Guid.Empty) is { } existing)
+    if (await AuthState.GetTenantId() is not { } tenantId)
     {
-      await OnScheduleSelected(existing);
       return;
     }
 
-    var draft = new ScriptScheduleDto(
-      Guid.Empty,
-      "New schedule",
-      ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty,
-      ScriptRepeatInterval.Hourly,
-      DateTime.Now,
-      TimeZoneInfo.Local.Id,
-      true,
-      null,
-      null,
-      Guid.Empty,
-      DateTimeOffset.UtcNow,
-      null,
-      [],
-      false);
+    var taken = _scheduleItems.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
+    var name = await DialogService.ShowPrompt(
+      "New Schedule",
+      inputLabel: "Name",
+      inputHintText: "Names must be unique within the tenant.",
+      initialValue: "New schedule",
+      validator: candidate => string.IsNullOrWhiteSpace(candidate)
+        ? "A schedule needs a name."
+        : taken.Contains(candidate.Trim()) ? "That name is already used." : null);
 
-    _scheduleItems.Add(draft);
-    await OnScheduleSelected(draft);
+    if (string.IsNullOrWhiteSpace(name))
+    {
+      return;
+    }
+
+    var scriptId = ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty;
+    if (scriptId == Guid.Empty)
+    {
+      Snackbar.Add("Create a script before scheduling one.", Severity.Warning);
+      return;
+    }
+
+    IsBusy = true;
+    try
+    {
+      var created = await ControlrApi.V1.ScriptSchedules.CreateSchedule(
+        tenantId,
+        new ScriptScheduleCreateRequestDto(
+          name.Trim(),
+          scriptId,
+          ScriptRepeatInterval.Daily,
+          DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified),
+          TimeZoneInfo.Local.Id,
+          IsEnabled: false,
+          Targets: []));
+
+      if (!created.IsSuccess)
+      {
+        Snackbar.Add(created.Reason, Severity.Error);
+        return;
+      }
+
+      await LoadSchedules();
+      SelectedSchedule = _scheduleItems.FirstOrDefault(x => x.Id == created.Value.Id) ?? created.Value;
+      LoadEditor(SelectedSchedule);
+      Snackbar.Add("Schedule created. Choose its targets, then save.", Severity.Success);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not create the schedule. {ex.Message}", Severity.Error);
+    }
+    finally
+    {
+      IsBusy = false;
+    }
   }
 
   private async Task DeleteSchedule()
@@ -225,21 +312,23 @@ public partial class Schedules
     IsBusy = true;
     try
     {
-      if (schedule.Id != Guid.Empty)
+      var result = await ControlrApi.V1.ScriptSchedules.DeleteSchedule(schedule.Id, tenantId);
+      if (!result.IsSuccess)
       {
-        var result = await ControlrApi.V1.ScriptSchedules.DeleteSchedule(schedule.Id, tenantId);
-        if (!result.IsSuccess)
-        {
-          Snackbar.Add(result.Reason, Severity.Error);
-          return;
-        }
+        Snackbar.Add(result.Reason, Severity.Error);
+        return;
       }
 
-      _scheduleItems.RemoveAll(x => x == schedule);
+      _scheduleItems.RemoveAll(x => x.Id == schedule.Id);
       SelectedSchedule = null;
       _runs = [];
       _results = [];
       _selectedRun = null;
+      Snackbar.Add("Schedule deleted.", Severity.Success);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not delete the schedule. {ex.Message}", Severity.Error);
     }
     finally
     {
@@ -253,8 +342,23 @@ public partial class Schedules
     {
       ScriptScheduleTargetKind.Device => NameFor(DeviceStore.Items.Where(d => d.Id == target.DeviceId).Select(d => d.Name)),
       ScriptScheduleTargetKind.DeviceGroup => NameFor(_deviceGroups.Where(g => g.Id == target.DeviceGroupId).Select(g => g.Name)),
-      _ => NameFor(TagStore.Items.Where(t => t.Id == target.TagId).Select(t => t.Name))
+      ScriptScheduleTargetKind.Tag => NameFor(TagStore.Items.Where(t => t.Id == target.TagId).Select(t => t.Name)),
+      _ => NameFor(_customers.Where(c => c.Id == target.CustomerId).Select(c => c.Name))
     };
+  }
+
+  private async Task LoadCustomers()
+  {
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    var result = await ControlrApi.V1.Customers.GetAllCustomers(tenantId);
+    if (result.IsSuccess)
+    {
+      _customers = [.. result.Value.Items];
+    }
   }
 
   private async Task LoadDeviceGroups()
@@ -267,7 +371,7 @@ public partial class Schedules
     var result = await ControlrApi.V1.DeviceGroups.GetAllDeviceGroups(tenantId);
     if (result.IsSuccess)
     {
-      _deviceGroups = result.Value.Items.ToList();
+      _deviceGroups = [.. result.Value.Items];
     }
   }
 
@@ -280,11 +384,12 @@ public partial class Schedules
     _editingStartTime = schedule.StartAt.TimeOfDay;
     _editingTimeZoneId = schedule.TimeZoneId;
     _editingCatchUpMissedRuns = schedule.CatchUpMissedRuns;
+    _editingRequireAllKinds = schedule.RequireAllTargetKinds;
     _editingIsEnabled = schedule.IsEnabled;
     _editingTargets = [.. schedule.Targets];
 
     // A target staged in the picker belongs to the schedule being left, not the one being opened.
-    _newTargetId = Guid.Empty;
+    _newTargetId = null;
     _newTargetKind = ScriptScheduleTargetKind.Device;
 
     _runs = [];
@@ -300,20 +405,27 @@ public partial class Schedules
       return;
     }
 
-    var result = await ControlrApi.V1.ScriptSchedules.GetScheduleRunResults(run.ScheduleId, run.Id, tenantId);
-    if (!result.IsSuccess)
+    try
     {
-      Snackbar.Add(result.Reason, Severity.Error);
-      return;
-    }
+      var result = await ControlrApi.V1.ScriptSchedules.GetScheduleRunResults(run.ScheduleId, run.Id, tenantId);
+      if (!result.IsSuccess)
+      {
+        Snackbar.Add(result.Reason, Severity.Error);
+        return;
+      }
 
-    _results = result.Value.Items.ToList();
-    StateHasChanged();
+      _results = [.. result.Value.Items];
+      StateHasChanged();
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not load results. {ex.Message}", Severity.Error);
+    }
   }
 
   private async Task LoadRuns()
   {
-    if (SelectedSchedule is not { } schedule || schedule.Id == Guid.Empty)
+    if (SelectedSchedule is not { } schedule)
     {
       _runs = [];
       _results = [];
@@ -327,31 +439,38 @@ public partial class Schedules
       return;
     }
 
-    var result = await ControlrApi.V1.ScriptSchedules.GetScheduleRuns(schedule.Id, tenantId);
-    if (!result.IsSuccess)
+    try
     {
-      Snackbar.Add(result.Reason, Severity.Error);
-      return;
-    }
-
-    _runs = result.Value.Items.ToList();
-
-    // A run that was still in flight when the pane was last read has finished by now, so a refresh keeps
-    // the selection and refetches its device rows. Clearing it here would empty the pane the technician
-    // is watching. Selecting a different schedule runs LoadEditor, which drops the selection first, so
-    // this can never carry a run across from another schedule.
-    if (_selectedRun is { } selected)
-    {
-      _selectedRun = _runs.FirstOrDefault(x => x.Id == selected.Id);
-      if (_selectedRun is not null)
+      var result = await ControlrApi.V1.ScriptSchedules.GetScheduleRuns(schedule.Id, tenantId);
+      if (!result.IsSuccess)
       {
-        await LoadResults(_selectedRun);
+        Snackbar.Add(result.Reason, Severity.Error);
         return;
       }
-    }
 
-    _results = [];
-    StateHasChanged();
+      _runs = [.. result.Value.Items];
+
+      // A run that was still in flight when the pane was last read has finished by now, so a refresh keeps
+      // the selection and refetches its device rows. Selecting a different schedule runs LoadEditor first.
+      if (_selectedRun is { } selected)
+      {
+        _selectedRun = _runs.FirstOrDefault(x => x.Id == selected.Id);
+        if (_selectedRun is not null)
+        {
+          await LoadResults(_selectedRun);
+          Snackbar.Add($"{_runs.Count} runs loaded.", Severity.Success);
+          return;
+        }
+      }
+
+      _results = [];
+      StateHasChanged();
+      Snackbar.Add($"{_runs.Count} runs loaded.", Severity.Success);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not load runs. {ex.Message}", Severity.Error);
+    }
   }
 
   private async Task LoadSchedules()
@@ -368,12 +487,12 @@ public partial class Schedules
       return;
     }
 
-    var drafts = _scheduleItems.Where(x => x.Id == Guid.Empty).ToList();
-    _scheduleItems = [.. result.Value.Items, .. drafts];
+    _scheduleItems = [.. result.Value.Items];
 
-    // The target picker reads groups from this list rather than from a store, so a refresh that does
-    // not re-fetch them leaves a group created elsewhere permanently unselectable.
+    // The target picker reads groups and customers from these lists rather than from a store, so a
+    // refresh that does not re-fetch them leaves a row created elsewhere permanently unselectable.
     await LoadDeviceGroups();
+    await LoadCustomers();
     StateHasChanged();
   }
 
@@ -395,7 +514,7 @@ public partial class Schedules
     return Task.CompletedTask;
   }
 
-  private Task OnNewTargetIdChanged(Guid value)
+  private Task OnNewTargetIdChanged(Guid? value)
   {
     _newTargetId = value;
     return Task.CompletedTask;
@@ -404,13 +523,19 @@ public partial class Schedules
   private Task OnNewTargetKindChanged(ScriptScheduleTargetKind value)
   {
     _newTargetKind = value;
-    _newTargetId = Guid.Empty;
+    _newTargetId = null;
     return Task.CompletedTask;
   }
 
   private Task OnRepeatIntervalChanged(ScriptRepeatInterval value)
   {
     _editingRepeatInterval = value;
+    return Task.CompletedTask;
+  }
+
+  private Task OnRequireAllKindsChanged(bool value)
+  {
+    _editingRequireAllKinds = value;
     return Task.CompletedTask;
   }
 
@@ -509,19 +634,61 @@ public partial class Schedules
     return Task.CompletedTask;
   }
 
-  // Target chips and the picker's option list read device and tag names out of the stores at render
-  // time, so a change in either store only reaches the page through a re-render. The stores raise
-  // their handlers on whatever thread refreshed them, which a hub reconnect does off the renderer's
-  // dispatcher, so the render has to be marshaled onto it.
+  // Target chips and the picker's option list read names out of the stores at render time, so a change
+  // in either store only reaches the page through a re-render marshaled onto the renderer's dispatcher.
   private async Task OnTargetNamesChanged()
   {
     await InvokeAsync(StateHasChanged);
   }
 
-  private Task OnTimeZoneChanged(string? value)
+  private Task OnTimeZoneChanged(string value)
   {
-    _editingTimeZoneId = value ?? string.Empty;
+    _editingTimeZoneId = value;
     return Task.CompletedTask;
+  }
+
+  private async Task PickDevices()
+  {
+    var options = new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Medium };
+    var parameters = new DialogParameters<DevicePickerDialog> { { x => x.MultiSelect, true } };
+    var dialog = await DialogService.ShowAsync<DevicePickerDialog>("Select Devices", parameters, options);
+    var result = await dialog.Result;
+
+    if (result is null || result.Canceled || result.Data is not List<InternalDtos.DeviceResponseDto> devices)
+    {
+      return;
+    }
+
+    foreach (var device in devices)
+    {
+      AddTargetId(ScriptScheduleTargetKind.Device, device.Id);
+    }
+
+    StateHasChanged();
+  }
+
+  private async Task PreviewTargets()
+  {
+    if (_editingTargets.Count == 0)
+    {
+      Snackbar.Add("Add a target before previewing.", Severity.Warning);
+      return;
+    }
+
+    if (await AuthState.GetTenantId() is not { } tenantId)
+    {
+      return;
+    }
+
+    var options = new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Medium };
+    var parameters = new DialogParameters<ScriptTargetPreviewDialog>
+    {
+      { x => x.TenantId, tenantId },
+      { x => x.Targets, (IReadOnlyList<ScriptScheduleTargetDto>)[.. _editingTargets] },
+      { x => x.RequireAllTargetKinds, _editingRequireAllKinds }
+    };
+
+    await DialogService.ShowAsync<ScriptTargetPreviewDialog>("Targeted devices", parameters, options);
   }
 
   private Task RemoveTarget(ScriptScheduleTargetDto target)
@@ -556,9 +723,8 @@ public partial class Schedules
 
   private async Task RunNow()
   {
-    if (SelectedSchedule is not { } schedule || schedule.Id == Guid.Empty)
+    if (SelectedSchedule is not { } schedule)
     {
-      Snackbar.Add("Save the schedule before running it.", Severity.Warning);
       return;
     }
 
@@ -579,6 +745,10 @@ public partial class Schedules
 
       Snackbar.Add("Run requested. It starts within about thirty seconds.", Severity.Info);
       await LoadRuns();
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not request a run. {ex.Message}", Severity.Error);
     }
     finally
     {
@@ -601,66 +771,38 @@ public partial class Schedules
     IsBusy = true;
     try
     {
-      var targets = _editingTargets.ToList();
-      ScriptScheduleDto saved;
+      var updated = await ControlrApi.V1.ScriptSchedules.UpdateSchedule(
+        schedule.Id,
+        tenantId,
+        new ScriptScheduleUpdateRequestDto(
+          _editingName!.Trim(),
+          _editingScriptId,
+          _editingRepeatInterval,
+          EditingStartAt,
+          _editingTimeZoneId,
+          IsEnabled: _editingIsEnabled,
+          Targets: [.. _editingTargets],
+          CatchUpMissedRuns: _editingCatchUpMissedRuns,
+          RequireAllTargetKinds: _editingRequireAllKinds));
 
-      if (schedule.Id == Guid.Empty)
+      if (!updated.IsSuccess)
       {
-        var created = await ControlrApi.V1.ScriptSchedules.CreateSchedule(
-          tenantId,
-          new ScriptScheduleCreateRequestDto(
-            _editingName!.Trim(),
-            _editingScriptId,
-            _editingRepeatInterval,
-            EditingStartAt,
-            _editingTimeZoneId,
-            IsEnabled: _editingIsEnabled,
-            Targets: targets,
-            CatchUpMissedRuns: _editingCatchUpMissedRuns));
-
-        if (!created.IsSuccess)
-        {
-          Snackbar.Add(created.Reason, Severity.Error);
-          return;
-        }
-
-        _scheduleItems.RemoveAll(x => x.Id == Guid.Empty);
-        saved = created.Value;
-      }
-      else
-      {
-        var updated = await ControlrApi.V1.ScriptSchedules.UpdateSchedule(
-          schedule.Id,
-          tenantId,
-          new ScriptScheduleUpdateRequestDto(
-            _editingName!.Trim(),
-            _editingScriptId,
-            _editingRepeatInterval,
-            EditingStartAt,
-            _editingTimeZoneId,
-            IsEnabled: _editingIsEnabled,
-            Targets: targets,
-            CatchUpMissedRuns: _editingCatchUpMissedRuns));
-
-        if (!updated.IsSuccess)
-        {
-          Snackbar.Add(updated.Reason, Severity.Error);
-          return;
-        }
-
-        saved = updated.Value;
+        Snackbar.Add(updated.Reason, Severity.Error);
+        return;
       }
 
       await LoadSchedules();
 
-      // The reloaded list holds fresh instances, so the selection has to be re-resolved from it by
-      // id or the list loses the highlight for the schedule still open in the editor. Runs are
-      // reloaded because the editor refresh clears them.
-      var selected = _scheduleItems.FirstOrDefault(x => x.Id == saved.Id) ?? saved;
+      // The reloaded list holds fresh instances, so the selection has to be re-resolved from it by id.
+      var selected = _scheduleItems.FirstOrDefault(x => x.Id == updated.Value.Id) ?? updated.Value;
       SelectedSchedule = selected;
       LoadEditor(selected);
       await LoadRuns();
       Snackbar.Add("Schedule saved.", Severity.Success);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not save the schedule. {ex.Message}", Severity.Error);
     }
     finally
     {
@@ -668,24 +810,16 @@ public partial class Schedules
     }
   }
 
-  private Task<IEnumerable<string>> SearchTimeZones(string query, CancellationToken cancellationToken)
-  {
-    var matches = string.IsNullOrWhiteSpace(query)
-      ? _timeZoneIds
-      : _timeZoneIds.Where(x => x.Contains(query, StringComparison.OrdinalIgnoreCase));
-
-    return Task.FromResult(matches.Take(50));
-  }
-
   private List<(Guid Id, string Name)> TargetOptions()
   {
     return _newTargetKind switch
     {
-      ScriptScheduleTargetKind.Device =>
-        DeviceStore.Items.Select(d => (d.Id, d.Name)).ToList(),
-      ScriptScheduleTargetKind.DeviceGroup =>
-        _deviceGroups.Select(g => (g.Id, g.Name)).ToList(),
-      _ => TagStore.Items.Select(t => (t.Id, t.Name)).ToList()
+      ScriptScheduleTargetKind.DeviceGroup => [.. _deviceGroups.Select(g => (g.Id, g.Name))],
+      ScriptScheduleTargetKind.Tag => [.. TagStore.Items.Select(t => (t.Id, t.Name))],
+      ScriptScheduleTargetKind.Customer => [.. _customers.Select(c => (c.Id, c.Name))],
+      _ => []
     };
   }
+
+  private sealed record TimeZoneOption(string Id, string Label);
 }
