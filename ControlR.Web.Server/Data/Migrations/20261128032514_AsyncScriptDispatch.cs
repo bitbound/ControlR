@@ -5,7 +5,7 @@
 namespace ControlR.Web.Server.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class SimplifyScriptScheduling : Migration
+    public partial class AsyncScriptDispatch : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -23,11 +23,11 @@ namespace ControlR.Web.Server.Data.Migrations
                 table: "ScriptSchedules");
 
             migrationBuilder.DropColumn(
-                name: "CompletedCount",
-                table: "ScriptRuns");
+                name: "TimeoutSeconds",
+                table: "ScriptSchedules");
 
             migrationBuilder.DropColumn(
-                name: "DispatchCompleted",
+                name: "CompletedCount",
                 table: "ScriptRuns");
 
             migrationBuilder.DropColumn(
@@ -53,11 +53,77 @@ namespace ControlR.Web.Server.Data.Migrations
             migrationBuilder.DropColumn(
                 name: "TotalTargets",
                 table: "ScriptRuns");
+
+            migrationBuilder.DropColumn(
+                name: "TimedOut",
+                table: "ScriptRunResults");
+
+            migrationBuilder.AddColumn<bool>(
+                name: "CatchUpMissedRuns",
+                table: "ScriptSchedules",
+                type: "boolean",
+                nullable: false,
+                defaultValue: false);
+
+            migrationBuilder.AlterColumn<string>(
+                name: "Reason",
+                table: "ScriptRunResults",
+                type: "character varying(500)",
+                maxLength: 500,
+                nullable: true,
+                oldClrType: typeof(string),
+                oldType: "text",
+                oldNullable: true);
+
+            migrationBuilder.AlterColumn<string>(
+                name: "DeviceName",
+                table: "ScriptRunResults",
+                type: "character varying(100)",
+                maxLength: 100,
+                nullable: true,
+                oldClrType: typeof(string),
+                oldType: "text",
+                oldNullable: true);
+
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "Deadline",
+                table: "ScriptRunResults",
+                type: "timestamp with time zone",
+                nullable: true);
+
+            migrationBuilder.AddColumn<int>(
+                name: "TimeoutSeconds",
+                table: "ScriptDefinitions",
+                type: "integer",
+                nullable: false,
+                defaultValue: 120);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ScriptRunResults_Status_Deadline",
+                table: "ScriptRunResults",
+                columns: new[] { "Status", "Deadline" },
+                filter: "\"Status\" IN (9, 10)");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropIndex(
+                name: "IX_ScriptRunResults_Status_Deadline",
+                table: "ScriptRunResults");
+
+            migrationBuilder.DropColumn(
+                name: "CatchUpMissedRuns",
+                table: "ScriptSchedules");
+
+            migrationBuilder.DropColumn(
+                name: "Deadline",
+                table: "ScriptRunResults");
+
+            migrationBuilder.DropColumn(
+                name: "TimeoutSeconds",
+                table: "ScriptDefinitions");
+
             migrationBuilder.AddColumn<DateTimeOffset>(
                 name: "ClaimExpiresAt",
                 table: "ScriptSchedules",
@@ -78,18 +144,18 @@ namespace ControlR.Web.Server.Data.Migrations
                 nullable: true);
 
             migrationBuilder.AddColumn<int>(
+                name: "TimeoutSeconds",
+                table: "ScriptSchedules",
+                type: "integer",
+                nullable: false,
+                defaultValue: 0);
+
+            migrationBuilder.AddColumn<int>(
                 name: "CompletedCount",
                 table: "ScriptRuns",
                 type: "integer",
                 nullable: false,
                 defaultValue: 0);
-
-            migrationBuilder.AddColumn<bool>(
-                name: "DispatchCompleted",
-                table: "ScriptRuns",
-                type: "boolean",
-                nullable: false,
-                defaultValue: false);
 
             migrationBuilder.AddColumn<int>(
                 name: "FailedCount",
@@ -131,6 +197,33 @@ namespace ControlR.Web.Server.Data.Migrations
                 type: "integer",
                 nullable: false,
                 defaultValue: 0);
+
+            migrationBuilder.AlterColumn<string>(
+                name: "Reason",
+                table: "ScriptRunResults",
+                type: "text",
+                nullable: true,
+                oldClrType: typeof(string),
+                oldType: "character varying(500)",
+                oldMaxLength: 500,
+                oldNullable: true);
+
+            migrationBuilder.AlterColumn<string>(
+                name: "DeviceName",
+                table: "ScriptRunResults",
+                type: "text",
+                nullable: true,
+                oldClrType: typeof(string),
+                oldType: "character varying(100)",
+                oldMaxLength: 100,
+                oldNullable: true);
+
+            migrationBuilder.AddColumn<bool>(
+                name: "TimedOut",
+                table: "ScriptRunResults",
+                type: "boolean",
+                nullable: false,
+                defaultValue: false);
         }
     }
 }

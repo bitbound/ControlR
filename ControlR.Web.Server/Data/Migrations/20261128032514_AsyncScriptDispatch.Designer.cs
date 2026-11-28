@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ControlR.Web.Server.Data.Migrations
 {
     [DbContext(typeof(AppDb))]
-    [Migration("20261126205359_BoundScriptRunResultColumnsAndDropTimedOut")]
-    partial class BoundScriptRunResultColumnsAndDropTimedOut
+    [Migration("20261128032514_AsyncScriptDispatch")]
+    partial class AsyncScriptDispatch
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
