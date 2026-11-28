@@ -141,10 +141,11 @@ services:
       # Credentials can also be deleted manually from the service accounts pages at any time.
       ControlR_AppOptions__ServiceAccountCredentialCleanupAfterDays: 30
 
-      # The maximum allowed time difference between the agent's signed timestamp and the server's
-      # current time. If the difference exceeds this value, the agent's connection request is rejected.
-      # Set to null to disable timestamp verification. For most deployments, 30-60 seconds is
-      # recommended to balance between allowing legitimate clock skew and limiting replay attacks.
+      # How far an agent's clock is allowed to drift from the server's clock. Agents whose signed
+      # request timestamps differ from the server's UTC time by more than this are rejected.
+      # Time zones are irrelevant, only how far apart the two clocks actually are.
+      # Set to null to disable the timestamp check, which allows replay of signed connection
+      # requests.
       ControlR_AppOptions__AgentClockSkewTolerance: "00:01:00"
 
       # The name that appears in TOTP authenticator apps.

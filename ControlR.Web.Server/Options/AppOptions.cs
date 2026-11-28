@@ -18,19 +18,21 @@ public class AppOptions
   public const string SectionKey = "AppOptions";
 
   /// <summary>
-  /// The maximum allowed time difference between the agent's signed timestamp and the server's
-  /// current time. If the difference exceeds this value, the agent's connection request is rejected.
+  /// <para>
+  ///   During agent authentication, the agent signs a payload that includes a timestamp.
+  ///   The server verifies both the signature and the timestamp.  If the agent's system
+  ///   clock has drifted (compared to the correct time for its timezone) beyond the allowed 
+  ///   tolerance, the server rejects the connection request.
+  /// </para>
+  /// <para>
+  ///   This setting controls how far the agent's clock is allowed to drift.  The recommended
+  ///   initial value is 60 seconds.
+  /// </para>
   /// </summary>
   /// <remarks>
-  /// <para>
-  /// A value of <c>null</c> disables timestamp verification entirely. This allows agents with
-  /// unbounded clock drift to connect, but also opens the door to replay attacks — signed
-  /// connection requests can be captured and reused indefinitely.
-  /// </para>
-  /// <para>
-  /// For most deployments, a tolerance of 30-60 seconds is recommended to balance between
-  /// allowing for legitimate clock skew and limiting the window for replay attacks.
-  /// </para>
+  ///   Setting this to <c>null</c> disables the timestamp check, while retaining the
+  ///   signature verification.  Disabling the tolerance can be useful for troubleshooting,
+  ///   but it's recommended that you turn it back on afterward.
   /// </remarks>
   public TimeSpan? AgentClockSkewTolerance { get; init; }
 
