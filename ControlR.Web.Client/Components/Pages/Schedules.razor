@@ -72,9 +72,9 @@
           </MudTooltip>
 
           <div class="d-flex align-center gap-1 ms-auto">
-            <MudTooltip Text="Run now">
+            <MudTooltip Text="@(SelectedSchedule.Targets.Count == 0 ? "Add a target and save before running." : "Run now")">
               <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Color="Color.Info"
-                OnClick="RunNow" Disabled="@IsBusy" />
+                OnClick="RunNow" Disabled="@(IsBusy || SelectedSchedule.Targets.Count == 0)" />
             </MudTooltip>
             <MudTooltip Text="@(SaveBlockedReason ?? "Save")">
               <MudIconButton Icon="@Icons.Material.Filled.Save" Color="Color.Primary"
@@ -156,8 +156,9 @@
           <div class="d-flex flex-wrap gap-2 mb-2">
             @foreach (var target in _editingTargets)
             {
-              <MudChip T="string" Color="Color.Primary" OnClose="() => RemoveTarget(target)">
-                @DescribeTarget(target)
+              <MudChip T="string" Variant="Variant.Outlined" Color="Color.Primary"
+                OnClose="() => RemoveTarget(target)">
+                <span class="target-kind">@KindLabel(target.Kind)</span>@DescribeTarget(target)
               </MudChip>
             }
           </div>

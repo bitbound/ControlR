@@ -10,5 +10,6 @@ public record ScriptTargetPreviewResponseDto(
 public record ScriptTargetPreviewDeviceDto(
   Guid Id,
   string Name,
+  string Alias,
   bool IsOnline,
   string? CustomerName);

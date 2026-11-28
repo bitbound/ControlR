@@ -180,6 +180,17 @@ public partial class Schedules
     return $"(UTC{sign}{magnitude.Hours:00}:{magnitude.Minutes:00}) {zone.Id.Replace('_', ' ')}";
   }
 
+  private static string KindLabel(ScriptScheduleTargetKind kind)
+  {
+    return kind switch
+    {
+      ScriptScheduleTargetKind.Device => "Device",
+      ScriptScheduleTargetKind.DeviceGroup => "Group",
+      ScriptScheduleTargetKind.Tag => "Tag",
+      _ => "Customer"
+    };
+  }
+
   private static string NameFor(IEnumerable<string> names)
   {
     return names.FirstOrDefault() ?? "Unknown";

@@ -74,6 +74,34 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task CreateSchedule_WhenEnabledWithNoTargets_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Enabled Draft Tenant",
+      "enabled-draft@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptScheduleCreateRequestDto(
+        "Nightly", scriptId, ScriptRepeatInterval.Daily, _anchor, "UTC", true, []),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+
+    Assert.False(await db.ScriptSchedules.AnyAsync(
+      x => x.TenantId == tenant.Id,
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task CreateSchedule_WhenScriptBelongsToAnotherTenant_ReturnsNotFound()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -274,6 +302,49 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task CreateSchedule_WithNoTargets_CreatesADisabledDraft()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Draft Tenant",
+      "draft@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptScheduleCreateRequestDto(
+        "Nightly", scriptId, ScriptRepeatInterval.Daily, _anchor, "UTC", false, []),
+      TestContext.Current.CancellationToken);
+
+    var created = Assert.IsType<CreatedAtActionResult>(result.Result);
+    var dto = Assert.IsType<ScriptScheduleDto>(created.Value);
+    Assert.Empty(dto.Targets);
+    Assert.False(dto.IsEnabled);
+    Assert.Null(dto.NextRunAt);
+
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    IReadOnlyList<ScriptScheduleTargetDto> targets =
+      [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)];
+
+    var updated = await controller.Update(
+      db,
+      dto.Id,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Nightly", scriptId, ScriptRepeatInterval.Daily, _anchor, "UTC", true, targets),
+      TestContext.Current.CancellationToken);
+
+    var updatedDto = Assert.IsType<ScriptScheduleDto>(Assert.IsType<OkObjectResult>(updated.Result).Value);
+    Assert.True(updatedDto.IsEnabled);
+    Assert.NotNull(updatedDto.NextRunAt);
+  }
+
+  [Fact]
   public async Task GetAllSchedules_ReturnsOnlyTheCallingTenantsSchedules()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -432,6 +503,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
 
     var ownedDevice = await db.Devices.FirstAsync(x => x.Id == owned.Id, TestContext.Current.CancellationToken);
     ownedDevice.CustomerId = customer.Id;
+    ownedDevice.Alias = "Front desk";
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     // Script execute is an experimental permission, so the admin preset does not carry it.
@@ -454,6 +526,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     Assert.Equal(1, response.TotalDevices);
     Assert.Equal([owned.Id], response.Devices.Select(x => x.Id));
     Assert.Equal("Acme", response.Devices[0].CustomerName);
+    Assert.Equal("Front desk", response.Devices[0].Alias);
     Assert.DoesNotContain(unowned.Id, response.Devices.Select(x => x.Id));
   }
 
@@ -508,6 +581,16 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     var scriptId = await CreateScriptAsync(db, tenant.Id, "Now.ps1");
     var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Run me");
 
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    db.ScriptScheduleTargets.Add(new ScriptScheduleTarget
+    {
+      TenantId = tenant.Id,
+      ScheduleId = scheduleId,
+      Kind = ScriptScheduleTargetKind.Device,
+      DeviceId = device.Id,
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
     var result = await controller.RunNow(db, scheduleId, tenant.Id, TestContext.Current.CancellationToken);
 
     Assert.IsType<AcceptedAtActionResult>(result.Result);
@@ -524,6 +607,31 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     Assert.False(await db.ScriptRuns.AnyAsync(
       x => x.ScheduleId == scheduleId,
       TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task RunNow_WhenTheScheduleHasNoTargets_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Empty Run Tenant",
+      "empty-run@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Now.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "No targets");
+
+    var result = await controller.RunNow(db, scheduleId, tenant.Id, TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+
+    var schedule = await db.ScriptSchedules.AsNoTracking().FirstAsync(
+      x => x.Id == scheduleId,
+      TestContext.Current.CancellationToken);
+    Assert.False(schedule.RunOnDemand);
   }
 
   [Fact]

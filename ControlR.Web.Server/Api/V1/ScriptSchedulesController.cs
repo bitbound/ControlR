@@ -63,9 +63,21 @@ public class ScriptSchedulesController(
       return scriptProblem;
     }
 
-    if (await ValidateTargets(appDb, resolvedTenantId, request.Targets, cancellationToken) is { } targetsProblem)
+    // A new schedule opens in the editor with nothing selected yet, so it is created as a disabled
+    // draft. Update still refuses an empty list, which is what keeps every enabled schedule targeted.
+    var targets = request.Targets ?? [];
+
+    if (await ValidateTargets(appDb, resolvedTenantId, targets, cancellationToken, allowEmpty: true) is { } targetsProblem)
     {
       return targetsProblem;
+    }
+
+    if (request.IsEnabled && targets.Count == 0)
+    {
+      return Problem(
+        detail: "Add a target before enabling a schedule.",
+        title: "Invalid targets",
+        statusCode: StatusCodes.Status400BadRequest);
     }
 
     if (await IsNameTaken(appDb, resolvedTenantId, request.Name, null, cancellationToken))
@@ -85,7 +97,7 @@ public class ScriptSchedulesController(
       RequireAllTargetKinds = request.RequireAllTargetKinds,
       IsEnabled = request.IsEnabled,
       CreatedById = createdById,
-      Targets = [.. request.Targets.Select(target => new ScriptScheduleTarget
+      Targets = [.. targets.Select(target => new ScriptScheduleTarget
       {
         TenantId = resolvedTenantId,
         Kind = target.Kind,
@@ -382,13 +394,14 @@ public class ScriptSchedulesController(
 
     return Ok(new ScriptTargetPreviewResponseDto(
       [.. ordered.Skip(page * pageSize).Take(pageSize).Select(x =>
-        new ScriptTargetPreviewDeviceDto(x.Id, x.Name, x.IsOnline, x.Customer?.Name))],
+        new ScriptTargetPreviewDeviceDto(x.Id, x.Name, x.Alias, x.IsOnline, x.Customer?.Name))],
       ordered.Count));
   }
 
   [HttpPost("{scheduleId:guid}/run")]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
   [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status202Accepted)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
@@ -410,6 +423,14 @@ public class ScriptSchedulesController(
     if (schedule is null)
     {
       return NotFound();
+    }
+
+    if (schedule.Targets.Count == 0)
+    {
+      return Problem(
+        detail: "Add a target to this schedule before running it.",
+        title: "Invalid targets",
+        statusCode: StatusCodes.Status400BadRequest);
     }
 
     // The request only asks for a run. Whichever instance claims the schedule performs it, which is
@@ -696,11 +717,12 @@ public class ScriptSchedulesController(
     AppDb appDb,
     Guid tenantId,
     IReadOnlyList<ScriptScheduleTargetDto>? targets,
-    CancellationToken cancellationToken)
+    CancellationToken cancellationToken,
+    bool allowEmpty = false)
   {
     if (targets is null || targets.Count == 0)
     {
-      return Problem(
+      return allowEmpty ? null : Problem(
         detail: "A schedule needs at least one device, device group, tag, or customer to run against.",
         title: "Invalid targets",
         statusCode: StatusCodes.Status400BadRequest);

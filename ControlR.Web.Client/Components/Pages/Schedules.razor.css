@@ -5,3 +5,11 @@
 .schedule-detail {
   flex-shrink: 0;
 }
+
+::deep .target-kind {
+  margin-right: 0.4rem;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.65;
+}

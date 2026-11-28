@@ -19,12 +19,14 @@
       <MudTable T="ScriptTargetPreviewDeviceDto" Items="@_devices" Dense="true" Hover="true" ReadOnly="true">
         <HeaderContent>
           <MudTh>Device</MudTh>
+          <MudTh>Alias</MudTh>
           <MudTh>Customer</MudTh>
           <MudTh>Online</MudTh>
         </HeaderContent>
         <RowTemplate>
           <MudTd>@context.Name</MudTd>
-          <MudTd>@(context.CustomerName ?? "-")</MudTd>
+          <MudTd>@(string.IsNullOrWhiteSpace(context.Alias) ? "-" : context.Alias)</MudTd>
+          <MudTd>@(string.IsNullOrWhiteSpace(context.CustomerName) ? "-" : context.CustomerName)</MudTd>
           <MudTd>
             <MudChip T="string" Size="Size.Small" Color="@(context.IsOnline ? Color.Success : Color.Default)">
               @(context.IsOnline ? "Online" : "Offline")
