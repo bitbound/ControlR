@@ -92,15 +92,38 @@
             </MudSelect>
           </MudItem>
           <MudItem xs="6" sm="3">
-            <MudNumericField T="int" Value="@_editingIntervalMinutes" ValueChanged="OnIntervalChanged"
-              Label="Every (minutes)" Min="@DtoLimits.ScriptScheduleIntervalMinutesMin" Max="@DtoLimits.ScriptScheduleIntervalMinutesMax"
-              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudSelect T="ScriptRepeatInterval" Value="@_editingRepeatInterval" ValueChanged="OnRepeatIntervalChanged"
+              Label="Repeats" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+              <MudSelectItem T="ScriptRepeatInterval" Value="ScriptRepeatInterval.Hourly">Hourly</MudSelectItem>
+              <MudSelectItem T="ScriptRepeatInterval" Value="ScriptRepeatInterval.Daily">Daily</MudSelectItem>
+              <MudSelectItem T="ScriptRepeatInterval" Value="ScriptRepeatInterval.Weekly">Weekly</MudSelectItem>
+              <MudSelectItem T="ScriptRepeatInterval" Value="ScriptRepeatInterval.Monthly">Monthly</MudSelectItem>
+            </MudSelect>
           </MudItem>
           <MudItem xs="6" sm="3">
             <MudTooltip Text="Replays only the most recent missed window, and only for a device whose last attempt never ran. A timed out or failed run is not replayed.">
               <MudSwitch T="bool" Value="@_editingCatchUpMissedRuns" ValueChanged="OnCatchUpChanged" Color="Color.Primary"
                 Label="Catch up missed runs" />
             </MudTooltip>
+          </MudItem>
+          <MudItem xs="12" sm="4">
+            <MudDatePicker Date="@_editingStartDate" DateChanged="OnStartDateChanged" Label="Starting on"
+              Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" />
+          </MudItem>
+          <MudItem xs="6" sm="3">
+            <MudTimePicker Time="@_editingStartTime" TimeChanged="OnStartTimeChanged" Label="At"
+              Variant="Variant.Outlined" Margin="Margin.Dense" AmPm="true" />
+          </MudItem>
+          <MudItem xs="12" sm="5">
+            <MudAutocomplete T="string" Value="@_editingTimeZoneId" ValueChanged="OnTimeZoneChanged"
+              Label="Time zone" SearchFunc="SearchTimeZones" Variant="Variant.Outlined" Margin="Margin.Dense"
+              Dense="true" MaxItems="50" CoerceValue="true" />
+          </MudItem>
+          <MudItem xs="12">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+              Every run keeps this time. Hourly keeps the minute, daily the hour, weekly the weekday, and
+              monthly the day of the month.
+            </MudText>
           </MudItem>
           <MudItem xs="12">
             <MudSwitch T="bool" Value="@_editingIsEnabled" ValueChanged="OnEnabledChanged" Color="Color.Primary"

@@ -4,9 +4,9 @@ using System.ComponentModel.DataAnnotations;
 namespace ControlR.Web.Server.Data.Entities;
 
 /// <summary>
-/// A tenant's standing instruction to run one stored script across a set of devices on an interval.
-/// The next occurrence is stored rather than derived so a missed window is visible instead of silently
-/// recomputed. Advancing it is also what keeps two server instances from dispatching the same window.
+/// A tenant's standing instruction to run one stored script across a set of devices on a calendar
+/// interval. The next window is stored so a missed one stays visible, and advancing it is what keeps
+/// two server instances from dispatching the same window.
 /// </summary>
 public class ScriptSchedule : TenantEntityBase
 {
@@ -23,17 +23,13 @@ public class ScriptSchedule : TenantEntityBase
   /// </summary>
   public Guid CreatedById { get; set; }
 
-  /// <summary>
-  /// Minutes between runs. Bounds live on the schedule request DTOs and in ScriptSchedulesController,
-  /// because EF Core does not evaluate attributes on save.
-  /// </summary>
-  public int IntervalMinutes { get; set; } = DtoLimits.ScriptScheduleIntervalMinutesDefault;
   public bool IsEnabled { get; set; } = true;
   public DateTimeOffset? LastRunAt { get; set; }
 
   [StringLength(DtoLimits.ScriptScheduleNameMaxLength)]
   public required string Name { get; set; }
   public DateTimeOffset? NextRunAt { get; set; }
+  public ScriptRepeatInterval RepeatInterval { get; set; } = ScriptRepeatInterval.Hourly;
 
   /// <summary>
   /// Set by a run-now request and cleared by the instance that dispatches it. A schedule that is turned
@@ -44,6 +40,15 @@ public class ScriptSchedule : TenantEntityBase
   public List<ScriptRun> Runs { get; set; } = [];
   public ScriptDefinition? Script { get; set; }
   public Guid ScriptId { get; set; }
+
+  /// <summary>
+  /// Wall clock in <see cref="TimeZoneId"/>, stored without an offset so the hour survives a DST change.
+  /// Every window is this plus a whole number of <see cref="RepeatInterval"/> units.
+  /// </summary>
+  public required DateTime StartAt { get; set; }
   public List<ScriptScheduleTarget> Targets { get; set; } = [];
+
+  [StringLength(DtoLimits.ScriptScheduleTimeZoneIdMaxLength)]
+  public required string TimeZoneId { get; set; }
   public DateTimeOffset? UpdatedAt { get; set; }
 }

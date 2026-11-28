@@ -19,6 +19,8 @@ namespace ControlR.Web.Server.Tests.V1;
 /// </summary>
 public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
 {
+  private static readonly DateTime _anchor = new(2026, 1, 1, 0, 17, 0);
+
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Fact]
@@ -41,7 +43,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       db,
       tenant.Id,
       new ScriptScheduleCreateRequestDto(
-        "Nightly", scriptId, 60, true, targets, CatchUpMissedRuns: true),
+        "Nightly", scriptId, ScriptRepeatInterval.Hourly, _anchor, "UTC", true, targets, CatchUpMissedRuns: true),
       TestContext.Current.CancellationToken);
 
     var accepted = Assert.IsType<CreatedAtActionResult>(created.Result);
@@ -58,7 +60,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       createdDto.Id,
       tenant.Id,
       new ScriptScheduleUpdateRequestDto(
-        "Nightly", scriptId, 60, true, targets, CatchUpMissedRuns: false),
+        "Nightly", scriptId, ScriptRepeatInterval.Hourly, _anchor, "UTC", true, targets, CatchUpMissedRuns: false),
       TestContext.Current.CancellationToken);
 
     var updatedDto = Assert.IsType<ScriptScheduleDto>(Assert.IsType<OkObjectResult>(updated.Result).Value);
@@ -95,7 +97,9 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       new ScriptScheduleCreateRequestDto(
         "Nightly",
         otherScriptId,
-        60,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
       TestContext.Current.CancellationToken);
@@ -144,7 +148,9 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       new ScriptScheduleCreateRequestDto(
         "Nightly",
         personalScript.Id,
-        60,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
       TestContext.Current.CancellationToken);
@@ -153,6 +159,41 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     // not bind it. Otherwise the caller could run it and read the captured output.
     var problem = Assert.IsType<ObjectResult>(result.Result);
     Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
+
+    Assert.False(await db.ScriptSchedules.AnyAsync(
+      x => x.TenantId == tenant.Id,
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task CreateSchedule_WhenStartAtCarriesAnOffset_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Offset Anchor Tenant",
+      "offset-anchor@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptScheduleCreateRequestDto(
+        "Nightly",
+        scriptId,
+        ScriptRepeatInterval.Daily,
+        DateTime.SpecifyKind(_anchor, DateTimeKind.Utc),
+        "UTC",
+        true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
 
     Assert.False(await db.ScriptSchedules.AnyAsync(
       x => x.TenantId == tenant.Id,
@@ -181,13 +222,50 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       new ScriptScheduleCreateRequestDto(
         "Nightly",
         scriptId,
-        60,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, foreignDevice.Id, null, null)]),
       TestContext.Current.CancellationToken);
 
     var problem = Assert.IsType<ObjectResult>(result.Result);
     Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
+
+    Assert.False(await db.ScriptSchedules.AnyAsync(
+      x => x.TenantId == tenant.Id,
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task CreateSchedule_WhenTheTimeZoneIsUnknown_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Bad Zone Tenant",
+      "bad-zone@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptScheduleCreateRequestDto(
+        "Nightly",
+        scriptId,
+        ScriptRepeatInterval.Daily,
+        _anchor,
+        "Mars/Olympus_Mons",
+        true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
 
     Assert.False(await db.ScriptSchedules.AnyAsync(
       x => x.TenantId == tenant.Id,
@@ -448,7 +526,9 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       new ScriptScheduleUpdateRequestDto(
         "Repointed",
         scriptAId,
-        60,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, deviceA.Id, null, null)]),
       TestContext.Current.CancellationToken);
@@ -492,7 +572,9 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       new ScriptScheduleUpdateRequestDto(
         "Rotating targets",
         scriptId,
-        60,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, secondDevice.Id, null, null)]),
       TestContext.Current.CancellationToken);
@@ -530,13 +612,55 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       new ScriptScheduleUpdateRequestDto(
         "Group targets",
         scriptId,
-        60,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.DeviceGroup, null, Guid.NewGuid(), null)]),
       TestContext.Current.CancellationToken);
 
     var problem = Assert.IsType<ObjectResult>(result.Result);
     Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
+  }
+
+  [Fact]
+  public async Task UpdateSchedule_WhenTheAnchorMoves_ReStampsTheWindowOnTheNewLattice()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Anchor Tenant",
+      "anchor@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    IReadOnlyList<ScriptScheduleTargetDto> targets =
+      [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)];
+
+    var created = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptScheduleCreateRequestDto(
+        "Nightly", scriptId, ScriptRepeatInterval.Hourly, _anchor, "UTC", true, targets),
+      TestContext.Current.CancellationToken);
+    var createdDto = Assert.IsType<ScriptScheduleDto>(
+      Assert.IsType<CreatedAtActionResult>(created.Result).Value);
+
+    Assert.Equal(17, createdDto.NextRunAt!.Value.Minute);
+
+    var moved = new DateTime(2026, 1, 1, 0, 42, 0);
+    var updated = await controller.Update(
+      db,
+      createdDto.Id,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Nightly", scriptId, ScriptRepeatInterval.Hourly, moved, "UTC", true, targets),
+      TestContext.Current.CancellationToken);
+    var updatedDto = Assert.IsType<ScriptScheduleDto>(Assert.IsType<OkObjectResult>(updated.Result).Value);
+
+    Assert.Equal(42, updatedDto.NextRunAt!.Value.Minute);
   }
 
   [Fact]
@@ -567,7 +691,9 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       new ScriptScheduleUpdateRequestDto(
         "Repointed",
         scriptId,
-        60,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
       TestContext.Current.CancellationToken);
@@ -597,7 +723,9 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       CreatedById = createdById,
       ScriptId = scriptId,
       Name = name,
-      IntervalMinutes = 60,
+      RepeatInterval = ScriptRepeatInterval.Hourly,
+      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+      TimeZoneId = "UTC",
       IsEnabled = true,
     };
 

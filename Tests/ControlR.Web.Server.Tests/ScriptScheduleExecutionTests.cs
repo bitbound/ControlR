@@ -52,6 +52,8 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       CreatedById = Guid.NewGuid(),
       ScriptId = Guid.NewGuid(),
       Name = "Resolve me",
+      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+      TimeZoneId = "UTC",
       Targets =
       [
         new ScriptScheduleTarget { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Device, DeviceId = foreignDevice.Id },
@@ -101,7 +103,9 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       CreatedById = creator.Id,
       ScriptId = script.Id,
       Name = "Tag schedule",
-      IntervalMinutes = 60,
+      RepeatInterval = ScriptRepeatInterval.Hourly,
+      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+      TimeZoneId = "UTC",
       IsEnabled = true,
       Targets =
       [
@@ -392,6 +396,71 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Run_WhenOneDeviceIsStillWorking_SkipsItAndDispatchesTheOther()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (tenant, creator, _, scheduleId, busyDeviceId) = await CreateScheduleAsync(
+      scope,
+      "Busy Device Tenant",
+      "busy@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var freeDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    db.ScriptScheduleTargets.Add(new ScriptScheduleTarget
+    {
+      TenantId = tenant.Id,
+      ScheduleId = scheduleId,
+      Kind = ScriptScheduleTargetKind.Device,
+      DeviceId = freeDevice.Id,
+    });
+
+    var now = testApp.TimeProvider.GetUtcNow();
+    var previous = new ScriptRun
+    {
+      TenantId = tenant.Id,
+      ScheduleId = scheduleId,
+      StartedAt = now.AddHours(-1),
+    };
+    db.ScriptRuns.Add(previous);
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      Run = previous,
+      DeviceId = busyDeviceId,
+      StartedAt = now.AddHours(-1),
+      Status = ScriptRunResultStatus.Dispatched,
+      Deadline = now.AddHours(1),
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    await SeedDeviceGrant(scope, creator.Id, tenant.Id, busyDeviceId, PermissionNames.DeviceScriptExecute);
+    await SeedDeviceGrant(scope, creator.Id, tenant.Id, freeDevice.Id, PermissionNames.DeviceScriptExecute);
+
+    var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
+    var run = await runner.Run(scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(run);
+
+    var rows = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Where(x => x.RunId == run.Id)
+      .ToListAsync(TestContext.Current.CancellationToken);
+
+    var skipped = rows.Single(x => x.DeviceId == busyDeviceId);
+    Assert.Equal(ScriptRunResultStatus.StillRunning, skipped.Status);
+    Assert.NotNull(skipped.FinishedAt);
+
+    // The push has no live connection in the test host, so the free device's row waits either way.
+    var dispatched = rows.Single(x => x.DeviceId == freeDevice.Id);
+    Assert.True(dispatched.Status is ScriptRunResultStatus.Pending or ScriptRunResultStatus.Dispatched);
+    Assert.Null(dispatched.FinishedAt);
+  }
+
+  [Fact]
   public async Task Sweep_ExpiresOnlyRowsPastTheirDeadline()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
@@ -518,7 +587,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Theory]
   [InlineData(ScriptRunResultStatus.Pending)]
   [InlineData(ScriptRunResultStatus.Dispatched)]
-  public async Task Sweep_WhenADeviceIsStillWaitingOnAResult_SkipsTheSchedule(
+  public async Task Sweep_WhenADeviceIsStillWaitingOnAResult_StillClaimsTheWindow(
     ScriptRunResultStatus waitingStatus)
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
@@ -561,26 +630,16 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     db.ScriptRunResults.Add(row);
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-    // A short interval must not stack a second run of a long script onto a device still running the
-    // first one. The window stays in the past so the next tick retries it.
+    // One device working on the previous window no longer holds the window back from the others.
     var runner = new RecordingScheduleRunner();
     await CreateService(dbFactory, runner, testApp).Sweep(TestContext.Current.CancellationToken);
 
-    Assert.Empty(runner.Calls);
+    Assert.Equal([scheduleId], runner.Calls);
 
-    var waiting = await db.ScriptSchedules
+    var claimed = await db.ScriptSchedules
       .AsNoTracking()
       .FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
-    Assert.Equal(now, waiting.NextRunAt);
-
-    // Once the device reports, the same window is dispatched.
-    row.Status = ScriptRunResultStatus.Succeeded;
-    row.FinishedAt = now;
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-    await CreateService(dbFactory, runner, testApp).Sweep(TestContext.Current.CancellationToken);
-
-    Assert.Equal([scheduleId], runner.Calls);
+    Assert.True(claimed.NextRunAt > now);
   }
 
   [Fact]
@@ -656,8 +715,14 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     Assert.All(claimed, s => Assert.NotNull(s.LastRunAt));
     Assert.NotEqual(claimed[0].LastRunAt, claimed[1].LastRunAt);
+
+    // The window is counted from the anchor, so a slow claim moves the instant and not the minute.
     Assert.All(claimed, s =>
-      Assert.Equal(s.LastRunAt!.Value.AddMinutes(s.IntervalMinutes), s.NextRunAt));
+    {
+      Assert.Equal(17, s.NextRunAt!.Value.Minute);
+      Assert.Equal(0, s.NextRunAt.Value.Second);
+      Assert.InRange(s.NextRunAt.Value, s.LastRunAt!.Value.AddTicks(1), s.LastRunAt.Value.AddHours(1));
+    });
   }
 
   [Fact]
@@ -813,7 +878,9 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       CreatedById = user.Id,
       ScriptId = script.Id,
       Name = $"{tenantName} schedule",
-      IntervalMinutes = 60,
+      RepeatInterval = ScriptRepeatInterval.Hourly,
+      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+      TimeZoneId = "UTC",
       IsEnabled = true,
       Targets =
       [

@@ -30,5 +30,11 @@ public enum ScriptRunResultStatus
   /// <summary>
   /// The dispatch was sent to the device's connection. The agent has not reported back yet.
   /// </summary>
-  Dispatched = 10
+  Dispatched = 10,
+
+  /// <summary>
+  /// The device is still working on this schedule's previous window, so this one passed it by. The rest
+  /// of the schedule's devices ran.
+  /// </summary>
+  StillRunning = 12
 }

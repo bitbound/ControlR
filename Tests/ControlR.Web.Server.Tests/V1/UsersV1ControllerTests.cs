@@ -423,6 +423,8 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
       Name = "Personal schedule",
       Script = script,
       CreatedById = targetUser.Id,
+      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+      TimeZoneId = "UTC",
       Targets =
       [
         new ScriptScheduleTarget
@@ -461,6 +463,8 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
       Name = "Tenant schedule",
       Script = tenantScript,
       CreatedById = caller.Id,
+      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+      TimeZoneId = "UTC",
       Targets =
       [
         new ScriptScheduleTarget

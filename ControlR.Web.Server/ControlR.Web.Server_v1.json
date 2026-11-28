@@ -20261,6 +20261,10 @@
         },
         "description": "Moves a script into another folder. A null FolderId moves it to the tree root."
       },
+      "ScriptRepeatInterval": {
+        "type": "integer",
+        "description": "The calendar unit a script schedule repeats on. The anchor supplies the minute, hour, weekday or\nday of month, so the unit alone does not say when a run happens."
+      },
       "ScriptResponseDto": {
         "required": [
           "id",
@@ -20507,7 +20511,9 @@
         "required": [
           "name",
           "scriptId",
-          "intervalMinutes",
+          "repeatInterval",
+          "startAt",
+          "timeZoneId",
           "isEnabled",
           "targets"
         ],
@@ -20522,12 +20528,17 @@
             "type": "string",
             "format": "uuid"
           },
-          "intervalMinutes": {
-            "maximum": 525600,
-            "minimum": 1,
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
+          "repeatInterval": {
+            "$ref": "#/components/schemas/ScriptRepeatInterval"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timeZoneId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
           },
           "isEnabled": {
             "type": "boolean"
@@ -20549,7 +20560,9 @@
           "id",
           "name",
           "scriptId",
-          "intervalMinutes",
+          "repeatInterval",
+          "startAt",
+          "timeZoneId",
           "isEnabled",
           "nextRunAt",
           "lastRunAt",
@@ -20572,10 +20585,15 @@
             "type": "string",
             "format": "uuid"
           },
-          "intervalMinutes": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
+          "repeatInterval": {
+            "$ref": "#/components/schemas/ScriptRepeatInterval"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timeZoneId": {
+            "type": "string"
           },
           "isEnabled": {
             "type": "boolean"
@@ -20677,7 +20695,9 @@
         "required": [
           "name",
           "scriptId",
-          "intervalMinutes",
+          "repeatInterval",
+          "startAt",
+          "timeZoneId",
           "isEnabled",
           "targets"
         ],
@@ -20692,12 +20712,17 @@
             "type": "string",
             "format": "uuid"
           },
-          "intervalMinutes": {
-            "maximum": 525600,
-            "minimum": 1,
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
+          "repeatInterval": {
+            "$ref": "#/components/schemas/ScriptRepeatInterval"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timeZoneId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
           },
           "isEnabled": {
             "type": "boolean"

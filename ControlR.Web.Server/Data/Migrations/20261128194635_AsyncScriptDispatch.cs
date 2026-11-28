@@ -23,7 +23,7 @@ namespace ControlR.Web.Server.Data.Migrations
                 table: "ScriptSchedules");
 
             migrationBuilder.DropColumn(
-                name: "TimeoutSeconds",
+                name: "IntervalMinutes",
                 table: "ScriptSchedules");
 
             migrationBuilder.DropColumn(
@@ -58,12 +58,38 @@ namespace ControlR.Web.Server.Data.Migrations
                 name: "TimedOut",
                 table: "ScriptRunResults");
 
+            migrationBuilder.DropColumn(
+                name: "TimeoutSeconds",
+                table: "ScriptSchedules");
+
+            migrationBuilder.AddColumn<int>(
+                name: "RepeatInterval",
+                table: "ScriptSchedules",
+                type: "integer",
+                nullable: false,
+                defaultValue: 0);
+
             migrationBuilder.AddColumn<bool>(
                 name: "CatchUpMissedRuns",
                 table: "ScriptSchedules",
                 type: "boolean",
                 nullable: false,
                 defaultValue: false);
+
+            migrationBuilder.AddColumn<DateTime>(
+                name: "StartAt",
+                table: "ScriptSchedules",
+                type: "timestamp without time zone",
+                nullable: false,
+                defaultValue: new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified));
+
+            migrationBuilder.AddColumn<string>(
+                name: "TimeZoneId",
+                table: "ScriptSchedules",
+                type: "character varying(64)",
+                maxLength: 64,
+                nullable: false,
+                defaultValue: "");
 
             migrationBuilder.AlterColumn<string>(
                 name: "Reason",
@@ -117,12 +143,24 @@ namespace ControlR.Web.Server.Data.Migrations
                 table: "ScriptSchedules");
 
             migrationBuilder.DropColumn(
+                name: "StartAt",
+                table: "ScriptSchedules");
+
+            migrationBuilder.DropColumn(
+                name: "TimeZoneId",
+                table: "ScriptSchedules");
+
+            migrationBuilder.DropColumn(
                 name: "Deadline",
                 table: "ScriptRunResults");
 
             migrationBuilder.DropColumn(
                 name: "TimeoutSeconds",
                 table: "ScriptDefinitions");
+
+            migrationBuilder.DropColumn(
+                name: "RepeatInterval",
+                table: "ScriptSchedules");
 
             migrationBuilder.AddColumn<DateTimeOffset>(
                 name: "ClaimExpiresAt",
@@ -142,6 +180,13 @@ namespace ControlR.Web.Server.Data.Migrations
                 table: "ScriptSchedules",
                 type: "text",
                 nullable: true);
+
+            migrationBuilder.AddColumn<int>(
+                name: "IntervalMinutes",
+                table: "ScriptSchedules",
+                type: "integer",
+                nullable: false,
+                defaultValue: 0);
 
             migrationBuilder.AddColumn<int>(
                 name: "TimeoutSeconds",

@@ -261,7 +261,9 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       CreatedById = creator.Id,
       ScriptId = script.Id,
       Name = "Intake schedule",
-      IntervalMinutes = 60,
+      RepeatInterval = ScriptRepeatInterval.Hourly,
+      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+      TimeZoneId = "UTC",
     };
     db.ScriptSchedules.Add(schedule);
     await db.SaveChangesAsync(ct);

@@ -8,9 +8,12 @@ public record ScriptScheduleUpdateRequestDto(
   [property: StringLength(DtoLimits.ScriptScheduleNameMaxLength, MinimumLength = 1)]
   string Name,
   Guid ScriptId,
+  ScriptRepeatInterval RepeatInterval,
+  DateTime StartAt,
 
-  [property: Range(DtoLimits.ScriptScheduleIntervalMinutesMin, DtoLimits.ScriptScheduleIntervalMinutesMax)]
-  int IntervalMinutes,
+  [property: Required]
+  [property: StringLength(DtoLimits.ScriptScheduleTimeZoneIdMaxLength, MinimumLength = 1)]
+  string TimeZoneId,
   bool IsEnabled,
   IReadOnlyList<ScriptScheduleTargetDto> Targets,
   bool CatchUpMissedRuns = false);

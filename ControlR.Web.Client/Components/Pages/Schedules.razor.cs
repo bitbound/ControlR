@@ -6,14 +6,19 @@ namespace ControlR.Web.Client.Components.Pages;
 
 public partial class Schedules
 {
+  private static readonly string[] _timeZoneIds = [.. TimeZoneInfo.GetSystemTimeZones().Select(x => x.Id)];
+
   private IDisposable? _deviceChangeRegistration;
   private List<DeviceGroupDto> _deviceGroups = [];
   private bool _editingCatchUpMissedRuns;
-  private int _editingIntervalMinutes = DtoLimits.ScriptScheduleIntervalMinutesDefault;
   private bool _editingIsEnabled = true;
   private string? _editingName;
+  private ScriptRepeatInterval _editingRepeatInterval = ScriptRepeatInterval.Hourly;
   private Guid _editingScriptId;
+  private DateTime? _editingStartDate;
+  private TimeSpan? _editingStartTime;
   private List<ScriptScheduleTargetDto> _editingTargets = [];
+  private string _editingTimeZoneId = TimeZoneInfo.Local.Id;
   private bool _isBusy;
   private bool _isLoading = true;
   private Guid _newTargetId;
@@ -79,12 +84,23 @@ public partial class Schedules
     SelectedSchedule is not null &&
     !string.IsNullOrWhiteSpace(_editingName) &&
     _editingScriptId != Guid.Empty &&
+    !string.IsNullOrWhiteSpace(_editingTimeZoneId) &&
+    _editingStartDate is not null &&
+    _editingStartTime is not null &&
     _editingTargets.Count > 0;
+
+  // The pickers hold a wall clock, and DateTime.Today carries a Kind the API refuses.
+  private DateTime EditingStartAt => DateTime.SpecifyKind(
+    (_editingStartDate ?? DateTime.Today).Date + (_editingStartTime ?? TimeSpan.Zero),
+    DateTimeKind.Unspecified);
+
   private bool HasUnsavedChanges =>
     SelectedSchedule is { } schedule &&
     (_editingName != schedule.Name ||
      _editingScriptId != schedule.ScriptId ||
-     _editingIntervalMinutes != schedule.IntervalMinutes ||
+     _editingRepeatInterval != schedule.RepeatInterval ||
+     EditingStartAt != schedule.StartAt ||
+     _editingTimeZoneId != schedule.TimeZoneId ||
      _editingCatchUpMissedRuns != schedule.CatchUpMissedRuns ||
      _editingIsEnabled != schedule.IsEnabled ||
      !_editingTargets.SequenceEqual(schedule.Targets));
@@ -168,7 +184,9 @@ public partial class Schedules
       Guid.Empty,
       "New schedule",
       ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty,
-      60,
+      ScriptRepeatInterval.Hourly,
+      DateTime.Now,
+      TimeZoneInfo.Local.Id,
       true,
       null,
       null,
@@ -257,7 +275,10 @@ public partial class Schedules
   {
     _editingName = schedule.Name;
     _editingScriptId = schedule.ScriptId;
-    _editingIntervalMinutes = schedule.IntervalMinutes;
+    _editingRepeatInterval = schedule.RepeatInterval;
+    _editingStartDate = schedule.StartAt.Date;
+    _editingStartTime = schedule.StartAt.TimeOfDay;
+    _editingTimeZoneId = schedule.TimeZoneId;
     _editingCatchUpMissedRuns = schedule.CatchUpMissedRuns;
     _editingIsEnabled = schedule.IsEnabled;
     _editingTargets = [.. schedule.Targets];
@@ -368,12 +389,6 @@ public partial class Schedules
     return Task.CompletedTask;
   }
 
-  private Task OnIntervalChanged(int value)
-  {
-    _editingIntervalMinutes = value;
-    return Task.CompletedTask;
-  }
-
   private Task OnNameChanged(string? value)
   {
     _editingName = value;
@@ -390,6 +405,12 @@ public partial class Schedules
   {
     _newTargetKind = value;
     _newTargetId = Guid.Empty;
+    return Task.CompletedTask;
+  }
+
+  private Task OnRepeatIntervalChanged(ScriptRepeatInterval value)
+  {
+    _editingRepeatInterval = value;
     return Task.CompletedTask;
   }
 
@@ -476,6 +497,18 @@ public partial class Schedules
     }
   }
 
+  private Task OnStartDateChanged(DateTime? value)
+  {
+    _editingStartDate = value;
+    return Task.CompletedTask;
+  }
+
+  private Task OnStartTimeChanged(TimeSpan? value)
+  {
+    _editingStartTime = value;
+    return Task.CompletedTask;
+  }
+
   // Target chips and the picker's option list read device and tag names out of the stores at render
   // time, so a change in either store only reaches the page through a re-render. The stores raise
   // their handlers on whatever thread refreshed them, which a hub reconnect does off the renderer's
@@ -483,6 +516,12 @@ public partial class Schedules
   private async Task OnTargetNamesChanged()
   {
     await InvokeAsync(StateHasChanged);
+  }
+
+  private Task OnTimeZoneChanged(string? value)
+  {
+    _editingTimeZoneId = value ?? string.Empty;
+    return Task.CompletedTask;
   }
 
   private Task RemoveTarget(ScriptScheduleTargetDto target)
@@ -498,7 +537,8 @@ public partial class Schedules
     {
       ScriptRunResultStatus.Succeeded => Color.Success,
       ScriptRunResultStatus.Pending or ScriptRunResultStatus.Dispatched => Color.Info,
-      ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.Expired or ScriptRunResultStatus.DeviceOffline => Color.Warning,
+      ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.Expired or ScriptRunResultStatus.DeviceOffline
+        or ScriptRunResultStatus.StillRunning => Color.Warning,
       _ => Color.Error
     };
   }
@@ -571,7 +611,9 @@ public partial class Schedules
           new ScriptScheduleCreateRequestDto(
             _editingName!.Trim(),
             _editingScriptId,
-            _editingIntervalMinutes,
+            _editingRepeatInterval,
+            EditingStartAt,
+            _editingTimeZoneId,
             IsEnabled: _editingIsEnabled,
             Targets: targets,
             CatchUpMissedRuns: _editingCatchUpMissedRuns));
@@ -593,7 +635,9 @@ public partial class Schedules
           new ScriptScheduleUpdateRequestDto(
             _editingName!.Trim(),
             _editingScriptId,
-            _editingIntervalMinutes,
+            _editingRepeatInterval,
+            EditingStartAt,
+            _editingTimeZoneId,
             IsEnabled: _editingIsEnabled,
             Targets: targets,
             CatchUpMissedRuns: _editingCatchUpMissedRuns));
@@ -622,6 +666,15 @@ public partial class Schedules
     {
       IsBusy = false;
     }
+  }
+
+  private Task<IEnumerable<string>> SearchTimeZones(string query, CancellationToken cancellationToken)
+  {
+    var matches = string.IsNullOrWhiteSpace(query)
+      ? _timeZoneIds
+      : _timeZoneIds.Where(x => x.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    return Task.FromResult(matches.Take(50));
   }
 
   private List<(Guid Id, string Name)> TargetOptions()

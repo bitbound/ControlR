@@ -28,16 +28,13 @@ public static class DtoLimits
   public const int ScriptFolderNameMaxLength = 100;
   public const int ScriptNameMaxLength = 200;
 
-  public const int ScriptScheduleIntervalMinutesDefault = 60;
+  public const int ScriptScheduleNameMaxLength = 200;
 
   /// <summary>
-  /// A year in minutes. The interval is an int, and without a ceiling a schedule can be pushed out
-  /// past any window a reader would recognize as a schedule.
+  /// Room for an IANA zone id such as America/Argentina/ComodRivadavia, which is the longest shape the
+  /// browser reports. The id is resolved against the host's zone data, not parsed here.
   /// </summary>
-  public const int ScriptScheduleIntervalMinutesMax = 525_600;
-
-  public const int ScriptScheduleIntervalMinutesMin = 1;
-  public const int ScriptScheduleNameMaxLength = 200;
+  public const int ScriptScheduleTimeZoneIdMaxLength = 64;
 
   /// <summary>
   /// Ceiling on the timeout a script author may set, one day. Seconds rather than a

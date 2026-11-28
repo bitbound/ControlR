@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ControlR.Web.Server.Data.Migrations
 {
     [DbContext(typeof(AppDb))]
-    [Migration("20261128032514_AsyncScriptDispatch")]
+    [Migration("20261128194635_AsyncScriptDispatch")]
     partial class AsyncScriptDispatch
     {
         /// <inheritdoc />
@@ -887,9 +887,6 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<Guid>("CreatedById")
                         .HasColumnType("uuid");
 
-                    b.Property<int>("IntervalMinutes")
-                        .HasColumnType("integer");
-
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("boolean");
 
@@ -904,14 +901,25 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("NextRunAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("RepeatInterval")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("RunOnDemand")
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("ScriptId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime>("StartAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");

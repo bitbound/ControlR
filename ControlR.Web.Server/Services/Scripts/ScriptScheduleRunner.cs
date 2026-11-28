@@ -92,6 +92,7 @@ public sealed class ScriptScheduleRunner(
       .IgnoreQueryFilters()
       .AnyAsync(
         x => x.Run!.ScheduleId == scheduleId &&
+          x.TenantId == schedule.TenantId &&
           x.DeviceId == deviceId &&
           (x.Status == ScriptRunResultStatus.Pending || x.Status == ScriptRunResultStatus.Dispatched),
         cancellationToken);
@@ -150,6 +151,11 @@ public sealed class ScriptScheduleRunner(
           decisions[device.Id].DenialReason);
         row.Status = ScriptRunResultStatus.Unauthorized;
         row.Reason = "The schedule's creator does not have permission to run commands on this device.";
+      }
+      else if (context.StillRunningDeviceIds.Contains(device.Id))
+      {
+        row.Status = ScriptRunResultStatus.StillRunning;
+        row.Reason = "The device is still running this schedule's previous window.";
       }
       else if (!device.IsOnline || string.IsNullOrWhiteSpace(device.ConnectionId))
       {
@@ -274,12 +280,25 @@ public sealed class ScriptScheduleRunner(
       .OrderBy(x => x.Name)
       .ToListAsync(cancellationToken);
 
+    // A script may outlive its interval, so the device is what gets skipped rather than the whole schedule.
+    var stillRunning = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .Where(x =>
+        x.TenantId == schedule.TenantId &&
+        x.Run!.ScheduleId == schedule.Id &&
+        x.DeviceId != null &&
+        deviceIds.Contains(x.DeviceId.Value) &&
+        (x.Status == ScriptRunResultStatus.Pending || x.Status == ScriptRunResultStatus.Dispatched))
+      .Select(x => x.DeviceId!.Value)
+      .ToListAsync(cancellationToken);
+
     return new ScriptScheduleContext(
       schedule.TenantId,
       script,
       creator,
       creatorUnavailableReason,
       devices,
+      [.. stillRunning],
       GetCutoffAt(schedule, script));
   }
 
@@ -407,6 +426,7 @@ public sealed class ScriptScheduleRunner(
     AppUser? Creator,
     string? CreatorUnavailableReason,
     List<Device> Devices,
+    HashSet<Guid> StillRunningDeviceIds,
     DateTimeOffset CutoffAt);
   private sealed record ScriptScheduleScript(string Content, int TimeoutSeconds);
 }

@@ -242,6 +242,8 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
       CreatedById = user.Id,
       ScriptId = scriptId,
       Name = "Uses the script",
+      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+      TimeZoneId = "UTC",
     });
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 

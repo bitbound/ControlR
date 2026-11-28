@@ -492,6 +492,12 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
     // A target that names a device, group, or tag nobody has anymore means nothing, so the row goes
     // with the principal. Left to convention these would be NO ACTION, which makes a tag that any
     // schedule targets impossible to delete.
+    // The anchor is a wall clock, and Npgsql's default timestamptz rejects the Unspecified kind.
+    builder
+      .Entity<ScriptSchedule>()
+      .Property(x => x.StartAt)
+      .HasColumnType("timestamp without time zone");
+
     builder
       .Entity<ScriptScheduleTarget>()
       .HasOne(x => x.Device)

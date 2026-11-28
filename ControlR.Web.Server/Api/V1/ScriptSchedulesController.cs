@@ -19,6 +19,7 @@ namespace ControlR.Web.Server.Api.V1;
 [Authorize]
 [ApiVersion(ApiVersions.V1)]
 public class ScriptSchedulesController(
+  TimeProvider timeProvider,
   IPermissionEvaluator permissionEvaluator,
   IResourceDescriptorFactory resourceFactory,
   IScriptLibraryAccess libraryAccess) : ControllerBase
@@ -26,6 +27,7 @@ public class ScriptSchedulesController(
   private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
+  private readonly TimeProvider _timeProvider = timeProvider;
 
   [HttpPost]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
@@ -51,7 +53,7 @@ public class ScriptSchedulesController(
       return Forbid();
     }
 
-    if (Validate(request.Name, request.IntervalMinutes) is { } validationProblem)
+    if (Validate(request.Name, request.RepeatInterval, request.StartAt, request.TimeZoneId) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -76,11 +78,12 @@ public class ScriptSchedulesController(
       TenantId = resolvedTenantId,
       Name = request.Name,
       ScriptId = request.ScriptId,
-      IntervalMinutes = request.IntervalMinutes,
+      RepeatInterval = request.RepeatInterval,
+      StartAt = request.StartAt,
+      TimeZoneId = request.TimeZoneId,
       CatchUpMissedRuns = request.CatchUpMissedRuns,
       IsEnabled = request.IsEnabled,
       CreatedById = createdById,
-      NextRunAt = request.IsEnabled ? DateTimeOffset.UtcNow.AddMinutes(request.IntervalMinutes) : null,
       Targets = [.. request.Targets.Select(target => new ScriptScheduleTarget
       {
         TenantId = resolvedTenantId,
@@ -90,6 +93,10 @@ public class ScriptSchedulesController(
         TagId = target.TagId,
       })],
     };
+
+    schedule.NextRunAt = request.IsEnabled
+      ? ScriptScheduleCadence.NextWindowAfter(schedule, _timeProvider.GetUtcNow())
+      : null;
 
     appDb.ScriptSchedules.Add(schedule);
     await appDb.SaveChangesAsync(cancellationToken);
@@ -282,7 +289,8 @@ public class ScriptSchedulesController(
           x.Status == ScriptRunResultStatus.DeviceOffline ||
           x.Status == ScriptRunResultStatus.DeviceNotFound ||
           x.Status == ScriptRunResultStatus.Unauthorized ||
-          x.Status == ScriptRunResultStatus.Expired),
+          x.Status == ScriptRunResultStatus.Expired ||
+          x.Status == ScriptRunResultStatus.StillRunning),
         Pending = g.Count(x =>
           x.Status == ScriptRunResultStatus.Pending ||
           x.Status == ScriptRunResultStatus.Dispatched),
@@ -381,7 +389,7 @@ public class ScriptSchedulesController(
       return Forbid();
     }
 
-    if (Validate(request.Name, request.IntervalMinutes) is { } validationProblem)
+    if (Validate(request.Name, request.RepeatInterval, request.StartAt, request.TimeZoneId) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -410,21 +418,24 @@ public class ScriptSchedulesController(
       return NameConflict(request.Name);
     }
 
-    var intervalChanged = schedule.IntervalMinutes != request.IntervalMinutes;
+    var cadenceChanged =
+      schedule.RepeatInterval != request.RepeatInterval ||
+      schedule.StartAt != request.StartAt ||
+      schedule.TimeZoneId != request.TimeZoneId;
     var justEnabled = !schedule.IsEnabled && request.IsEnabled;
 
     schedule.Name = request.Name;
     schedule.ScriptId = request.ScriptId;
-    schedule.IntervalMinutes = request.IntervalMinutes;
+    schedule.RepeatInterval = request.RepeatInterval;
+    schedule.StartAt = request.StartAt;
+    schedule.TimeZoneId = request.TimeZoneId;
     schedule.CatchUpMissedRuns = request.CatchUpMissedRuns;
-    schedule.UpdatedAt = DateTimeOffset.UtcNow;
+    schedule.UpdatedAt = _timeProvider.GetUtcNow();
 
-    // The window is derived from the interval, so an edit that changes the interval has to move it.
-    // Otherwise a schedule shortened from weekly to five minutes waits out the weekly window it no
-    // longer has. A schedule turned back on needs a window to wait for at all.
-    if (request.IsEnabled && (justEnabled || intervalChanged || schedule.NextRunAt is null))
+    // A moved anchor or unit invalidates the stamped window, which would wait out a cadence it no longer has.
+    if (request.IsEnabled && (justEnabled || cadenceChanged || schedule.NextRunAt is null))
     {
-      schedule.NextRunAt = DateTimeOffset.UtcNow.AddMinutes(request.IntervalMinutes);
+      schedule.NextRunAt = ScriptScheduleCadence.NextWindowAfter(schedule, _timeProvider.GetUtcNow());
     }
 
     schedule.IsEnabled = request.IsEnabled;
@@ -561,7 +572,11 @@ public class ScriptSchedulesController(
       title: "Unknown target",
       statusCode: StatusCodes.Status404NotFound);
 
-  private ObjectResult? Validate(string name, int intervalMinutes)
+  private ObjectResult? Validate(
+    string name,
+    ScriptRepeatInterval repeatInterval,
+    DateTime startAt,
+    string timeZoneId)
   {
     if (string.IsNullOrWhiteSpace(name))
     {
@@ -579,14 +594,29 @@ public class ScriptSchedulesController(
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (intervalMinutes < DtoLimits.ScriptScheduleIntervalMinutesMin ||
-        intervalMinutes > DtoLimits.ScriptScheduleIntervalMinutesMax)
+    if (!Enum.IsDefined(repeatInterval))
     {
       return Problem(
-        detail:
-          $"The interval must be between {DtoLimits.ScriptScheduleIntervalMinutesMin} and " +
-          $"{DtoLimits.ScriptScheduleIntervalMinutesMax} minutes.",
+        detail: "The interval must be hourly, daily, weekly, or monthly.",
         title: "Invalid interval",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    // An offset would be dropped silently, leaving the schedule at an hour the caller never asked for.
+    if (startAt.Kind is not DateTimeKind.Unspecified)
+    {
+      return Problem(
+        detail: "StartAt is a wall clock in TimeZoneId, so it must carry no offset or Z suffix.",
+        title: "Invalid start time",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    // An id the host cannot read would stop the schedule on a later tick, long after this returned 201.
+    if (!ScriptScheduleCadence.IsKnownTimeZone(timeZoneId))
+    {
+      return Problem(
+        detail: $"'{timeZoneId}' is not a time zone this server knows.",
+        title: "Invalid time zone",
         statusCode: StatusCodes.Status400BadRequest);
     }
 

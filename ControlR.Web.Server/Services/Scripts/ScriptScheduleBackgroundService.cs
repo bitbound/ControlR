@@ -66,24 +66,17 @@ public class ScriptScheduleBackgroundService(
   {
     var now = _timeProvider.GetUtcNow();
 
-    // A schedule with a device still waiting on a result is left alone, so a short interval cannot stack
-    // runs of a long script on one device. Its window stays in the past and the next tick retries it.
+    // The runner skips a device still waiting on a result, so one slow device cannot hold up the rest.
     Expression<Func<ScriptSchedule, bool>> IsDueAt(DateTimeOffset at) => x =>
-      (x.RunOnDemand ||
-       (x.IsEnabled && x.NextRunAt != null && x.NextRunAt <= at)) &&
-      !db.ScriptRuns
-        .IgnoreQueryFilters()
-        .Any(run => run.ScheduleId == x.Id &&
-          run.Results.Any(result =>
-            result.Status == ScriptRunResultStatus.Pending ||
-            result.Status == ScriptRunResultStatus.Dispatched));
+      x.RunOnDemand ||
+      (x.IsEnabled && x.NextRunAt != null && x.NextRunAt <= at);
 
     var candidates = await db.ScriptSchedules
       .IgnoreQueryFilters()
+      .AsNoTracking()
       .Where(IsDueAt(now))
       .OrderBy(x => x.NextRunAt)
       .Take(MaxSchedulesPerTick)
-      .Select(x => new { x.Id, x.NextRunAt, x.IntervalMinutes })
       .ToListAsync(cancellationToken);
 
     var claimed = new List<Guid>();
@@ -93,14 +86,12 @@ public class ScriptScheduleBackgroundService(
       // Each claim stamps its own time, so the tail of a batch is not anchored to the start of the tick.
       var claimNow = _timeProvider.GetUtcNow();
 
-      // A run-now whose window has not arrived leaves the cadence alone. An arrived window advances from
-      // the claim time, so a server that was down for a day runs once instead of once per missed window.
+      // Counting from the anchor is what lets an outage skip its missed windows and keep the hour.
       var nextRunAt = schedule.NextRunAt is { } scheduledAt && scheduledAt <= claimNow ?
-        claimNow.AddMinutes(schedule.IntervalMinutes) :
+        ScriptScheduleCadence.NextWindowAfter(schedule, claimNow) :
         schedule.NextRunAt;
 
-      // This update is the whole claim. It moves the window at least the one minute interval floor into
-      // the future, so a second instance re-checking the due test writes nothing.
+      // The claim is this update. Moving the window past the claim instant makes a second instance write none.
       var rows = await db.ScriptSchedules
         .IgnoreQueryFilters()
         .Where(x => x.Id == schedule.Id)
