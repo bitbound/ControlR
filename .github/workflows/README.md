@@ -91,7 +91,7 @@ These are also called by the two orchestrators:
 | `build-sign-pack-nugets.yml` | Called by `build.yml` when `build_nugets` is set           |
 | `test.yml` (Tests)        | Unit tests on pull requests to `main`/`dev` and pushes to `main` |
 | `ui-tests.yml` (UI Tests) | Playwright UI tests, dispatch only                             |
-| `open-code-review.yml` (Open Code Review) | Reviews pull requests with Open Code Review and posts the findings to the PR as the bot app. Runs only where `OCR_REVIEW_ENABLED` is `true` and the repository is private. |
+| `open-code-review.yml` (Open Code Review) | Reviews pull requests with Open Code Review and posts the findings to the PR as the bot app. Runs automatically where `OCR_REVIEW_ENABLED` is `true` and the repository is private, and can be dispatched by hand against any open pull request. |
 
 ### Open Code Review
 
@@ -117,8 +117,11 @@ through `pulls.createReview` and the summary through `issues.createComment`, plu
 Contents read-only. The mint step requests exactly those three permissions, so the
 review token inherits nothing else the installation may hold.
 
-The job requires `OCR_REVIEW_ENABLED` and a private repository, so the variable alone
-cannot turn it on somewhere it is not wanted.
+The automatic path requires `OCR_REVIEW_ENABLED` and a private repository, so the variable alone cannot turn it on somewhere it is not wanted. The manual path checks neither, because dispatching already needs write access to the repository and a copy elsewhere cannot get past the token mint without the App and LLM secrets.
+
+Dispatching reviews one pull request by number. `base_ref` names the branch it targets and defaults to `dev`, `full_review` ignores the checkpoint marker and reviews from the merge-base, and `use_self_hosted_runners` matches the other dispatchable workflows while the automatic path stays pinned to the self-hosted Linux labels. The head SHA comes from `refs/pull/<n>/head` rather than from an input, so a push during the run cannot leave the review aimed at a commit that is no longer the head. Findings still post as pull request comments, so the branch needs an open pull request, and `workflow_dispatch` stays absent from the Actions page until the file reaches the default branch.
+
+`review_concurrency`, `review_task_timeout`, `effort` and `max_tokens_budget` feed the action inputs behind the CLI's own flags, and an empty one leaves the action default in charge, so the automatic path is unaffected. Provider and model are not dispatch choices. The endpoint follows `llm_url` and the token, and both come from secrets. `llm_timeout` is a per-request bound of 1800 seconds inside the job's 120 minute ceiling.
 
 `pull_request_target` runs the base branch's workflow with access to secrets, which is
 normally unsafe for PRs from untrusted authors. The trust boundary here is repository

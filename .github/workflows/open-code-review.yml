@@ -4,20 +4,66 @@ on:
   # pull_request_target so a PR from outside this repository still reaches secrets.
   pull_request_target:
     types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to review"
+        required: true
+        type: string
+      base_ref:
+        description: "Base branch the pull request targets"
+        required: false
+        default: dev
+        type: string
+      full_review:
+        description: "Review the whole merge-base range, ignoring the last checkpoint"
+        required: false
+        default: true
+        type: boolean
+      use_self_hosted_runners:
+        description: "Use self-hosted runners"
+        required: false
+        default: true
+        type: boolean
+      review_concurrency:
+        description: "Files reviewed at once. Empty leaves 8."
+        required: false
+        type: string
+      review_task_timeout:
+        description: "Per-file timeout in minutes, 1 through 120. Empty leaves 15."
+        required: false
+        type: string
+      effort:
+        description: "low, medium or high. Higher means more rounds and more runtime. Empty leaves the configured effort, or medium."
+        required: false
+        type: string
+      max_tokens_budget:
+        description: "Total token cap. Empty or 0 is unlimited."
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: open-code-review-${{ github.event.pull_request.number }}
+  # Manual runs get their own group so a push can never cancel a review you started by
+  # hand. The cost is a manual run and the PR's own run can overlap on one checkpoint.
+  group: open-code-review-${{ github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.event.pull_request.number || github.event.inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
   review:
     name: Review pull request
-    runs-on: [self-hosted, Linux]
-    if: ${{ vars.OCR_REVIEW_ENABLED == 'true' && github.event.repository.private == true }}
-    timeout-minutes: 30
+    # The automatic path never leaves the self-hosted Linux labels, so it costs no hosted
+    # minutes. Only a dispatch can move to GitHub-hosted, for when the Linux pool is busy.
+    runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.use_self_hosted_runners) && fromJson('["self-hosted","Linux"]') || fromJson('["ubuntu-latest"]') }}
+    # The manual path skips OCR_REVIEW_ENABLED. Dispatching already needs write access to
+    # the repository, and without the App and LLM secrets a copy elsewhere cannot get
+    # past the token mint, so the private-repository lock only guards the automatic path.
+    if: ${{ github.event_name == 'workflow_dispatch' || (vars.OCR_REVIEW_ENABLED == 'true' && github.event.repository.private == true) }}
+    # A high-effort pass over a large pull request needs the room. llm_timeout is a
+    # per-request bound and has to stay well under this, or the job kills the run first.
+    timeout-minutes: 120
     steps:
       - name: Mint a token for the bot identity
         id: app-token
@@ -31,17 +77,49 @@ jobs:
           permission-issues: write
           permission-contents: read
 
+      - name: Resolve the pull request head
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          set -euo pipefail
+          # Derived rather than typed so a push during the run cannot leave the review
+          # pointed at a commit that is no longer the head.
+          head=$(git ls-remote "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "refs/pull/${PR_NUMBER}/head" | awk '{print $1}')
+          if [ -z "$head" ]; then
+            echo "::error::refs/pull/${PR_NUMBER}/head not found. Is pull request ${PR_NUMBER} open?"
+            exit 1
+          fi
+          echo "HEAD_SHA=$head" >> "$GITHUB_ENV"
+
       - name: Review the pull request
         uses: alibaba/open-code-review@445ad9dea3057346986197385858a1a281253cc9 # v1.13.13
         with:
           github_token: ${{ steps.app-token.outputs.token }}
+          # Empty on the automatic path. The action then takes the first three from the
+          # pull_request_target payload, and full_review falls to its false default.
+          pr_number: ${{ inputs.pr_number }}
+          base_ref: ${{ inputs.base_ref }}
+          head_sha: ${{ env.HEAD_SHA }}
+          full_review: ${{ inputs.full_review }}
           llm_url: ${{ secrets.OCR_LLM_URL }}
           llm_auth_token: ${{ secrets.OCR_LLM_AUTH_TOKEN }}
           llm_model: ${{ vars.OCR_LLM_MODEL }}
-          llm_timeout: 3600
+          # Per-request bound, the same 1800 the local ocr runs carry, so a stalled
+          # request surfaces as an error instead of eating the whole job.
+          llm_timeout: '1800'
           # Required by the action, and the endpoint is always OpenAI-compatible here.
           llm_use_anthropic: 'false'
           ocr_version: '1.13.13'
+          # Empty omits the flag for three of these. review_task_timeout is the exception,
+          # because the action's Validate step rejects an empty value, so the automatic
+          # path has to supply the action's own default.
+          review_concurrency: ${{ inputs.review_concurrency }}
+          review_task_timeout: ${{ inputs.review_task_timeout || '15' }}
+          effort: ${{ inputs.effort }}
+          max_tokens_budget: ${{ inputs.max_tokens_budget }}
           sticky_summary: 'true'
           # The incremental input also dedups, but it recognises the bot's own past
           # comments by the author from GET /user, which an installation token cannot
