@@ -201,6 +201,15 @@ public sealed class ScriptScheduleRunner(
     var context = await LoadContext(db, schedule, deviceIds, cancellationToken);
     var rows = await BuildResultRows(context, cancellationToken);
 
+    // Devices were named but none loaded, so there is no run to record. A schedule that resolved to no
+    // devices at all still gets its empty run, which reads as failed rather than as a green run.
+    if (rows.Count == 0 && deviceIds.Count > 0)
+    {
+      _logger.LogWarning(
+        "Schedule {ScheduleId} named {Count} devices, none of which loaded.", schedule.Id, deviceIds.Count);
+      return null;
+    }
+
     var run = new ScriptRun
     {
       TenantId = schedule.TenantId,
@@ -339,7 +348,8 @@ public sealed class ScriptScheduleRunner(
 
     var deviceIds = rows
       .Where(x => x.Status == ScriptRunResultStatus.Pending)
-      .Select(x => x.DeviceId!.Value)
+      .Select(x => x.DeviceId)
+      .OfType<Guid>()
       .ToList();
 
     if (deviceIds.Count == 0)
@@ -367,7 +377,7 @@ public sealed class ScriptScheduleRunner(
     {
       try
       {
-        var connectionIds = batch.Select(x => x.ConnectionId!).ToArray();
+        var connectionIds = batch.Select(x => x.ConnectionId).OfType<string>().ToArray();
         await _agentHub.Clients.Clients(connectionIds).DispatchScript(request);
 
         // The send completed, so the dispatch reached those connections. This is what lets a reader tell

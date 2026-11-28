@@ -10,6 +10,16 @@ public interface IScriptScheduleTargetResolver
     AppDb appDb,
     ScriptSchedule schedule,
     CancellationToken cancellationToken);
+
+  /// <summary>
+  /// The tenant's schedules whose targets reach one device, which is the inverse of
+  /// <see cref="ResolveDeviceIds"/>. A reconnect asks this instead of expanding every schedule.
+  /// </summary>
+  Task<List<ScriptSchedule>> ResolveSchedulesForDevice(
+    AppDb appDb,
+    Guid tenantId,
+    Guid deviceId,
+    CancellationToken cancellationToken);
 }
 
 /// <inheritdoc cref="IScriptScheduleTargetResolver"/>
@@ -87,5 +97,42 @@ public sealed class ScriptScheduleTargetResolver : IScriptScheduleTargetResolver
       .ToListAsync(cancellationToken);
 
     return existing;
+  }
+
+  /// <inheritdoc/>
+  public async Task<List<ScriptSchedule>> ResolveSchedulesForDevice(
+    AppDb appDb,
+    Guid tenantId,
+    Guid deviceId,
+    CancellationToken cancellationToken)
+  {
+    var groupIds = await appDb.DeviceGroupMembers
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Where(x => x.DeviceId == deviceId)
+      .Select(x => x.DeviceGroupId)
+      .ToListAsync(cancellationToken);
+
+    var tagIds = await appDb.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Where(x => x.Id == deviceId)
+      .SelectMany(x => x.Tags!.Select(tag => tag.Id))
+      .ToListAsync(cancellationToken);
+
+    // The device's own memberships are read once, so the schedule query stays one round trip no matter
+    // how many schedules the tenant has.
+    return await appDb.ScriptSchedules
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Include(x => x.Targets)
+      .Where(x => x.TenantId == tenantId)
+      .Where(x => x.Targets.Any(target =>
+        (target.Kind == ScriptScheduleTargetKind.Device && target.DeviceId == deviceId) ||
+        (target.Kind == ScriptScheduleTargetKind.DeviceGroup &&
+          target.DeviceGroupId != null && groupIds.Contains(target.DeviceGroupId.Value)) ||
+        (target.Kind == ScriptScheduleTargetKind.Tag &&
+          target.TagId != null && tagIds.Contains(target.TagId.Value))))
+      .ToListAsync(cancellationToken);
   }
 }

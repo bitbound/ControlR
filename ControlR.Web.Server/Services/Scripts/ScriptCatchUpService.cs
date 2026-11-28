@@ -45,20 +45,10 @@ public sealed class ScriptCatchUpService(
       return;
     }
 
-    var schedules = await db.ScriptSchedules
-      .IgnoreQueryFilters()
-      .Include(x => x.Targets)
-      .Where(x => x.TenantId == tenantId && x.IsEnabled && x.CatchUpMissedRuns && x.LastRunAt != null)
-      .ToListAsync(cancellationToken);
+    var schedules = await _targetResolver.ResolveSchedulesForDevice(db, tenantId, deviceId, cancellationToken);
 
-    foreach (var schedule in schedules)
+    foreach (var schedule in schedules.Where(x => x.IsEnabled && x.CatchUpMissedRuns && x.LastRunAt is not null))
     {
-      var deviceIds = await _targetResolver.ResolveDeviceIds(db, schedule, cancellationToken);
-      if (!deviceIds.Contains(deviceId))
-      {
-        continue;
-      }
-
       var latestStatus = await db.ScriptRunResults
         .IgnoreQueryFilters()
         .Where(x => x.DeviceId == deviceId && x.Run!.ScheduleId == schedule.Id)
@@ -66,7 +56,9 @@ public sealed class ScriptCatchUpService(
         .Select(x => (ScriptRunResultStatus?)x.Status)
         .FirstOrDefaultAsync(cancellationToken);
 
-      if (latestStatus is not (null or ScriptRunResultStatus.DeviceOffline))
+      // Expired means the agent reached the job after the cutoff, so the script never ran and the window
+      // is still owed. Every other answer, including a timeout, may have executed something.
+      if (latestStatus is not (null or ScriptRunResultStatus.DeviceOffline or ScriptRunResultStatus.Expired))
       {
         continue;
       }

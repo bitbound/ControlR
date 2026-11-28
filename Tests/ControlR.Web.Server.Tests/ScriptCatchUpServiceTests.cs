@@ -37,34 +37,38 @@ public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
     Assert.Equal(1, handle.DisposedCount);
   }
 
-  [Fact]
-  public async Task RunMissedForDevice_WhenTheLastAttemptNeverRan_DispatchesIt()
+  [Theory]
+  [InlineData(ScriptRunResultStatus.Failed)]
+  [InlineData(ScriptRunResultStatus.TimedOut)]
+  public async Task RunMissedForDevice_WhenTheLastAttemptMayHaveExecuted_SkipsTheSchedule(ScriptRunResultStatus status)
   {
     await using var fixture = await CatchUpFixture.Create(_testOutput);
     var runner = new RecordingRunner();
 
-    fixture.AddResult(ScriptRunResultStatus.DeviceOffline, DateTimeOffset.UtcNow);
-
-    await fixture.CreateService(runner).RunMissedForDevice(
-      fixture.DeviceId, fixture.TenantId, TestContext.Current.CancellationToken);
-
-    Assert.Equal([fixture.ScheduleId], runner.ScheduleIds);
-  }
-
-  [Fact]
-  public async Task RunMissedForDevice_WhenTheLastAttemptRan_SkipsTheSchedule()
-  {
-    await using var fixture = await CatchUpFixture.Create(_testOutput);
-    var runner = new RecordingRunner();
-
-    // A device whose last attempt produced any answer other than offline owes nothing, so a script that
-    // ran and failed is not run again just because the agent reconnected.
-    fixture.AddResult(ScriptRunResultStatus.Failed, DateTimeOffset.UtcNow);
+    // A timeout does not prove the script never ran, only that no result arrived, so a reconnect does
+    // not run it again.
+    fixture.AddResult(status, DateTimeOffset.UtcNow);
 
     await fixture.CreateService(runner).RunMissedForDevice(
       fixture.DeviceId, fixture.TenantId, TestContext.Current.CancellationToken);
 
     Assert.Empty(runner.ScheduleIds);
+  }
+
+  [Theory]
+  [InlineData(ScriptRunResultStatus.DeviceOffline)]
+  [InlineData(ScriptRunResultStatus.Expired)]
+  public async Task RunMissedForDevice_WhenTheLastAttemptNeverRan_DispatchesIt(ScriptRunResultStatus status)
+  {
+    await using var fixture = await CatchUpFixture.Create(_testOutput);
+    var runner = new RecordingRunner();
+
+    fixture.AddResult(status, DateTimeOffset.UtcNow);
+
+    await fixture.CreateService(runner).RunMissedForDevice(
+      fixture.DeviceId, fixture.TenantId, TestContext.Current.CancellationToken);
+
+    Assert.Equal([fixture.ScheduleId], runner.ScheduleIds);
   }
 
   [Fact]
