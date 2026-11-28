@@ -29,6 +29,7 @@ public class AgentScriptResultsController(
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
   public async Task<IActionResult> Upload(
     [FromBody] ScriptResultRequestDto request,

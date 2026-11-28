@@ -1,5 +1,6 @@
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
+using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Services.Authorization.Capabilities;
 using Microsoft.AspNetCore.SignalR;
 
@@ -113,6 +114,14 @@ public sealed class ScriptScheduleRunner(
     using var scope = _scopeFactory.CreateScope();
     var deviceAuthorization = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizationService>();
 
+    // One batch for the whole device list. The creator is the same principal for every device, so a
+    // per-device call reloaded its assignments and groups once per device.
+    IReadOnlyDictionary<Guid, PermissionEvaluationResult> decisions =
+      context.Creator is not null && context.Script is not null
+        ? await deviceAuthorization.EvaluateScriptExecuteBatch(
+            context.Creator, context.Devices, "script-schedule", cancellationToken)
+        : new Dictionary<Guid, PermissionEvaluationResult>();
+
     foreach (var device in context.Devices)
     {
       var row = new ScriptRunResult
@@ -133,27 +142,23 @@ public sealed class ScriptScheduleRunner(
         row.Status = ScriptRunResultStatus.Failed;
         row.Reason = "The script the schedule points at no longer exists.";
       }
+      else if (!decisions[device.Id].Allowed)
+      {
+        _logger.LogInformation(
+          "Schedule run on device {DeviceId} was denied: {Reason}",
+          device.Id,
+          decisions[device.Id].DenialReason);
+        row.Status = ScriptRunResultStatus.Unauthorized;
+        row.Reason = "The schedule's creator does not have permission to run commands on this device.";
+      }
+      else if (!device.IsOnline || string.IsNullOrWhiteSpace(device.ConnectionId))
+      {
+        row.Status = ScriptRunResultStatus.DeviceOffline;
+      }
       else
       {
-        var decision = await deviceAuthorization.EvaluateScriptExecute(
-          context.Creator, device, "script-schedule", cancellationToken);
-
-        if (!decision.Allowed)
-        {
-          _logger.LogInformation(
-            "Schedule run on device {DeviceId} was denied: {Reason}", device.Id, decision.DenialReason);
-          row.Status = ScriptRunResultStatus.Unauthorized;
-          row.Reason = "The schedule's creator does not have permission to run commands on this device.";
-        }
-        else if (!device.IsOnline || string.IsNullOrWhiteSpace(device.ConnectionId))
-        {
-          row.Status = ScriptRunResultStatus.DeviceOffline;
-        }
-        else
-        {
-          row.Status = ScriptRunResultStatus.Pending;
-          row.Deadline = context.CutoffAt.Add(_uploadGrace);
-        }
+        row.Status = ScriptRunResultStatus.Pending;
+        row.Deadline = context.CutoffAt.Add(_uploadGrace);
       }
 
       // A device that will not be dispatched is already finished. Only a dispatched row waits.

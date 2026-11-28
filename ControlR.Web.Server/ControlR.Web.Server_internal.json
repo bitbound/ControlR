@@ -5751,6 +5751,26 @@
               }
             }
           },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too Many Requests",
             "content": {
@@ -8562,7 +8582,8 @@
         "description": "A finished background script result the agent uploads. The signature already proves the device id, and\nthe output is truncated agent-side before it reaches this payload."
       },
       "ScriptRunResultStatus": {
-        "type": "integer"
+        "type": "integer",
+        "description": "How one device's run of a schedule ended. Zero is Succeeded."
       },
       "ServerAlertRequestDto": {
         "required": [

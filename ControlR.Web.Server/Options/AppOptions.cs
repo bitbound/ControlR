@@ -19,10 +19,9 @@ public class AppOptions
 
   /// <summary>
   /// <para>
-  ///   During agent authentication, the agent signs a payload that includes a timestamp.
-  ///   The server verifies both the signature and the timestamp.  If the agent's system
-  ///   clock has drifted (compared to the correct time for its timezone) beyond the allowed 
-  ///   tolerance, the server rejects the connection request.
+  ///   Agents sign the timestamp on connection requests and on REST requests, and the server
+  ///   verifies both the signature and the timestamp.  A request whose timestamp differs from
+  ///   the server's UTC time by more than this tolerance is rejected.
   /// </para>
   /// <para>
   ///   This setting controls how far the agent's clock is allowed to drift.  The recommended
