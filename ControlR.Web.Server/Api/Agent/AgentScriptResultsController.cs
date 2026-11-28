@@ -48,17 +48,14 @@ public class AgentScriptResultsController(
       return Forbid();
     }
 
-    // The contract carries both streams as non-nullable, but an explicit JSON null still binds. Refuse
-    // it rather than storing a null the rest of the pipeline does not expect.
+    // Both streams are non-nullable on the contract, but an explicit JSON null still binds.
     if (request.Stdout is null || request.Stderr is null)
     {
       return BadRequest();
     }
 
-    // A result describes a finished attempt that the device itself observed. Accepting anything else would
-    // let an upload reopen a row, store a status no query matches, or claim a server-assigned outcome. A
-    // body that omits status binds to Succeeded, which is zero, so the list has to be the four the agent
-    // is allowed to report rather than a denial of the two it is not.
+    // Only an outcome the device itself observed. Anything else would reopen a row, store a status no
+    // query matches, or claim a server-assigned outcome.
     if (request.Status is not (ScriptRunResultStatus.Succeeded or ScriptRunResultStatus.Failed
       or ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.Expired))
     {
@@ -67,9 +64,8 @@ public class AgentScriptResultsController(
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-    // A row the tick already timed out is still writable. The tick only inferred a timeout from silence,
-    // and the agent's report says what actually happened, which may be that the job expired in the queue
-    // and never ran. Succeeded and Failed stay closed, so a duplicate cannot rewrite a real outcome.
+    // A row the tick timed out on silence alone is still writable, because the agent's report says what
+    // actually happened. Succeeded and Failed stay closed, so a duplicate cannot rewrite a real outcome.
     var rows = await db.ScriptRunResults
       .IgnoreQueryFilters()
       .Where(x =>

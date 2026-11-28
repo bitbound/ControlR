@@ -9,10 +9,8 @@ using Moq;
 namespace ControlR.Agent.Common.Tests;
 
 /// <summary>
-///   Pins what the spool has to guarantee on its own: a result written to disk comes back unchanged, the
-///   finished file is the only name the retry pass ever reads, and a file that cannot be parsed is moved
-///   aside instead of being re-read forever. The second point is the one that protects a result from a
-///   drain that runs while it is still being written.
+///   A result written to disk comes back unchanged, only the finished file name is visible to the retry
+///   pass, and a file that will not parse is moved aside instead of re-read forever.
 /// </summary>
 public class ScriptResultSpoolTests
 {

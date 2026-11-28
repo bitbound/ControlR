@@ -18,16 +18,14 @@ public class ScriptSchedule : TenantEntityBase
   public bool CatchUpMissedRuns { get; set; }
 
   /// <summary>
-  /// Whose device permissions are re-checked before every run. Not a stored credential, only an
-  /// identity to evaluate against, so revoking access stops the schedule rather than leaving it
-  /// running on a grant that no longer exists.
+  /// Whose device permissions are re-checked before every run, so revoking access stops the schedule
+  /// instead of leaving it running on a grant that no longer exists. Not a stored credential.
   /// </summary>
   public Guid CreatedById { get; set; }
 
   /// <summary>
-  /// How long to wait after a run before the next one. The bounds are enforced where the value is accepted,
-  /// in the schedule request DTOs and in ScriptSchedulesController's own validation. EF Core does not evaluate
-  /// attributes on save, so a range here would read as a guard while letting any value through.
+  /// Minutes between runs. Bounds live on the schedule request DTOs and in ScriptSchedulesController,
+  /// because EF Core does not evaluate attributes on save.
   /// </summary>
   public int IntervalMinutes { get; set; } = DtoLimits.ScriptScheduleIntervalMinutesDefault;
   public bool IsEnabled { get; set; } = true;

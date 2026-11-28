@@ -1,9 +1,8 @@
 namespace ControlR.Web.Server.Constants;
 
 /// <summary>
-/// Keys for the keyed locks in <see cref="ControlR.Libraries.Shared.Services.Locks.IAsyncLock"/>. Each
-/// prefix names the operation being serialized rather than only the entity, because two subsystems that
-/// both lock on a device or a key id must not block each other by accident.
+/// Keys for <see cref="ControlR.Libraries.Shared.Services.Locks.IAsyncLock"/>. Each prefix names the
+/// operation being serialized, so two subsystems locking on the same id do not block each other.
 /// </summary>
 public static class LockKeys
 {

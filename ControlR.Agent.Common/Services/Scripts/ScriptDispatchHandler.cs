@@ -12,8 +12,7 @@ public interface IScriptDispatchHandler
 
 /// <summary>
 /// Runs one queued background script and uploads its result over the signed API. A job whose cutoff has
-/// already passed is reported as Expired without running. The result is spooled before the first upload
-/// so a restart or a transient outage delays it rather than losing it.
+/// passed is reported as Expired without running.
 /// </summary>
 internal class ScriptDispatchHandler(
   IPwshCommandRunner pwshRunner,
@@ -46,8 +45,8 @@ internal class ScriptDispatchHandler(
         false)
       : await Execute(job.Request, RemainingBudget(job, now), cancellationToken);
 
-    // Persist before the first attempt so a restart or a long outage cannot lose the result. A spool
-    // failure must not skip the upload, which is the one path that could still deliver it.
+    // Persist before the first attempt. A spool failure must not skip the upload, which is the only path
+    // that can still deliver the result.
     try
     {
       await _spool.Save(result);
@@ -75,9 +74,8 @@ internal class ScriptDispatchHandler(
   }
 
   /// <summary>
-  /// How long the script may still run. The author's limit and the dispatch window both bound it, and the
-  /// earlier wins, so time spent waiting behind other jobs shortens the run rather than extending it past
-  /// what the server still has room for.
+  /// How long the script may still run. The earlier of the author's limit and the remaining dispatch
+  /// window wins, so waiting behind other jobs shortens the run rather than extending the window.
   /// </summary>
   private static TimeSpan RemainingBudget(ScriptJob job, DateTimeOffset now)
   {

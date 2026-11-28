@@ -24,11 +24,10 @@ internal class TestApp(
   {
     await App.DisposeAsync();
 
-    // Each test gets its own database name, which makes its own Npgsql pool that no other test can reuse.
-    // Npgsql keeps a pool's idle connections for 300 seconds by default, longer than a whole suite run, so
-    // without this the count only ever rises until the shared container refuses at its connection limit.
-    // Only this test's pool is released. ClearAllPools would also flag connections that tests running in
-    // parallel still hold, and each of those would pay a reconnect when it returns one.
+    // Each test has its own database name, so it has its own Npgsql pool that nothing else can reuse.
+    // Npgsql keeps idle connections for 300 seconds, longer than a suite run, so without this the count
+    // only rises until the shared container refuses at its connection limit. Clearing every pool would
+    // also flag connections that tests running in parallel still hold.
     if (postgresConnectionString is { } connectionString)
     {
       using var connection = new NpgsqlConnection(connectionString);

@@ -33,9 +33,8 @@ public sealed class ScriptScheduleRunner(
   private const int DispatchBatchSize = 256;
 
   /// <summary>
-  /// Added to the dispatch cutoff to form the row's deadline. It covers the upload after the agent stops
-  /// the script and the clock skew the signature path tolerates, so a skewed agent clock does not cause
-  /// a false timeout.
+  /// Added to the dispatch cutoff to form the row's deadline, covering the upload and the clock skew the
+  /// signature path tolerates.
   /// </summary>
   private static readonly TimeSpan _uploadGrace = TimeSpan.FromMinutes(5);
 
@@ -86,9 +85,8 @@ public sealed class ScriptScheduleRunner(
     }
 
     // Catch-up read this device's last result before it got here, and the scheduled tick can claim the
-    // same window in between. Reading the waiting rows again at the last moment narrows that overlap to
-    // this call's own insert, which is as tight as the shape gets without a filtered unique index on the
-    // schedule and device pair for non-terminal statuses.
+    // same window in between, so the waiting rows are read again here. Closing the remaining gap needs a
+    // filtered unique index on the schedule and device pair for non-terminal statuses.
     var alreadyWaiting = await db.ScriptRunResults
       .IgnoreQueryFilters()
       .AnyAsync(
@@ -171,9 +169,8 @@ public sealed class ScriptScheduleRunner(
   }
 
   /// <summary>
-  /// Turns off a schedule whose creator is gone for good. Otherwise it keeps firing every interval
-  /// only to record one Unauthorized row per device, with nothing in the tenant's list saying why.
-  /// A lockout is deliberately not treated this way, since it can end.
+  /// Turns off a schedule whose creator is gone for good, so it stops recording one Unauthorized row per
+  /// interval. A lockout is not treated this way, since it can end.
   /// </summary>
   private async Task DisableOrphanedSchedule(
     AppDb db,
@@ -211,8 +208,7 @@ public sealed class ScriptScheduleRunner(
       row.Run = run;
     }
 
-    // The run and every device row land together. A run therefore always has its rows, so nothing has
-    // to reconcile a half-written one, and a crash before this point leaves no run at all.
+    // The run and its device rows land in one save, so a run always has its rows.
     db.ScriptRuns.Add(run);
     db.ScriptRunResults.AddRange(rows);
     await db.SaveChangesAsync(cancellationToken);
@@ -223,12 +219,10 @@ public sealed class ScriptScheduleRunner(
   }
 
   /// <summary>
-  /// The instant a dispatch stops being worth running. The next scheduled window bounds it, so a script
-  /// that outlives its interval is cut off rather than overlapping the next run. Only a window still ahead
-  /// may bound it. A blocked schedule keeps its window in the past until the tick claims it again, and
-  /// catch-up dispatches without claiming, so a past window would travel as a negative duration and the
-  /// agent would report the script as never worth running. Where there is no future window to honour, the
-  /// author's timeout alone is the cutoff.
+  /// The instant a dispatch stops being worth running. The next scheduled window bounds it when that
+  /// window is still ahead, so a script that outlives its interval is cut off rather than overlapping the
+  /// next run. Only the author's timeout bounds it otherwise, because a blocked schedule keeps its window
+  /// in the past and a negative duration would tell the agent the script never needed running.
   /// </summary>
   private DateTimeOffset GetCutoffAt(ScriptSchedule schedule, ScriptScheduleScript? script)
   {
@@ -295,9 +289,8 @@ public sealed class ScriptScheduleRunner(
       return (null, "The schedule's creator no longer exists.");
     }
 
-    // Permission assignments are keyed by principal id and survive the user's deletion, so a creator
-    // that has gone missing would otherwise keep a schedule running on a grant nobody can revoke
-    // through the UI. A creator that moved tenants is treated the same way.
+    // Assignments are keyed by principal id and outlive the user, so a creator that vanished or moved
+    // tenants would otherwise keep a schedule running on a grant nobody can revoke from the UI.
     if (creator.TenantId != schedule.TenantId)
     {
       _logger.LogWarning(
@@ -349,17 +342,16 @@ public sealed class ScriptScheduleRunner(
       return;
     }
 
-    // Re-read the live connection ids so a device that reconnected since the rows were built is reached
-    // on its current connection rather than a stale one.
+    // Re-read the live connection ids, so a device that reconnected since the rows were built is reached
+    // on its current one.
     var targets = await db.Devices
       .IgnoreQueryFilters()
       .Where(x => x.TenantId == context.TenantId && deviceIds.Contains(x.Id) && x.IsOnline && x.ConnectionId != null)
       .Select(x => new { x.Id, x.ConnectionId })
       .ToListAsync(cancellationToken);
 
-    // One uniform payload goes to the whole batch. The run id keys the agent's local job, and the agent
-    // already knows its own device id, so the push carries no per-device state. The cutoff travels as a
-    // duration so the agent can stamp it on its own clock when the message arrives.
+    // One payload for the whole batch. The agent knows its own device id, and the cutoff travels as a
+    // duration so the agent stamps it on its own clock when the message arrives.
     var request = new ScriptDispatchRequestDto(
       runId,
       script.Content,
@@ -373,8 +365,8 @@ public sealed class ScriptScheduleRunner(
         var connectionIds = batch.Select(x => x.ConnectionId!).ToArray();
         await _agentHub.Clients.Clients(connectionIds).DispatchScript(request);
 
-        // The send completed, so the dispatch reached those connections. Moving the rows off Pending
-        // lets a reader tell a device the push reached from one it never got to.
+        // The send completed, so the dispatch reached those connections. This is what lets a reader tell
+        // a device the push reached from one it never got to.
         var batchDeviceIds = batch.Select(x => x.Id).ToArray();
         await db.ScriptRunResults
           .IgnoreQueryFilters()

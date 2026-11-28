@@ -31,8 +31,7 @@ public class ScriptScheduleBackgroundService(
       claimed = await ClaimDueSchedules(db, cancellationToken);
     }
 
-    // Dispatches run concurrently rather than one after another, so one slow schedule does not hold up
-    // the rest of the tick.
+    // Concurrent, so one slow schedule does not hold up the rest of the tick.
     await Parallel.ForEachAsync(
       claimed,
       new ParallelOptions
@@ -52,8 +51,7 @@ public class ScriptScheduleBackgroundService(
         }
         catch (Exception ex)
         {
-          // The window was consumed by the claim. A dispatch that failed before writing any row leaves
-          // nothing behind, and the next window runs normally.
+          // The claim already consumed the window, so a dispatch that wrote nothing leaves nothing behind.
           Logger.LogError(ex, "Error running script schedule {ScheduleId}.", scheduleId);
         }
       });
@@ -92,21 +90,17 @@ public class ScriptScheduleBackgroundService(
 
     foreach (var schedule in candidates)
     {
-      // The batch can take seconds. Each claim stamps its own time so the tail of the batch does not get
-      // a next window anchored to the start of the tick.
+      // Each claim stamps its own time, so the tail of a batch is not anchored to the start of the tick.
       var claimNow = _timeProvider.GetUtcNow();
 
-      // A run-now whose window has not arrived leaves the cadence alone. A window that has arrived is
-      // advanced from the claim time, so a server that was down for a day runs once instead of once per
-      // missed window.
+      // A run-now whose window has not arrived leaves the cadence alone. An arrived window advances from
+      // the claim time, so a server that was down for a day runs once instead of once per missed window.
       var nextRunAt = schedule.NextRunAt is { } scheduledAt && scheduledAt <= claimNow ?
         claimNow.AddMinutes(schedule.IntervalMinutes) :
         schedule.NextRunAt;
 
-      // This update is the whole claim. It clears the run-now flag and moves the window at least the
-      // minimum interval into the future, which makes the schedule not due. A second instance re-checking
-      // the same due test therefore writes nothing, and the interval floor of one minute guarantees the
-      // advanced window cannot come due again inside this tick.
+      // This update is the whole claim. It moves the window at least the one minute interval floor into
+      // the future, so a second instance re-checking the due test writes nothing.
       var rows = await db.ScriptSchedules
         .IgnoreQueryFilters()
         .Where(x => x.Id == schedule.Id)
@@ -128,10 +122,8 @@ public class ScriptScheduleBackgroundService(
   }
 
   /// <summary>
-  /// Ends a device row the agent never reported on. The deadline is the dispatch cutoff plus room for the
-  /// upload to arrive, and the cutoff is whichever comes first of the author's timeout and the next
-  /// scheduled window, so this ends both a script that hung and a schedule that fell behind. The agent
-  /// reports its own timeouts, so a row reaching here means nothing came back at all.
+  /// Ends a device row that never reported back. The deadline is the dispatch cutoff plus upload room, so
+  /// this ends both a script that hung and a schedule that fell behind its next window.
   /// </summary>
   private async Task ExpireOverdueResults(AppDb db, CancellationToken cancellationToken)
   {

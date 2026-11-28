@@ -12,10 +12,8 @@ public interface IScriptResultSpool
 }
 
 /// <summary>
-/// Persists finished script results to disk so a restart or a long outage does not lose them. A result is
-/// saved before its first upload attempt and removed once the server acknowledges it. The retry worker
-/// drains whatever is left. Files hold script output, so they are restricted to the elevated agent the
-/// same way app settings are.
+/// Persists finished script results to disk so a restart or an outage delays them instead of losing them.
+/// The files hold script output, so they are restricted to the elevated agent like app settings are.
 /// </summary>
 internal class ScriptResultSpool(
   IFileSystem fileSystem,

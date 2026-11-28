@@ -9,12 +9,9 @@ public interface IScriptCatchUpService
 }
 
 /// <summary>
-/// Finds the schedules that opted into catch-up and owe a device that just came online a run, then hands
-/// each one to the ordinary dispatch path. Only a device that was offline at the last attempt, or has no
-/// result at all, is re-run. A timeout may still have a spooled result on the way, so it waits for the
-/// next scheduled window rather than risk running a script twice. A script that ran and failed is not
-/// re-run. One device is examined by a single pass at a time, so a reconnect that produces several
-/// handshakes in quick succession cannot dispatch the same script twice.
+/// Runs the latest missed window for a device that came back online, on schedules that opted in and only
+/// where that device's last attempt never executed. One pass per device at a time, so a reconnect that
+/// produces several handshakes cannot dispatch the same script twice.
 /// </summary>
 public sealed class ScriptCatchUpService(
   IDbContextFactory<AppDb> dbContextFactory,
@@ -31,9 +28,8 @@ public sealed class ScriptCatchUpService(
 
   public async Task RunMissedForDevice(Guid deviceId, Guid tenantId, CancellationToken cancellationToken)
   {
-    // The decision to dispatch is a read of the last result followed by an insert of a new one, and
-    // nothing in the schema stops two rows for the same schedule and device. Holding the device's lock
-    // across both makes the second pass see what the first one wrote.
+    // The read of the last result and the insert of a new one are not atomic, and nothing in the schema
+    // stops two rows for one schedule and device, so the lock has to span both.
     await using var deviceLock = await _asyncLock.Acquire(LockKeys.GetScriptCatchUpDevice(deviceId), cancellationToken);
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);

@@ -40,13 +40,9 @@ public static class DtoLimits
   public const int ScriptScheduleNameMaxLength = 200;
 
   /// <summary>
-  /// Ceiling the script author may set on how long the script runs on a device. One day. It is an intake
-  /// bound and nothing else. The schedule cutoff and the agent's own limit both derive from the value the
-  /// author chose rather than from this number, so its only job is to stop a stray value from meaning
-  /// never. There is no default, because a script may be expected to finish in five seconds or to run for
-  /// hours, and only the author knows. The value is seconds rather than a <see cref="TimeSpan"/> because
-  /// the <see cref="System.ComponentModel.DataAnnotations.RangeAttribute"/> bounds on the create and update
-  /// request DTOs have to be compile-time constants.
+  /// Ceiling on the timeout a script author may set, one day. Seconds rather than a
+  /// <see cref="TimeSpan"/> because the
+  /// <see cref="System.ComponentModel.DataAnnotations.RangeAttribute"/> bounds need compile-time constants.
   /// </summary>
   public const int ScriptTimeoutSecondsMax = 86_400;
   public const int ScriptTimeoutSecondsMin = 1;

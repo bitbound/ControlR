@@ -12,9 +12,8 @@ using Moq;
 namespace ControlR.Web.Server.Tests;
 
 /// <summary>
-/// What decides whether a device that just came online gets a catch-up run, and what keeps a flapping
-/// connection from starting two of them at once. The dispatch itself is the ordinary schedule path, so it
-/// is covered by <see cref="ScriptScheduleExecutionTests"/>.
+/// Which devices owe a catch-up run, and that a flapping connection cannot start two at once. The dispatch
+/// itself is covered by <see cref="ScriptScheduleExecutionTests"/>.
 /// </summary>
 public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
 {

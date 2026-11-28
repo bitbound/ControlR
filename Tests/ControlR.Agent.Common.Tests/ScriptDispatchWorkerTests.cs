@@ -5,8 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace ControlR.Agent.Common.Tests;
 
 /// <summary>
-///   What the worker adds on top of the queue: a run id that failed still has to be freed, and a device
-///   runs a bounded number of scripts at once rather than one per message the server pushed.
+///   The worker frees a run id even when the handler throws, and holds the device to two scripts at once.
 /// </summary>
 public class ScriptDispatchWorkerTests
 {

@@ -8559,7 +8559,7 @@
             "type": "boolean"
           }
         },
-        "description": "A finished background script result the agent uploads to the server. The device id is the calling\ndevice's own id, which the signature already proves, and the run id ties the result to the dispatch\nthe server made. Output is truncated agent-side before it reaches this payload."
+        "description": "A finished background script result the agent uploads. The signature already proves the device id, and\nthe output is truncated agent-side before it reaches this payload."
       },
       "ScriptRunResultStatus": {
         "type": "integer"

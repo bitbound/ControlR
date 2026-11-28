@@ -27,13 +27,9 @@ public class ScriptDefinition : TenantEntityBase
   public Guid? OwnerUserId { get; set; }
 
   /// <summary>
-  /// How long the script may run on a device before the agent stops it. Only the author knows a sensible
-  /// value for the work, so nothing in the code supplies one and the create and update paths require it.
-  /// The column itself still defaults to 120, which is what <c>AsyncScriptDispatch</c> left behind for the
-  /// rows that existed before the value became required. The bounds are enforced where the value is accepted,
-  /// in the create and update request DTOs and in ScriptsController's own validation, rather than here. EF
-  /// Core does not evaluate attributes on save, so a range on this property would read as a guard while
-  /// letting any value through to the column.
+  /// How long the script may run on a device before the agent stops it. The author supplies it on create
+  /// and update, though the column still defaults to 120 from the migration that added it. Bounds live on
+  /// the request DTOs and in ScriptsController, because EF Core does not evaluate attributes on save.
   /// </summary>
   public int TimeoutSeconds { get; set; }
   public DateTimeOffset? UpdatedAt { get; set; }

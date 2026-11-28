@@ -11,9 +11,8 @@ using Moq;
 namespace ControlR.Agent.Common.Tests;
 
 /// <summary>
-///   Pins the two decisions the queue makes before a script runs. A redelivered dispatch must not run the
-///   same script twice, and a job that waited past its cutoff must report that it never ran rather than
-///   run late.
+///   A redelivered dispatch does not run the same script twice, and a job past its cutoff reports that it
+///   never ran.
 /// </summary>
 public class ScriptDispatchQueueTests
 {
