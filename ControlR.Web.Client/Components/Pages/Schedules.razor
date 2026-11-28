@@ -129,6 +129,18 @@
               }
             </MudSelect>
           </MudItem>
+          @if (_editingRepeatInterval == ScriptRepeatInterval.Weekly)
+          {
+            <MudItem xs="12">
+              <MudToggleGroup T="DayOfWeek" SelectionMode="SelectionMode.MultiSelection" Color="Color.Primary"
+                Size="Size.Small" Delimiters="true" Values="EditingDays" ValuesChanged="OnWeekDaysChanged">
+                @foreach (var day in Enum.GetValues<DayOfWeek>())
+                {
+                  <MudToggleItem T="DayOfWeek" Value="@day" Text="@day.ToString()[..3]" />
+                }
+              </MudToggleGroup>
+            </MudItem>
+          }
         </MudGrid>
 
         <div class="d-flex flex-wrap align-center justify-space-between gap-2 mt-4 mb-1">

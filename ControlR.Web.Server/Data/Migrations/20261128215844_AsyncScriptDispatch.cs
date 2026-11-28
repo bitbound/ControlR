@@ -104,6 +104,12 @@ namespace ControlR.Web.Server.Data.Migrations
                 nullable: false,
                 defaultValue: "");
 
+            migrationBuilder.AddColumn<int>(
+                name: "WeekDays",
+                table: "ScriptSchedules",
+                type: "integer",
+                nullable: true);
+
             migrationBuilder.AlterColumn<string>(
                 name: "Reason",
                 table: "ScriptRunResults",
@@ -190,6 +196,10 @@ namespace ControlR.Web.Server.Data.Migrations
 
             migrationBuilder.DropColumn(
                 name: "TimeZoneId",
+                table: "ScriptSchedules");
+
+            migrationBuilder.DropColumn(
+                name: "WeekDays",
                 table: "ScriptSchedules");
 
             migrationBuilder.DropColumn(

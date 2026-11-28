@@ -15,7 +15,8 @@ public record ScriptScheduleDto(
   DateTimeOffset? UpdatedAt,
   IReadOnlyList<ScriptScheduleTargetDto> Targets,
   bool CatchUpMissedRuns,
-  bool RequireAllTargetKinds)
+  bool RequireAllTargetKinds,
+  ScriptWeekDays? WeekDays = null)
 {
   public override string ToString() => Name;
 }

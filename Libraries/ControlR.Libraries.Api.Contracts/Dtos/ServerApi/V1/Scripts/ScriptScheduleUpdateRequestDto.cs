@@ -17,4 +17,5 @@ public record ScriptScheduleUpdateRequestDto(
   bool IsEnabled,
   IReadOnlyList<ScriptScheduleTargetDto> Targets,
   bool CatchUpMissedRuns = false,
-  bool RequireAllTargetKinds = true);
+  bool RequireAllTargetKinds = true,
+  ScriptWeekDays? WeekDays = null);

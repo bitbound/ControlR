@@ -57,4 +57,10 @@ public class ScriptSchedule : TenantEntityBase
   [StringLength(DtoLimits.ScriptScheduleTimeZoneIdMaxLength)]
   public required string TimeZoneId { get; set; }
   public DateTimeOffset? UpdatedAt { get; set; }
+
+  /// <summary>
+  /// The weekdays a weekly schedule runs on, all at the anchor's time. Null keeps the anchor's own
+  /// weekday, which is what a schedule saved before this field existed carries.
+  /// </summary>
+  public ScriptWeekDays? WeekDays { get; set; }
 }

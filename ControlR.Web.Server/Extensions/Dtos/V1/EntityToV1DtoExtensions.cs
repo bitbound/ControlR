@@ -137,7 +137,8 @@ public static class EntityToV1DtoExtensions
       schedule.UpdatedAt,
       targets,
       schedule.CatchUpMissedRuns,
-      schedule.RequireAllTargetKinds);
+      schedule.RequireAllTargetKinds,
+      schedule.WeekDays);
   }
 
   public static V1Dtos.Scripts.ScriptSummaryDto ToV1SummaryDto(this ScriptDefinition script)

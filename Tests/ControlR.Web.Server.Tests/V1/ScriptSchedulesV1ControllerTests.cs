@@ -74,6 +74,52 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task CreateAndUpdate_CarryWeekDaysIntoTheRowAndReStampTheWindow()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Week Days Tenant",
+      "week-days@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Weekdays.ps1");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    IReadOnlyList<ScriptScheduleTargetDto> targets =
+      [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)];
+
+    var created = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptScheduleCreateRequestDto(
+        "Weekdays", scriptId, ScriptRepeatInterval.Weekly, _anchor, "UTC", true, targets,
+        WeekDays: ScriptWeekDays.Monday | ScriptWeekDays.Wednesday),
+      TestContext.Current.CancellationToken);
+
+    var createdDto = Assert.IsType<ScriptScheduleDto>(Assert.IsType<CreatedAtActionResult>(created.Result).Value);
+    Assert.Equal(ScriptWeekDays.Monday | ScriptWeekDays.Wednesday, createdDto.WeekDays);
+    Assert.Contains(createdDto.NextRunAt!.Value.DayOfWeek, new[] { DayOfWeek.Monday, DayOfWeek.Wednesday });
+
+    var updated = await controller.Update(
+      db,
+      createdDto.Id,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Weekdays", scriptId, ScriptRepeatInterval.Weekly, _anchor, "UTC", true, targets,
+        WeekDays: ScriptWeekDays.Tuesday | ScriptWeekDays.Thursday),
+      TestContext.Current.CancellationToken);
+
+    var updatedDto = Assert.IsType<ScriptScheduleDto>(Assert.IsType<OkObjectResult>(updated.Result).Value);
+    Assert.Contains(updatedDto.NextRunAt!.Value.DayOfWeek, new[] { DayOfWeek.Tuesday, DayOfWeek.Thursday });
+
+    var stored = await db.ScriptSchedules.AsNoTracking().FirstAsync(
+      x => x.Id == createdDto.Id,
+      TestContext.Current.CancellationToken);
+    Assert.Equal(ScriptWeekDays.Tuesday | ScriptWeekDays.Thursday, stored.WeekDays);
+  }
+
+  [Fact]
   public async Task CreateSchedule_WhenEnabledWithNoTargets_ReturnsBadRequest()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -291,6 +337,37 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
         "Mars/Olympus_Mons",
         true,
         [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+
+    Assert.False(await db.ScriptSchedules.AnyAsync(
+      x => x.TenantId == tenant.Id,
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task CreateSchedule_WhenWeekDaysNameNoRealDay_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Bad Week Days Tenant",
+      "bad-week-days@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptScheduleCreateRequestDto(
+        "Nightly", scriptId, ScriptRepeatInterval.Weekly, _anchor, "UTC", true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)],
+        WeekDays: (ScriptWeekDays)128),
       TestContext.Current.CancellationToken);
 
     var problem = Assert.IsType<ObjectResult>(result.Result);

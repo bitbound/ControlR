@@ -20687,6 +20687,16 @@
           "requireAllTargetKinds": {
             "type": "boolean",
             "default": true
+          },
+          "weekDays": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ScriptWeekDays"
+              }
+            ]
           }
         }
       },
@@ -20774,6 +20784,16 @@
           },
           "requireAllTargetKinds": {
             "type": "boolean"
+          },
+          "weekDays": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ScriptWeekDays"
+              }
+            ]
           }
         }
       },
@@ -20886,6 +20906,16 @@
           "requireAllTargetKinds": {
             "type": "boolean",
             "default": true
+          },
+          "weekDays": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ScriptWeekDays"
+              }
+            ]
           }
         }
       },
@@ -21081,6 +21111,9 @@
             "format": "int32"
           }
         }
+      },
+      "ScriptWeekDays": {
+        "type": "integer"
       },
       "ServerAlertRequestDto": {
         "required": [

@@ -21,37 +21,54 @@ public static class ScriptScheduleCadence
     var zone = TimeZoneInfo.FindSystemTimeZoneById(schedule.TimeZoneId);
     var anchor = DateTime.SpecifyKind(schedule.StartAt, DateTimeKind.Unspecified);
     var afterLocal = TimeZoneInfo.ConvertTime(after, zone).DateTime;
-    var index = FirstCandidateIndex(anchor, afterLocal, schedule.RepeatInterval);
+    var days = DaysFor(schedule);
+    var byDay = days != ScriptWeekDays.None;
+    var index = FirstCandidateIndex(anchor, afterLocal, schedule.RepeatInterval, byDay);
 
     while (true)
     {
-      var window = ToUtc(Advance(anchor, index, schedule.RepeatInterval), zone);
+      var local = Advance(anchor, index, schedule.RepeatInterval, byDay);
 
-      if (window > after)
+      if (byDay is false || (days & (ScriptWeekDays)(1 << (int)local.DayOfWeek)) != 0)
       {
-        return window;
+        var window = ToUtc(local, zone);
+
+        if (window > after)
+        {
+          return window;
+        }
       }
 
       index++;
     }
   }
 
-  private static DateTime Advance(DateTime anchor, int index, ScriptRepeatInterval interval)
+  private static DateTime Advance(DateTime anchor, int index, ScriptRepeatInterval interval, bool byDay)
   {
     return interval switch
     {
       ScriptRepeatInterval.Hourly => anchor.AddHours(index),
       ScriptRepeatInterval.Daily => anchor.AddDays(index),
-      ScriptRepeatInterval.Weekly => anchor.AddDays(index * 7),
+      ScriptRepeatInterval.Weekly => anchor.AddDays(byDay ? index : index * 7),
       _ => anchor.AddMonths(index),
     };
+  }
+
+  /// <summary>
+  /// The days a weekly schedule steps through, or None when it steps whole weeks from the anchor.
+  /// </summary>
+  private static ScriptWeekDays DaysFor(ScriptSchedule schedule)
+  {
+    return schedule.RepeatInterval == ScriptRepeatInterval.Weekly
+      ? schedule.WeekDays ?? ScriptWeekDays.None
+      : ScriptWeekDays.None;
   }
 
   /// <summary>
   /// A starting count that is never ahead of the answer, so the search only steps forward. A DST shift
   /// makes the wall clock difference off by one, which the caller's loop absorbs.
   /// </summary>
-  private static int FirstCandidateIndex(DateTime anchor, DateTime afterLocal, ScriptRepeatInterval interval)
+  private static int FirstCandidateIndex(DateTime anchor, DateTime afterLocal, ScriptRepeatInterval interval, bool byDay)
   {
     var elapsedDays = (afterLocal.Date - anchor.Date).Days;
 
@@ -59,7 +76,7 @@ public static class ScriptScheduleCadence
     {
       ScriptRepeatInterval.Hourly => (int)Math.Floor((afterLocal - anchor).TotalHours),
       ScriptRepeatInterval.Daily => elapsedDays,
-      ScriptRepeatInterval.Weekly => elapsedDays / 7,
+      ScriptRepeatInterval.Weekly => byDay ? elapsedDays : elapsedDays / 7,
       _ => ((afterLocal.Year - anchor.Year) * 12) + afterLocal.Month - anchor.Month,
     };
 

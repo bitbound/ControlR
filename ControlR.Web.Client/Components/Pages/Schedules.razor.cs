@@ -25,6 +25,7 @@ public partial class Schedules
   private TimeSpan? _editingStartTime;
   private List<ScriptScheduleTargetDto> _editingTargets = [];
   private string _editingTimeZoneId = TimeZoneInfo.Local.Id;
+  private ScriptWeekDays? _editingWeekDays;
   private bool _isBusy;
   private bool _isLoading = true;
   private Guid? _newTargetId;
@@ -90,10 +91,16 @@ public partial class Schedules
 
   private bool CanSave => !IsBusy && SaveBlockedReason is null;
 
+  private IEnumerable<DayOfWeek> EditingDays => Enum.GetValues<DayOfWeek>()
+    .Where(day => ((_editingWeekDays ?? ScriptWeekDays.None) & (ScriptWeekDays)(1 << (int)day)) != 0);
+
   // The pickers hold a wall clock, and DateTime.Today carries a Kind the API refuses.
   private DateTime EditingStartAt => DateTime.SpecifyKind(
     (_editingStartDate ?? DateTime.Today).Date + (_editingStartTime ?? TimeSpan.Zero),
     DateTimeKind.Unspecified);
+
+  private ScriptWeekDays? EditingWeekDays =>
+    _editingRepeatInterval == ScriptRepeatInterval.Weekly ? _editingWeekDays : null;
 
   private bool HasUnsavedChanges =>
     SelectedSchedule is { } schedule &&
@@ -102,6 +109,7 @@ public partial class Schedules
      _editingRepeatInterval != schedule.RepeatInterval ||
      EditingStartAt != schedule.StartAt ||
      _editingTimeZoneId != schedule.TimeZoneId ||
+     EditingWeekDays != SavedWeekDays(schedule) ||
      _editingCatchUpMissedRuns != schedule.CatchUpMissedRuns ||
      _editingRequireAllKinds != schedule.RequireAllTargetKinds ||
      _editingIsEnabled != schedule.IsEnabled ||
@@ -134,6 +142,11 @@ public partial class Schedules
       if (string.IsNullOrWhiteSpace(_editingTimeZoneId))
       {
         return "Choose a time zone.";
+      }
+
+      if (_editingRepeatInterval == ScriptRepeatInterval.Weekly && EditingWeekDays is null or ScriptWeekDays.None)
+      {
+        return "Choose at least one day of the week.";
       }
 
       return _editingTargets.Count == 0 ? "Add at least one target." : null;
@@ -194,6 +207,15 @@ public partial class Schedules
   private static string NameFor(IEnumerable<string> names)
   {
     return names.FirstOrDefault() ?? "Unknown";
+  }
+
+  // A weekly schedule saved without a mask runs on the anchor's weekday, so the editor shows that day
+  // rather than an empty row of buttons.
+  private static ScriptWeekDays? SavedWeekDays(ScriptScheduleDto schedule)
+  {
+    return schedule.RepeatInterval == ScriptRepeatInterval.Weekly
+      ? schedule.WeekDays ?? (ScriptWeekDays)(1 << (int)schedule.StartAt.DayOfWeek)
+      : null;
   }
 
   private void AddTarget()
@@ -394,6 +416,7 @@ public partial class Schedules
     _editingStartDate = schedule.StartAt.Date;
     _editingStartTime = schedule.StartAt.TimeOfDay;
     _editingTimeZoneId = schedule.TimeZoneId;
+    _editingWeekDays = SavedWeekDays(schedule);
     _editingCatchUpMissedRuns = schedule.CatchUpMissedRuns;
     _editingRequireAllKinds = schedule.RequireAllTargetKinds;
     _editingIsEnabled = schedule.IsEnabled;
@@ -541,6 +564,12 @@ public partial class Schedules
   private Task OnRepeatIntervalChanged(ScriptRepeatInterval value)
   {
     _editingRepeatInterval = value;
+
+    if (value == ScriptRepeatInterval.Weekly && _editingWeekDays is null or ScriptWeekDays.None)
+    {
+      _editingWeekDays = (ScriptWeekDays)(1 << (int)EditingStartAt.DayOfWeek);
+    }
+
     return Task.CompletedTask;
   }
 
@@ -655,6 +684,15 @@ public partial class Schedules
   private Task OnTimeZoneChanged(string value)
   {
     _editingTimeZoneId = value;
+    return Task.CompletedTask;
+  }
+
+  private Task OnWeekDaysChanged(IEnumerable<DayOfWeek> values)
+  {
+    _editingWeekDays = values.Aggregate(
+      ScriptWeekDays.None,
+      (mask, day) => mask | (ScriptWeekDays)(1 << (int)day));
+
     return Task.CompletedTask;
   }
 
@@ -794,7 +832,8 @@ public partial class Schedules
           IsEnabled: _editingIsEnabled,
           Targets: [.. _editingTargets],
           CatchUpMissedRuns: _editingCatchUpMissedRuns,
-          RequireAllTargetKinds: _editingRequireAllKinds));
+          RequireAllTargetKinds: _editingRequireAllKinds,
+          WeekDays: EditingWeekDays));
 
       if (!updated.IsSuccess)
       {

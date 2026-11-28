@@ -53,7 +53,7 @@ public class ScriptSchedulesController(
       return Forbid();
     }
 
-    if (Validate(request.Name, request.RepeatInterval, request.StartAt, request.TimeZoneId) is { } validationProblem)
+    if (Validate(request.Name, request.RepeatInterval, request.StartAt, request.TimeZoneId, request.WeekDays) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -95,6 +95,7 @@ public class ScriptSchedulesController(
       TimeZoneId = request.TimeZoneId,
       CatchUpMissedRuns = request.CatchUpMissedRuns,
       RequireAllTargetKinds = request.RequireAllTargetKinds,
+      WeekDays = request.WeekDays,
       IsEnabled = request.IsEnabled,
       CreatedById = createdById,
       Targets = [.. targets.Select(target => new ScriptScheduleTarget
@@ -464,7 +465,7 @@ public class ScriptSchedulesController(
       return Forbid();
     }
 
-    if (Validate(request.Name, request.RepeatInterval, request.StartAt, request.TimeZoneId) is { } validationProblem)
+    if (Validate(request.Name, request.RepeatInterval, request.StartAt, request.TimeZoneId, request.WeekDays) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -496,7 +497,8 @@ public class ScriptSchedulesController(
     var cadenceChanged =
       schedule.RepeatInterval != request.RepeatInterval ||
       schedule.StartAt != request.StartAt ||
-      schedule.TimeZoneId != request.TimeZoneId;
+      schedule.TimeZoneId != request.TimeZoneId ||
+      schedule.WeekDays != request.WeekDays;
     var justEnabled = !schedule.IsEnabled && request.IsEnabled;
 
     schedule.Name = request.Name;
@@ -506,6 +508,7 @@ public class ScriptSchedulesController(
     schedule.TimeZoneId = request.TimeZoneId;
     schedule.CatchUpMissedRuns = request.CatchUpMissedRuns;
     schedule.RequireAllTargetKinds = request.RequireAllTargetKinds;
+    schedule.WeekDays = request.WeekDays;
     schedule.UpdatedAt = _timeProvider.GetUtcNow();
 
     // A moved anchor or unit invalidates the stamped window, which would wait out a cadence it no longer has.
@@ -660,7 +663,8 @@ public class ScriptSchedulesController(
     string name,
     ScriptRepeatInterval repeatInterval,
     DateTime startAt,
-    string timeZoneId)
+    string timeZoneId,
+    ScriptWeekDays? weekDays)
   {
     if (string.IsNullOrWhiteSpace(name))
     {
@@ -701,6 +705,15 @@ public class ScriptSchedulesController(
       return Problem(
         detail: $"'{timeZoneId}' is not a time zone this server knows.",
         title: "Invalid time zone",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    // A bit past Saturday would never match a day, so the schedule would silently never fire.
+    if (weekDays is { } days && (days & ~ScriptWeekDays.All) != 0)
+    {
+      return Problem(
+        detail: "WeekDays may only name days of the week.",
+        title: "Invalid weekdays",
         statusCode: StatusCodes.Status400BadRequest);
     }
 
