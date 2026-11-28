@@ -121,6 +121,8 @@ The automatic path requires `OCR_REVIEW_ENABLED` and a private repository, so th
 
 Dispatching reviews one pull request by number. `base_ref` names the branch it targets and defaults to `dev`, `full_review` ignores the checkpoint marker and reviews from the merge-base, and `use_self_hosted_runners` matches the other dispatchable workflows while the automatic path stays pinned to the self-hosted Linux labels. The head SHA comes from `refs/pull/<n>/head` rather than from an input, so a push during the run cannot leave the review aimed at a commit that is no longer the head. Findings still post as pull request comments, so the branch needs an open pull request, and `workflow_dispatch` stays absent from the Actions page until the file reaches the default branch.
 
+`review_concurrency`, `review_task_timeout`, `effort` and `max_tokens_budget` feed the action inputs behind the CLI's own flags, and an empty one leaves the action default in charge, so the automatic path is unaffected. Provider and model are not dispatch choices. The endpoint follows `llm_url` and the token, and both come from secrets. `llm_timeout` is a per-request bound of 1800 seconds inside the job's 120 minute ceiling.
+
 `pull_request_target` runs the base branch's workflow with access to secrets, which is
 normally unsafe for PRs from untrusted authors. The trust boundary here is repository
 access plus a pinned action, not a fork check. Only people with access to the private

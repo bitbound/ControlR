@@ -25,15 +25,30 @@ on:
         required: false
         default: true
         type: boolean
+      review_concurrency:
+        description: "Files reviewed at once. Empty leaves 8."
+        required: false
+        type: string
+      review_task_timeout:
+        description: "Per-file timeout in minutes, 1 through 120. Empty leaves 15."
+        required: false
+        type: string
+      effort:
+        description: "low, medium or high. Higher means more rounds and more runtime. Empty leaves the configured effort, or medium."
+        required: false
+        type: string
+      max_tokens_budget:
+        description: "Total token cap. Empty or 0 is unlimited."
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  # Shared with the pull request's own run on purpose. Two concurrent runs on one
-  # pull request read the same sticky-summary checkpoint and both post their findings.
-  # github.event.inputs rather than inputs, which the docs only guarantee for dispatch runs.
-  group: open-code-review-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+  # Manual runs get their own group so a push can never cancel a review you started by
+  # hand. The cost is a manual run and the PR's own run can overlap on one checkpoint.
+  group: open-code-review-${{ github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.event.pull_request.number || github.event.inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
@@ -46,7 +61,9 @@ jobs:
     # the repository, and without the App and LLM secrets a copy elsewhere cannot get
     # past the token mint, so the private-repository lock only guards the automatic path.
     if: ${{ github.event_name == 'workflow_dispatch' || (vars.OCR_REVIEW_ENABLED == 'true' && github.event.repository.private == true) }}
-    timeout-minutes: 30
+    # A high-effort pass over a large pull request needs the room. llm_timeout is a
+    # per-request bound and has to stay well under this, or the job kills the run first.
+    timeout-minutes: 120
     steps:
       - name: Mint a token for the bot identity
         id: app-token
@@ -90,10 +107,19 @@ jobs:
           llm_url: ${{ secrets.OCR_LLM_URL }}
           llm_auth_token: ${{ secrets.OCR_LLM_AUTH_TOKEN }}
           llm_model: ${{ vars.OCR_LLM_MODEL }}
-          llm_timeout: 3600
+          # Per-request bound, the same 1800 the local ocr runs carry, so a stalled
+          # request surfaces as an error instead of eating the whole job.
+          llm_timeout: '1800'
           # Required by the action, and the endpoint is always OpenAI-compatible here.
           llm_use_anthropic: 'false'
           ocr_version: '1.13.13'
+          # Empty omits the flag for three of these. review_task_timeout is the exception,
+          # because the action's Validate step rejects an empty value, so the automatic
+          # path has to supply the action's own default.
+          review_concurrency: ${{ inputs.review_concurrency }}
+          review_task_timeout: ${{ inputs.review_task_timeout || '15' }}
+          effort: ${{ inputs.effort }}
+          max_tokens_budget: ${{ inputs.max_tokens_budget }}
           sticky_summary: 'true'
           # The incremental input also dedups, but it recognises the bot's own past
           # comments by the author from GET /user, which an installation token cannot
