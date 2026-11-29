@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 
 namespace ControlR.Web.Client.Components.Pages;
 
-public partial class Schedules
+public partial class ScriptSchedules
 {
   private static readonly TimeZoneOption[] _timeZones =
   [.. TimeZoneInfo.GetSystemTimeZones()
@@ -35,11 +35,9 @@ public partial class Schedules
   private MudDataGrid<ScriptRunResultDto>? _resultsGrid;
   private bool _resultsLoading;
   private int _resultsPerPage = 25;
-  private DateTime? _runsFrom;
-  private MudDataGrid<ScriptRunDto>? _runsGrid;
+  private MudDataGrid<ScriptRunRow>? _runsGrid;
   private bool _runsLoading;
   private int _runsPerPage = 10;
-  private DateTime? _runsTo;
   private int _runsTotal;
   private List<ScriptScheduleDto> _scheduleItems = [];
   private IDisposable? _scriptChangeRegistration;
@@ -201,8 +199,9 @@ public partial class Schedules
     {
       PropertyName = x.Column?.PropertyName,
       Operator = x.Operator,
-      // A date filter has to survive the browser's culture, so it travels as a round-trip value.
-      Value = x.Value is DateTime date ? date.ToString("O") : x.Value?.ToString(),
+      // A date filter has to survive the browser's culture and carry the browser's offset, so it
+      // travels as a round-trip value built from the local instant.
+      Value = x.Value is DateTime date ? ToRoundTrip(date) : x.Value?.ToString(),
     })];
   }
 
@@ -220,6 +219,33 @@ public partial class Schedules
   private static string NameFor(IEnumerable<string> names)
   {
     return names.FirstOrDefault() ?? "Unknown";
+  }
+
+  private static List<ColumnFilter> RunFilters(GridState<ScriptRunRow> state)
+  {
+    return [.. Filters(state).Select(x => new ColumnFilter
+    {
+      PropertyName = RunPropertyName(x.PropertyName),
+      Operator = x.Operator,
+      Value = x.Value,
+    })];
+  }
+
+  // The grid sorts on the local start time, and the server sorts on the instant it came from. The two
+  // order the same way, so only the property name has to cross over.
+  private static string? RunPropertyName(string? name)
+  {
+    return name == nameof(ScriptRunRow.StartedLocal) ? nameof(ScriptRunDto.StartedAt) : name;
+  }
+
+  private static IReadOnlyList<ColumnSort> RunSorts(GridState<ScriptRunRow> state)
+  {
+    return [.. state.SortDefinitions.Select(x => new ColumnSort
+    {
+      PropertyName = RunPropertyName(x.SortBy),
+      Descending = x.Descending,
+      SortOrder = x.Index,
+    })];
   }
 
   // A weekly schedule saved without a mask runs on the anchor's weekday, so the editor shows that day
@@ -503,47 +529,25 @@ public partial class Schedules
     }
   }
 
-  private async Task<GridData<ScriptRunDto>> LoadRunRows(
-    GridState<ScriptRunDto> state,
+  private async Task<GridData<ScriptRunRow>> LoadRunRows(
+    GridState<ScriptRunRow> state,
     CancellationToken cancellationToken)
   {
     if (SelectedSchedule is not { } schedule || await AuthState.GetTenantId() is not { } tenantId)
     {
-      return new GridData<ScriptRunDto> { TotalItems = 0, Items = [] };
+      return new GridData<ScriptRunRow> { TotalItems = 0, Items = [] };
     }
 
     _runsLoading = true;
 
     try
     {
-      var filters = new List<ColumnFilter>(Filters(state));
-
-      if (_runsFrom is { } from)
-      {
-        filters.Add(new ColumnFilter
-        {
-          PropertyName = nameof(ScriptRunDto.StartedAt),
-          Operator = FilterOperator.DateTime.OnOrAfter,
-          Value = ToRoundTrip(from.Date),
-        });
-      }
-
-      if (_runsTo is { } to)
-      {
-        filters.Add(new ColumnFilter
-        {
-          PropertyName = nameof(ScriptRunDto.StartedAt),
-          Operator = FilterOperator.DateTime.Before,
-          Value = ToRoundTrip(to.Date.AddDays(1)),
-        });
-      }
-
       var request = new ScriptRunSearchRequestDto
       {
         Page = state.Page,
         PageSize = state.PageSize,
-        SortDefinitions = Sorts(state),
-        FilterDefinitions = filters,
+        SortDefinitions = RunSorts(state),
+        FilterDefinitions = RunFilters(state),
       };
 
       var result = await ControlrApi.V1.ScriptSchedules.SearchScheduleRuns(
@@ -552,16 +556,20 @@ public partial class Schedules
       if (!result.IsSuccess)
       {
         Snackbar.Add(result.Reason, Severity.Error);
-        return new GridData<ScriptRunDto> { TotalItems = 0, Items = [] };
+        return new GridData<ScriptRunRow> { TotalItems = 0, Items = [] };
       }
 
       _runsTotal = result.Value.TotalItems;
-      return new GridData<ScriptRunDto> { TotalItems = result.Value.TotalItems, Items = result.Value.Items };
+      return new GridData<ScriptRunRow>
+      {
+        TotalItems = result.Value.TotalItems,
+        Items = [.. result.Value.Items.Select(run => new ScriptRunRow(run))],
+      };
     }
     catch (Exception ex)
     {
       Snackbar.Add($"Could not load runs. {ex.Message}", Severity.Error);
-      return new GridData<ScriptRunDto> { TotalItems = 0, Items = [] };
+      return new GridData<ScriptRunRow> { TotalItems = 0, Items = [] };
     }
     finally
     {
@@ -691,14 +699,14 @@ public partial class Schedules
     return _resultsGrid?.ReloadServerData() ?? Task.CompletedTask;
   }
 
-  private async Task OnRunRowClick(DataGridRowClickEventArgs<ScriptRunDto> args)
+  private async Task OnRunRowClick(DataGridRowClickEventArgs<ScriptRunRow> args)
   {
-    if (args.Item is not { } run)
+    if (args.Item is not { } row)
     {
       return;
     }
 
-    _selectedRun = run;
+    _selectedRun = row.Run;
     _resultSearchText = null;
 
     // The results grid mounts on the first selection and loads itself. After that it has to be told.
@@ -708,18 +716,6 @@ public partial class Schedules
     {
       await _resultsGrid.ReloadServerData();
     }
-  }
-
-  private Task OnRunsFromChanged(DateTime? value)
-  {
-    _runsFrom = value;
-    return ReloadRuns();
-  }
-
-  private Task OnRunsToChanged(DateTime? value)
-  {
-    _runsTo = value;
-    return ReloadRuns();
   }
 
   private async Task OnScheduleSelected(ScriptScheduleDto? schedule)
@@ -904,7 +900,7 @@ public partial class Schedules
         return;
       }
 
-      Snackbar.Add("Run requested. It starts within about thirty seconds.", Severity.Info);
+      Snackbar.Add("Run queued for execution.", Severity.Info);
       await ReloadRuns();
     }
     catch (Exception ex)
@@ -917,8 +913,8 @@ public partial class Schedules
     }
   }
 
-  private string RunRowClass(ScriptRunDto run, int _) =>
-    run.Id == _selectedRun?.Id ? "schedule-row-selected" : string.Empty;
+  private string RunRowClass(ScriptRunRow row, int _) =>
+    row.Run.Id == _selectedRun?.Id ? "schedule-row-selected" : string.Empty;
 
   private async Task SaveSchedule()
   {

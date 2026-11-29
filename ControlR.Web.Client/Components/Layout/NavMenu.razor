@@ -36,9 +36,9 @@
     </MudNavLink>
   </AuthorizeView>
   <AuthorizeView Policy="@(PolicyNames.RequireScriptSchedulesRead)">
-    <MudNavLink Disabled="!_isAuthenticated" Href="@(ClientRoutes.Schedules)" Match="NavLinkMatch.Prefix"
+    <MudNavLink Disabled="!_isAuthenticated" Href="@(ClientRoutes.ScriptSchedules)" Match="NavLinkMatch.Prefix"
                 Icon="@Icons.Material.Filled.EventRepeat">
-      Schedules
+      Script Schedules
     </MudNavLink>
   </AuthorizeView>
   <AuthorizeView Policy="@(PolicyNames.RequireAssistSessionsConnect)">

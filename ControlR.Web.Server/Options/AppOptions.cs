@@ -233,6 +233,12 @@ public class AppOptions
   public long MaxFileTransferSize { get; init; } = 100 * 1024 * 1024;// 100 MB default
 
   /// <summary>
+  /// The largest request body accepted when a device uploads a finished script result.
+  /// Set to 0 or less for no limit. Default is 100 MB (104857600 bytes).
+  /// </summary>
+  public long MaxScriptResultSize { get; init; } = 100 * 1024 * 1024;// 100 MB default
+
+  /// <summary>
   /// The client ID for Microsoft account authentication.
   /// Create an App Registration in Azure and set this value to enable Microsoft login.
   /// </summary>

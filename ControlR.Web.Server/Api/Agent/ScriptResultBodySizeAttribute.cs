@@ -4,9 +4,8 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace ControlR.Web.Server.Api.Agent;
 
 /// <summary>
-/// Sets the intake endpoint's max request body size before the body is read. A result carries output the
-/// agent already truncated, so the endpoint uses a small bounded cap rather than the server-wide limit.
-/// <see cref="ScriptResultIntakeOptions"/> owns the value and its default.
+/// Sets the intake endpoint's max request body size before the body is read, since the server-wide
+/// limit is far smaller than a script's output can be.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]
 public class ScriptResultBodySizeAttribute : Attribute, IAsyncResourceFilter
@@ -16,10 +15,10 @@ public class ScriptResultBodySizeAttribute : Attribute, IAsyncResourceFilter
     var feature = context.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
     if (feature is { IsReadOnly: false })
     {
-      var options = context.HttpContext.RequestServices.GetRequiredService<IOptions<ScriptResultIntakeOptions>>();
-      feature.MaxRequestBodySize = options.Value.MaxRequestBodyBytes > 0
-        ? options.Value.MaxRequestBodyBytes
-        : ScriptResultIntakeOptions.DefaultMaxRequestBodyBytes;
+      var options = context.HttpContext.RequestServices.GetRequiredService<IOptions<AppOptions>>();
+      feature.MaxRequestBodySize = options.Value.MaxScriptResultSize > 0
+        ? options.Value.MaxScriptResultSize
+        : null;
     }
 
     await next();

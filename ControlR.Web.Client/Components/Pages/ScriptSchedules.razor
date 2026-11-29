@@ -1,9 +1,9 @@
 @using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts
-@attribute [Route(ClientRoutes.Schedules)]
+@attribute [Route(ClientRoutes.ScriptSchedules)]
 @attribute [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
 @implements IDisposable
 
-<PageTitle>Schedules</PageTitle>
+<PageTitle>Script Schedules</PageTitle>
 
 <PrimaryTitle>
   Script Schedules
@@ -209,55 +209,44 @@
           }
         </div>
 
-        <div class="d-flex flex-wrap align-center justify-space-between gap-2 mt-5 mb-1">
+        <div class="d-flex align-center justify-space-between mt-5 mb-1">
           <MudText Typo="Typo.subtitle2">Runs</MudText>
-
-          @* MudBlazor has no filter definition for DateTimeOffset, so the grid offers no operators for
-             the Started column and the range is picked here instead. *@
-          <div class="d-flex align-center gap-2">
-            <MudDatePicker Label="Started on or after" Date="_runsFrom"
-              DateChanged="OnRunsFromChanged" Clearable="true" Variant="Variant.Outlined"
-              Margin="Margin.Dense" Style="max-width: 190px;" />
-            <MudDatePicker Label="Started on or before" Date="_runsTo"
-              DateChanged="OnRunsToChanged" Clearable="true" Variant="Variant.Outlined"
-              Margin="Margin.Dense" Style="max-width: 190px;" />
-            <MudTooltip Text="Refresh runs">
-              <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small"
-                OnClick="RefreshRuns" Disabled="@IsBusy" />
-            </MudTooltip>
-          </div>
+          <MudTooltip Text="Refresh runs">
+            <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small"
+              OnClick="RefreshRuns" Disabled="@IsBusy" />
+          </MudTooltip>
         </div>
 
-        <MudDataGrid T="ScriptRunDto" @ref="_runsGrid" ServerData="LoadRunRows" @bind-RowsPerPage="_runsPerPage"
+        <MudDataGrid T="ScriptRunRow" @ref="_runsGrid" ServerData="LoadRunRows" @bind-RowsPerPage="_runsPerPage"
           SortMode="SortMode.Multiple" Loading="_runsLoading" Hideable="true" ShowColumnOptions="true"
           Filterable="true" Dense="true" Hover="true" Class="mb-3" RowClick="OnRunRowClick"
           RowClassFunc="RunRowClass">
           <Columns>
-            <PropertyColumn T="ScriptRunDto" TProperty="DateTimeOffset" Title="Started" Property="x => x.StartedAt"
-              Sortable="true" Filterable="false">
-              <CellTemplate>@context.Item.StartedAt.ToLocalTime()</CellTemplate>
+            <PropertyColumn T="ScriptRunRow" TProperty="DateTime" Title="Started" Property="x => x.StartedLocal"
+              Sortable="true" Filterable="true">
+              <CellTemplate>@context.Item.StartedLocal</CellTemplate>
             </PropertyColumn>
-            <PropertyColumn T="ScriptRunDto" TProperty="DateTimeOffset?" Title="Finished"
-              Property="x => x.FinishedAt" Sortable="true" Filterable="false">
-              <CellTemplate>@(context.Item.FinishedAt?.ToLocalTime().ToString() ?? "-")</CellTemplate>
+            <PropertyColumn T="ScriptRunRow" TProperty="DateTimeOffset?" Title="Finished"
+              Property="x => x.Run.FinishedAt" Sortable="true" Filterable="false">
+              <CellTemplate>@(context.Item.Run.FinishedAt?.ToLocalTime().ToString() ?? "-")</CellTemplate>
             </PropertyColumn>
-            <PropertyColumn T="ScriptRunDto" TProperty="ScriptRunStatus" Title="Status" Property="x => x.Status"
+            <PropertyColumn T="ScriptRunRow" TProperty="ScriptRunStatus" Title="Status" Property="x => x.Run.Status"
               Sortable="true" Filterable="true">
               <CellTemplate>
-                <MudChip T="string" Size="Size.Small" Color="@RunColor(context.Item.Status)">@context.Item.Status</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="@RunColor(context.Item.Run.Status)">@context.Item.Run.Status</MudChip>
               </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn T="ScriptRunDto" TProperty="int" Title="Devices" Property="x => x.TotalTargets"
+            <PropertyColumn T="ScriptRunRow" TProperty="int" Title="Devices" Property="x => x.Run.TotalTargets"
               Sortable="true" Filterable="true" />
-            <PropertyColumn T="ScriptRunDto" TProperty="int" Title="Succeeded" Property="x => x.SucceededCount"
+            <PropertyColumn T="ScriptRunRow" TProperty="int" Title="Succeeded" Property="x => x.Run.SucceededCount"
               Sortable="true" Filterable="true" />
-            <PropertyColumn T="ScriptRunDto" TProperty="int" Title="Failed" Property="x => x.FailedCount"
+            <PropertyColumn T="ScriptRunRow" TProperty="int" Title="Failed" Property="x => x.Run.FailedCount"
               Sortable="true" Filterable="true" />
-            <PropertyColumn T="ScriptRunDto" TProperty="int" Title="Skipped" Property="x => x.SkippedCount"
+            <PropertyColumn T="ScriptRunRow" TProperty="int" Title="Skipped" Property="x => x.Run.SkippedCount"
               Sortable="true" Filterable="true" />
           </Columns>
           <PagerContent>
-            <MudDataGridPager T="ScriptRunDto" />
+            <MudDataGridPager T="ScriptRunRow" />
           </PagerContent>
         </MudDataGrid>
 

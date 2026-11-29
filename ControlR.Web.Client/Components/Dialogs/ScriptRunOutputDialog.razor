@@ -5,7 +5,17 @@
   <DialogContent>
     @if (!string.IsNullOrWhiteSpace(Body))
     {
-      <pre class="mud-codeblock" style="white-space: pre-wrap; max-height: 60vh; overflow: auto;">@Body</pre>
+      <div class="d-flex justify-end mb-2">
+        <MudTooltip Text="Copy all output">
+          <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" Color="Color.Primary"
+            OnClick="CopyToClipboard" />
+        </MudTooltip>
+      </div>
+
+      <MudPaper Outlined="true" Class="pa-3"
+        Style="background-color: var(--mud-palette-background); max-height: 60vh; overflow: auto;">
+        <pre class="ma-0" style="white-space: pre-wrap;">@Body</pre>
+      </MudPaper>
     }
     else
     {
@@ -16,21 +26,3 @@
     <MudButton OnClick="Close">Close</MudButton>
   </DialogActions>
 </MudDialog>
-
-@code {
-  [CascadingParameter]
-  public required IMudDialogInstance MudDialog { get; set; }
-
-  [EditorRequired]
-  [Parameter]
-  public string? Body { get; set; }
-
-  [EditorRequired]
-  [Parameter]
-  public string? Title { get; set; }
-
-  private void Close()
-  {
-    MudDialog.Close();
-  }
-}

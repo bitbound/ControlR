@@ -87,9 +87,6 @@ public static class WebApplicationBuilderExtensions
     builder.Services.Configure<BootstrapOptions>(
       builder.Configuration.GetSection(BootstrapOptions.SectionKey));
 
-    builder.Services.Configure<ScriptResultIntakeOptions>(
-      builder.Configuration.GetSection(ScriptResultIntakeOptions.SectionKey));
-
     var appOptions = builder.Configuration
       .GetSection(AppOptions.SectionKey)
       .Get<AppOptions>() ?? new AppOptions();

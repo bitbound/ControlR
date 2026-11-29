@@ -14,11 +14,17 @@ public interface IPwshCommandRunner
 {
   bool Cancel(Guid executionId);
 
+  /// <summary>
+  /// Runs one command and returns its captured output. <paramref name="maxBytesPerStream"/> bounds each
+  /// stream because the interactive path answers over the hub, where the response has to fit a message.
+  /// A value of zero or less keeps the whole stream, which is what a background script upload does.
+  /// </summary>
   Task<Result<PwshExecuteResponseDto>> Execute(
     string command,
     TimeSpan timeout,
     Guid executionId,
-    CancellationToken cancellationToken);
+    CancellationToken cancellationToken,
+    int maxBytesPerStream = AppConstants.PwshMaxOutputBytesPerStream);
 }
 
 internal class PwshCommandRunner(
@@ -56,7 +62,8 @@ internal class PwshCommandRunner(
     string command,
     TimeSpan timeout,
     Guid executionId,
-    CancellationToken cancellationToken)
+    CancellationToken cancellationToken,
+    int maxBytesPerStream = AppConstants.PwshMaxOutputBytesPerStream)
   {
     var standardOutput = new StringBuilder();
     var standardError = new StringBuilder();
@@ -109,8 +116,8 @@ internal class PwshCommandRunner(
     standardOutput.Append(Render(runspace, successStream));
     AppendErrorStream(powerShell, standardError);
 
-    var (stdout, stdoutTruncated) = Truncate(standardOutput.ToString());
-    var (stderr, stderrTruncated) = Truncate(standardError.ToString());
+    var (stdout, stdoutTruncated) = Truncate(standardOutput.ToString(), maxBytesPerStream);
+    var (stderr, stderrTruncated) = Truncate(standardError.ToString(), maxBytesPerStream);
 
     return Result.Ok(
       new PwshExecuteResponseDto(
@@ -187,15 +194,14 @@ internal class PwshCommandRunner(
   /// Keeps the head and the tail of an over-long stream, since a table's header and a log's summary are
   /// both things a caller reads.
   /// </summary>
-  private static (string Value, bool Truncated) Truncate(string value)
+  private static (string Value, bool Truncated) Truncate(string value, int maxBytes)
   {
-    if (Encoding.UTF8.GetByteCount(value) <= AppConstants.PwshMaxOutputBytesPerStream)
+    if (maxBytes <= 0 || Encoding.UTF8.GetByteCount(value) <= maxBytes)
     {
       return (value, false);
     }
 
-    var contentBudget = AppConstants.PwshMaxOutputBytesPerStream
-                        - Encoding.UTF8.GetByteCount(ElisionMarker);
+    var contentBudget = maxBytes - Encoding.UTF8.GetByteCount(ElisionMarker);
     var half = contentBudget / 2;
     var head = TakeUtf8Prefix(value, half);
     var tail = TakeUtf8Suffix(value, contentBudget - Encoding.UTF8.GetByteCount(head));
