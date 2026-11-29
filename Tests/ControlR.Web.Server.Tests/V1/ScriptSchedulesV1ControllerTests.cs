@@ -3,12 +3,15 @@ using ControlR.Web.Server.Api.V1;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
+using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
 
 namespace ControlR.Web.Server.Tests.V1;
 
@@ -448,115 +451,64 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task GetResults_OnlyReturnsRowsForDevicesTheCallerMayExecuteOn()
+  public async Task GetResultOutput_WhenTheCallerMayExecuteOnTheDevice_ReturnsTheCapturedOutput()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
     var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
-      "Result Filter Tenant",
-      "reader@test.local",
+      "Output Allow Tenant",
+      "output-allow@test.local",
       PermissionPresets.TenantAdministrator);
 
-    var allowedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
-    var deniedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
-
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
     var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
-    var scheduleId = await CreateScheduleAsync(db, tenant.Id, caller.Id, scriptId, "Results");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, caller.Id, scriptId, "Output");
+    var (runId, resultId) = await SeedResultAsync(db, tenant.Id, scheduleId, device.Id, "Allowed", "hello from the device");
 
-    var run = new ScriptRun
-    {
-      TenantId = tenant.Id,
-      ScheduleId = scheduleId,
-      StartedAt = DateTimeOffset.UtcNow,
-    };
-    db.ScriptRuns.Add(run);
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    await SeedDeviceGrant(scope, caller.Id, tenant.Id, device.Id, PermissionNames.DeviceScriptExecute);
 
-    db.ScriptRunResults.Add(new ScriptRunResult
-    {
-      TenantId = tenant.Id,
-      RunId = run.Id,
-      DeviceId = allowedDevice.Id,
-      DeviceName = "Allowed",
-      StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunResultStatus.Succeeded,
-    });
-    db.ScriptRunResults.Add(new ScriptRunResult
-    {
-      TenantId = tenant.Id,
-      RunId = run.Id,
-      DeviceId = deniedDevice.Id,
-      DeviceName = "Denied",
-      StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunResultStatus.Succeeded,
-    });
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    var result = await controller.GetResultOutput(
+      db,
+      scope.ServiceProvider.GetRequiredService<IDeviceAccessScopeResolver>(),
+      scheduleId,
+      runId,
+      resultId,
+      tenant.Id,
+      TestContext.Current.CancellationToken);
 
-    // The caller may execute scripts on one of the two devices the run reached.
-    await SeedDeviceGrant(scope, caller.Id, tenant.Id, allowedDevice.Id, PermissionNames.DeviceScriptExecute);
-
-    var result = await controller.GetResults(db, scheduleId, run.Id, tenant.Id, TestContext.Current.CancellationToken);
-    var response = Assert.IsType<ScriptRunResultsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
-
-    var item = Assert.Single(response.Items);
-    Assert.Equal(allowedDevice.Id, item.DeviceId);
+    var output = Assert.IsType<ScriptRunResultOutputDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+    Assert.Equal("hello from the device", output.Stdout);
   }
 
   [Fact]
-  public async Task GetRuns_WhenRowsAreDispatchedAndExpired_ReportsInProgressAndSkipped()
+  public async Task GetResultOutput_WhenTheCallerMayNotExecuteOnTheDevice_ReturnsNotFound()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
-    var tenant = await scope.ServiceProvider.CreateTestTenant("Run Counts Tenant");
-    var user = await scope.ServiceProvider.CreateTestUser(tenant.Id, "run-counts@test.local");
-    var scriptId = await CreateScriptAsync(db, tenant.Id, "Count.ps1");
-    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Count schedule");
-    var waitingDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
-    var skippedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Output Deny Tenant",
+      "output-deny@test.local",
+      PermissionPresets.TenantAdministrator);
 
-    var run = new ScriptRun
-    {
-      TenantId = tenant.Id,
-      ScheduleId = scheduleId,
-      StartedAt = DateTimeOffset.UtcNow,
-    };
-    db.ScriptRuns.Add(run);
-    db.ScriptRunResults.Add(new ScriptRunResult
-    {
-      TenantId = tenant.Id,
-      Run = run,
-      DeviceId = waitingDevice.Id,
-      DeviceName = waitingDevice.Name,
-      StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunResultStatus.Dispatched,
-    });
-    db.ScriptRunResults.Add(new ScriptRunResult
-    {
-      TenantId = tenant.Id,
-      Run = run,
-      DeviceId = skippedDevice.Id,
-      DeviceName = skippedDevice.Name,
-      StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunResultStatus.Expired,
-    });
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, caller.Id, scriptId, "Output");
+    var (runId, resultId) = await SeedResultAsync(db, tenant.Id, scheduleId, device.Id, "Denied", "secret output");
 
-    var controller = await scope.CreateControllerWithServerPrincipal<ScriptSchedulesController>();
-    var result = await controller.GetRuns(db, scheduleId, tenant.Id, TestContext.Current.CancellationToken);
+    var result = await controller.GetResultOutput(
+      db,
+      scope.ServiceProvider.GetRequiredService<IDeviceAccessScopeResolver>(),
+      scheduleId,
+      runId,
+      resultId,
+      tenant.Id,
+      TestContext.Current.CancellationToken);
 
-    var dto = Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
-    var item = Assert.Single(dto.Items);
-
-    // A device the push reached is still waiting, so the run is in progress and carries no finish time.
-    // A device whose job expired in its queue was reached but never ran, which is a skip.
-    Assert.Equal(ScriptRunStatus.InProgress, item.Status);
-    Assert.Equal(2, item.TotalTargets);
-    Assert.Equal(1, item.SkippedCount);
-    Assert.Null(item.FinishedAt);
+    Assert.IsType<NotFoundResult>(result.Result);
   }
 
   [Fact]
@@ -743,11 +695,25 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     var get = await controller.Get(db, scheduleBId, tenantA.Id, TestContext.Current.CancellationToken);
     Assert.IsType<NotFoundResult>(get.Result);
 
-    var getRuns = await controller.GetRuns(db, scheduleBId, tenantA.Id, TestContext.Current.CancellationToken);
-    Assert.IsType<NotFoundResult>(getRuns.Result);
+    var searchRuns = await controller.SearchRuns(
+      db,
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleBId,
+      tenantA.Id,
+      new ScriptRunSearchRequestDto(),
+      TestContext.Current.CancellationToken);
+    Assert.IsType<NotFoundResult>(searchRuns.Result);
 
-    var getResults = await controller.GetResults(db, scheduleBId, runB.Id, tenantA.Id, TestContext.Current.CancellationToken);
-    Assert.IsType<NotFoundResult>(getResults.Result);
+    var searchResults = await controller.SearchResults(
+      db,
+      scope.ServiceProvider.GetRequiredService<IDeviceAccessScopeResolver>(),
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleBId,
+      runB.Id,
+      tenantA.Id,
+      new ScriptRunResultSearchRequestDto(),
+      TestContext.Current.CancellationToken);
+    Assert.IsType<NotFoundResult>(searchResults.Result);
 
     // The script and device are Tenant A's, so Update clears its script and target checks and the
     // only remaining rejection is the schedule load's tenant predicate.
@@ -778,6 +744,379 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     Assert.Equal("Foreign schedule", stored.Name);
     Assert.Equal(scriptBId, stored.ScriptId);
     Assert.False(stored.RunOnDemand);
+  }
+
+  // The run counters and the execute scope are query expressions, not in-memory work, so only a
+  // relational run proves they translate. The in-memory provider would accept either shape.
+  [Fact]
+  public async Task SearchEndpoints_AgainstPostgres_TranslateTheProjectedCountsAndTheExecuteScope()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Postgres Search Tenant",
+      "pg-search@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var reachable = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var unreachable = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, caller.Id, scriptId, "Postgres");
+    var (runId, _) = await SeedResultAsync(db, tenant.Id, scheduleId, reachable.Id, "Front desk", "output");
+
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      RunId = runId,
+      DeviceId = unreachable.Id,
+      DeviceName = "Back office",
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Failed,
+    });
+    db.ScriptRuns.Add(new ScriptRun
+    {
+      TenantId = tenant.Id,
+      ScheduleId = scheduleId,
+      StartedAt = DateTimeOffset.UtcNow.AddMinutes(-5),
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    await SeedDeviceGrant(scope, caller.Id, tenant.Id, reachable.Id, PermissionNames.DeviceScriptExecute);
+
+    var runs = await controller.SearchRuns(
+      db,
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      tenant.Id,
+      new ScriptRunSearchRequestDto
+      {
+        SortDefinitions =
+        [
+          new ColumnSort { PropertyName = nameof(ScriptRun.StartedAt), Descending = false, SortOrder = 0 }
+        ],
+      },
+      TestContext.Current.CancellationToken);
+
+    var runPage = Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(runs.Result!).Value);
+    Assert.Equal(2, runPage.TotalItems);
+    Assert.Equal(ScriptRunStatus.Failed, runPage.Items[0].Status);
+    Assert.Equal(0, runPage.Items[0].SucceededCount);
+    Assert.Equal(ScriptRunStatus.PartiallyCompleted, runPage.Items[1].Status);
+    Assert.Equal(1, runPage.Items[1].SucceededCount);
+
+    var recent = await controller.SearchRuns(
+      db,
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      tenant.Id,
+      new ScriptRunSearchRequestDto
+      {
+        FilterDefinitions =
+        [
+          new ColumnFilter
+          {
+            PropertyName = nameof(ScriptRun.StartedAt),
+            Operator = FilterOperator.DateTime.After,
+            Value = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"),
+          }
+        ],
+      },
+      TestContext.Current.CancellationToken);
+
+    var recentPage = Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(recent.Result!).Value);
+    Assert.Equal(1, recentPage.TotalItems);
+    Assert.Equal(runId, recentPage.Items[0].Id);
+
+    var results = await controller.SearchResults(
+      db,
+      scope.ServiceProvider.GetRequiredService<IDeviceAccessScopeResolver>(),
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      runId,
+      tenant.Id,
+      new ScriptRunResultSearchRequestDto { SearchText = "front" },
+      TestContext.Current.CancellationToken);
+
+    var resultPage = Assert.IsType<ScriptRunResultsResponseDto>(Assert.IsType<OkObjectResult>(results.Result!).Value);
+    var row = Assert.Single(resultPage.Items);
+    Assert.Equal("Front desk", row.DeviceName);
+    Assert.Equal(1, resultPage.TotalItems);
+  }
+
+  [Fact]
+  public async Task SearchResults_OnlyReturnsRowsForDevicesTheCallerMayExecuteOn()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Result Filter Tenant",
+      "reader@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var allowedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var deniedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, caller.Id, scriptId, "Results");
+
+    var run = new ScriptRun
+    {
+      TenantId = tenant.Id,
+      ScheduleId = scheduleId,
+      StartedAt = DateTimeOffset.UtcNow,
+    };
+    db.ScriptRuns.Add(run);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      RunId = run.Id,
+      DeviceId = allowedDevice.Id,
+      DeviceName = "Allowed",
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Succeeded,
+    });
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      RunId = run.Id,
+      DeviceId = deniedDevice.Id,
+      DeviceName = "Denied",
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Succeeded,
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    // The caller may execute scripts on one of the two devices the run reached.
+    await SeedDeviceGrant(scope, caller.Id, tenant.Id, allowedDevice.Id, PermissionNames.DeviceScriptExecute);
+
+    var result = await controller.SearchResults(
+      db,
+      scope.ServiceProvider.GetRequiredService<IDeviceAccessScopeResolver>(),
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      run.Id,
+      tenant.Id,
+      new ScriptRunResultSearchRequestDto(),
+      TestContext.Current.CancellationToken);
+    var response = Assert.IsType<ScriptRunResultsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+
+    var item = Assert.Single(response.Items);
+    Assert.Equal(allowedDevice.Id, item.DeviceId);
+
+    // The execute scope is part of the query, so the count describes the reachable rows and not the run.
+    Assert.Equal(1, response.TotalItems);
+  }
+
+  [Fact]
+  public async Task SearchResults_WhenFilteredByStatus_ReturnsOnlyTheMatchingRows()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Result Status Tenant",
+      "result-status@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, caller.Id, scriptId, "Statuses");
+    var (runId, _) = await SeedResultAsync(db, tenant.Id, scheduleId, device.Id, "Allowed", "output");
+
+    var failedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      RunId = runId,
+      DeviceId = failedDevice.Id,
+      DeviceName = "Second",
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Failed,
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    await SeedDeviceGrant(scope, caller.Id, tenant.Id, device.Id, PermissionNames.DeviceScriptExecute);
+    await SeedDeviceGrant(scope, caller.Id, tenant.Id, failedDevice.Id, PermissionNames.DeviceScriptExecute);
+
+    var result = await controller.SearchResults(
+      db,
+      scope.ServiceProvider.GetRequiredService<IDeviceAccessScopeResolver>(),
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      runId,
+      tenant.Id,
+      new ScriptRunResultSearchRequestDto
+      {
+        FilterDefinitions =
+        [
+          new ColumnFilter
+          {
+            PropertyName = nameof(ScriptRunResult.Status),
+            Operator = FilterOperator.Enum.Is,
+            Value = nameof(ScriptRunResultStatus.Failed),
+          }
+        ],
+      },
+      TestContext.Current.CancellationToken);
+
+    var response = Assert.IsType<ScriptRunResultsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+    var item = Assert.Single(response.Items);
+    Assert.Equal(ScriptRunResultStatus.Failed, item.Status);
+    Assert.Equal(1, response.TotalItems);
+  }
+
+  [Fact]
+  public async Task SearchResults_WhenSearchedByText_MatchesTheDeviceName()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Result Search Tenant",
+      "result-search@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, caller.Id, scriptId, "Search");
+    var (runId, _) = await SeedResultAsync(db, tenant.Id, scheduleId, device.Id, "Front desk", "output");
+
+    var otherDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      RunId = runId,
+      DeviceId = otherDevice.Id,
+      DeviceName = "Back office",
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Succeeded,
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    await SeedDeviceGrant(scope, caller.Id, tenant.Id, device.Id, PermissionNames.DeviceScriptExecute);
+    await SeedDeviceGrant(scope, caller.Id, tenant.Id, otherDevice.Id, PermissionNames.DeviceScriptExecute);
+
+    var result = await controller.SearchResults(
+      db,
+      scope.ServiceProvider.GetRequiredService<IDeviceAccessScopeResolver>(),
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      runId,
+      tenant.Id,
+      new ScriptRunResultSearchRequestDto { SearchText = "front" },
+      TestContext.Current.CancellationToken);
+
+    var response = Assert.IsType<ScriptRunResultsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+    var item = Assert.Single(response.Items);
+    Assert.Equal("Front desk", item.DeviceName);
+    Assert.Equal(1, response.TotalItems);
+  }
+
+  [Fact]
+  public async Task SearchRuns_WhenPaged_ReturnsThePageAndTheFullCount()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenant = await scope.ServiceProvider.CreateTestTenant("Run Page Tenant");
+    var user = await scope.ServiceProvider.CreateTestUser(tenant.Id, "run-page@test.local");
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Page.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Paged schedule");
+
+    for (var index = 0; index < 3; index++)
+    {
+      db.ScriptRuns.Add(new ScriptRun
+      {
+        TenantId = tenant.Id,
+        ScheduleId = scheduleId,
+        StartedAt = DateTimeOffset.UtcNow.AddMinutes(index),
+      });
+    }
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var controller = await scope.CreateControllerWithServerPrincipal<ScriptSchedulesController>();
+    var result = await controller.SearchRuns(
+      db,
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      tenant.Id,
+      new ScriptRunSearchRequestDto { Page = 1, PageSize = 2 },
+      TestContext.Current.CancellationToken);
+
+    var dto = Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+    Assert.Single(dto.Items);
+    Assert.Equal(3, dto.TotalItems);
+  }
+
+  [Fact]
+  public async Task SearchRuns_WhenRowsAreDispatchedAndExpired_ReportsInProgressAndSkipped()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenant = await scope.ServiceProvider.CreateTestTenant("Run Counts Tenant");
+    var user = await scope.ServiceProvider.CreateTestUser(tenant.Id, "run-counts@test.local");
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Count.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Count schedule");
+    var waitingDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var skippedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var run = new ScriptRun
+    {
+      TenantId = tenant.Id,
+      ScheduleId = scheduleId,
+      StartedAt = DateTimeOffset.UtcNow,
+    };
+    db.ScriptRuns.Add(run);
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      Run = run,
+      DeviceId = waitingDevice.Id,
+      DeviceName = waitingDevice.Name,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Dispatched,
+    });
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      Run = run,
+      DeviceId = skippedDevice.Id,
+      DeviceName = skippedDevice.Name,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Expired,
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var controller = await scope.CreateControllerWithServerPrincipal<ScriptSchedulesController>();
+    var result = await controller.SearchRuns(
+      db,
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      tenant.Id,
+      new ScriptRunSearchRequestDto(),
+      TestContext.Current.CancellationToken);
+
+    var dto = Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+    var item = Assert.Single(dto.Items);
+    Assert.Equal(1, dto.TotalItems);
+
+    // A device the push reached is still waiting, so the run is in progress and carries no finish time.
+    // A device whose job expired in its queue was reached but never ran, which is a skip.
+    Assert.Equal(ScriptRunStatus.InProgress, item.Status);
+    Assert.Equal(2, item.TotalTargets);
+    Assert.Equal(1, item.SkippedCount);
+    Assert.Null(item.FinishedAt);
   }
 
   [Fact]
@@ -1001,6 +1340,39 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       tenantId,
       new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+  }
+
+  private static async Task<(Guid RunId, Guid ResultId)> SeedResultAsync(
+    AppDb db,
+    Guid tenantId,
+    Guid scheduleId,
+    Guid deviceId,
+    string deviceName,
+    string stdout)
+  {
+    var run = new ScriptRun
+    {
+      TenantId = tenantId,
+      ScheduleId = scheduleId,
+      StartedAt = DateTimeOffset.UtcNow,
+    };
+
+    var result = new ScriptRunResult
+    {
+      TenantId = tenantId,
+      Run = run,
+      DeviceId = deviceId,
+      DeviceName = deviceName,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Succeeded,
+      Stdout = stdout,
+    };
+
+    db.ScriptRuns.Add(run);
+    db.ScriptRunResults.Add(result);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    return (run.Id, result.Id);
   }
 
   private static async Task SeedTenantGrantAsync(

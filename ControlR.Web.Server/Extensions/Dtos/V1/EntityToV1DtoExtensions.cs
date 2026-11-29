@@ -103,10 +103,6 @@ public static class EntityToV1DtoExtensions
       result.StartedAt,
       result.FinishedAt,
       result.ExitCode,
-      result.Stdout,
-      result.StdoutTruncated,
-      result.Stderr,
-      result.StderrTruncated,
       result.Reason);
   }
 

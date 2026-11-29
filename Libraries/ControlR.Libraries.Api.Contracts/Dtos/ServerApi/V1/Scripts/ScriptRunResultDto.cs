@@ -15,8 +15,4 @@ public record ScriptRunResultDto(
   DateTimeOffset StartedAt,
   DateTimeOffset? FinishedAt,
   int? ExitCode,
-  string? Stdout,
-  bool StdoutTruncated,
-  string? Stderr,
-  bool StderrTruncated,
   string? Reason);

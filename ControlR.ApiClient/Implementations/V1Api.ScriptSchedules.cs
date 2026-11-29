@@ -45,19 +45,11 @@ internal partial class V1Api
         cancellationToken));
   }
 
-  async Task<ApiResult<ScriptRunResultsResponseDto>> IScriptSchedulesApi.GetScheduleRunResults(Guid scheduleId, Guid runId, Guid tenantId, CancellationToken cancellationToken)
+  async Task<ApiResult<ScriptRunResultOutputDto>> IScriptSchedulesApi.GetScheduleRunResultOutput(Guid scheduleId, Guid runId, Guid resultId, Guid tenantId, CancellationToken cancellationToken)
   {
     return await _client.ExecuteApiCall(async () =>
-      await _client.HttpClient.GetFromJsonAsync<ScriptRunResultsResponseDto>(
-        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}/runs/{runId}/results?tenantId={tenantId}",
-        cancellationToken));
-  }
-
-  async Task<ApiResult<ScriptRunsResponseDto>> IScriptSchedulesApi.GetScheduleRuns(Guid scheduleId, Guid tenantId, CancellationToken cancellationToken)
-  {
-    return await _client.ExecuteApiCall(async () =>
-      await _client.HttpClient.GetFromJsonAsync<ScriptRunsResponseDto>(
-        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}/runs?tenantId={tenantId}",
+      await _client.HttpClient.GetFromJsonAsync<ScriptRunResultOutputDto>(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}/runs/{runId}/results/{resultId}/output?tenantId={tenantId}",
         cancellationToken));
   }
 
@@ -80,6 +72,28 @@ internal partial class V1Api
         $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}/run?tenantId={tenantId}", null, cancellationToken);
       await response.EnsureSuccessStatusCodeWithDetails();
       return await response.Content.ReadFromJsonAsync<ScriptScheduleDto>(cancellationToken);
+    });
+  }
+
+  async Task<ApiResult<ScriptRunResultsResponseDto>> IScriptSchedulesApi.SearchScheduleRunResults(Guid scheduleId, Guid runId, Guid tenantId, ScriptRunResultSearchRequestDto request, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+    {
+      using var response = await _client.HttpClient.PostAsJsonAsync(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}/runs/{runId}/results/search?tenantId={tenantId}", request, cancellationToken);
+      await response.EnsureSuccessStatusCodeWithDetails();
+      return await response.Content.ReadFromJsonAsync<ScriptRunResultsResponseDto>(cancellationToken);
+    });
+  }
+
+  async Task<ApiResult<ScriptRunsResponseDto>> IScriptSchedulesApi.SearchScheduleRuns(Guid scheduleId, Guid tenantId, ScriptRunSearchRequestDto request, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+    {
+      using var response = await _client.HttpClient.PostAsJsonAsync(
+        $"{HttpConstants.V1.ScriptSchedulesEndpoint}/{scheduleId}/runs/search?tenantId={tenantId}", request, cancellationToken);
+      await response.EnsureSuccessStatusCodeWithDetails();
+      return await response.Content.ReadFromJsonAsync<ScriptRunsResponseDto>(cancellationToken);
     });
   }
 

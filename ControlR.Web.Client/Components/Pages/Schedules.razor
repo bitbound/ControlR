@@ -213,67 +213,76 @@
           <MudText Typo="Typo.subtitle2">Runs</MudText>
           <MudTooltip Text="Refresh runs">
             <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small"
-              OnClick="LoadRuns" Disabled="@IsBusy" />
+              OnClick="RefreshRuns" Disabled="@IsBusy" />
           </MudTooltip>
         </div>
 
-        @if (_runs.Count == 0)
-        {
-          <MudText Typo="Typo.body2" Class="mud-text-secondary">This schedule has not run yet.</MudText>
-        }
-        else
-        {
-          <MudTable T="ScriptRunDto" Items="@_runs" Dense="true" Hover="true" Class="mb-3"
-            OnRowClick="OnRunRowClick">
-            <HeaderContent>
-              <MudTh>Started</MudTh>
-              <MudTh>Status</MudTh>
-              <MudTh>Succeeded</MudTh>
-              <MudTh>Failed</MudTh>
-              <MudTh>Skipped</MudTh>
-            </HeaderContent>
-            <RowTemplate>
-              <MudTd>@context.StartedAt.ToLocalTime()</MudTd>
-              <MudTd>
-                <MudChip T="string" Size="Size.Small" Color="@RunColor(context.Status)">@context.Status</MudChip>
-              </MudTd>
-              <MudTd>@context.SucceededCount of @context.TotalTargets</MudTd>
-              <MudTd>@context.FailedCount</MudTd>
-              <MudTd>@context.SkippedCount</MudTd>
-            </RowTemplate>
-          </MudTable>
-        }
+        <MudDataGrid T="ScriptRunDto" @ref="_runsGrid" ServerData="LoadRunRows" @bind-RowsPerPage="_runsPerPage"
+          SortMode="SortMode.Multiple" Loading="_runsLoading" Hideable="true" ShowColumnOptions="true"
+          Filterable="true" Dense="true" Hover="true" Class="mb-3" RowClick="OnRunRowClick"
+          RowClassFunc="RunRowClass">
+          <Columns>
+            <PropertyColumn T="ScriptRunDto" TProperty="DateTimeOffset" Title="Started" Property="x => x.StartedAt"
+              Sortable="true" Filterable="true">
+              <CellTemplate>@context.Item.StartedAt.ToLocalTime()</CellTemplate>
+            </PropertyColumn>
+            @* The counters are aggregated for the page after it is chosen, so they cannot sort or filter the query. *@
+            <PropertyColumn T="ScriptRunDto" TProperty="ScriptRunStatus" Title="Status" Property="x => x.Status"
+              Sortable="false" Filterable="false">
+              <CellTemplate>
+                <MudChip T="string" Size="Size.Small" Color="@RunColor(context.Item.Status)">@context.Item.Status</MudChip>
+              </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn T="ScriptRunDto" TProperty="int" Title="Devices" Property="x => x.TotalTargets"
+              Sortable="false" Filterable="false" />
+            <PropertyColumn T="ScriptRunDto" TProperty="int" Title="Succeeded" Property="x => x.SucceededCount"
+              Sortable="false" Filterable="false" />
+            <PropertyColumn T="ScriptRunDto" TProperty="int" Title="Failed" Property="x => x.FailedCount"
+              Sortable="false" Filterable="false" />
+            <PropertyColumn T="ScriptRunDto" TProperty="int" Title="Skipped" Property="x => x.SkippedCount"
+              Sortable="false" Filterable="false" />
+          </Columns>
+          <PagerContent>
+            <MudDataGridPager T="ScriptRunDto" />
+          </PagerContent>
+        </MudDataGrid>
 
         @if (_selectedRun is not null)
         {
-          <MudText Typo="Typo.subtitle2" Class="mb-1">
-            Results for the run at @_selectedRun.StartedAt.ToLocalTime()
-          </MudText>
+          <div class="d-flex flex-wrap align-center justify-space-between gap-2 mt-4 mb-1">
+            <MudText Typo="Typo.subtitle2">
+              Results for the run at @_selectedRun.StartedAt.ToLocalTime()
+            </MudText>
+            <MudTextField T="string" Value="@_resultSearchText" ValueChanged="OnResultSearchChanged"
+              Label="Search devices and notes" Adornment="Adornment.Start"
+              AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" DebounceInterval="400"
+              Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 320px;" />
+          </div>
 
-          @if (_results.Count == 0)
-          {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary">No device results yet.</MudText>
-          }
-          else
-          {
-            <MudTable T="ScriptRunResultDto" Items="@_results" Dense="true" Hover="true"
-              OnRowClick="OnResultRowClick">
-              <HeaderContent>
-                <MudTh>Device</MudTh>
-                <MudTh>Status</MudTh>
-                <MudTh>Exit</MudTh>
-                <MudTh>Notes</MudTh>
-              </HeaderContent>
-              <RowTemplate>
-                <MudTd>@context.DeviceName</MudTd>
-                <MudTd>
-                  <MudChip T="string" Size="Size.Small" Color="@ResultColor(context.Status)">@context.Status</MudChip>
-                </MudTd>
-                <MudTd>@(context.ExitCode?.ToString() ?? "-")</MudTd>
-                <MudTd>@context.Reason</MudTd>
-              </RowTemplate>
-            </MudTable>
-          }
+          <MudDataGrid T="ScriptRunResultDto" @ref="_resultsGrid" ServerData="LoadResultRows"
+            @bind-RowsPerPage="_resultsPerPage" SortMode="SortMode.Multiple" Loading="_resultsLoading"
+            Hideable="true" ShowColumnOptions="true" Filterable="true" Dense="true" Hover="true"
+            RowClick="OnResultRowClick">
+            <Columns>
+              <PropertyColumn T="ScriptRunResultDto" TProperty="string" Title="Device" Property="x => x.DeviceName"
+                Sortable="true" Filterable="true" />
+              <PropertyColumn T="ScriptRunResultDto" TProperty="ScriptRunResultStatus" Title="Status"
+                Property="x => x.Status" Sortable="true" Filterable="true">
+                <CellTemplate>
+                  <MudChip T="string" Size="Size.Small" Color="@ResultColor(context.Item.Status)">@context.Item.Status</MudChip>
+                </CellTemplate>
+              </PropertyColumn>
+              <PropertyColumn T="ScriptRunResultDto" TProperty="int?" Title="Exit" Property="x => x.ExitCode"
+                Sortable="true" Filterable="true">
+                <CellTemplate>@(context.Item.ExitCode?.ToString() ?? "-")</CellTemplate>
+              </PropertyColumn>
+              <PropertyColumn T="ScriptRunResultDto" TProperty="string" Title="Notes" Property="x => x.Reason"
+                Sortable="true" Filterable="true" />
+            </Columns>
+            <PagerContent>
+              <MudDataGridPager T="ScriptRunResultDto" />
+            </PagerContent>
+          </MudDataGrid>
         }
       </div>
     }

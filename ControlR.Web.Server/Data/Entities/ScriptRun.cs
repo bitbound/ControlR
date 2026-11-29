@@ -8,13 +8,6 @@ namespace ControlR.Web.Server.Data.Entities;
 /// </summary>
 public class ScriptRun : TenantEntityBase
 {
-  /// <summary>
-  /// How many of a schedule's most recent runs the runs endpoint returns. The runs panel shows recent
-  /// history rather than a paged archive, and a schedule kept on a short interval otherwise accumulates
-  /// rows faster than anyone can read them.
-  /// </summary>
-  public const int MaxReturnedRuns = 200;
-
   public List<ScriptRunResult> Results { get; set; } = [];
   public ScriptSchedule? Schedule { get; set; }
   public Guid ScheduleId { get; set; }

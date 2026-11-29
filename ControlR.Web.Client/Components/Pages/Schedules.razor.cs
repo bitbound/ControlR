@@ -1,3 +1,4 @@
+using ControlR.Libraries.Api.Contracts.FilterSort;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Customers;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.DeviceGroups;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
@@ -30,8 +31,14 @@ public partial class Schedules
   private bool _isLoading = true;
   private Guid? _newTargetId;
   private ScriptScheduleTargetKind _newTargetKind = ScriptScheduleTargetKind.Device;
-  private List<ScriptRunResultDto> _results = [];
-  private List<ScriptRunDto> _runs = [];
+  private string? _resultSearchText;
+  private MudDataGrid<ScriptRunResultDto>? _resultsGrid;
+  private bool _resultsLoading;
+  private int _resultsPerPage = 25;
+  private MudDataGrid<ScriptRunDto>? _runsGrid;
+  private bool _runsLoading;
+  private int _runsPerPage = 10;
+  private int _runsTotal;
   private List<ScriptScheduleDto> _scheduleItems = [];
   private IDisposable? _scriptChangeRegistration;
   private ScriptRunDto? _selectedRun;
@@ -49,7 +56,6 @@ public partial class Schedules
 
   [Inject]
   public required IDialogService DialogService { get; init; }
-
   public bool IsBusy
   {
     get => _isBusy;
@@ -59,7 +65,6 @@ public partial class Schedules
       StateHasChanged();
     }
   }
-
   public bool IsLoading
   {
     get => _isLoading;
@@ -72,7 +77,6 @@ public partial class Schedules
 
   [Inject]
   public required IScriptStore ScriptStore { get; init; }
-
   public ScriptScheduleDto? SelectedSchedule
   {
     get => _selectedSchedule;
@@ -90,7 +94,6 @@ public partial class Schedules
   public required ITagStore TagStore { get; init; }
 
   private bool CanSave => !IsBusy && SaveBlockedReason is null;
-
   private IEnumerable<DayOfWeek> EditingDays => Enum.GetValues<DayOfWeek>()
     .Where(day => ((_editingWeekDays ?? ScriptWeekDays.None) & (ScriptWeekDays)(1 << (int)day)) != 0);
 
@@ -98,10 +101,8 @@ public partial class Schedules
   private DateTime EditingStartAt => DateTime.SpecifyKind(
     (_editingStartDate ?? DateTime.Today).Date + (_editingStartTime ?? TimeSpan.Zero),
     DateTimeKind.Unspecified);
-
   private ScriptWeekDays? EditingWeekDays =>
     _editingRepeatInterval == ScriptRepeatInterval.Weekly ? _editingWeekDays : null;
-
   private bool HasUnsavedChanges =>
     SelectedSchedule is { } schedule &&
     (_editingName != schedule.Name ||
@@ -114,7 +115,6 @@ public partial class Schedules
      _editingRequireAllKinds != schedule.RequireAllTargetKinds ||
      _editingIsEnabled != schedule.IsEnabled ||
      !_editingTargets.SequenceEqual(schedule.Targets));
-
   private string? SaveBlockedReason
   {
     get
@@ -193,6 +193,17 @@ public partial class Schedules
     return $"(UTC{sign}{magnitude.Hours:00}:{magnitude.Minutes:00}) {zone.Id.Replace('_', ' ')}";
   }
 
+  private static IReadOnlyList<ColumnFilter> Filters<T>(GridState<T> state)
+  {
+    return [.. state.FilterDefinitions.Select(x => new ColumnFilter
+    {
+      PropertyName = x.Column?.PropertyName,
+      Operator = x.Operator,
+      // A date filter has to survive the browser's culture, so it travels as a round-trip value.
+      Value = x.Value is DateTime date ? date.ToString("O") : x.Value?.ToString(),
+    })];
+  }
+
   private static string KindLabel(ScriptScheduleTargetKind kind)
   {
     return kind switch
@@ -216,6 +227,16 @@ public partial class Schedules
     return schedule.RepeatInterval == ScriptRepeatInterval.Weekly
       ? schedule.WeekDays ?? (ScriptWeekDays)(1 << (int)schedule.StartAt.DayOfWeek)
       : null;
+  }
+
+  private static IReadOnlyList<ColumnSort> Sorts<T>(GridState<T> state)
+  {
+    return [.. state.SortDefinitions.Select(x => new ColumnSort
+    {
+      PropertyName = x.SortBy,
+      Descending = x.Descending,
+      SortOrder = x.Index,
+    })];
   }
 
   private void AddTarget()
@@ -354,8 +375,6 @@ public partial class Schedules
 
       _scheduleItems.RemoveAll(x => x.Id == schedule.Id);
       SelectedSchedule = null;
-      _runs = [];
-      _results = [];
       _selectedRun = null;
       Snackbar.Add("Schedule deleted.", Severity.Success);
     }
@@ -426,84 +445,96 @@ public partial class Schedules
     _newTargetId = null;
     _newTargetKind = ScriptScheduleTargetKind.Device;
 
-    _runs = [];
-    _results = [];
     _selectedRun = null;
+    _resultSearchText = null;
     StateHasChanged();
   }
 
-  private async Task LoadResults(ScriptRunDto run)
+  private async Task<GridData<ScriptRunResultDto>> LoadResultRows(
+    GridState<ScriptRunResultDto> state,
+    CancellationToken cancellationToken)
   {
-    if (await AuthState.GetTenantId() is not { } tenantId)
+    if (_selectedRun is not { } run || await AuthState.GetTenantId() is not { } tenantId)
     {
-      return;
+      return new GridData<ScriptRunResultDto> { TotalItems = 0, Items = [] };
     }
+
+    _resultsLoading = true;
 
     try
     {
-      var result = await ControlrApi.V1.ScriptSchedules.GetScheduleRunResults(run.ScheduleId, run.Id, tenantId);
+      var request = new ScriptRunResultSearchRequestDto
+      {
+        SearchText = _resultSearchText,
+        Page = state.Page,
+        PageSize = state.PageSize,
+        SortDefinitions = Sorts(state),
+        FilterDefinitions = Filters(state),
+      };
+
+      var result = await ControlrApi.V1.ScriptSchedules.SearchScheduleRunResults(
+        run.ScheduleId, run.Id, tenantId, request, cancellationToken);
+
       if (!result.IsSuccess)
       {
         Snackbar.Add(result.Reason, Severity.Error);
-        return;
+        return new GridData<ScriptRunResultDto> { TotalItems = 0, Items = [] };
       }
 
-      _results = [.. result.Value.Items];
-      StateHasChanged();
+      return new GridData<ScriptRunResultDto> { TotalItems = result.Value.TotalItems, Items = result.Value.Items };
     }
     catch (Exception ex)
     {
       Snackbar.Add($"Could not load results. {ex.Message}", Severity.Error);
+      return new GridData<ScriptRunResultDto> { TotalItems = 0, Items = [] };
+    }
+    finally
+    {
+      _resultsLoading = false;
     }
   }
 
-  private async Task LoadRuns()
+  private async Task<GridData<ScriptRunDto>> LoadRunRows(
+    GridState<ScriptRunDto> state,
+    CancellationToken cancellationToken)
   {
-    if (SelectedSchedule is not { } schedule)
+    if (SelectedSchedule is not { } schedule || await AuthState.GetTenantId() is not { } tenantId)
     {
-      _runs = [];
-      _results = [];
-      _selectedRun = null;
-      StateHasChanged();
-      return;
+      return new GridData<ScriptRunDto> { TotalItems = 0, Items = [] };
     }
 
-    if (await AuthState.GetTenantId() is not { } tenantId)
-    {
-      return;
-    }
+    _runsLoading = true;
 
     try
     {
-      var result = await ControlrApi.V1.ScriptSchedules.GetScheduleRuns(schedule.Id, tenantId);
+      var request = new ScriptRunSearchRequestDto
+      {
+        Page = state.Page,
+        PageSize = state.PageSize,
+        SortDefinitions = Sorts(state),
+        FilterDefinitions = Filters(state),
+      };
+
+      var result = await ControlrApi.V1.ScriptSchedules.SearchScheduleRuns(
+        schedule.Id, tenantId, request, cancellationToken);
+
       if (!result.IsSuccess)
       {
         Snackbar.Add(result.Reason, Severity.Error);
-        return;
+        return new GridData<ScriptRunDto> { TotalItems = 0, Items = [] };
       }
 
-      _runs = [.. result.Value.Items];
-
-      // A run that was still in flight when the pane was last read has finished by now, so a refresh keeps
-      // the selection and refetches its device rows. Selecting a different schedule runs LoadEditor first.
-      if (_selectedRun is { } selected)
-      {
-        _selectedRun = _runs.FirstOrDefault(x => x.Id == selected.Id);
-        if (_selectedRun is not null)
-        {
-          await LoadResults(_selectedRun);
-          Snackbar.Add($"{_runs.Count} runs loaded.", Severity.Success);
-          return;
-        }
-      }
-
-      _results = [];
-      StateHasChanged();
-      Snackbar.Add($"{_runs.Count} runs loaded.", Severity.Success);
+      _runsTotal = result.Value.TotalItems;
+      return new GridData<ScriptRunDto> { TotalItems = result.Value.TotalItems, Items = result.Value.Items };
     }
     catch (Exception ex)
     {
       Snackbar.Add($"Could not load runs. {ex.Message}", Severity.Error);
+      return new GridData<ScriptRunDto> { TotalItems = 0, Items = [] };
+    }
+    finally
+    {
+      _runsLoading = false;
     }
   }
 
@@ -579,32 +610,42 @@ public partial class Schedules
     return Task.CompletedTask;
   }
 
-  private async Task OnResultRowClick(TableRowClickEventArgs<ScriptRunResultDto> args)
+  private async Task OnResultRowClick(DataGridRowClickEventArgs<ScriptRunResultDto> args)
   {
-    if (args.Item is not { } result)
+    if (args.Item is not { } result ||
+      _selectedRun is not { } run ||
+      await AuthState.GetTenantId() is not { } tenantId)
     {
       return;
     }
 
-    var sections = new List<string>();
-    var stdout = result.Stdout;
-    var stderr = result.Stderr;
+    var fetched = await ControlrApi.V1.ScriptSchedules.GetScheduleRunResultOutput(
+      run.ScheduleId, run.Id, result.Id, tenantId);
 
-    if (!string.IsNullOrWhiteSpace(stdout))
+    if (!fetched.IsSuccess)
     {
-      sections.Add(result.StdoutTruncated ? stdout + "\n\n(stdout truncated)" : stdout);
+      Snackbar.Add(fetched.Reason, Severity.Error);
+      return;
     }
 
-    if (!string.IsNullOrWhiteSpace(stderr))
+    var sections = new List<string>();
+    var output = fetched.Value;
+
+    if (!string.IsNullOrWhiteSpace(output.Stdout))
     {
-      sections.Add(result.StderrTruncated ? stderr + "\n\n(stderr truncated)" : stderr);
+      sections.Add(output.StdoutTruncated ? output.Stdout + "\n\n(stdout truncated)" : output.Stdout);
+    }
+
+    if (!string.IsNullOrWhiteSpace(output.Stderr))
+    {
+      sections.Add(output.StderrTruncated ? output.Stderr + "\n\n(stderr truncated)" : output.Stderr);
     }
 
     var options = new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.ExtraLarge };
     var parameters = new DialogParameters<ScriptRunOutputDialog>
     {
       { x => x.Title, $"{result.DeviceName} - {result.Status}" },
-      { x => x.Body, string.Join("\n\n", sections) }
+      { x => x.Body, sections.Count == 0 ? "This device produced no output." : string.Join("\n\n", sections) }
     };
 
     await DialogService.ShowAsync<ScriptRunOutputDialog>(
@@ -613,21 +654,29 @@ public partial class Schedules
       options);
   }
 
-  private async Task OnRunRowClick(TableRowClickEventArgs<ScriptRunDto> args)
+  private Task OnResultSearchChanged(string? value)
   {
-    await OnRunSelected(args.Item);
+    _resultSearchText = value;
+    return _resultsGrid?.ReloadServerData() ?? Task.CompletedTask;
   }
 
-  private async Task OnRunSelected(ScriptRunDto? run)
+  private async Task OnRunRowClick(DataGridRowClickEventArgs<ScriptRunDto> args)
   {
-    if (run is null)
+    if (args.Item is not { } run)
     {
       return;
     }
 
     _selectedRun = run;
-    StateHasChanged();
-    await LoadResults(run);
+    _resultSearchText = null;
+
+    // The results grid mounts on the first selection and loads itself. After that it has to be told.
+    await InvokeAsync(StateHasChanged);
+
+    if (_resultsGrid is not null)
+    {
+      await _resultsGrid.ReloadServerData();
+    }
   }
 
   private async Task OnScheduleSelected(ScriptScheduleDto? schedule)
@@ -644,7 +693,7 @@ public partial class Schedules
 
     SelectedSchedule = schedule;
     LoadEditor(schedule);
-    await LoadRuns();
+    await ReloadRuns();
   }
 
   private Task OnScriptChanged(Guid value)
@@ -740,6 +789,26 @@ public partial class Schedules
     await DialogService.ShowAsync<ScriptTargetPreviewDialog>("Targeted devices", parameters, options);
   }
 
+  private async Task RefreshRuns()
+  {
+    await ReloadRuns();
+
+    if (_selectedRun is not null && _resultsGrid is not null)
+    {
+      await _resultsGrid.ReloadServerData();
+    }
+
+    Snackbar.Add($"{_runsTotal} runs.", Severity.Success);
+  }
+
+  private async Task ReloadRuns()
+  {
+    if (_runsGrid is not null)
+    {
+      await _runsGrid.ReloadServerData();
+    }
+  }
+
   private Task RemoveTarget(ScriptScheduleTargetDto target)
   {
     _editingTargets.Remove(target);
@@ -793,7 +862,7 @@ public partial class Schedules
       }
 
       Snackbar.Add("Run requested. It starts within about thirty seconds.", Severity.Info);
-      await LoadRuns();
+      await ReloadRuns();
     }
     catch (Exception ex)
     {
@@ -804,6 +873,9 @@ public partial class Schedules
       IsBusy = false;
     }
   }
+
+  private string RunRowClass(ScriptRunDto run, int _) =>
+    run.Id == _selectedRun?.Id ? "schedule-row-selected" : string.Empty;
 
   private async Task SaveSchedule()
   {
@@ -847,7 +919,7 @@ public partial class Schedules
       var selected = _scheduleItems.FirstOrDefault(x => x.Id == updated.Value.Id) ?? updated.Value;
       SelectedSchedule = selected;
       LoadEditor(selected);
-      await LoadRuns();
+      await ReloadRuns();
       Snackbar.Add("Schedule saved.", Severity.Success);
     }
     catch (Exception ex)

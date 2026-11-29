@@ -4,6 +4,7 @@ using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data.Entities.Bases;
 using ControlR.Web.Server.Extensions.Dtos.V1;
 using ControlR.Web.Server.Services.Authorization;
+using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Services.Scripts;
 using Microsoft.AspNetCore.Mvc;
 
@@ -208,16 +209,18 @@ public class ScriptSchedulesController(
     });
   }
 
-  [HttpGet("{scheduleId:guid}/runs/{runId:guid}/results")]
+  [HttpGet("{scheduleId:guid}/runs/{runId:guid}/results/{resultId:guid}/output")]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
-  [ProducesResponseType<ScriptRunResultsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType<ScriptRunResultOutputDto>(StatusCodes.Status200OK)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
-  public async Task<ActionResult<ScriptRunResultsResponseDto>> GetResults(
+  public async Task<ActionResult<ScriptRunResultOutputDto>> GetResultOutput(
     [FromServices] AppDb appDb,
+    [FromServices] IDeviceAccessScopeResolver scopeResolver,
     [FromRoute] Guid scheduleId,
     [FromRoute] Guid runId,
+    [FromRoute] Guid resultId,
     [FromQuery] Guid tenantId,
     CancellationToken cancellationToken)
   {
@@ -226,125 +229,19 @@ public class ScriptSchedulesController(
       return Forbid();
     }
 
-    var run = await appDb.ScriptRuns
+    var executable = await appDb.Devices
       .AsNoTracking()
-      .FirstOrDefaultAsync(
-        x => x.Id == runId && x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId,
-        cancellationToken);
+      .ApplyDeviceAccessScope(User, scopeResolver, cancellationToken, PermissionNames.DeviceScriptExecute);
 
-    if (run is null)
-    {
-      return NotFound();
-    }
-
-    var results = await appDb.ScriptRunResults
+    var result = await appDb.ScriptRunResults
       .AsNoTracking()
-      .Where(x => x.RunId == runId && x.TenantId == resolvedTenantId)
-      .OrderBy(x => x.DeviceName)
-      .ToListAsync(cancellationToken);
+      .Where(x => x.Id == resultId && x.RunId == runId && x.TenantId == resolvedTenantId)
+      .Where(x => x.Run!.ScheduleId == scheduleId)
+      .Where(x => x.DeviceId != null && executable.Any(d => d.Id == x.DeviceId))
+      .Select(x => new ScriptRunResultOutputDto(x.Stdout, x.StdoutTruncated, x.Stderr, x.StderrTruncated))
+      .FirstOrDefaultAsync(cancellationToken);
 
-    var readable = await FilterReadableResults(appDb, resolvedTenantId, results, cancellationToken);
-
-    return Ok(new ScriptRunResultsResponseDto
-    {
-      Items = readable.Select(result => result.ToV1RunResultDto()).ToList(),
-    });
-  }
-
-  [HttpGet("{scheduleId:guid}/runs")]
-  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
-  [ProducesResponseType<ScriptRunsResponseDto>(StatusCodes.Status200OK)]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
-  public async Task<ActionResult<ScriptRunsResponseDto>> GetRuns(
-    [FromServices] AppDb appDb,
-    [FromRoute] Guid scheduleId,
-    [FromQuery] Guid tenantId,
-    CancellationToken cancellationToken)
-  {
-    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
-    {
-      return Forbid();
-    }
-
-    var scheduleExists = await appDb.ScriptSchedules
-      .AnyAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
-
-    if (!scheduleExists)
-    {
-      return NotFound();
-    }
-
-    var runs = await appDb.ScriptRuns
-      .AsNoTracking()
-      .Where(x => x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId)
-      .OrderByDescending(x => x.StartedAt)
-      .Take(ScriptRun.MaxReturnedRuns)
-      .Select(x => new { x.Id, x.ScheduleId, x.StartedAt })
-      .ToListAsync(cancellationToken);
-
-    var runIds = runs.Select(x => x.Id).ToList();
-
-    // A run's outcome is read from its device rows rather than stored alongside them, so nothing has to
-    // keep a second copy in step as results land.
-    var counts = await appDb.ScriptRunResults
-      .AsNoTracking()
-      .Where(x => runIds.Contains(x.RunId))
-      .GroupBy(x => x.RunId)
-      .Select(g => new
-      {
-        RunId = g.Key,
-        Total = g.Count(),
-        Succeeded = g.Count(x => x.Status == ScriptRunResultStatus.Succeeded),
-        Failed = g.Count(x =>
-          x.Status == ScriptRunResultStatus.Failed ||
-          x.Status == ScriptRunResultStatus.TimedOut),
-        Skipped = g.Count(x =>
-          x.Status == ScriptRunResultStatus.DeviceOffline ||
-          x.Status == ScriptRunResultStatus.DeviceNotFound ||
-          x.Status == ScriptRunResultStatus.Unauthorized ||
-          x.Status == ScriptRunResultStatus.Expired ||
-          x.Status == ScriptRunResultStatus.StillRunning),
-        Pending = g.Count(x =>
-          x.Status == ScriptRunResultStatus.Pending ||
-          x.Status == ScriptRunResultStatus.Dispatched),
-        FinishedAt = g.Max(x => x.FinishedAt),
-      })
-      .ToListAsync(cancellationToken);
-
-    var byRun = counts.ToDictionary(x => x.RunId);
-    var items = new List<ScriptRunDto>();
-
-    foreach (var run in runs)
-    {
-      var c = byRun.GetValueOrDefault(run.Id);
-      var total = c?.Total ?? 0;
-      var succeeded = c?.Succeeded ?? 0;
-      var failed = c?.Failed ?? 0;
-      var skipped = c?.Skipped ?? 0;
-      var pending = c?.Pending ?? 0;
-
-      // A run that reached no device at all has no rows, and reads as failed rather than as a green run.
-      var status =
-        pending > 0 ? ScriptRunStatus.InProgress :
-        total == 0 || succeeded == 0 ? ScriptRunStatus.Failed :
-        failed > 0 || skipped > 0 ? ScriptRunStatus.PartiallyCompleted :
-        ScriptRunStatus.Completed;
-
-      items.Add(new ScriptRunDto(
-        run.Id,
-        run.ScheduleId,
-        run.StartedAt,
-        pending > 0 ? null : c?.FinishedAt,
-        status,
-        total,
-        succeeded,
-        failed,
-        skipped));
-    }
-
-    return Ok(new ScriptRunsResponseDto { Items = items });
+    return result is null ? NotFound() : Ok(result);
   }
 
   [HttpPost("target-preview")]
@@ -445,6 +342,173 @@ public class ScriptSchedulesController(
       schedule.ToV1ScheduleDto());
   }
 
+  [HttpPost("{scheduleId:guid}/runs/{runId:guid}/results/search")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+  [ProducesResponseType<ScriptRunResultsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptRunResultsResponseDto>> SearchResults(
+    [FromServices] AppDb appDb,
+    [FromServices] IDeviceAccessScopeResolver scopeResolver,
+    [FromServices] ILogger<ScriptSchedulesController> logger,
+    [FromRoute] Guid scheduleId,
+    [FromRoute] Guid runId,
+    [FromQuery] Guid tenantId,
+    [FromBody] ScriptRunResultSearchRequestDto request,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var runExists = await appDb.ScriptRuns
+      .AnyAsync(
+        x => x.Id == runId && x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId,
+        cancellationToken);
+
+    if (!runExists)
+    {
+      return NotFound();
+    }
+
+    // The execute scope is part of the query rather than a filter over materialized rows, so the count
+    // and the page both describe only the devices the caller reaches.
+    var executable = await appDb.Devices
+      .AsNoTracking()
+      .ApplyDeviceAccessScope(User, scopeResolver, cancellationToken, PermissionNames.DeviceScriptExecute);
+
+    var isRelationalDatabase = appDb.Database.IsRelational();
+
+    var query = appDb.ScriptRunResults
+      .AsNoTracking()
+      .Where(x => x.RunId == runId && x.TenantId == resolvedTenantId)
+      .Where(x => x.DeviceId != null && executable.Any(d => d.Id == x.DeviceId))
+      .FilterBySearchText(request.SearchText, isRelationalDatabase)
+      .FilterByColumnFilters(request.FilterDefinitions, isRelationalDatabase, logger);
+
+    var totalItems = await query.CountAsync(cancellationToken);
+    var (page, pageSize) = ClampPage(request.Page, request.PageSize);
+
+    var items = await query
+      .ApplySorting(request.SortDefinitions)
+      .Skip(page * pageSize)
+      .Take(pageSize)
+      .ToListAsync(cancellationToken);
+
+    return Ok(new ScriptRunResultsResponseDto
+    {
+      Items = items.Select(result => result.ToV1RunResultDto()).ToList(),
+      TotalItems = totalItems,
+    });
+  }
+
+  [HttpPost("{scheduleId:guid}/runs/search")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+  [ProducesResponseType<ScriptRunsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptRunsResponseDto>> SearchRuns(
+    [FromServices] AppDb appDb,
+    [FromServices] ILogger<ScriptSchedulesController> logger,
+    [FromRoute] Guid scheduleId,
+    [FromQuery] Guid tenantId,
+    [FromBody] ScriptRunSearchRequestDto request,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var scheduleExists = await appDb.ScriptSchedules
+      .AnyAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    if (!scheduleExists)
+    {
+      return NotFound();
+    }
+
+    var query = appDb.ScriptRuns
+      .AsNoTracking()
+      .Where(x => x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId)
+      .FilterByColumnFilters(request.FilterDefinitions, logger);
+
+    var totalItems = await query.CountAsync(cancellationToken);
+    var (page, pageSize) = ClampPage(request.Page, request.PageSize);
+
+    var runs = await query
+      .ApplySorting(request.SortDefinitions)
+      .Skip(page * pageSize)
+      .Take(pageSize)
+      .Select(x => new { x.Id, x.ScheduleId, x.StartedAt })
+      .ToListAsync(cancellationToken);
+
+    var runIds = runs.Select(x => x.Id).ToList();
+
+    // A run's outcome is read from its device rows rather than stored alongside them, so nothing has to
+    // keep a second copy in step as results land. Only the page's runs are aggregated.
+    var counts = await appDb.ScriptRunResults
+      .AsNoTracking()
+      .Where(x => runIds.Contains(x.RunId))
+      .GroupBy(x => x.RunId)
+      .Select(g => new
+      {
+        RunId = g.Key,
+        Total = g.Count(),
+        Succeeded = g.Count(x => x.Status == ScriptRunResultStatus.Succeeded),
+        Failed = g.Count(x =>
+          x.Status == ScriptRunResultStatus.Failed ||
+          x.Status == ScriptRunResultStatus.TimedOut),
+        Skipped = g.Count(x =>
+          x.Status == ScriptRunResultStatus.DeviceOffline ||
+          x.Status == ScriptRunResultStatus.DeviceNotFound ||
+          x.Status == ScriptRunResultStatus.Unauthorized ||
+          x.Status == ScriptRunResultStatus.Expired ||
+          x.Status == ScriptRunResultStatus.StillRunning),
+        Pending = g.Count(x =>
+          x.Status == ScriptRunResultStatus.Pending ||
+          x.Status == ScriptRunResultStatus.Dispatched),
+        FinishedAt = g.Max(x => x.FinishedAt),
+      })
+      .ToListAsync(cancellationToken);
+
+    var byRun = counts.ToDictionary(x => x.RunId);
+    var items = new List<ScriptRunDto>(runs.Count);
+
+    foreach (var run in runs)
+    {
+      var c = byRun.GetValueOrDefault(run.Id);
+      var total = c?.Total ?? 0;
+      var succeeded = c?.Succeeded ?? 0;
+      var failed = c?.Failed ?? 0;
+      var skipped = c?.Skipped ?? 0;
+      var pending = c?.Pending ?? 0;
+
+      // A run that reached no device at all has no rows, and reads as failed rather than as a green run.
+      var status =
+        pending > 0 ? ScriptRunStatus.InProgress :
+        total == 0 || succeeded == 0 ? ScriptRunStatus.Failed :
+        failed > 0 || skipped > 0 ? ScriptRunStatus.PartiallyCompleted :
+        ScriptRunStatus.Completed;
+
+      items.Add(new ScriptRunDto(
+        run.Id,
+        run.ScheduleId,
+        run.StartedAt,
+        pending > 0 ? null : c?.FinishedAt,
+        status,
+        total,
+        succeeded,
+        failed,
+        skipped));
+    }
+
+    return Ok(new ScriptRunsResponseDto { Items = items, TotalItems = totalItems });
+  }
+
   [HttpPut("{scheduleId:guid}")]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
   [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status200OK)]
@@ -536,6 +600,13 @@ public class ScriptSchedulesController(
     return Ok(schedule.ToV1ScheduleDto());
   }
 
+  // A page size of zero or a page index near int.MaxValue would make Skip produce a negative OFFSET.
+  private static (int Page, int PageSize) ClampPage(int page, int pageSize)
+  {
+    var size = Math.Clamp(pageSize, 1, 200);
+    return (Math.Clamp(page, 0, int.MaxValue / size), size);
+  }
+
   private static Task<bool> IsNameTaken(
     AppDb appDb,
     Guid tenantId,
@@ -548,32 +619,6 @@ public class ScriptSchedulesController(
         x.Name == name &&
         (excludeScheduleId == null || x.Id != excludeScheduleId),
       cancellationToken);
-
-  /// <summary>
-  /// Run results are derived from device access, not granted with the schedule. A row is readable
-  /// only when the caller may execute scripts on its device, so a run across ten devices shows just
-  /// the rows for the devices the caller reaches. A row whose device is gone has nothing to
-  /// authorize against and stays hidden.
-  /// </summary>
-  private async Task<List<ScriptRunResult>> FilterReadableResults(
-    AppDb appDb,
-    Guid tenantId,
-    List<ScriptRunResult> results,
-    CancellationToken cancellationToken)
-  {
-    var deviceIds = results
-      .Where(result => result.DeviceId is not null)
-      .Select(result => result.DeviceId!.Value)
-      .Distinct()
-      .ToList();
-
-    var allowed = await GetExecutableDevices(appDb, tenantId, deviceIds, cancellationToken);
-    var allowedDeviceIds = allowed.Select(x => x.Id).ToHashSet();
-
-    return results
-      .Where(result => result.DeviceId is { } deviceId && allowedDeviceIds.Contains(deviceId))
-      .ToList();
-  }
 
   /// <summary>
   /// The named devices the caller may run scripts on. A run across ten devices shows just the rows for

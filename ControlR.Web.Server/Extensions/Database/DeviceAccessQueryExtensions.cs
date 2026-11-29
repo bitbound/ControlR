@@ -45,9 +45,10 @@ public static class DeviceAccessQueryExtensions
     this IQueryable<Device> query,
     ClaimsPrincipal user,
     IDeviceAccessScopeResolver scopeResolver,
-    CancellationToken cancellationToken = default)
+    CancellationToken cancellationToken = default,
+    string permissionName = PermissionNames.DeviceRead)
   {
-    var accessScope = await scopeResolver.Resolve(user, cancellationToken);
+    var accessScope = await scopeResolver.Resolve(user, cancellationToken, permissionName);
     return query.ApplyAccessScope(accessScope);
   }
 

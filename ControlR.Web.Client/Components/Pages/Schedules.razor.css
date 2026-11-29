@@ -6,6 +6,10 @@
   flex-shrink: 0;
 }
 
+::deep .schedule-row-selected {
+  background-color: var(--mud-palette-primary-hover);
+}
+
 ::deep .target-kind {
   margin-right: 0.4rem;
   font-size: 0.7rem;
