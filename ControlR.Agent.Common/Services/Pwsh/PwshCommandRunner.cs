@@ -122,7 +122,11 @@ internal class PwshCommandRunner(
         successStream.Complete();
       }
 
-      standardOutput.Append(Render(runspace, successStream));
+      // Render invokes a second pipeline into the runspace, which only works once the timed-out one is done.
+      if (stopCompleted)
+      {
+        standardOutput.Append(Render(runspace, successStream));
+      }
 
       // The parked pipeline thread can still write to the error stream.
       if (stopCompleted)
