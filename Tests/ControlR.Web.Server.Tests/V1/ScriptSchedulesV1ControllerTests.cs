@@ -913,6 +913,68 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     var row = Assert.Single(resultPage.Items);
     Assert.Equal("Front desk", row.DeviceName);
     Assert.Equal(1, resultPage.TotalItems);
+
+    // The alias and the customer name come from the device, so sorting and filtering on them are joins
+    // rather than columns of the result row.
+    var customer = new Customer { TenantId = tenant.Id, Name = "Postgres Customer" };
+    db.Customers.Add(customer);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var reachableDevice = await db.Devices.FirstAsync(x => x.Id == reachable.Id, TestContext.Current.CancellationToken);
+    reachableDevice.Alias = "zulu";
+    reachableDevice.CustomerId = customer.Id;
+
+    var unreachableDevice = await db.Devices.FirstAsync(x => x.Id == unreachable.Id, TestContext.Current.CancellationToken);
+    unreachableDevice.Alias = "alpha";
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    // Both rows now reach the caller, so an alias sort has two rows to order.
+    await SeedDeviceGrant(scope, caller.Id, tenant.Id, unreachable.Id, PermissionNames.DeviceScriptExecute);
+
+    var byAlias = await controller.SearchResults(
+      db,
+      scope.ServiceProvider.GetRequiredService<IDeviceAccessScopeResolver>(),
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      runId,
+      tenant.Id,
+      new ScriptRunResultSearchRequestDto
+      {
+        SortDefinitions =
+        [
+          new ColumnSort { PropertyName = nameof(ScriptRunResultDto.Alias), Descending = false, SortOrder = 0 }
+        ],
+      },
+      TestContext.Current.CancellationToken);
+
+    var aliasPage = Assert.IsType<ScriptRunResultsResponseDto>(Assert.IsType<OkObjectResult>(byAlias.Result!).Value);
+    Assert.Equal(["alpha", "zulu"], aliasPage.Items.Select(x => x.Alias));
+
+    var byCustomer = await controller.SearchResults(
+      db,
+      scope.ServiceProvider.GetRequiredService<IDeviceAccessScopeResolver>(),
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      runId,
+      tenant.Id,
+      new ScriptRunResultSearchRequestDto
+      {
+        FilterDefinitions =
+        [
+          new ColumnFilter
+          {
+            PropertyName = nameof(ScriptRunResultDto.CustomerName),
+            Operator = FilterOperator.String.Contains,
+            Value = "Postgres",
+          }
+        ],
+      },
+      TestContext.Current.CancellationToken);
+
+    var customerPage = Assert.IsType<ScriptRunResultsResponseDto>(Assert.IsType<OkObjectResult>(byCustomer.Result!).Value);
+    var customerRow = Assert.Single(customerPage.Items);
+    Assert.Equal("zulu", customerRow.Alias);
+    Assert.Equal("Postgres Customer", customerRow.CustomerName);
   }
 
   [Fact]

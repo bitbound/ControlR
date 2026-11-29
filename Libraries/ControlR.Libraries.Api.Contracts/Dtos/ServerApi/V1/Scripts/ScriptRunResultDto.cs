@@ -1,4 +1,3 @@
-
 namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 
 /// <summary>
@@ -11,6 +10,8 @@ public record ScriptRunResultDto(
   Guid RunId,
   Guid? DeviceId,
   string DeviceName,
+  string Alias,
+  string CustomerName,
   ScriptRunResultStatus Status,
   DateTimeOffset StartedAt,
   DateTimeOffset? FinishedAt,

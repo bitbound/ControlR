@@ -1,3 +1,4 @@
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 using ControlR.Libraries.Api.Contracts.FilterSort;
 
 namespace ControlR.Web.Server.Extensions.Database;
@@ -25,6 +26,16 @@ public static class ScriptRunResultQueryExtensions
       orderedQuery = sortDef.PropertyName switch
       {
         nameof(ScriptRunResult.DeviceName) => query.ThenSort(orderedQuery, x => x.DeviceName, sortDef.Descending),
+        nameof(ScriptRunResultDto.Alias) =>
+          query.ThenSort(
+            orderedQuery,
+            x => x.Device == null ? string.Empty : x.Device.Alias,
+            sortDef.Descending),
+        nameof(ScriptRunResultDto.CustomerName) =>
+          query.ThenSort(
+            orderedQuery,
+            x => x.Device == null || x.Device.Customer == null ? string.Empty : x.Device.Customer.Name,
+            sortDef.Descending),
         nameof(ScriptRunResult.Status) => query.ThenSort(orderedQuery, x => x.Status, sortDef.Descending),
         nameof(ScriptRunResult.ExitCode) => query.ThenSort(orderedQuery, x => x.ExitCode, sortDef.Descending),
         nameof(ScriptRunResult.StartedAt) => query.ThenSort(orderedQuery, x => x.StartedAt, sortDef.Descending),
@@ -64,6 +75,22 @@ public static class ScriptRunResultQueryExtensions
         case nameof(ScriptRunResult.Reason):
           query = query.FilterByStringColumn(filter.Operator, filter.Value, x => x.Reason, isRelationalDatabase, logger);
           break;
+        case nameof(ScriptRunResultDto.Alias):
+          query = query.FilterByStringColumn(
+            filter.Operator,
+            filter.Value,
+            x => x.Device == null ? string.Empty : x.Device.Alias,
+            isRelationalDatabase,
+            logger);
+          break;
+        case nameof(ScriptRunResultDto.CustomerName):
+          query = query.FilterByStringColumn(
+            filter.Operator,
+            filter.Value,
+            x => x.Device == null || x.Device.Customer == null ? string.Empty : x.Device.Customer.Name,
+            isRelationalDatabase,
+            logger);
+          break;
         case nameof(ScriptRunResult.Status):
           query = query.FilterByEnumColumn(filter.Operator, filter.Value, x => x.Status, logger);
           break;
@@ -100,11 +127,16 @@ public static class ScriptRunResultQueryExtensions
       var pattern = $"%{searchText.EscapeLikePattern()}%";
       return query.Where(x =>
         EF.Functions.ILike(x.DeviceName ?? "", pattern, PostgresQueryHelper.LikeEscapeCharacter) ||
+        EF.Functions.ILike(
+          x.Device == null ? "" : x.Device.Alias,
+          pattern,
+          PostgresQueryHelper.LikeEscapeCharacter) ||
         EF.Functions.ILike(x.Reason ?? "", pattern, PostgresQueryHelper.LikeEscapeCharacter));
     }
 
     return query.Where(x =>
       (x.DeviceName ?? "").Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+      (x.Device == null ? "" : x.Device.Alias).Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
       (x.Reason ?? "").Contains(searchText, StringComparison.OrdinalIgnoreCase));
   }
 }

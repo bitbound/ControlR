@@ -35,12 +35,14 @@ public partial class ScriptSchedules
   private MudDataGrid<ScriptRunResultDto>? _resultsGrid;
   private bool _resultsLoading;
   private int _resultsPerPage = 25;
+  private ElementReference _resultsSection;
   private MudDataGrid<ScriptRunRow>? _runsGrid;
   private bool _runsLoading;
   private int _runsPerPage = 10;
   private int _runsTotal;
   private List<ScriptScheduleDto> _scheduleItems = [];
   private IDisposable? _scriptChangeRegistration;
+  private bool _scrollToResults;
   private ScriptRunDto? _selectedRun;
   private ScriptScheduleDto? _selectedSchedule;
   private IDisposable? _tagChangeRegistration;
@@ -74,6 +76,9 @@ public partial class ScriptSchedules
       StateHasChanged();
     }
   }
+
+  [Inject]
+  public required IJsInterop JsInterop { get; init; }
 
   [Inject]
   public required IScriptStore ScriptStore { get; init; }
@@ -158,6 +163,19 @@ public partial class ScriptSchedules
     _deviceChangeRegistration?.Dispose();
     _scriptChangeRegistration?.Dispose();
     _tagChangeRegistration?.Dispose();
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!_scrollToResults)
+    {
+      return;
+    }
+
+    // The results panel only exists once the row click has rendered, so the scroll follows the render
+    // rather than the click.
+    _scrollToResults = false;
+    await JsInterop.ScrollToElement(_resultsSection);
   }
 
   protected override async Task OnInitializedAsync()
@@ -708,6 +726,7 @@ public partial class ScriptSchedules
 
     _selectedRun = row.Run;
     _resultSearchText = null;
+    _scrollToResults = true;
 
     // The results grid mounts on the first selection and loads itself. After that it has to be told.
     await InvokeAsync(StateHasChanged);
@@ -913,8 +932,12 @@ public partial class ScriptSchedules
     }
   }
 
-  private string RunRowClass(ScriptRunRow row, int _) =>
-    row.Run.Id == _selectedRun?.Id ? "schedule-row-selected" : string.Empty;
+  private string RunRowClass(ScriptRunRow row, int _)
+  {
+    return row.Run.Id == _selectedRun?.Id ?
+      "cursor-pointer schedule-row-selected" :
+      "cursor-pointer";
+  }
 
   private async Task SaveSchedule()
   {

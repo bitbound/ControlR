@@ -252,42 +252,52 @@
 
         @if (_selectedRun is not null)
         {
-          <div class="d-flex flex-wrap align-center justify-space-between gap-2 mt-4 mb-1">
-            <MudText Typo="Typo.subtitle2">
-              Results for the run at @_selectedRun.StartedAt.ToLocalTime()
-            </MudText>
-            <div class="ms-auto">
-              <MudTextField T="string" Value="@_resultSearchText" ValueChanged="OnResultSearchChanged"
-                Label="Search devices and notes" Adornment="Adornment.Start"
-                AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" DebounceInterval="400"
-                Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 320px;" />
+          <div @ref="_resultsSection">
+            <div class="d-flex flex-wrap align-center justify-space-between gap-2 mt-4 mb-1">
+              <MudText Typo="Typo.subtitle2">
+                Results for the run at @_selectedRun.StartedAt.ToLocalTime()
+              </MudText>
+              <div class="ms-auto">
+                <MudTextField T="string" Value="@_resultSearchText" ValueChanged="OnResultSearchChanged"
+                  Label="Search devices and notes" Adornment="Adornment.Start"
+                  AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" DebounceInterval="400"
+                  Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 320px;" />
+              </div>
             </div>
-          </div>
 
-          <MudDataGrid T="ScriptRunResultDto" @ref="_resultsGrid" ServerData="LoadResultRows"
-            @bind-RowsPerPage="_resultsPerPage" SortMode="SortMode.Multiple" Loading="_resultsLoading"
-            Hideable="true" ShowColumnOptions="true" Filterable="true" Dense="true" Hover="true"
-            RowClick="OnResultRowClick">
-            <Columns>
-              <PropertyColumn T="ScriptRunResultDto" TProperty="string" Title="Device" Property="x => x.DeviceName"
-                Sortable="true" Filterable="true" />
-              <PropertyColumn T="ScriptRunResultDto" TProperty="ScriptRunResultStatus" Title="Status"
-                Property="x => x.Status" Sortable="true" Filterable="true">
-                <CellTemplate>
-                  <MudChip T="string" Size="Size.Small" Color="@ResultColor(context.Item.Status)">@context.Item.Status</MudChip>
-                </CellTemplate>
-              </PropertyColumn>
-              <PropertyColumn T="ScriptRunResultDto" TProperty="int?" Title="Exit" Property="x => x.ExitCode"
-                Sortable="true" Filterable="true">
-                <CellTemplate>@(context.Item.ExitCode?.ToString() ?? "-")</CellTemplate>
-              </PropertyColumn>
-              <PropertyColumn T="ScriptRunResultDto" TProperty="string" Title="Notes" Property="x => x.Reason"
-                Sortable="true" Filterable="true" />
-            </Columns>
-            <PagerContent>
-              <MudDataGridPager T="ScriptRunResultDto" />
-            </PagerContent>
-          </MudDataGrid>
+            <MudDataGrid T="ScriptRunResultDto" @ref="_resultsGrid" ServerData="LoadResultRows"
+              @bind-RowsPerPage="_resultsPerPage" SortMode="SortMode.Multiple" Loading="_resultsLoading"
+              Hideable="true" ShowColumnOptions="true" Filterable="true" Dense="true" Hover="true"
+              RowClick="OnResultRowClick" RowClass="cursor-pointer">
+              <Columns>
+                <PropertyColumn T="ScriptRunResultDto" TProperty="string" Title="Device" Property="x => x.DeviceName"
+                  Sortable="true" Filterable="true" />
+                <PropertyColumn T="ScriptRunResultDto" TProperty="string" Title="Alias" Property="x => x.Alias"
+                  Sortable="true" Filterable="true">
+                  <CellTemplate>@(string.IsNullOrEmpty(context.Item.Alias) ? "-" : context.Item.Alias)</CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn T="ScriptRunResultDto" TProperty="string" Title="Customer"
+                  Property="x => x.CustomerName" Sortable="true" Filterable="true">
+                  <CellTemplate>@(string.IsNullOrEmpty(context.Item.CustomerName) ? "-" : context.Item.CustomerName)</CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn T="ScriptRunResultDto" TProperty="ScriptRunResultStatus" Title="Status"
+                  Property="x => x.Status" Sortable="true" Filterable="true">
+                  <CellTemplate>
+                    <MudChip T="string" Size="Size.Small" Color="@ResultColor(context.Item.Status)">@context.Item.Status</MudChip>
+                  </CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn T="ScriptRunResultDto" TProperty="int?" Title="Exit" Property="x => x.ExitCode"
+                  Sortable="true" Filterable="true">
+                  <CellTemplate>@(context.Item.ExitCode?.ToString() ?? "-")</CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn T="ScriptRunResultDto" TProperty="string" Title="Notes" Property="x => x.Reason"
+                  Sortable="true" Filterable="true" />
+              </Columns>
+              <PagerContent>
+                <MudDataGridPager T="ScriptRunResultDto" />
+              </PagerContent>
+            </MudDataGrid>
+          </div>
         }
       </div>
     }

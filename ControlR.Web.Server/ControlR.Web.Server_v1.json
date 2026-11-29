@@ -20743,6 +20743,8 @@
           "runId",
           "deviceId",
           "deviceName",
+          "alias",
+          "customerName",
           "status",
           "startedAt",
           "finishedAt",
@@ -20767,6 +20769,12 @@
             "format": "uuid"
           },
           "deviceName": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "customerName": {
             "type": "string"
           },
           "status": {
