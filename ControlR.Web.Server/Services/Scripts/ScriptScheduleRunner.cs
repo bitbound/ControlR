@@ -389,6 +389,25 @@ public sealed class ScriptScheduleRunner(
       .Select(x => new { x.Id, x.ConnectionId })
       .ToListAsync(cancellationToken);
 
+    // Left Pending, a dropped device's row would expire as TimedOut, the one status a catch-up deliberately skips.
+    var deliveredDeviceIds = targets.Select(x => x.Id).ToHashSet();
+    var undeliveredDeviceIds = deviceIds.Where(x => !deliveredDeviceIds.Contains(x)).ToArray();
+
+    if (undeliveredDeviceIds.Length > 0)
+    {
+      await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Where(x =>
+          x.RunId == runId &&
+          x.Status == ScriptRunResultStatus.Pending &&
+          undeliveredDeviceIds.Contains(x.DeviceId!.Value))
+        .ExecuteUpdateAsync(
+          setters => setters
+            .SetProperty(x => x.Status, ScriptRunResultStatus.DeviceOffline)
+            .SetProperty(x => x.FinishedAt, _timeProvider.GetUtcNow()),
+          cancellationToken);
+    }
+
     // One payload for the whole batch. The agent knows its own device id, and the cutoff travels as a
     // duration so the agent stamps it on its own clock when the message arrives.
     var request = new ScriptDispatchRequestDto(
