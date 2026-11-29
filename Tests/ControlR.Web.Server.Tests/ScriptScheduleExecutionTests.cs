@@ -22,9 +22,9 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Theory]
-  [InlineData(true, 1)]
-  [InlineData(false, 3)]
-  public async Task ResolveDeviceIds_CombinesKindsByIntersectionOrUnion(bool requireAll, int expectedCount)
+  [InlineData(FilterMatchMode.All, 1)]
+  [InlineData(FilterMatchMode.Any, 4)]
+  public async Task ResolveDeviceIds_AppliesMatchModeToEveryTarget(FilterMatchMode matchMode, int expectedCount)
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
@@ -32,34 +32,40 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     var tenant = await scope.ServiceProvider.CreateTestTenant("Combine Tenant");
     var customer = new Customer { TenantId = tenant.Id, Name = "Acme" };
-    var tag = new Tag { Id = Guid.NewGuid(), Name = "Prod", TenantId = tenant.Id };
+    var prodTag = new Tag { Id = Guid.NewGuid(), Name = "Prod", TenantId = tenant.Id };
+    var nightlyTag = new Tag { Id = Guid.NewGuid(), Name = "Nightly", TenantId = tenant.Id };
     db.Customers.Add(customer);
-    db.Tags.Add(tag);
+    db.Tags.AddRange(prodTag, nightlyTag);
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var both = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
     var customerOnly = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
-    var tagOnly = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var oneTagOnly = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var otherTagOnly = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
 
     await SetCustomer(db, both.Id, customer.Id);
     await SetCustomer(db, customerOnly.Id, customer.Id);
-    await SetTag(db, both.Id, tag);
-    await SetTag(db, tagOnly.Id, tag);
+    await SetCustomer(db, oneTagOnly.Id, customer.Id);
+    await SetTag(db, both.Id, prodTag, nightlyTag);
+    await SetTag(db, oneTagOnly.Id, prodTag);
+    await SetTag(db, otherTagOnly.Id, prodTag);
 
     List<ScriptScheduleTarget> targets =
     [
       new() { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Customer, CustomerId = customer.Id },
-      new() { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Tag, TagId = tag.Id },
+      new() { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Tag, TagId = prodTag.Id },
+      new() { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Tag, TagId = nightlyTag.Id },
     ];
 
     var resolver = new ScriptScheduleTargetResolver();
     var deviceIds = await resolver.ResolveDeviceIds(
-      db, tenant.Id, targets, requireAll, TestContext.Current.CancellationToken);
+      db, tenant.Id, targets, matchMode, TestContext.Current.CancellationToken);
 
     Assert.Equal(expectedCount, deviceIds.Count);
     Assert.Contains(both.Id, deviceIds);
-    Assert.Equal(!requireAll, deviceIds.Contains(customerOnly.Id));
-    Assert.Equal(!requireAll, deviceIds.Contains(tagOnly.Id));
+    Assert.Equal(matchMode == FilterMatchMode.Any, deviceIds.Contains(customerOnly.Id));
+    Assert.Equal(matchMode == FilterMatchMode.Any, deviceIds.Contains(oneTagOnly.Id));
+    Assert.Equal(matchMode == FilterMatchMode.Any, deviceIds.Contains(otherTagOnly.Id));
   }
 
   [Fact]
@@ -95,7 +101,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       Name = "Resolve me",
       StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
       TimeZoneId = "UTC",
-      RequireAllTargetKinds = false,
+      TargetFilterMatchMode = FilterMatchMode.Any,
       Targets =
       [
         new ScriptScheduleTarget { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Device, DeviceId = foreignDevice.Id },
@@ -106,7 +112,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     var resolver = new ScriptScheduleTargetResolver();
     var deviceIds = await resolver.ResolveDeviceIds(
-      db, tenant.Id, schedule.Targets, schedule.RequireAllTargetKinds, TestContext.Current.CancellationToken);
+      db, tenant.Id, schedule.Targets, FilterMatchMode.Any, TestContext.Current.CancellationToken);
 
     Assert.Equal(2, deviceIds.Count);
     Assert.Contains(groupDevice.Id, deviceIds);
@@ -115,7 +121,34 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task ResolveSchedulesForDevice_WhenRequireAllKinds_ExcludesADeviceMissingOneKind()
+  public async Task ResolveDeviceIds_WhenMatchModeIsAll_AddsPickedDevicesInsteadOfNarrowing()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenant = await scope.ServiceProvider.CreateTestTenant("Picked Device Tenant");
+    var first = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var second = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    List<ScriptScheduleTarget> targets =
+    [
+      new() { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Device, DeviceId = first.Id },
+      new() { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Device, DeviceId = second.Id },
+    ];
+
+    var resolver = new ScriptScheduleTargetResolver();
+    var deviceIds = await resolver.ResolveDeviceIds(
+      db, tenant.Id, targets, FilterMatchMode.All, TestContext.Current.CancellationToken);
+
+    // A device cannot match another device's target, so intersecting picked devices would reach nothing.
+    Assert.Equal(2, deviceIds.Count);
+    Assert.Contains(first.Id, deviceIds);
+    Assert.Contains(second.Id, deviceIds);
+  }
+
+  [Fact]
+  public async Task ResolveSchedulesForDevice_WhenMatchModeIsAll_ExcludesADeviceMissingOneTarget()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
@@ -124,19 +157,21 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     var tenant = await scope.ServiceProvider.CreateTestTenant("Inverse Combine Tenant");
     var creator = await scope.ServiceProvider.CreateTestUser(tenant.Id, "inverse@test.local");
     var customer = new Customer { TenantId = tenant.Id, Name = "Acme" };
-    var tag = new Tag { Id = Guid.NewGuid(), Name = "Prod", TenantId = tenant.Id };
+    var prodTag = new Tag { Id = Guid.NewGuid(), Name = "Prod", TenantId = tenant.Id };
+    var nightlyTag = new Tag { Id = Guid.NewGuid(), Name = "Nightly", TenantId = tenant.Id };
     db.Customers.Add(customer);
-    db.Tags.Add(tag);
+    db.Tags.AddRange(prodTag, nightlyTag);
 
     var script = new ScriptDefinition { TenantId = tenant.Id, Name = "Run.ps1", Content = "Write-Host 'hi'", TimeoutSeconds = 30 };
     db.ScriptDefinitions.Add(script);
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var both = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
-    var customerOnly = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var partial = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
     await SetCustomer(db, both.Id, customer.Id);
-    await SetCustomer(db, customerOnly.Id, customer.Id);
-    await SetTag(db, both.Id, tag);
+    await SetCustomer(db, partial.Id, customer.Id);
+    await SetTag(db, both.Id, prodTag, nightlyTag);
+    await SetTag(db, partial.Id, prodTag);
 
     var schedule = new ScriptSchedule
     {
@@ -149,7 +184,8 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       Targets =
       [
         new ScriptScheduleTarget { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Customer, CustomerId = customer.Id },
-        new ScriptScheduleTarget { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Tag, TagId = tag.Id },
+        new ScriptScheduleTarget { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Tag, TagId = prodTag.Id },
+        new ScriptScheduleTarget { TenantId = tenant.Id, Kind = ScriptScheduleTargetKind.Tag, TagId = nightlyTag.Id },
       ],
     };
     db.ScriptSchedules.Add(schedule);
@@ -159,11 +195,11 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     var forBoth = await resolver.ResolveSchedulesForDevice(
       db, tenant.Id, both.Id, TestContext.Current.CancellationToken);
-    var forCustomerOnly = await resolver.ResolveSchedulesForDevice(
-      db, tenant.Id, customerOnly.Id, TestContext.Current.CancellationToken);
+    var forPartial = await resolver.ResolveSchedulesForDevice(
+      db, tenant.Id, partial.Id, TestContext.Current.CancellationToken);
 
     Assert.Equal([schedule.Id], forBoth.Select(x => x.Id));
-    Assert.Empty(forCustomerOnly);
+    Assert.Empty(forPartial);
   }
 
   [Fact]
@@ -952,10 +988,10 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
         TestContext.Current.CancellationToken);
   }
 
-  private static async Task SetTag(AppDb db, Guid deviceId, Tag tag)
+  private static async Task SetTag(AppDb db, Guid deviceId, params Tag[] tags)
   {
     var device = await db.Devices.FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
-    device.Tags = [tag];
+    device.Tags = [.. tags];
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 

@@ -1,4 +1,5 @@
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
+using ControlR.Libraries.Api.Contracts.FilterSort;
 
 namespace ControlR.Web.Client.Components.Dialogs;
 
@@ -21,11 +22,11 @@ public partial class ScriptTargetPreviewDialog : ComponentBase
   [CascadingParameter]
   public required IMudDialogInstance MudDialog { get; init; }
 
-  [Parameter]
-  public bool RequireAllTargetKinds { get; set; } = true;
-
   [Inject]
   public required ISnackbar Snackbar { get; init; }
+
+  [Parameter]
+  public FilterMatchMode TargetFilterMatchMode { get; set; } = FilterMatchMode.All;
 
   [Parameter]
   public required IReadOnlyList<ScriptScheduleTargetDto> Targets { get; set; }
@@ -51,7 +52,11 @@ public partial class ScriptTargetPreviewDialog : ComponentBase
     {
       var result = await ControlrApi.V1.ScriptSchedules.PreviewTargets(
         TenantId,
-        new ScriptTargetPreviewRequestDto(Targets, RequireAllTargetKinds, _page - 1, PageSize));
+        new ScriptTargetPreviewRequestDto(
+          Targets,
+          TargetFilterMatchMode,
+          _page - 1,
+          PageSize));
 
       if (!result.IsSuccess)
       {

@@ -1,4 +1,5 @@
 using ControlR.Libraries.Api.Contracts.Constants;
+using ControlR.Libraries.Api.Contracts.FilterSort;
 using System.ComponentModel.DataAnnotations;
 
 namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
@@ -17,5 +18,5 @@ public record ScriptScheduleCreateRequestDto(
   bool IsEnabled,
   IReadOnlyList<ScriptScheduleTargetDto> Targets,
   bool CatchUpMissedRuns = false,
-  bool RequireAllTargetKinds = true,
+  FilterMatchMode TargetFilterMatchMode = FilterMatchMode.All,
   ScriptWeekDays? WeekDays = null);

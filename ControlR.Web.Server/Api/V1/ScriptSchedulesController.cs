@@ -95,7 +95,7 @@ public class ScriptSchedulesController(
       StartAt = request.StartAt,
       TimeZoneId = request.TimeZoneId,
       CatchUpMissedRuns = request.CatchUpMissedRuns,
-      RequireAllTargetKinds = request.RequireAllTargetKinds,
+      TargetFilterMatchMode = request.TargetFilterMatchMode,
       WeekDays = request.WeekDays,
       IsEnabled = request.IsEnabled,
       CreatedById = createdById,
@@ -282,7 +282,7 @@ public class ScriptSchedulesController(
       .ToList();
 
     var matched = await targetResolver.ResolveDeviceIds(
-      appDb, resolvedTenantId, targets, request.RequireAllTargetKinds, cancellationToken);
+      appDb, resolvedTenantId, targets, request.TargetFilterMatchMode, cancellationToken);
 
     var readable = await GetExecutableDevices(appDb, resolvedTenantId, matched, cancellationToken);
     var ordered = readable.OrderBy(x => x.Name).ToList();
@@ -577,7 +577,7 @@ public class ScriptSchedulesController(
     schedule.StartAt = request.StartAt;
     schedule.TimeZoneId = request.TimeZoneId;
     schedule.CatchUpMissedRuns = request.CatchUpMissedRuns;
-    schedule.RequireAllTargetKinds = request.RequireAllTargetKinds;
+    schedule.TargetFilterMatchMode = request.TargetFilterMatchMode;
     schedule.WeekDays = request.WeekDays;
     schedule.UpdatedAt = _timeProvider.GetUtcNow();
 

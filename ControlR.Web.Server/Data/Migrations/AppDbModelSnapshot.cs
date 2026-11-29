@@ -901,9 +901,6 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<int>("RepeatInterval")
                         .HasColumnType("integer");
 
-                    b.Property<bool>("RequireAllTargetKinds")
-                        .HasColumnType("boolean");
-
                     b.Property<bool>("RunOnDemand")
                         .HasColumnType("boolean");
 
@@ -912,6 +909,9 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<DateTime>("StartAt")
                         .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("TargetFilterMatchMode")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");

@@ -1,3 +1,4 @@
+using ControlR.Libraries.Api.Contracts.FilterSort;
 using ControlR.Web.Server.Data.Entities.Bases;
 using System.ComponentModel.DataAnnotations;
 
@@ -32,12 +33,6 @@ public class ScriptSchedule : TenantEntityBase
   public ScriptRepeatInterval RepeatInterval { get; set; } = ScriptRepeatInterval.Hourly;
 
   /// <summary>
-  /// Targets of one kind always combine by union. This decides how the kinds combine with each other,
-  /// and narrowing is the default so adding a tag to a customer shrinks the set instead of widening it.
-  /// </summary>
-  public bool RequireAllTargetKinds { get; set; } = true;
-
-  /// <summary>
   /// Set by a run-now request and cleared by the instance that dispatches it. A schedule that is turned
   /// off still honours it, because starting one by hand is deliberate and not a return to the interval
   /// it was left on.
@@ -52,6 +47,12 @@ public class ScriptSchedule : TenantEntityBase
   /// Every window is this plus a whole number of <see cref="RepeatInterval"/> units.
   /// </summary>
   public required DateTime StartAt { get; set; }
+
+  /// <summary>
+  /// Whether a device must match every tag, group, and customer target. Picked devices are always added,
+  /// and narrowing is the default.
+  /// </summary>
+  public FilterMatchMode TargetFilterMatchMode { get; set; } = FilterMatchMode.All;
   public List<ScriptScheduleTarget> Targets { get; set; } = [];
 
   [StringLength(DtoLimits.ScriptScheduleTimeZoneIdMaxLength)]

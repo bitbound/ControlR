@@ -21010,9 +21010,8 @@
             "type": "boolean",
             "default": false
           },
-          "requireAllTargetKinds": {
-            "type": "boolean",
-            "default": true
+          "targetFilterMatchMode": {
+            "$ref": "#/components/schemas/FilterMatchMode"
           },
           "weekDays": {
             "oneOf": [
@@ -21042,7 +21041,7 @@
           "updatedAt",
           "targets",
           "catchUpMissedRuns",
-          "requireAllTargetKinds"
+          "targetFilterMatchMode"
         ],
         "type": "object",
         "properties": {
@@ -21108,8 +21107,8 @@
           "catchUpMissedRuns": {
             "type": "boolean"
           },
-          "requireAllTargetKinds": {
-            "type": "boolean"
+          "targetFilterMatchMode": {
+            "$ref": "#/components/schemas/FilterMatchMode"
           },
           "weekDays": {
             "oneOf": [
@@ -21229,9 +21228,8 @@
             "type": "boolean",
             "default": false
           },
-          "requireAllTargetKinds": {
-            "type": "boolean",
-            "default": true
+          "targetFilterMatchMode": {
+            "$ref": "#/components/schemas/FilterMatchMode"
           },
           "weekDays": {
             "oneOf": [
@@ -21355,9 +21353,8 @@
               "$ref": "#/components/schemas/ScriptScheduleTargetDto"
             }
           },
-          "requireAllTargetKinds": {
-            "type": "boolean",
-            "default": true
+          "targetFilterMatchMode": {
+            "$ref": "#/components/schemas/FilterMatchMode"
           },
           "page": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",

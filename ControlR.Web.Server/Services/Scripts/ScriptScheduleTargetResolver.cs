@@ -1,4 +1,6 @@
 
+using ControlR.Libraries.Api.Contracts.FilterSort;
+
 namespace ControlR.Web.Server.Services.Scripts;
 
 /// <summary>
@@ -10,7 +12,7 @@ public interface IScriptScheduleTargetResolver
     AppDb appDb,
     Guid tenantId,
     IReadOnlyList<ScriptScheduleTarget> targets,
-    bool requireAllTargetKinds,
+    FilterMatchMode targetFilterMatchMode,
     CancellationToken cancellationToken);
 
   /// <summary>
@@ -32,76 +34,45 @@ public sealed class ScriptScheduleTargetResolver : IScriptScheduleTargetResolver
     AppDb appDb,
     Guid tenantId,
     IReadOnlyList<ScriptScheduleTarget> targets,
-    bool requireAllTargetKinds,
+    FilterMatchMode targetFilterMatchMode,
     CancellationToken cancellationToken)
   {
-    var deviceIds = IdsFor(targets, ScriptScheduleTargetKind.Device, x => x.DeviceId);
-    var groupIds = IdsFor(targets, ScriptScheduleTargetKind.DeviceGroup, x => x.DeviceGroupId);
-    var tagIds = IdsFor(targets, ScriptScheduleTargetKind.Tag, x => x.TagId);
-    var customerIds = IdsFor(targets, ScriptScheduleTargetKind.Customer, x => x.CustomerId);
+    // A picked device is a member of the set, not a condition on it, so several device targets add up
+    // even under All. Every other target is a condition, and the match mode applies between them.
+    HashSet<Guid>? matched = null;
 
-    // One set per kind that was named. Membership rows carry no tenant of their own, so each kind
-    // reaches its tenant by its own predicate rather than relying on the existence check at the end.
-    var kinds = new List<HashSet<Guid>>();
+    var pickedDevices = targets
+      .Where(x => x.Kind == ScriptScheduleTargetKind.Device)
+      .Select(x => x.DeviceId)
+      .OfType<Guid>()
+      .ToHashSet();
 
-    if (deviceIds.Count > 0)
+    if (pickedDevices.Count > 0)
     {
-      kinds.Add([.. deviceIds]);
+      matched = pickedDevices;
     }
 
-    if (groupIds.Count > 0)
+    foreach (var target in targets.Where(x => x.Kind != ScriptScheduleTargetKind.Device))
     {
-      var members = await appDb.DeviceGroupMembers
-        .IgnoreQueryFilters()
-        .AsNoTracking()
-        .Where(x => groupIds.Contains(x.DeviceGroupId) && x.DeviceGroup!.TenantId == tenantId)
-        .Select(x => x.DeviceId)
-        .ToListAsync(cancellationToken);
+      var devices = await ResolveTarget(appDb, tenantId, target, cancellationToken);
 
-      kinds.Add([.. members]);
-    }
-
-    if (tagIds.Count > 0)
-    {
-      var tagged = await appDb.Devices
-        .IgnoreQueryFilters()
-        .AsNoTracking()
-        .Where(x => x.TenantId == tenantId && x.Tags!.Any(t => tagIds.Contains(t.Id)))
-        .Select(x => x.Id)
-        .ToListAsync(cancellationToken);
-
-      kinds.Add([.. tagged]);
-    }
-
-    if (customerIds.Count > 0)
-    {
-      var owned = await appDb.Devices
-        .IgnoreQueryFilters()
-        .AsNoTracking()
-        .Where(x => x.TenantId == tenantId && x.CustomerId != null && customerIds.Contains(x.CustomerId.Value))
-        .Select(x => x.Id)
-        .ToListAsync(cancellationToken);
-
-      kinds.Add([.. owned]);
-    }
-
-    if (kinds.Count == 0)
-    {
-      return [];
-    }
-
-    var matched = kinds[0];
-
-    foreach (var kind in kinds.Skip(1))
-    {
-      if (requireAllTargetKinds)
+      if (matched is null)
       {
-        matched.IntersectWith(kind);
+        matched = devices;
+      }
+      else if (targetFilterMatchMode == FilterMatchMode.All)
+      {
+        matched.IntersectWith(devices);
       }
       else
       {
-        matched.UnionWith(kind);
+        matched.UnionWith(devices);
       }
+    }
+
+    if (matched is null)
+    {
+      return [];
     }
 
     // A target naming a row the tenant no longer has contributes nothing rather than failing the run.
@@ -145,23 +116,23 @@ public sealed class ScriptScheduleTargetResolver : IScriptScheduleTargetResolver
     var customerId = device.CustomerId;
 
     // The device's own memberships are read once, so the schedule query stays one round trip no matter
-    // how many schedules the tenant has. A kind the schedule never named imposes no condition.
+    // how many schedules the tenant has. A picked device must be one of the schedule's device targets,
+    // and every other target must match.
     return await appDb.ScriptSchedules
       .IgnoreQueryFilters()
       .AsNoTracking()
       .Include(x => x.Targets)
       .Where(x => x.TenantId == tenantId && x.Targets.Any())
-      .Where(x => x.RequireAllTargetKinds
+      .Where(x => x.TargetFilterMatchMode == FilterMatchMode.All
         ? (!x.Targets.Any(t => t.Kind == ScriptScheduleTargetKind.Device) ||
             x.Targets.Any(t => t.Kind == ScriptScheduleTargetKind.Device && t.DeviceId == deviceId)) &&
-          (!x.Targets.Any(t => t.Kind == ScriptScheduleTargetKind.DeviceGroup) ||
-            x.Targets.Any(t => t.Kind == ScriptScheduleTargetKind.DeviceGroup &&
-              t.DeviceGroupId != null && groupIds.Contains(t.DeviceGroupId.Value))) &&
-          (!x.Targets.Any(t => t.Kind == ScriptScheduleTargetKind.Tag) ||
-            x.Targets.Any(t => t.Kind == ScriptScheduleTargetKind.Tag &&
-              t.TagId != null && tagIds.Contains(t.TagId.Value))) &&
-          (!x.Targets.Any(t => t.Kind == ScriptScheduleTargetKind.Customer) ||
-            x.Targets.Any(t => t.Kind == ScriptScheduleTargetKind.Customer &&
+          x.Targets.All(t =>
+            t.Kind == ScriptScheduleTargetKind.Device ||
+            (t.Kind == ScriptScheduleTargetKind.DeviceGroup &&
+              t.DeviceGroupId != null && groupIds.Contains(t.DeviceGroupId.Value)) ||
+            (t.Kind == ScriptScheduleTargetKind.Tag &&
+              t.TagId != null && tagIds.Contains(t.TagId.Value)) ||
+            (t.Kind == ScriptScheduleTargetKind.Customer &&
               t.CustomerId != null && customerId != null && t.CustomerId == customerId))
         : x.Targets.Any(t =>
             (t.Kind == ScriptScheduleTargetKind.Device && t.DeviceId == deviceId) ||
@@ -174,11 +145,58 @@ public sealed class ScriptScheduleTargetResolver : IScriptScheduleTargetResolver
       .ToListAsync(cancellationToken);
   }
 
-  private static List<Guid> IdsFor(
-    IReadOnlyList<ScriptScheduleTarget> targets,
-    ScriptScheduleTargetKind kind,
-    Func<ScriptScheduleTarget, Guid?> selector)
+  private static async Task<HashSet<Guid>> ResolveTarget(
+    AppDb appDb,
+    Guid tenantId,
+    ScriptScheduleTarget target,
+    CancellationToken cancellationToken)
   {
-    return [.. targets.Where(x => x.Kind == kind).Select(selector).OfType<Guid>()];
+    if (target.Kind == ScriptScheduleTargetKind.DeviceGroup)
+    {
+      if (target.DeviceGroupId is not { } groupId)
+      {
+        return [];
+      }
+
+      // Membership rows carry no tenant of their own, so the group carries it instead.
+      return [.. await appDb.DeviceGroupMembers
+        .IgnoreQueryFilters()
+        .AsNoTracking()
+        .Where(x => x.DeviceGroupId == groupId && x.DeviceGroup!.TenantId == tenantId)
+        .Select(x => x.DeviceId)
+        .ToListAsync(cancellationToken)];
+    }
+
+    if (target.Kind == ScriptScheduleTargetKind.Tag)
+    {
+      if (target.TagId is not { } tagId)
+      {
+        return [];
+      }
+
+      return [.. await appDb.Devices
+        .IgnoreQueryFilters()
+        .AsNoTracking()
+        .Where(x => x.TenantId == tenantId && x.Tags!.Any(t => t.Id == tagId))
+        .Select(x => x.Id)
+        .ToListAsync(cancellationToken)];
+    }
+
+    if (target.Kind == ScriptScheduleTargetKind.Customer)
+    {
+      if (target.CustomerId is not { } customerId)
+      {
+        return [];
+      }
+
+      return [.. await appDb.Devices
+        .IgnoreQueryFilters()
+        .AsNoTracking()
+        .Where(x => x.TenantId == tenantId && x.CustomerId == customerId)
+        .Select(x => x.Id)
+        .ToListAsync(cancellationToken)];
+    }
+
+    return [];
   }
 }

@@ -20,10 +20,10 @@ public partial class ScriptSchedules
   private bool _editingIsEnabled = true;
   private string? _editingName;
   private ScriptRepeatInterval _editingRepeatInterval = ScriptRepeatInterval.Hourly;
-  private bool _editingRequireAllKinds = true;
   private Guid _editingScriptId;
   private DateTime? _editingStartDate;
   private TimeSpan? _editingStartTime;
+  private FilterMatchMode _editingTargetFilterMatchMode = FilterMatchMode.All;
   private List<ScriptScheduleTargetDto> _editingTargets = [];
   private string _editingTimeZoneId = TimeZoneInfo.Local.Id;
   private ScriptWeekDays? _editingWeekDays;
@@ -117,7 +117,7 @@ public partial class ScriptSchedules
      _editingTimeZoneId != schedule.TimeZoneId ||
      EditingWeekDays != SavedWeekDays(schedule) ||
      _editingCatchUpMissedRuns != schedule.CatchUpMissedRuns ||
-     _editingRequireAllKinds != schedule.RequireAllTargetKinds ||
+     _editingTargetFilterMatchMode != schedule.TargetFilterMatchMode ||
      _editingIsEnabled != schedule.IsEnabled ||
      !_editingTargets.SequenceEqual(schedule.Targets));
   private string? SaveBlockedReason
@@ -490,7 +490,7 @@ public partial class ScriptSchedules
     _editingTimeZoneId = schedule.TimeZoneId;
     _editingWeekDays = SavedWeekDays(schedule);
     _editingCatchUpMissedRuns = schedule.CatchUpMissedRuns;
-    _editingRequireAllKinds = schedule.RequireAllTargetKinds;
+    _editingTargetFilterMatchMode = schedule.TargetFilterMatchMode;
     _editingIsEnabled = schedule.IsEnabled;
     _editingTargets = [.. schedule.Targets];
 
@@ -661,12 +661,6 @@ public partial class ScriptSchedules
     return Task.CompletedTask;
   }
 
-  private Task OnRequireAllKindsChanged(bool value)
-  {
-    _editingRequireAllKinds = value;
-    return Task.CompletedTask;
-  }
-
   private async Task OnResultRowClick(DataGridRowClickEventArgs<ScriptRunResultDto> args)
   {
     if (args.Item is not { } result ||
@@ -781,6 +775,12 @@ public partial class ScriptSchedules
     return Task.CompletedTask;
   }
 
+  private Task OnTargetFilterMatchModeChanged(FilterMatchMode value)
+  {
+    _editingTargetFilterMatchMode = value;
+    return Task.CompletedTask;
+  }
+
   // Target chips and the picker's option list read names out of the stores at render time, so a change
   // in either store only reaches the page through a re-render marshaled onto the renderer's dispatcher.
   private async Task OnTargetNamesChanged()
@@ -840,8 +840,8 @@ public partial class ScriptSchedules
     var parameters = new DialogParameters<ScriptTargetPreviewDialog>
     {
       { x => x.TenantId, tenantId },
-      { x => x.Targets, (IReadOnlyList<ScriptScheduleTargetDto>)[.. _editingTargets] },
-      { x => x.RequireAllTargetKinds, _editingRequireAllKinds }
+      { x => x.Targets, ([.. _editingTargets]) },
+      { x => x.TargetFilterMatchMode, _editingTargetFilterMatchMode }
     };
 
     await DialogService.ShowAsync<ScriptTargetPreviewDialog>("Targeted devices", parameters, options);
@@ -966,7 +966,7 @@ public partial class ScriptSchedules
           IsEnabled: _editingIsEnabled,
           Targets: [.. _editingTargets],
           CatchUpMissedRuns: _editingCatchUpMissedRuns,
-          RequireAllTargetKinds: _editingRequireAllKinds,
+          TargetFilterMatchMode: _editingTargetFilterMatchMode,
           WeekDays: EditingWeekDays));
 
       if (!updated.IsSuccess)

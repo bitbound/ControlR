@@ -1,4 +1,5 @@
 @using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts
+@using ControlR.Libraries.Api.Contracts.FilterSort
 @attribute [Route(ClientRoutes.ScriptSchedules)]
 @attribute [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
 @implements IDisposable
@@ -146,9 +147,16 @@
         <div class="d-flex flex-wrap align-center justify-space-between gap-2 mt-4 mb-1">
           <MudText Typo="Typo.subtitle2">Targets</MudText>
           <div class="d-flex align-center gap-2">
-            <MudTooltip Text="On: a device must satisfy every kind you add, so adding a tag narrows a customer. Off: a device matching any target is included. Targets of the same kind always add to each other.">
-              <MudSwitch T="bool" Value="@_editingRequireAllKinds" ValueChanged="OnRequireAllKindsChanged"
-                Color="Color.Primary" Label="@(_editingRequireAllKinds ? "Match all kinds" : "Match any kind")" />
+            <MudTooltip Text="All requires a device to match every tag, group, and customer target. Any requires just one.">
+              <div class="d-flex align-center gap-2">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Match</MudText>
+                <MudToggleGroup T="FilterMatchMode" SelectionMode="SelectionMode.SingleSelection"
+                  Value="_editingTargetFilterMatchMode" ValueChanged="OnTargetFilterMatchModeChanged"
+                  Outlined="true" Color="Color.Primary" Size="Size.Small">
+                  <MudToggleItem T="FilterMatchMode" Value="FilterMatchMode.All" Text="All" />
+                  <MudToggleItem T="FilterMatchMode" Value="FilterMatchMode.Any" Text="Any" />
+                </MudToggleGroup>
+              </div>
             </MudTooltip>
             <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Visibility"
               OnClick="PreviewTargets" Disabled="@(_editingTargets.Count == 0)">
