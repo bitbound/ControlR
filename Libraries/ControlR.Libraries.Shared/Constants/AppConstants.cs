@@ -36,6 +36,12 @@ public static class AppConstants
   public const int MaxHubReceiveMessageSize = 100_000;
 
   /// <summary>
+  /// A background result is one Postgres row per device per run, so the stored row and not the server's
+  /// 100 MB intake cap binds this.
+  /// </summary>
+  public const int PwshMaxBackgroundOutputBytesPerStream = 1024 * 1024;
+
+  /// <summary>
   /// The most bytes one output stream may contribute to a single hub response, so the response and its
   /// envelope stay under <see cref="MaxHubReceiveMessageSize" />.
   /// </summary>

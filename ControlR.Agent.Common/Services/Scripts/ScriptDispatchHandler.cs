@@ -104,14 +104,14 @@ internal class ScriptDispatchHandler(
 
     try
     {
-      // One run is one job on this device, so the run id keys it. The whole stream is kept because this
-      // result goes up over the signed API rather than back through a hub message.
+      // One run is one job on this device, so the run id keys it. This result is bounded by the stored
+      // row, not a hub message, because it goes up over the signed API.
       var outcome = await _pwshRunner.Execute(
         request.Command,
         timeout,
         request.RunId,
         cancellationToken,
-        maxBytesPerStream: 0);
+        maxBytesPerStream: AppConstants.PwshMaxBackgroundOutputBytesPerStream);
 
       payload = outcome is { IsSuccess: true, Value: { } value } ?
         value :

@@ -17,7 +17,6 @@ public interface IPwshCommandRunner
   /// <summary>
   /// Runs one command and returns its captured output. <paramref name="maxBytesPerStream"/> bounds each
   /// stream because the interactive path answers over the hub, where the response has to fit a message.
-  /// A value of zero or less keeps the whole stream, which is what a background script upload does.
   /// </summary>
   Task<Result<PwshExecuteResponseDto>> Execute(
     string command,
@@ -168,6 +167,11 @@ internal class PwshCommandRunner(
     }
   }
 
+  private static bool IsSurrogatePairAt(string value, int index) =>
+    index + 1 < value.Length
+    && char.IsHighSurrogate(value[index])
+    && char.IsLowSurrogate(value[index + 1]);
+
   private static int ReadExitCode(
     PwshExecutionHost host,
     Runspace runspace,
@@ -207,18 +211,44 @@ internal class PwshCommandRunner(
 
   private static string TakeUtf8Prefix(string value, int maxBytes)
   {
-    var bytes = Encoding.UTF8.GetBytes(value);
-    return bytes.Length <= maxBytes ?
-      value :
-      Encoding.UTF8.GetString(bytes, 0, maxBytes);
+    var bytes = 0;
+    var chars = 0;
+    // A codepoint is at most two UTF-16 units and at least one byte, so the cut is always within reach.
+    var charLimit = Math.Min(value.Length, maxBytes);
+    while (chars < charLimit)
+    {
+      var (sequenceBytes, sequenceChars) = Utf8LengthAt(value, chars);
+      if (bytes + sequenceBytes > maxBytes)
+      {
+        break;
+      }
+
+      bytes += sequenceBytes;
+      chars += sequenceChars;
+    }
+
+    return chars == value.Length ? value : value.Substring(0, chars);
   }
 
   private static string TakeUtf8Suffix(string value, int maxBytes)
   {
-    var bytes = Encoding.UTF8.GetBytes(value);
-    return bytes.Length <= maxBytes ?
-      value :
-      Encoding.UTF8.GetString(bytes, bytes.Length - maxBytes, maxBytes);
+    var bytes = 0;
+    var start = value.Length;
+    // A codepoint is at least one byte, so a byte-bounded tail never reaches past this many characters.
+    var floor = Math.Max(0, value.Length - maxBytes);
+    while (start > floor)
+    {
+      var (sequenceBytes, sequenceChars) = Utf8LengthEndingAt(value, start);
+      if (bytes + sequenceBytes > maxBytes)
+      {
+        break;
+      }
+
+      bytes += sequenceBytes;
+      start -= sequenceChars;
+    }
+
+    return start == 0 ? value : value.Substring(start);
   }
 
   /// <summary>
@@ -227,7 +257,7 @@ internal class PwshCommandRunner(
   /// </summary>
   private static (string Value, bool Truncated) Truncate(string value, int maxBytes)
   {
-    if (maxBytes <= 0 || Encoding.UTF8.GetByteCount(value) <= maxBytes)
+    if (Encoding.UTF8.GetByteCount(value) <= maxBytes)
     {
       return (value, false);
     }
@@ -238,6 +268,19 @@ internal class PwshCommandRunner(
     var tail = TakeUtf8Suffix(value, contentBudget - Encoding.UTF8.GetByteCount(head));
 
     return ($"{head}{ElisionMarker}{tail}", true);
+  }
+
+  // Measures whole codepoints so a cut lands nowhere inside a surrogate pair or a multi-byte sequence.
+  private static (int Utf8Bytes, int Chars) Utf8LengthAt(string value, int index)
+  {
+    var charCount = IsSurrogatePairAt(value, index) ? 2 : 1;
+    return (Encoding.UTF8.GetByteCount(value.AsSpan(index, charCount)), charCount);
+  }
+
+  private static (int Utf8Bytes, int Chars) Utf8LengthEndingAt(string value, int end)
+  {
+    var pairStarts = end >= 2 && IsSurrogatePairAt(value, end - 2);
+    return Utf8LengthAt(value, pairStarts ? end - 2 : end - 1);
   }
 
   private void AbandonPipeline(PowerShell powerShell, Runspace runspace, Guid executionId)
