@@ -82,12 +82,12 @@ namespace ControlR.Web.Server.Data.Migrations
                 nullable: false,
                 defaultValue: false);
 
-            migrationBuilder.AddColumn<bool>(
-                name: "RequireAllTargetKinds",
+            migrationBuilder.AddColumn<int>(
+                name: "TargetFilterMatchMode",
                 table: "ScriptSchedules",
-                type: "boolean",
+                type: "integer",
                 nullable: false,
-                defaultValue: true);
+                defaultValue: 1);
 
             migrationBuilder.AddColumn<DateTime>(
                 name: "StartAt",
@@ -187,7 +187,7 @@ namespace ControlR.Web.Server.Data.Migrations
                 table: "ScriptSchedules");
 
             migrationBuilder.DropColumn(
-                name: "RequireAllTargetKinds",
+                name: "TargetFilterMatchMode",
                 table: "ScriptSchedules");
 
             migrationBuilder.DropColumn(
