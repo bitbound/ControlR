@@ -4,13 +4,15 @@ using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Api.Contracts.Enums;
 using ControlR.Libraries.Shared.Services.FileSystem;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace ControlR.Agent.Common.Tests;
 
 /// <summary>
 ///   A result written to disk comes back unchanged, only the finished file name is visible to the retry
-///   pass, and a file that will not parse is moved aside instead of re-read forever.
+///   pass, a file that will not parse is moved aside instead of re-read forever, and a file past retention
+///   is deleted.
 /// </summary>
 public class ScriptResultSpoolTests
 {
@@ -33,6 +35,41 @@ public class ScriptResultSpoolTests
     Assert.Equal(good.RunId, pending[0].RunId);
     Assert.True(harness.Files.ContainsKey(badPath + ".corrupt"));
     Assert.False(harness.Files.ContainsKey(badPath));
+  }
+
+  [Fact]
+  public async Task LoadPending_WhenFilesAreOlderThanRetention_DeletesThemAndKeepsFreshOnes()
+  {
+    var harness = new SpoolHarness();
+    var spool = harness.CreateSpool();
+
+    var freshResult = CreateResult();
+    await spool.Save(freshResult);
+    var freshPath = $"{SpoolDirectory}/{freshResult.RunId}.json";
+
+    var agedResult = CreateResult();
+    await spool.Save(agedResult);
+    var agedJsonPath = $"{SpoolDirectory}/{agedResult.RunId}.json";
+
+    // Quarantine and a crash between the staging write and the move leave files the retry pass never reads.
+    var agedCorruptPath = $"{SpoolDirectory}/{Guid.NewGuid()}.corrupt";
+    var agedTempPath = $"{SpoolDirectory}/{Guid.NewGuid()}.json.tmp";
+    harness.Files[agedCorruptPath] = "{\"status\": ";
+    harness.Files[agedTempPath] = "{\"status\": \"partial";
+
+    var agedWriteTime = harness.Time.GetLocalNow().DateTime - TimeSpan.FromDays(8);
+    foreach (var path in new[] { agedJsonPath, agedCorruptPath, agedTempPath })
+    {
+      harness.LastWriteTimes[path] = agedWriteTime;
+    }
+
+    var pending = await spool.LoadPending(TestContext.Current.CancellationToken);
+
+    Assert.Contains(freshResult, pending);
+    Assert.True(harness.Files.ContainsKey(freshPath));
+    Assert.False(harness.Files.ContainsKey(agedJsonPath));
+    Assert.False(harness.Files.ContainsKey(agedCorruptPath));
+    Assert.False(harness.Files.ContainsKey(agedTempPath));
   }
 
   [Fact]
@@ -126,7 +163,12 @@ public class ScriptResultSpoolTests
 
     public Dictionary<string, string> Files { get; } = [];
     public Mock<IFileSystem>? FileSystem { get; private set; }
+
+    // A path missing from this dictionary reports the fake clock, which the sweep reads as fresh.
+    public Dictionary<string, DateTime> LastWriteTimes { get; } = [];
+
     public IReadOnlyList<string> Log => _log;
+    public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
 
     public ScriptResultSpool CreateSpool(bool directoryExists = true)
     {
@@ -148,6 +190,24 @@ public class ScriptResultSpoolTests
       fileSystem
         .Setup(x => x.GetFiles(SpoolDirectory, "*.json"))
         .Returns(() => Files.Keys.Where(x => x.StartsWith(SpoolDirectory + '/', StringComparison.Ordinal) && x.EndsWith(".json", StringComparison.Ordinal)).ToArray());
+
+      fileSystem
+        .Setup(x => x.GetFiles(SpoolDirectory, "*"))
+        .Returns(() => Files.Keys
+          .Where(x => x.StartsWith(SpoolDirectory + '/', StringComparison.Ordinal))
+          .ToArray());
+
+      fileSystem
+        .Setup(x => x.GetFileInfo(It.IsAny<string>()))
+        .Returns<string>(path =>
+        {
+          var lastWriteTime = LastWriteTimes.TryGetValue(path, out var written)
+            ? written
+            : Time.GetLocalNow().DateTime;
+          var file = new Mock<IFileSystemFile>();
+          _ = file.SetupGet(x => x.LastWriteTime).Returns(lastWriteTime);
+          return file.Object;
+        });
 
       fileSystem
         .Setup(x => x.WriteAllTextAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
@@ -186,7 +246,8 @@ public class ScriptResultSpoolTests
         fileSystem.Object,
         pathProvider.Object,
         _options.Object,
-        NullLogger<ScriptResultSpool>.Instance);
+        NullLogger<ScriptResultSpool>.Instance,
+        Time);
     }
   }
 }

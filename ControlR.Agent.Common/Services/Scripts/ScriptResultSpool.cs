@@ -19,12 +19,16 @@ internal class ScriptResultSpool(
   IFileSystem fileSystem,
   IFileSystemPathProvider pathProvider,
   IOptionsAccessor optionsAccessor,
-  ILogger<ScriptResultSpool> logger) : IScriptResultSpool
+  ILogger<ScriptResultSpool> logger,
+  TimeProvider timeProvider) : IScriptResultSpool
 {
+  private static readonly TimeSpan _maxFileAge = TimeSpan.FromDays(7);
+
   private readonly IFileSystem _fileSystem = fileSystem;
   private readonly ILogger<ScriptResultSpool> _logger = logger;
   private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
   private readonly IFileSystemPathProvider _pathProvider = pathProvider;
+  private readonly TimeProvider _timeProvider = timeProvider;
 
   public async Task<IReadOnlyList<ScriptResultRequestDto>> LoadPending(CancellationToken cancellationToken)
   {
@@ -55,6 +59,27 @@ internal class ScriptResultSpool(
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
         _logger.LogWarning(ex, "Failed to read spooled script result {File}.", file);
+      }
+    }
+
+    // The sweep runs after the results are collected so an aged result still gets one upload attempt.
+    foreach (var file in _fileSystem.GetFiles(directory, "*"))
+    {
+      try
+      {
+        var age = _timeProvider.GetLocalNow().DateTime - _fileSystem.GetFileInfo(file).LastWriteTime;
+        if (age > _maxFileAge)
+        {
+          _fileSystem.DeleteFile(file);
+          _logger.LogWarning(
+            "Deleted spooled script result file {File} after {Age} on disk.",
+            file,
+            age);
+        }
+      }
+      catch (Exception ex) when (ex is not OperationCanceledException)
+      {
+        _logger.LogWarning(ex, "Failed to delete aged spooled script result file {File}.", file);
       }
     }
 
