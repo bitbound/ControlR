@@ -292,6 +292,8 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddHostedService(sp => sp.GetRequiredService<PatScopeTrimBackgroundService>());
     builder.Services.AddSingleton<ServiceAccountCredentialCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ServiceAccountCredentialCleanupBackgroundService>());
+    builder.Services.AddSingleton<ScriptRunCleanupBackgroundService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<ScriptRunCleanupBackgroundService>());
     builder.Services.AddSingleton<ScriptScheduleBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ScriptScheduleBackgroundService>());
     builder.Services.AddSingleton<IAssistSessionCache, AssistSessionCache>();

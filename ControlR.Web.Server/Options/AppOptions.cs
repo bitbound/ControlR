@@ -283,6 +283,12 @@ public class AppOptions
   public bool RequireUserUniqueEmail { get; init; } = true;
 
   /// <summary>
+  /// The number of days to retain script runs and their result rows before a background service deletes them.
+  /// Set to 0 or less to retain runs indefinitely.
+  /// </summary>
+  public int ScriptRunRetentionDays { get; init; } = 365;
+
+  /// <summary>
   /// Maximum failed service-account authentication attempts allowed per limiter window.
   /// Set to 0 or less to disable the pre-authentication limiter for x-api-key requests.
   /// </summary>
