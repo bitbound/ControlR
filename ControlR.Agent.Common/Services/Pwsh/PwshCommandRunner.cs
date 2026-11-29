@@ -34,6 +34,7 @@ internal class PwshCommandRunner(
   private const string ElisionMarker = "\n... output truncated ...\n";
   private const int OutputWidth = 4096;
   private const int TimedOutExitCode = -1;
+  private static readonly TimeSpan _stopDeadline = TimeSpan.FromSeconds(5);
 
   private readonly ILogger<PwshCommandRunner> _logger = logger;
   private readonly ConcurrentDictionary<Guid, PowerShell> _running = new();
@@ -69,64 +70,90 @@ internal class PwshCommandRunner(
     var standardError = new StringBuilder();
     var host = new PwshExecutionHost(standardOutput, standardError);
 
-    using var runspace = RunspaceFactory.CreateRunspace(host);
-    runspace.Open();
-    runspace.SessionStateProxy.Path.SetLocation(_systemEnvironment.StartupDirectory);
+    Runspace? runspace = null;
+    PowerShell? powerShell = null;
 
-    // The console default is SilentlyContinue, which drops Write-Information output. A caller with no
-    // terminal of its own wants that text back.
-    runspace.SessionStateProxy.PSVariable.Set("InformationPreference", "Continue");
-
-    using var powerShell = PowerShell.Create();
-    powerShell.Runspace = runspace;
-    _running[executionId] = powerShell;
-
-    await ApplyExecutionPolicy(runspace);
-
-    powerShell.AddScript(command);
-
-    PSDataCollection<PSObject> successStream = [];
-    var timedOut = false;
-    using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-    timeoutCts.CancelAfter(timeout);
+    // Dispose waits on the pipeline thread while the invocation is running or stopping.
+    var stopCompleted = true;
 
     try
     {
-      // The overload that takes an output collection never fills it. The returned one is the stream.
-      successStream = await powerShell.InvokeAsync().WaitAsync(timeoutCts.Token);
-    }
-    catch (OperationCanceledException)
-    {
-      timedOut = true;
-      powerShell.Stop();
-    }
-    catch (Exception ex)
-    {
-      _logger.LogError(ex, "Error while executing PowerShell command.");
-      standardError.AppendLine(ex.Message);
+      runspace = RunspaceFactory.CreateRunspace(host);
+      runspace.Open();
+      runspace.SessionStateProxy.Path.SetLocation(_systemEnvironment.StartupDirectory);
+
+      // The console default is SilentlyContinue, which drops Write-Information output. A caller with no
+      // terminal of its own wants that text back.
+      runspace.SessionStateProxy.PSVariable.Set("InformationPreference", "Continue");
+
+      powerShell = PowerShell.Create();
+      powerShell.Runspace = runspace;
+      _running[executionId] = powerShell;
+
+      await ApplyExecutionPolicy(runspace);
+
+      powerShell.AddScript(command);
+
+      PSDataCollection<PSObject> successStream = [];
+      var timedOut = false;
+      using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+      timeoutCts.CancelAfter(timeout);
+
+      try
+      {
+        // The overload that takes an output collection never fills it. The returned one is the stream.
+        successStream = await powerShell.InvokeAsync().WaitAsync(timeoutCts.Token);
+      }
+      catch (OperationCanceledException)
+      {
+        timedOut = true;
+        stopCompleted = await TryStop(powerShell);
+      }
+      catch (Exception ex)
+      {
+        _logger.LogError(ex, "Error while executing PowerShell command.");
+        standardError.AppendLine(ex.Message);
+      }
+      finally
+      {
+        _running.TryRemove(executionId, out _);
+
+        // Render enumerates the collection, and its enumerator waits for the collection to close.
+        successStream.Complete();
+      }
+
+      standardOutput.Append(Render(runspace, successStream));
+
+      // The parked pipeline thread can still write to the error stream.
+      if (stopCompleted)
+      {
+        AppendErrorStream(powerShell, standardError);
+      }
+
+      var (stdout, stdoutTruncated) = Truncate(standardOutput.ToString(), maxBytesPerStream);
+      var (stderr, stderrTruncated) = Truncate(standardError.ToString(), maxBytesPerStream);
+
+      return Result.Ok(
+        new PwshExecuteResponseDto(
+          timedOut ? TimedOutExitCode : ReadExitCode(host, runspace, powerShell),
+          stdout,
+          stdoutTruncated,
+          stderr,
+          stderrTruncated,
+          timedOut));
     }
     finally
     {
-      _running.TryRemove(executionId, out _);
-
-      // Render enumerates the collection, and its enumerator waits for the collection to close.
-      successStream.Complete();
+      if (stopCompleted)
+      {
+        powerShell?.Dispose();
+        runspace?.Dispose();
+      }
+      else if (powerShell is not null && runspace is not null)
+      {
+        AbandonPipeline(powerShell, runspace, executionId);
+      }
     }
-
-    standardOutput.Append(Render(runspace, successStream));
-    AppendErrorStream(powerShell, standardError);
-
-    var (stdout, stdoutTruncated) = Truncate(standardOutput.ToString(), maxBytesPerStream);
-    var (stderr, stderrTruncated) = Truncate(standardError.ToString(), maxBytesPerStream);
-
-    return Result.Ok(
-      new PwshExecuteResponseDto(
-        timedOut ? TimedOutExitCode : ReadExitCode(host, runspace, powerShell),
-        stdout,
-        stdoutTruncated,
-        stderr,
-        stderrTruncated,
-        timedOut));
   }
 
   private static void AppendErrorStream(PowerShell powerShell, StringBuilder standardError)
@@ -209,6 +236,25 @@ internal class PwshCommandRunner(
     return ($"{head}{ElisionMarker}{tail}", true);
   }
 
+  private void AbandonPipeline(PowerShell powerShell, Runspace runspace, Guid executionId)
+  {
+    _logger.LogWarning(
+      "Run {RunId} did not stop within {StopDeadline}, so its runspace goes to a cleanup thread.",
+      executionId,
+      _stopDeadline);
+
+    // The blocked disposal needs a thread of its own rather than a pooled one.
+    _ = Task.Factory.StartNew(
+      () =>
+      {
+        powerShell.Dispose();
+        runspace.Dispose();
+      },
+      CancellationToken.None,
+      TaskCreationOptions.LongRunning,
+      TaskScheduler.Default);
+  }
+
   /// <summary>
   /// Applies the policy the interactive terminal applies, so a script that runs there runs here too.
   /// </summary>
@@ -223,5 +269,43 @@ internal class PwshCommandRunner(
     powerShell.Runspace = runspace;
     powerShell.AddScript("Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process");
     await powerShell.InvokeAsync();
+  }
+
+  private async Task<bool> TryStop(PowerShell powerShell)
+  {
+    var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    void OnStopped(IAsyncResult asyncResult)
+    {
+      try
+      {
+        powerShell.EndStop(asyncResult);
+      }
+      catch (Exception ex)
+      {
+        _logger.LogWarning(ex, "Failed to end the stopped PowerShell invocation.");
+      }
+
+      stopped.TrySetResult();
+    }
+
+    try
+    {
+      // A script parked in an in-process wait never lets the pipeline thread finish, so the stop is bounded.
+      powerShell.BeginStop(OnStopped, null);
+    }
+    catch (ObjectDisposedException)
+    {
+      return true;
+    }
+
+    try
+    {
+      await stopped.Task.WaitAsync(_stopDeadline);
+      return true;
+    }
+    catch (TimeoutException)
+    {
+      return false;
+    }
   }
 }
