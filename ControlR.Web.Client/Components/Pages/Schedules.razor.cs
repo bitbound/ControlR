@@ -35,9 +35,11 @@ public partial class Schedules
   private MudDataGrid<ScriptRunResultDto>? _resultsGrid;
   private bool _resultsLoading;
   private int _resultsPerPage = 25;
+  private DateTime? _runsFrom;
   private MudDataGrid<ScriptRunDto>? _runsGrid;
   private bool _runsLoading;
   private int _runsPerPage = 10;
+  private DateTime? _runsTo;
   private int _runsTotal;
   private List<ScriptScheduleDto> _scheduleItems = [];
   private IDisposable? _scriptChangeRegistration;
@@ -237,6 +239,13 @@ public partial class Schedules
       Descending = x.Descending,
       SortOrder = x.Index,
     })];
+  }
+
+  // The server reads a date filter as an ISO round-trip value, so the browser's culture cannot change
+  // which day it means.
+  private static string ToRoundTrip(DateTime localDate)
+  {
+    return new DateTimeOffset(DateTime.SpecifyKind(localDate, DateTimeKind.Local)).ToString("O");
   }
 
   private void AddTarget()
@@ -507,12 +516,34 @@ public partial class Schedules
 
     try
     {
+      var filters = new List<ColumnFilter>(Filters(state));
+
+      if (_runsFrom is { } from)
+      {
+        filters.Add(new ColumnFilter
+        {
+          PropertyName = nameof(ScriptRunDto.StartedAt),
+          Operator = FilterOperator.DateTime.OnOrAfter,
+          Value = ToRoundTrip(from.Date),
+        });
+      }
+
+      if (_runsTo is { } to)
+      {
+        filters.Add(new ColumnFilter
+        {
+          PropertyName = nameof(ScriptRunDto.StartedAt),
+          Operator = FilterOperator.DateTime.Before,
+          Value = ToRoundTrip(to.Date.AddDays(1)),
+        });
+      }
+
       var request = new ScriptRunSearchRequestDto
       {
         Page = state.Page,
         PageSize = state.PageSize,
         SortDefinitions = Sorts(state),
-        FilterDefinitions = Filters(state),
+        FilterDefinitions = filters,
       };
 
       var result = await ControlrApi.V1.ScriptSchedules.SearchScheduleRuns(
@@ -677,6 +708,18 @@ public partial class Schedules
     {
       await _resultsGrid.ReloadServerData();
     }
+  }
+
+  private Task OnRunsFromChanged(DateTime? value)
+  {
+    _runsFrom = value;
+    return ReloadRuns();
+  }
+
+  private Task OnRunsToChanged(DateTime? value)
+  {
+    _runsTo = value;
+    return ReloadRuns();
   }
 
   private async Task OnScheduleSelected(ScriptScheduleDto? schedule)

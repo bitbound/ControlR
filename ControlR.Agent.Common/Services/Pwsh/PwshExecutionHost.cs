@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Management.Automation;
 using System.Management.Automation.Host;
 using System.Text;
 using ControlR.Libraries.Branding;
@@ -29,7 +30,9 @@ internal class PwshExecutionHost(StringBuilder standardOutput, StringBuilder sta
 
   public override PSHostUserInterface UI => _ui;
 
-  public override Version Version => new(1, 0, 0, 0);
+  // Get-Host returns this, so a script that checks it for a PowerShell version must see the engine's
+  // version rather than the host's own.
+  public override Version Version => PSVersionInfo.PSVersion;
 
   public override void EnterNestedPrompt()
   {

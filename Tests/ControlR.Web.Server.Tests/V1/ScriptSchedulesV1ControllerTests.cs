@@ -775,12 +775,13 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       StartedAt = DateTimeOffset.UtcNow,
       Status = ScriptRunResultStatus.Failed,
     });
-    db.ScriptRuns.Add(new ScriptRun
+    var emptyRun = new ScriptRun
     {
       TenantId = tenant.Id,
       ScheduleId = scheduleId,
       StartedAt = DateTimeOffset.UtcNow.AddMinutes(-5),
-    });
+    };
+    db.ScriptRuns.Add(emptyRun);
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     await SeedDeviceGrant(scope, caller.Id, tenant.Id, reachable.Id, PermissionNames.DeviceScriptExecute);
@@ -828,6 +829,75 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     var recentPage = Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(recent.Result!).Value);
     Assert.Equal(1, recentPage.TotalItems);
     Assert.Equal(runId, recentPage.Items[0].Id);
+
+    // A counter sort and a counter filter each become a correlated aggregate in the statement.
+    var byCount = await controller.SearchRuns(
+      db,
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      tenant.Id,
+      new ScriptRunSearchRequestDto
+      {
+        SortDefinitions =
+        [
+          new ColumnSort { PropertyName = nameof(ScriptRunDto.SucceededCount), Descending = true, SortOrder = 0 }
+        ],
+        FilterDefinitions =
+        [
+          new ColumnFilter
+          {
+            PropertyName = nameof(ScriptRunDto.SucceededCount),
+            Operator = FilterOperator.Number.GreaterThanOrEqual,
+            Value = "1",
+          }
+        ],
+      },
+      TestContext.Current.CancellationToken);
+
+    var byCountPage = Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(byCount.Result!).Value);
+    Assert.Equal(1, byCountPage.TotalItems);
+    Assert.Equal(runId, byCountPage.Items[0].Id);
+
+    var failed = await controller.SearchRuns(
+      db,
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      tenant.Id,
+      new ScriptRunSearchRequestDto
+      {
+        FilterDefinitions =
+        [
+          new ColumnFilter
+          {
+            PropertyName = nameof(ScriptRunStatus),
+            Operator = FilterOperator.Enum.Is,
+            Value = nameof(ScriptRunStatus.Failed),
+          }
+        ],
+      },
+      TestContext.Current.CancellationToken);
+
+    var failedPage = Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(failed.Result!).Value);
+    Assert.Equal(1, failedPage.TotalItems);
+    Assert.Equal(emptyRun.Id, failedPage.Items[0].Id);
+
+    var sortedByStatus = await controller.SearchRuns(
+      db,
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>(),
+      scheduleId,
+      tenant.Id,
+      new ScriptRunSearchRequestDto
+      {
+        SortDefinitions =
+        [
+          new ColumnSort { PropertyName = nameof(ScriptRunStatus), Descending = false, SortOrder = 0 }
+        ],
+      },
+      TestContext.Current.CancellationToken);
+
+    var statusPage = Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(sortedByStatus.Result!).Value);
+    Assert.Equal(ScriptRunStatus.Failed, statusPage.Items[0].Status);
+    Assert.Equal(ScriptRunStatus.PartiallyCompleted, statusPage.Items[1].Status);
 
     var results = await controller.SearchResults(
       db,
