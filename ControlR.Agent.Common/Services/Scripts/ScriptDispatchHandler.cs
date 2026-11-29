@@ -47,9 +47,11 @@ internal class ScriptDispatchHandler(
 
     // Persist before the first attempt. A spool failure must not skip the upload, which is the only path
     // that can still deliver the result.
+    var spoolWriteSucceeded = false;
     try
     {
       await _spool.Save(result);
+      spoolWriteSucceeded = true;
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
@@ -66,10 +68,20 @@ internal class ScriptDispatchHandler(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      _logger.LogWarning(
-        ex,
-        "Script result upload for run {RunId} failed; it stays spooled for retry.",
-        result.RunId);
+      if (spoolWriteSucceeded)
+      {
+        _logger.LogWarning(
+          ex,
+          "Script result upload for run {RunId} failed; it stays spooled for retry.",
+          result.RunId);
+      }
+      else
+      {
+        _logger.LogError(
+          ex,
+          "Script result for run {RunId} was not spooled and its upload failed. The result is lost, and the run will end as TimedOut on the server.",
+          result.RunId);
+      }
     }
   }
 
