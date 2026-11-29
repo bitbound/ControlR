@@ -811,6 +811,11 @@ public class FakeFileSystem(char directorySeparator = '/', bool isCaseSensitive 
 		return Task.CompletedTask;
 	}
 
+	public Task WriteAllTextAsync(string path, string content, bool flushToDisk)
+	{
+		return WriteAllTextAsync(path, content);
+	}
+
 	private static bool AllowsRead(FileShare fileShare)
 	{
 		return fileShare.HasFlag(FileShare.Read);

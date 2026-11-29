@@ -150,8 +150,8 @@ public class ScriptResultSpoolTests
         .Returns(() => Files.Keys.Where(x => x.StartsWith(SpoolDirectory + '/', StringComparison.Ordinal) && x.EndsWith(".json", StringComparison.Ordinal)).ToArray());
 
       fileSystem
-        .Setup(x => x.WriteAllTextAsync(It.IsAny<string>(), It.IsAny<string>()))
-        .Returns<string, string>((path, content) =>
+        .Setup(x => x.WriteAllTextAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
+        .Returns<string, string, bool>((path, content, _) =>
         {
           Files[path] = content;
           _log.Add($"write:{path}");

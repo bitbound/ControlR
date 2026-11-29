@@ -85,7 +85,7 @@ internal class ScriptResultSpool(
     // mistaken for a corrupt result and quarantined. The lock is applied before the move, because the
     // retry pass reads by the final name.
     var stagingPath = path + ".tmp";
-    await _fileSystem.WriteAllTextAsync(stagingPath, JsonSerializer.Serialize(result));
+    await _fileSystem.WriteAllTextAsync(stagingPath, JsonSerializer.Serialize(result), flushToDisk: true);
     _optionsAccessor.RestrictAccess(stagingPath);
     _fileSystem.MoveFile(stagingPath, path, overwrite: true);
   }
