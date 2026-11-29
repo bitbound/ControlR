@@ -16,6 +16,8 @@ public class ScriptScheduleBackgroundService(
 {
   private const int MaxConcurrentRuns = 4;
   private const int MaxSchedulesPerTick = 20;
+  private const string UndeliveredReason = "The dispatch was never delivered to the device.";
+  private const string UnreportedReason = "The device accepted the dispatch and never reported a result.";
 
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly IScriptScheduleRunner _runner = runner;
@@ -120,15 +122,25 @@ public class ScriptScheduleBackgroundService(
   {
     var now = _timeProvider.GetUtcNow();
 
+    // Dispatched goes first, so a push landing mid-sweep waits for the next tick instead of reading undelivered.
     await db.ScriptRunResults
       .IgnoreQueryFilters()
-      .Where(x =>
-        (x.Status == ScriptRunResultStatus.Pending || x.Status == ScriptRunResultStatus.Dispatched) &&
-        x.Deadline < now)
+      .Where(x => x.Status == ScriptRunResultStatus.Dispatched && x.Deadline < now)
       .ExecuteUpdateAsync(
         setters => setters
           .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
-          .SetProperty(x => x.FinishedAt, now),
+          .SetProperty(x => x.FinishedAt, now)
+          .SetProperty(x => x.Reason, UnreportedReason),
+        cancellationToken);
+
+    await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .Where(x => x.Status == ScriptRunResultStatus.Pending && x.Deadline < now)
+      .ExecuteUpdateAsync(
+        setters => setters
+          .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
+          .SetProperty(x => x.FinishedAt, now)
+          .SetProperty(x => x.Reason, UndeliveredReason),
         cancellationToken);
   }
 }

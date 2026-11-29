@@ -84,7 +84,8 @@ public class AgentScriptResultsController(
           .SetProperty(x => x.StdoutTruncated, request.StdoutTruncated)
           .SetProperty(x => x.Stderr, request.Stderr)
           .SetProperty(x => x.StderrTruncated, request.StderrTruncated)
-          .SetProperty(x => x.FinishedAt, DateTimeOffset.UtcNow),
+          .SetProperty(x => x.FinishedAt, DateTimeOffset.UtcNow)
+          .SetProperty(x => x.Reason, (string?)null),
         cancellationToken);
 
     if (rows == 0)

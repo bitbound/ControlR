@@ -669,9 +669,17 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       Assert.NotNull(rows.Single(x => x.DeviceId == row).FinishedAt);
     }
 
+    Assert.Equal(
+      "The device accepted the dispatch and never reported a result.",
+      rows.Single(x => x.DeviceId == thirdDevice.Id).Reason);
+    Assert.Equal(
+      "The dispatch was never delivered to the device.",
+      rows.Single(x => x.DeviceId == deviceId).Reason);
+
     var stillRunning = rows.Single(x => x.DeviceId == otherDevice.Id);
     Assert.Equal(ScriptRunResultStatus.Pending, stillRunning.Status);
     Assert.Null(stillRunning.FinishedAt);
+    Assert.Null(stillRunning.Reason);
   }
 
   [Fact]
