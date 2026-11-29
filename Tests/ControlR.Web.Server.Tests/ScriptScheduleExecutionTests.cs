@@ -19,6 +19,11 @@ namespace ControlR.Web.Server.Tests;
 /// </summary>
 public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 {
+  /// <summary>
+  /// A zone id absent from the IANA and Windows tables, so it fails to resolve on every operating system.
+  /// </summary>
+  private const string UnusableTimeZoneId = "Nowhere/No_Such_Zone";
+
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Theory]
@@ -782,6 +787,32 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Sweep_WhenAScheduleHasAnUnusableTimeZone_StillDispatchesTheOtherDueSchedules()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
+
+    var (unusableId, validId, dueAt) = await CreateDueSchedulesWithOneUnusableZone(scope, testApp);
+
+    var runner = new RecordingScheduleRunner();
+    await CreateService(dbFactory, runner, testApp).Sweep(TestContext.Current.CancellationToken);
+
+    // The candidate read sorts by the window, so the unusable row is reached before this schedule.
+    Assert.Equal([validId], runner.Calls);
+
+    var skipped = await db.ScriptSchedules
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == unusableId, TestContext.Current.CancellationToken);
+
+    // Skipping is neither a claim nor a disable, so the row keeps the window and the switch its author set.
+    Assert.True(skipped.IsEnabled);
+    Assert.Equal(dueAt.AddHours(-1), skipped.NextRunAt!.Value);
+  }
+
+  [Fact]
   public async Task Sweep_WhenScheduleIsDisabledAndNothingRequested_SkipsIt()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
@@ -1001,6 +1032,47 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     var device = await db.Devices.FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
     device.Tags = [.. tags];
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+  }
+
+  /// <summary>
+  /// Seeds one schedule whose zone cannot be resolved, sorted ahead of a valid schedule due in the same
+  /// tick.
+  /// </summary>
+  private async Task<(Guid UnusableScheduleId, Guid ValidId, DateTimeOffset DueAt)> CreateDueSchedulesWithOneUnusableZone(
+    IServiceScope scope,
+    TestApp testApp)
+  {
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var (_, _, _, unusableId, _) = await CreateScheduleAsync(
+      scope,
+      "Unusable Zone Tenant",
+      "unusable-zone@test.local",
+      PermissionPresets.TenantAdministrator);
+    var (_, _, _, validId, _) = await CreateScheduleAsync(
+      scope,
+      "Valid Zone Tenant",
+      "valid-zone@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    // Postgres keeps microseconds, so the fixture is truncated to what round-trips exactly.
+    var dueAt = testApp.TimeProvider.GetUtcNow();
+    dueAt = dueAt.AddTicks(-(dueAt.Ticks % TimeSpan.TicksPerMicrosecond));
+
+    var unusable = await db.ScriptSchedules.FirstAsync(
+      x => x.Id == unusableId,
+      TestContext.Current.CancellationToken);
+    unusable.TimeZoneId = UnusableTimeZoneId;
+    unusable.NextRunAt = dueAt.AddHours(-1);
+    unusable.RunOnDemand = true;
+
+    var valid = await db.ScriptSchedules.FirstAsync(
+      x => x.Id == validId,
+      TestContext.Current.CancellationToken);
+    valid.NextRunAt = dueAt;
+
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    return (unusableId, validId, dueAt);
   }
 
   private async Task<(Tenant Tenant, AppUser User, Guid ScriptId, Guid ScheduleId, Guid DeviceId)> CreateScheduleAsync(

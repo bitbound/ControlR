@@ -85,29 +85,48 @@ public class ScriptScheduleBackgroundService(
 
     foreach (var schedule in candidates)
     {
-      // Each claim stamps its own time, so the tail of a batch is not anchored to the start of the tick.
-      var claimNow = _timeProvider.GetUtcNow();
-
-      // Counting from the anchor is what lets an outage skip its missed windows and keep the hour.
-      var nextRunAt = schedule.NextRunAt is { } scheduledAt && scheduledAt <= claimNow ?
-        ScriptScheduleCadence.NextWindowAfter(schedule, claimNow) :
-        schedule.NextRunAt;
-
-      // The claim is this update. Moving the window past the claim instant makes a second instance write none.
-      var rows = await db.ScriptSchedules
-        .IgnoreQueryFilters()
-        .Where(x => x.Id == schedule.Id)
-        .Where(IsDueAt(claimNow))
-        .ExecuteUpdateAsync(
-          setters => setters
-            .SetProperty(x => x.RunOnDemand, false)
-            .SetProperty(x => x.LastRunAt, claimNow)
-            .SetProperty(x => x.NextRunAt, nextRunAt),
-          cancellationToken);
-
-      if (rows == 1)
+      try
       {
-        claimed.Add(schedule.Id);
+        // Each claim stamps its own time, so the tail of a batch is not anchored to the start of the tick.
+        var claimNow = _timeProvider.GetUtcNow();
+
+        if (ScriptScheduleCadence.IsKnownTimeZone(schedule.TimeZoneId) is false)
+        {
+          // Left as the author set it, because an unreadable zone table makes every id unknown and a tick must not turn off every schedule.
+          Logger.LogWarning(
+            "Script schedule {ScheduleId} named {ScheduleName} was skipped because the operating system cannot resolve the time zone {TimeZoneId}.",
+            schedule.Id,
+            schedule.Name,
+            schedule.TimeZoneId);
+
+          continue;
+        }
+
+        // Counting from the anchor is what lets an outage skip its missed windows and keep the hour.
+        var nextRunAt = schedule.NextRunAt is { } scheduledAt && scheduledAt <= claimNow ?
+          ScriptScheduleCadence.NextWindowAfter(schedule, claimNow) :
+          schedule.NextRunAt;
+
+        // The claim is this update. Moving the window past the claim instant makes a second instance write none.
+        var rows = await db.ScriptSchedules
+          .IgnoreQueryFilters()
+          .Where(x => x.Id == schedule.Id)
+          .Where(IsDueAt(claimNow))
+          .ExecuteUpdateAsync(
+            setters => setters
+              .SetProperty(x => x.RunOnDemand, false)
+              .SetProperty(x => x.LastRunAt, claimNow)
+              .SetProperty(x => x.NextRunAt, nextRunAt),
+            cancellationToken);
+
+        if (rows == 1)
+        {
+          claimed.Add(schedule.Id);
+        }
+      }
+      catch (Exception ex) when (ex is not OperationCanceledException)
+      {
+        Logger.LogWarning(ex, "Script schedule {ScheduleId} was skipped for this tick.", schedule.Id);
       }
     }
 
