@@ -70,6 +70,7 @@ public static class OpenApiRegistrationExtensions
     options.AddOperationTransformer<ApiDeprecatedOperationTransformer>();
     options.AddDocumentTransformer<EmptyDocumentationTextTransformer>();
     options.AddSchemaTransformer<OpenApiSchemaTypeTransformer>();
+    options.AddSchemaTransformer<ScriptScheduleStartAtSchemaTransformer>();
 
     // Last, so it sees documentation text that the earlier transformers and the XML comment generator
     // have already written into the document.

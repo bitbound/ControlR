@@ -20989,8 +20989,9 @@
             "$ref": "#/components/schemas/ScriptRepeatInterval"
           },
           "startAt": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?$",
             "type": "string",
-            "format": "date-time"
+            "description": "Wall clock time in the schedule's timeZoneId, so it carries no offset and no Z suffix, and a value with either is rejected."
           },
           "timeZoneId": {
             "maxLength": 64,
@@ -21060,8 +21061,9 @@
             "$ref": "#/components/schemas/ScriptRepeatInterval"
           },
           "startAt": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?$",
             "type": "string",
-            "format": "date-time"
+            "description": "Wall clock time in the schedule's timeZoneId, so it carries no offset and no Z suffix, and a value with either is rejected."
           },
           "timeZoneId": {
             "type": "string"
@@ -21207,8 +21209,9 @@
             "$ref": "#/components/schemas/ScriptRepeatInterval"
           },
           "startAt": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?$",
             "type": "string",
-            "format": "date-time"
+            "description": "Wall clock time in the schedule's timeZoneId, so it carries no offset and no Z suffix, and a value with either is rejected."
           },
           "timeZoneId": {
             "maxLength": 64,
