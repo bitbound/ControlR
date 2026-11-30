@@ -8,7 +8,8 @@ public record ScriptResponseDto(
   Guid? FolderId,
   DateTimeOffset CreatedAt,
   DateTimeOffset? UpdatedAt,
-  Guid? OwnerUserId)
+  Guid? OwnerUserId,
+  int TimeoutSeconds)
 {
   public override string ToString() => Name;
 }

@@ -117,9 +117,10 @@ function scrollToEnd(element) {
   element.scrollTop = element.scrollHeight;
 }
 function scrollToElement(element) {
-  window.setTimeout(() => {
-    window.scrollTo({ top: element.offsetTop, behavior: "smooth" });
-  }, 200);
+  if (!element) {
+    return;
+  }
+  element.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function setClipboardText(text) {
   return navigator.clipboard.writeText(text);

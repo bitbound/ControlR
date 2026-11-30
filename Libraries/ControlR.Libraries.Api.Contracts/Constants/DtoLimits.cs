@@ -13,8 +13,8 @@ public static class DtoLimits
   public const int PermissionsMaxLength = 100;
 
   /// <summary>
-  /// Ceiling on a single device command timeout, shared by the direct run endpoint and by script
-  /// schedules so a schedule cannot ask for longer than a manual run already allows.
+  /// Ceiling on a single device PowerShell command sent through the direct run endpoint. A stored script
+  /// carries its own author-set timeout instead, so this bound does not reach the script library.
   /// </summary>
   public const int PwshCommandTimeoutSecondsMax = 300;
   public const int PwshCommandTimeoutSecondsMin = 1;
@@ -28,17 +28,27 @@ public static class DtoLimits
   public const int ScriptFolderNameMaxLength = 100;
   public const int ScriptNameMaxLength = 200;
 
-  public const int ScriptScheduleIntervalMinutesDefault = 60;
+  /// <summary>
+  /// Ceiling on one captured output stream of a script result. The agent stops capturing at it and the
+  /// column storing it is the same width, so a stored result is never a truncated surprise.
+  /// </summary>
+  public const int ScriptResultOutputMaxLength = 1024 * 1024;
+
+  public const int ScriptScheduleNameMaxLength = 200;
 
   /// <summary>
-  /// A year in minutes. The interval is an int, and without a ceiling a schedule can be pushed out
-  /// past any window a reader would recognize as a schedule.
+  /// Room for an IANA zone id such as America/Argentina/ComodRivadavia, which is the longest shape the
+  /// browser reports. The id is resolved against the host's zone data, not parsed here.
   /// </summary>
-  public const int ScriptScheduleIntervalMinutesMax = 525_600;
+  public const int ScriptScheduleTimeZoneIdMaxLength = 64;
 
-  public const int ScriptScheduleIntervalMinutesMin = 1;
-  public const int ScriptScheduleNameMaxLength = 200;
-  public const int ScriptScheduleTimeoutSecondsDefault = 120;
+  /// <summary>
+  /// Ceiling on the timeout a script author may set, one day. Seconds rather than a
+  /// <see cref="TimeSpan"/> because the
+  /// <see cref="System.ComponentModel.DataAnnotations.RangeAttribute"/> bounds need compile-time constants.
+  /// </summary>
+  public const int ScriptTimeoutSecondsMax = 86_400;
+  public const int ScriptTimeoutSecondsMin = 1;
   public const int ServiceAccountDescriptionMaxLength = 500;
   public const int ServiceAccountNameMaxLength = 100;
   public const int ServiceAccountNameMinLength = 1;

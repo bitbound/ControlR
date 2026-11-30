@@ -3,6 +3,7 @@ using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.PwshCommandCompletions;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 using ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 using ControlR.Libraries.Api.Contracts.Enums;
 using ControlR.Libraries.Shared.Extensions;
@@ -56,6 +57,12 @@ public class TestAgentHubClient : IAgentHubClient
   {
     Console.WriteLine($"Received file delete request for {dto.TargetPath}");
     return HubResult.Ok().AsTaskResult();
+  }
+
+  public Task DispatchScript(ScriptDispatchRequestDto request)
+  {
+    Console.WriteLine($"Received background script dispatch for run: {request.RunId}");
+    return Task.CompletedTask;
   }
 
   public Task<HubResult> DownloadFileFromViewer(FileUploadHubDto dto)

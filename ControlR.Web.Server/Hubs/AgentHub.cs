@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.SignalR;
 using ControlR.Web.Server.Services.AgentAuthentication;
 using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.DeviceManagement;
+using ControlR.Web.Server.Services.Scripts;
 using ControlR.Libraries.Shared.Logging;
 using ControlR.Web.Server.Extensions.Dtos.Internal;
 
@@ -22,6 +23,7 @@ public partial class AgentHub(
   IOptions<DeveloperOptions> developerOptions,
   IOptions<ServerLifecycleOptions> serverOptions,
   IAgentHeartbeatQueue heartbeatQueue,
+  IScriptCatchUpService scriptCatchUp,
   ILogger<AgentHub> logger) : HubWithItems<IAgentHubClient>, IAgentHub
 {
   private readonly IAgentVersionProvider _agentVersionProvider = agentVersionProvider;
@@ -32,6 +34,7 @@ public partial class AgentHub(
   private readonly IAgentHeartbeatQueue _heartbeatQueue = heartbeatQueue;
   private readonly IHubStreamStore _hubStreamStore = hubStreamStore;
   private readonly ILogger<AgentHub> _logger = logger;
+  private readonly IScriptCatchUpService _scriptCatchUp = scriptCatchUp;
   private readonly IOptions<ServerLifecycleOptions> _serverOptions = serverOptions;
   private readonly TimeProvider _timeProvider = timeProvider;
   private readonly IHubContext<ViewerHub, IViewerHubClient> _viewerHub = viewerHub;
@@ -56,13 +59,12 @@ public partial class AgentHub(
   }
 
   /// <summary>
-  ///   Set once by the handshake. A heartbeat is trusted only because this is present, so it is the
-  ///   thing that makes an unsigned beat safe to accept.
+  ///   Set once by the handshake. A heartbeat is accepted without a signature because this is set.
   /// </summary>
   private AgentConnectionIdentity? Identity
   {
     // SignalR does not serialize invocations on one connection, so a beat reads this while a
-    // re-handshake writes it. Context.Items is not thread-safe on its own, so lock it.
+    // re-handshake writes it. Context.Items is not thread-safe, hence the lock.
     get
     {
       lock (Context.Items)
@@ -80,9 +82,9 @@ public partial class AgentHub(
   }
 
   /// <summary>
-  ///   Proves the caller holds the device's private key and adopts its identity. Everything that needs
-  ///   the signature lives here, which is what lets <see cref="SendDeviceHeartbeat"/> go unsigned.
-  ///   Also claims the row for this connection, so a later disconnect can only release its own claim.
+  ///   Proves the caller holds the device's private key and adopts its identity. The signature lives
+  ///   only here, which is what lets <see cref="SendDeviceHeartbeat"/> go unsigned. Also claims the row
+  ///   for this connection, so a later disconnect can only release its own claim.
   /// </summary>
   public async Task<HubResult<InternalDtos.DeviceResponseDto>> AuthenticateAgent(
     SignedDto<DeviceUpdateRequestDto> signedDto)
@@ -120,24 +122,25 @@ public partial class AgentHub(
 
       var identity = new AgentConnectionIdentity(agentDto.Id, tenant.Value);
 
-      // The tenant is the server's decision, not the caller's, so it is put on the DTO here rather
-      // than carried back inside a look-alike copy from the resolver.
+      // The tenant is the server's decision, not the caller's, so it goes on the DTO here.
       var updateResult = await ApplyDeviceUpdate(agentDto with { TenantId = tenant.Value }, trust.Value);
 
-      // Only after the row is written. A connection that authenticated but failed to write would
-      // otherwise keep accepting unsigned beats for a row the handshake never took.
+      // Only set the identity after the row is written, so a failed handshake cannot leave the
+      // connection accepting unsigned beats.
       if (updateResult.IsSuccess)
       {
         var previous = Identity;
         Identity = identity;
 
-        // A handshake can assign a new device id. The old row still names this connection, so release
-        // it or the previous device stays online with nobody beating for it. Compare against the value
-        // just adopted, not a re-read of the shared property a concurrent handshake could have changed.
+        // A handshake can assign a new device id. Release the old row or that device stays online with
+        // nobody beating for it. Compare against the value just adopted, not a re-read of Identity,
+        // which a concurrent handshake could have changed.
         if (previous is { } old && old.DeviceId != identity.DeviceId)
         {
           await _deviceManager.MarkDeviceOffline(old.DeviceId, Context.ConnectionId, _timeProvider.GetLocalNow());
         }
+
+        TriggerCatchUp(identity.DeviceId, identity.TenantId);
       }
 
       return updateResult;
@@ -185,9 +188,8 @@ public partial class AgentHub(
       {
         var lastSeen = _timeProvider.GetLocalNow();
 
-        // The manager's write is conditioned on this connection still owning the row. A read before
-        // the write would leave a window where a handshake that landed in between was clobbered and a
-        // connected agent stored as offline.
+        // MarkDeviceOffline conditions its write on this connection still owning the row. A read
+        // before the write would let a handshake landing in between get clobbered.
         var offlineResult = await _deviceManager.MarkDeviceOffline(
           cachedDeviceDto.Id,
           Context.ConnectionId,
@@ -299,9 +301,9 @@ public partial class AgentHub(
       var heartbeatItem = new AgentHeartbeatBatchItem(dto, identity.TenantId, Context.ConnectionId, _timeProvider.GetLocalNow());
       if (!_heartbeatQueue.TryEnqueue(heartbeatItem))
       {
-        // A dropped beat has to report a failure, or the fleet is told its beat landed while the row
-        // goes stale. No device id in the template, because the dedupe key includes the arguments and
-        // this fires once per device exactly when the server is behind.
+        // A dropped beat must report failure, or the agent thinks its beat landed while the row goes
+        // stale. No device id in the template, because the dedupe key includes the arguments and this
+        // should fire once, not once per device.
         _logger.LogWarningDeduped(
           "Dropping heartbeats. The heartbeat queue is at capacity, so beats past the cap are discarded " +
           "until the drain catches up. The sink logs the running total when it stops.");
@@ -409,8 +411,8 @@ public partial class AgentHub(
   }
 
   /// <summary>
-  ///   Persists a handshake's device update and broadcasts the result. Shared by
-  ///   <see cref="AuthenticateAgent"/> and the obsolete shim.
+  ///   Persists a handshake's device update and broadcasts the result. Also reached through the
+  ///   obsolete <c>UpdateDeviceSigned</c> shim.
   /// </summary>
   private async Task<HubResult<InternalDtos.DeviceResponseDto>> ApplyDeviceUpdate(
     DeviceUpdateRequestDto deviceDto,
@@ -437,8 +439,8 @@ public partial class AgentHub(
 
     var deviceEntity = updateResult.Value;
 
-    // The provider's rule, not a local one. The sink answers this for the same row on every beat, and
-    // two rules would let the badge depend on which path broadcast last.
+    // The provider decides this, not the hub. The sink asks the same provider on every beat, so both
+    // paths have to agree.
     var isOutdated = await _agentVersionProvider.IsAgentOutdated(deviceEntity.AgentVersion);
     Device = deviceEntity.ToInternalResponseDto(isOutdated);
 
@@ -449,9 +451,8 @@ public partial class AgentHub(
 
   /// <summary>
   ///   Maps the disconnect payload from the stored row. The beat path does not refresh the DTO cached
-  ///   on the connection, so mapping the offline broadcast from that cache would republish connect-time
-  ///   CPU, memory, and disk as current in the one payload viewers treat as authoritative. Returns null
-  ///   when the row is gone, in which case there is nothing to announce.
+  ///   on the connection, so mapping from that cache would republish connect-time metrics as current.
+  ///   Returns null if the row is gone.
   /// </summary>
   private async Task<InternalDtos.DeviceResponseDto?> GetOfflineDeviceDto(
     Guid deviceId,
@@ -468,9 +469,8 @@ public partial class AgentHub(
       return null;
     }
 
-    // MarkDeviceOffline committed before this read. If a new handshake won the row in that window the
-    // device is back online under a different connection, and its own handshake already broadcast that;
-    // pushing offline here would contradict it on the viewer's device-access page.
+    // A new handshake may have won the row in that window, and its own handshake already broadcast
+    // online. Pushing offline here would contradict it.
     if (deviceEntity.IsOnline)
     {
       return null;
@@ -505,8 +505,8 @@ public partial class AgentHub(
   }
 
   /// <summary>
-  ///   Safely processes a streaming request by writing from an agent's ChannelReader to a signaler.
-  ///   Automatically drains the channel on any error or cancellation to prevent SignalR connection breaks.
+  ///   Writes an agent's ChannelReader to a signaler. The channel is drained on error or cancellation
+  ///   so a broken stream does not take the SignalR connection down with it.
   /// </summary>
   private async Task ProcessAgentStream<T>(
     Guid streamId,
@@ -544,5 +544,20 @@ public partial class AgentHub(
     await _viewerHub.Clients
       .Group(HubGroupNames.DeviceHeartbeat(deviceId))
       .ReceiveDeviceUpdate(dto);
+  }
+
+  private void TriggerCatchUp(Guid deviceId, Guid tenantId)
+  {
+    _ = Task.Run(async () =>
+    {
+      try
+      {
+        await _scriptCatchUp.RunMissedForDevice(deviceId, tenantId, Context.ConnectionAborted);
+      }
+      catch (Exception ex)
+      {
+        _logger.LogWarning(ex, "Script catch-up failed for device {DeviceId}.", deviceId);
+      }
+    });
   }
 }

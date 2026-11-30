@@ -1,4 +1,5 @@
 using ControlR.Libraries.Api.Contracts.Constants;
+using ControlR.Libraries.Api.Contracts.FilterSort;
 using System.ComponentModel.DataAnnotations;
 
 namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
@@ -8,11 +9,14 @@ public record ScriptScheduleUpdateRequestDto(
   [property: StringLength(DtoLimits.ScriptScheduleNameMaxLength, MinimumLength = 1)]
   string Name,
   Guid ScriptId,
+  ScriptRepeatInterval RepeatInterval,
+  DateTime StartAt,
 
-  [property: Range(DtoLimits.ScriptScheduleIntervalMinutesMin, DtoLimits.ScriptScheduleIntervalMinutesMax)]
-  int IntervalMinutes,
-
-  [property: Range(DtoLimits.PwshCommandTimeoutSecondsMin, DtoLimits.PwshCommandTimeoutSecondsMax)]
-  int TimeoutSeconds,
+  [property: Required]
+  [property: StringLength(DtoLimits.ScriptScheduleTimeZoneIdMaxLength, MinimumLength = 1)]
+  string TimeZoneId,
   bool IsEnabled,
-  IReadOnlyList<ScriptScheduleTargetDto> Targets);
+  IReadOnlyList<ScriptScheduleTargetDto> Targets,
+  bool CatchUpMissedRuns = false,
+  FilterMatchMode TargetFilterMatchMode = FilterMatchMode.All,
+  ScriptWeekDays? WeekDays = null);

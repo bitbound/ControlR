@@ -16,5 +16,11 @@ public class ScriptViewModel(ScriptsDtos.ScriptSummaryDto dto)
   public Guid Id { get; } = dto.Id;
   public string Name { get; set; } = dto.Name;
   public Guid? OwnerUserId { get; } = dto.OwnerUserId;
+
+  /// <summary>
+  /// The list endpoint omits this, so it stays null until the script is opened in the editor. There is no
+  /// default, because only the author knows how long the work should take.
+  /// </summary>
+  public int? TimeoutSeconds { get; set; }
   public DateTimeOffset? UpdatedAt { get; } = dto.UpdatedAt;
 }

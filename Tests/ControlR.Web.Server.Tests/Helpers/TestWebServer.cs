@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 
 namespace ControlR.Web.Server.Tests.Helpers;
 
 internal class TestWebServer(
   FakeTimeProvider timeProvider,
-  WebApplicationFactory<Program> factory) : IDisposable
+  WebApplicationFactory<Program> factory,
+  string? postgresConnectionString) : IDisposable
 {
   private HttpClient? _httpClient;
 
@@ -20,6 +22,17 @@ internal class TestWebServer(
     _httpClient?.Dispose();
     Factory.Dispose();
     TestServer.Dispose();
+
+    // Each test has its own database name, so it has its own Npgsql pool that nothing else can reuse.
+    // Npgsql keeps idle connections for 300 seconds, longer than a suite run, so without this the count
+    // only rises until the shared container refuses at its connection limit. Clearing every pool would
+    // also flag connections that tests running in parallel still hold.
+    if (postgresConnectionString is { } connectionString)
+    {
+      using var connection = new NpgsqlConnection(connectionString);
+      NpgsqlConnection.ClearPool(connection);
+    }
+
     GC.SuppressFinalize(this);
   }
 

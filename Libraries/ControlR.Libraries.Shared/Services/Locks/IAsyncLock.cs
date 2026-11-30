@@ -2,7 +2,7 @@ namespace ControlR.Libraries.Shared.Services.Locks;
 
 /// <summary>
 /// Serializes access to a named critical section. Implementations may be in-process
-/// (single instance) or distributed (e.g. Redis); call sites remain agnostic.
+/// (single instance) or distributed (e.g. Redis). Call sites remain agnostic.
 /// </summary>
 public interface IAsyncLock
 {

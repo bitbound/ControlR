@@ -9597,7 +9597,7 @@
         ]
       }
     },
-    "/api/v1/script-schedules/{scheduleId}/runs/{runId}/results": {
+    "/api/v1/script-schedules/{scheduleId}/runs/{runId}/results/{resultId}/output": {
       "get": {
         "tags": [
           "ScriptSchedules"
@@ -9614,6 +9614,15 @@
           },
           {
             "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "resultId",
             "in": "path",
             "required": true,
             "schema": {
@@ -9647,17 +9656,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
+                  "$ref": "#/components/schemas/ScriptRunResultOutputDto"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
+                  "$ref": "#/components/schemas/ScriptRunResultOutputDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
+                  "$ref": "#/components/schemas/ScriptRunResultOutputDto"
                 }
               }
             }
@@ -9726,21 +9735,12 @@
         ]
       }
     },
-    "/api/v1/script-schedules/{scheduleId}/runs": {
-      "get": {
+    "/api/v1/script-schedules/target-preview": {
+      "post": {
         "tags": [
           "ScriptSchedules"
         ],
         "parameters": [
-          {
-            "name": "scheduleId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
           {
             "name": "tenantId",
             "in": "query",
@@ -9761,23 +9761,53 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptTargetPreviewRequestDto"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptTargetPreviewRequestDto"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptTargetPreviewRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptRunsResponseDto"
+                  "$ref": "#/components/schemas/ScriptTargetPreviewResponseDto"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptRunsResponseDto"
+                  "$ref": "#/components/schemas/ScriptTargetPreviewResponseDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScriptRunsResponseDto"
+                  "$ref": "#/components/schemas/ScriptTargetPreviewResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -9804,16 +9834,6 @@
           },
           "404": {
             "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9898,6 +9918,295 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ScriptScheduleDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ServiceAccountCredential": [ ]
+          },
+          {
+            "Cookie": [ ]
+          },
+          {
+            "PersonalAccessToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/script-schedules/{scheduleId}/runs/{runId}/results/search": {
+      "post": {
+        "tags": [
+          "ScriptSchedules"
+        ],
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "api-version",
+            "in": "query",
+            "description": "The requested API version",
+            "schema": {
+              "enum": [
+                "1.0"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptRunResultSearchRequestDto"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptRunResultSearchRequestDto"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptRunResultSearchRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptRunResultsResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ServiceAccountCredential": [ ]
+          },
+          {
+            "Cookie": [ ]
+          },
+          {
+            "PersonalAccessToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/script-schedules/{scheduleId}/runs/search": {
+      "post": {
+        "tags": [
+          "ScriptSchedules"
+        ],
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "api-version",
+            "in": "query",
+            "description": "The requested API version",
+            "schema": {
+              "enum": [
+                "1.0"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptRunSearchRequestDto"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptRunSearchRequestDto"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptRunSearchRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptRunsResponseDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptRunsResponseDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptRunsResponseDto"
                 }
               }
             }
@@ -17620,6 +17929,48 @@
           }
         }
       },
+      "ColumnFilter": {
+        "type": "object",
+        "properties": {
+          "operator": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ColumnSort": {
+        "type": "object",
+        "properties": {
+          "descending": {
+            "type": "boolean"
+          },
+          "propertyName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "CreateCustomerRequestDto": {
         "required": [
           "name",
@@ -20102,7 +20453,8 @@
           "name",
           "description",
           "content",
-          "folderId"
+          "folderId",
+          "timeoutSeconds"
         ],
         "type": "object",
         "properties": {
@@ -20130,6 +20482,13 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "timeoutSeconds": {
+            "maximum": 86400,
+            "minimum": 1,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
           },
           "personal": {
             "type": "boolean",
@@ -20253,6 +20612,10 @@
         },
         "description": "Moves a script into another folder. A null FolderId moves it to the tree root."
       },
+      "ScriptRepeatInterval": {
+        "type": "integer",
+        "description": "The calendar unit a script schedule repeats on. The anchor supplies the minute, hour, weekday or\nday of month, so the unit alone does not say when a run happens."
+      },
       "ScriptResponseDto": {
         "required": [
           "id",
@@ -20262,7 +20625,8 @@
           "folderId",
           "createdAt",
           "updatedAt",
-          "ownerUserId"
+          "ownerUserId",
+          "timeoutSeconds"
         ],
         "type": "object",
         "properties": {
@@ -20306,6 +20670,11 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "timeoutSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -20374,15 +20743,12 @@
           "runId",
           "deviceId",
           "deviceName",
+          "alias",
+          "customerName",
           "status",
           "startedAt",
           "finishedAt",
           "exitCode",
-          "stdout",
-          "stdoutTruncated",
-          "stderr",
-          "stderrTruncated",
-          "timedOut",
           "reason"
         ],
         "type": "object",
@@ -20403,6 +20769,12 @@
             "format": "uuid"
           },
           "deviceName": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "customerName": {
             "type": "string"
           },
           "status": {
@@ -20427,6 +20799,24 @@
             ],
             "format": "int32"
           },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "What one device produced for one run. A device that was offline, or that the schedule's identity no\nlonger reaches, still appears here with its status, so a missing device is reported instead of\nleaving a gap the reader has to notice."
+      },
+      "ScriptRunResultOutputDto": {
+        "required": [
+          "stdout",
+          "stdoutTruncated",
+          "stderr",
+          "stderrTruncated"
+        ],
+        "type": "object",
+        "properties": {
           "stdout": {
             "type": [
               "null",
@@ -20444,18 +20834,52 @@
           },
           "stderrTruncated": {
             "type": "boolean"
+          }
+        },
+        "description": "One device's captured output, fetched on its own so a page of results does not carry every\ndevice's stdout and stderr with it."
+      },
+      "ScriptRunResultSearchRequestDto": {
+        "type": "object",
+        "properties": {
+          "filterDefinitions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ColumnFilter"
+            }
           },
-          "timedOut": {
-            "type": "boolean"
+          "page": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
           },
-          "reason": {
+          "pageSize": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
+          },
+          "searchText": {
             "type": [
               "null",
               "string"
             ]
+          },
+          "sortDefinitions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ColumnSort"
+            }
           }
-        },
-        "description": "What one device produced for one run. A device that was offline, or that the schedule's identity no\nlonger reaches, still appears here with its status, so a missing device is reported instead of\nleaving a gap the reader has to notice."
+        }
       },
       "ScriptRunResultsResponseDto": {
         "required": [
@@ -20468,11 +20892,54 @@
             "items": {
               "$ref": "#/components/schemas/ScriptRunResultDto"
             }
+          },
+          "totalItems": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
       "ScriptRunResultStatus": {
-        "type": "integer"
+        "type": "integer",
+        "description": "How one device's run of a schedule ended. Zero is Succeeded."
+      },
+      "ScriptRunSearchRequestDto": {
+        "type": "object",
+        "properties": {
+          "filterDefinitions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ColumnFilter"
+            }
+          },
+          "page": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
+          },
+          "sortDefinitions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ColumnSort"
+            }
+          }
+        }
       },
       "ScriptRunsResponseDto": {
         "required": [
@@ -20485,18 +20952,25 @@
             "items": {
               "$ref": "#/components/schemas/ScriptRunDto"
             }
+          },
+          "totalItems": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
       "ScriptRunStatus": {
-        "type": "integer"
+        "type": "integer",
+        "description": "Read from a run's device rows rather than stored. A run with any pending row is still in progress."
       },
       "ScriptScheduleCreateRequestDto": {
         "required": [
           "name",
           "scriptId",
-          "intervalMinutes",
-          "timeoutSeconds",
+          "repeatInterval",
+          "startAt",
+          "timeZoneId",
           "isEnabled",
           "targets"
         ],
@@ -20511,19 +20985,18 @@
             "type": "string",
             "format": "uuid"
           },
-          "intervalMinutes": {
-            "maximum": 525600,
-            "minimum": 1,
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
+          "repeatInterval": {
+            "$ref": "#/components/schemas/ScriptRepeatInterval"
           },
-          "timeoutSeconds": {
-            "maximum": 300,
-            "minimum": 1,
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
+          "startAt": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?$",
+            "type": "string",
+            "description": "Wall clock time in the schedule's timeZoneId, so it carries no offset and no Z suffix, and a value with either is rejected."
+          },
+          "timeZoneId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
           },
           "isEnabled": {
             "type": "boolean"
@@ -20533,6 +21006,23 @@
             "items": {
               "$ref": "#/components/schemas/ScriptScheduleTargetDto"
             }
+          },
+          "catchUpMissedRuns": {
+            "type": "boolean",
+            "default": false
+          },
+          "targetFilterMatchMode": {
+            "$ref": "#/components/schemas/FilterMatchMode"
+          },
+          "weekDays": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ScriptWeekDays"
+              }
+            ]
           }
         }
       },
@@ -20541,15 +21031,18 @@
           "id",
           "name",
           "scriptId",
-          "intervalMinutes",
-          "timeoutSeconds",
+          "repeatInterval",
+          "startAt",
+          "timeZoneId",
           "isEnabled",
           "nextRunAt",
           "lastRunAt",
           "createdById",
           "createdAt",
           "updatedAt",
-          "targets"
+          "targets",
+          "catchUpMissedRuns",
+          "targetFilterMatchMode"
         ],
         "type": "object",
         "properties": {
@@ -20564,15 +21057,16 @@
             "type": "string",
             "format": "uuid"
           },
-          "intervalMinutes": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
+          "repeatInterval": {
+            "$ref": "#/components/schemas/ScriptRepeatInterval"
           },
-          "timeoutSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
+          "startAt": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?$",
+            "type": "string",
+            "description": "Wall clock time in the schedule's timeZoneId, so it carries no offset and no Z suffix, and a value with either is rejected."
+          },
+          "timeZoneId": {
+            "type": "string"
           },
           "isEnabled": {
             "type": "boolean"
@@ -20611,6 +21105,22 @@
             "items": {
               "$ref": "#/components/schemas/ScriptScheduleTargetDto"
             }
+          },
+          "catchUpMissedRuns": {
+            "type": "boolean"
+          },
+          "targetFilterMatchMode": {
+            "$ref": "#/components/schemas/FilterMatchMode"
+          },
+          "weekDays": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ScriptWeekDays"
+              }
+            ]
           }
         }
       },
@@ -20660,6 +21170,13 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "customerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "description": "One thing a schedule fans out to. Only the id matching ScriptScheduleTargetKind ScriptScheduleTargetDto.Kind is set."
@@ -20671,8 +21188,9 @@
         "required": [
           "name",
           "scriptId",
-          "intervalMinutes",
-          "timeoutSeconds",
+          "repeatInterval",
+          "startAt",
+          "timeZoneId",
           "isEnabled",
           "targets"
         ],
@@ -20687,19 +21205,18 @@
             "type": "string",
             "format": "uuid"
           },
-          "intervalMinutes": {
-            "maximum": 525600,
-            "minimum": 1,
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
+          "repeatInterval": {
+            "$ref": "#/components/schemas/ScriptRepeatInterval"
           },
-          "timeoutSeconds": {
-            "maximum": 300,
-            "minimum": 1,
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32"
+          "startAt": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?$",
+            "type": "string",
+            "description": "Wall clock time in the schedule's timeZoneId, so it carries no offset and no Z suffix, and a value with either is rejected."
+          },
+          "timeZoneId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
           },
           "isEnabled": {
             "type": "boolean"
@@ -20709,6 +21226,23 @@
             "items": {
               "$ref": "#/components/schemas/ScriptScheduleTargetDto"
             }
+          },
+          "catchUpMissedRuns": {
+            "type": "boolean",
+            "default": false
+          },
+          "targetFilterMatchMode": {
+            "$ref": "#/components/schemas/FilterMatchMode"
+          },
+          "weekDays": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ScriptWeekDays"
+              }
+            ]
           }
         }
       },
@@ -20779,12 +21313,94 @@
         },
         "description": "A script as the library list shows it. The body is deliberately absent; a tenant can hold hundreds\nof scripts and the tree only needs to know they exist. Fetch one script to get its content."
       },
+      "ScriptTargetPreviewDeviceDto": {
+        "required": [
+          "id",
+          "name",
+          "alias",
+          "isOnline",
+          "customerName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "isOnline": {
+            "type": "boolean"
+          },
+          "customerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ScriptTargetPreviewRequestDto": {
+        "required": [
+          "targets"
+        ],
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScriptScheduleTargetDto"
+            }
+          },
+          "targetFilterMatchMode": {
+            "$ref": "#/components/schemas/FilterMatchMode"
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32",
+            "default": 50
+          }
+        }
+      },
+      "ScriptTargetPreviewResponseDto": {
+        "required": [
+          "devices",
+          "totalDevices"
+        ],
+        "type": "object",
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScriptTargetPreviewDeviceDto"
+            }
+          },
+          "totalDevices": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "description": "The devices a target list reaches, counting only those the caller may run scripts on."
+      },
       "ScriptUpdateRequestDto": {
         "required": [
           "name",
           "description",
           "content",
-          "folderId"
+          "folderId",
+          "timeoutSeconds"
         ],
         "type": "object",
         "properties": {
@@ -20812,8 +21428,18 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "timeoutSeconds": {
+            "maximum": 86400,
+            "minimum": 1,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32"
           }
         }
+      },
+      "ScriptWeekDays": {
+        "type": "integer"
       },
       "ServerAlertRequestDto": {
         "required": [

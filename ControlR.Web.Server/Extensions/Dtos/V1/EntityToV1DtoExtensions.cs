@@ -64,7 +64,8 @@ public static class EntityToV1DtoExtensions
       script.FolderId,
       script.CreatedAt,
       script.UpdatedAt,
-      script.OwnerUserId);
+      script.OwnerUserId,
+      script.TimeoutSeconds);
   }
 
   public static V1Dtos.Scripts.ScriptFolderResponseDto ToV1ResponseDto(this ScriptFolder folder)
@@ -91,36 +92,22 @@ public static class EntityToV1DtoExtensions
       deviceIds);
   }
 
-  public static V1Dtos.Scripts.ScriptRunDto ToV1RunDto(this ScriptRun run)
-  {
-    return new V1Dtos.Scripts.ScriptRunDto(
-      run.Id,
-      run.ScheduleId,
-      run.StartedAt,
-      run.FinishedAt,
-      run.Status,
-      run.TotalTargets,
-      run.CompletedCount,
-      run.FailedCount,
-      run.SkippedCount);
-  }
-
-  public static V1Dtos.Scripts.ScriptRunResultDto ToV1RunResultDto(this ScriptRunResult result)
+  public static V1Dtos.Scripts.ScriptRunResultDto ToV1RunResultDto(
+    this ScriptRunResult result,
+    string alias,
+    string customerName)
   {
     return new V1Dtos.Scripts.ScriptRunResultDto(
       result.Id,
       result.RunId,
       result.DeviceId,
       result.DeviceName ?? result.Device?.Name ?? string.Empty,
+      alias,
+      customerName,
       result.Status,
       result.StartedAt,
       result.FinishedAt,
       result.ExitCode,
-      result.Stdout,
-      result.StdoutTruncated,
-      result.Stderr,
-      result.StderrTruncated,
-      result.TimedOut,
       result.Reason);
   }
 
@@ -132,22 +119,27 @@ public static class EntityToV1DtoExtensions
         target.Kind,
         target.DeviceId,
         target.DeviceGroupId,
-        target.TagId))
+        target.TagId,
+        target.CustomerId))
       .ToList() ?? [];
 
     return new V1Dtos.Scripts.ScriptScheduleDto(
       schedule.Id,
       schedule.Name,
       schedule.ScriptId,
-      schedule.IntervalMinutes,
-      schedule.TimeoutSeconds,
+      schedule.RepeatInterval,
+      schedule.StartAt,
+      schedule.TimeZoneId,
       schedule.IsEnabled,
       schedule.NextRunAt,
       schedule.LastRunAt,
       schedule.CreatedById,
       schedule.CreatedAt,
       schedule.UpdatedAt,
-      targets);
+      targets,
+      schedule.CatchUpMissedRuns,
+      schedule.TargetFilterMatchMode,
+      schedule.WeekDays);
   }
 
   public static V1Dtos.Scripts.ScriptSummaryDto ToV1SummaryDto(this ScriptDefinition script)

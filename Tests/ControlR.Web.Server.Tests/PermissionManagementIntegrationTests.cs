@@ -784,7 +784,9 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
         Name = "Deletion probe schedule",
         TenantId = tenant.Id,
         Script = script,
-        CreatedById = user.Id
+        CreatedById = user.Id,
+        StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+        TimeZoneId = "UTC"
       };
 
       db.ScriptFolders.AddRange(parentFolder, childFolder);

@@ -4,6 +4,7 @@ using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data.Entities.Bases;
 using ControlR.Web.Server.Extensions.Dtos.V1;
 using ControlR.Web.Server.Services.Authorization;
+using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Services.Scripts;
 using Microsoft.AspNetCore.Mvc;
 
@@ -19,6 +20,7 @@ namespace ControlR.Web.Server.Api.V1;
 [Authorize]
 [ApiVersion(ApiVersions.V1)]
 public class ScriptSchedulesController(
+  TimeProvider timeProvider,
   IPermissionEvaluator permissionEvaluator,
   IResourceDescriptorFactory resourceFactory,
   IScriptLibraryAccess libraryAccess) : ControllerBase
@@ -26,6 +28,7 @@ public class ScriptSchedulesController(
   private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
+  private readonly TimeProvider _timeProvider = timeProvider;
 
   [HttpPost]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
@@ -51,7 +54,7 @@ public class ScriptSchedulesController(
       return Forbid();
     }
 
-    if (Validate(request.Name, request.IntervalMinutes, request.TimeoutSeconds) is { } validationProblem)
+    if (Validate(request.Name, request.RepeatInterval, request.StartAt, request.TimeZoneId, request.WeekDays) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -61,9 +64,21 @@ public class ScriptSchedulesController(
       return scriptProblem;
     }
 
-    if (await ValidateTargets(appDb, resolvedTenantId, request.Targets, cancellationToken) is { } targetsProblem)
+    // A new schedule opens in the editor with nothing selected yet, so it is created as a disabled
+    // draft. Update still refuses an empty list, which is what keeps every enabled schedule targeted.
+    var targets = request.Targets ?? [];
+
+    if (await ValidateTargets(appDb, resolvedTenantId, targets, cancellationToken, allowEmpty: true) is { } targetsProblem)
     {
       return targetsProblem;
+    }
+
+    if (request.IsEnabled && targets.Count == 0)
+    {
+      return Problem(
+        detail: "Add a target before enabling a schedule.",
+        title: "Invalid targets",
+        statusCode: StatusCodes.Status400BadRequest);
     }
 
     if (await IsNameTaken(appDb, resolvedTenantId, request.Name, null, cancellationToken))
@@ -76,20 +91,28 @@ public class ScriptSchedulesController(
       TenantId = resolvedTenantId,
       Name = request.Name,
       ScriptId = request.ScriptId,
-      IntervalMinutes = request.IntervalMinutes,
-      TimeoutSeconds = request.TimeoutSeconds,
+      RepeatInterval = request.RepeatInterval,
+      StartAt = request.StartAt,
+      TimeZoneId = request.TimeZoneId,
+      CatchUpMissedRuns = request.CatchUpMissedRuns,
+      TargetFilterMatchMode = request.TargetFilterMatchMode,
+      WeekDays = request.WeekDays,
       IsEnabled = request.IsEnabled,
       CreatedById = createdById,
-      NextRunAt = request.IsEnabled ? DateTimeOffset.UtcNow.AddMinutes(request.IntervalMinutes) : null,
-      Targets = [.. request.Targets.Select(target => new ScriptScheduleTarget
+      Targets = [.. targets.Select(target => new ScriptScheduleTarget
       {
         TenantId = resolvedTenantId,
         Kind = target.Kind,
         DeviceId = target.DeviceId,
         DeviceGroupId = target.DeviceGroupId,
         TagId = target.TagId,
+        CustomerId = target.CustomerId,
       })],
     };
+
+    schedule.NextRunAt = request.IsEnabled
+      ? ScriptScheduleCadence.NextWindowAfter(schedule, _timeProvider.GetUtcNow())
+      : null;
 
     appDb.ScriptSchedules.Add(schedule);
     await appDb.SaveChangesAsync(cancellationToken);
@@ -186,16 +209,18 @@ public class ScriptSchedulesController(
     });
   }
 
-  [HttpGet("{scheduleId:guid}/runs/{runId:guid}/results")]
+  [HttpGet("{scheduleId:guid}/runs/{runId:guid}/results/{resultId:guid}/output")]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
-  [ProducesResponseType<ScriptRunResultsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType<ScriptRunResultOutputDto>(StatusCodes.Status200OK)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
-  public async Task<ActionResult<ScriptRunResultsResponseDto>> GetResults(
+  public async Task<ActionResult<ScriptRunResultOutputDto>> GetResultOutput(
     [FromServices] AppDb appDb,
+    [FromServices] IDeviceAccessScopeResolver scopeResolver,
     [FromRoute] Guid scheduleId,
     [FromRoute] Guid runId,
+    [FromRoute] Guid resultId,
     [FromQuery] Guid tenantId,
     CancellationToken cancellationToken)
   {
@@ -204,41 +229,33 @@ public class ScriptSchedulesController(
       return Forbid();
     }
 
-    var run = await appDb.ScriptRuns
+    var executable = await appDb.Devices
       .AsNoTracking()
-      .FirstOrDefaultAsync(
-        x => x.Id == runId && x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId,
-        cancellationToken);
+      .ApplyDeviceAccessScope(User, scopeResolver, cancellationToken, PermissionNames.DeviceScriptExecute);
 
-    if (run is null)
-    {
-      return NotFound();
-    }
-
-    var results = await appDb.ScriptRunResults
+    var result = await appDb.ScriptRunResults
       .AsNoTracking()
-      .Where(x => x.RunId == runId && x.TenantId == resolvedTenantId)
-      .OrderBy(x => x.DeviceName)
-      .ToListAsync(cancellationToken);
+      .Where(x => x.Id == resultId && x.RunId == runId && x.TenantId == resolvedTenantId)
+      .Where(x => x.Run!.ScheduleId == scheduleId)
+      .Where(x => x.DeviceId != null && executable.Any(d => d.Id == x.DeviceId))
+      .Select(x => new ScriptRunResultOutputDto(x.Stdout, x.StdoutTruncated, x.Stderr, x.StderrTruncated))
+      .FirstOrDefaultAsync(cancellationToken);
 
-    var readable = await FilterReadableResults(appDb, resolvedTenantId, results, cancellationToken);
-
-    return Ok(new ScriptRunResultsResponseDto
-    {
-      Items = readable.Select(result => result.ToV1RunResultDto()).ToList(),
-    });
+    return result is null ? NotFound() : Ok(result);
   }
 
-  [HttpGet("{scheduleId:guid}/runs")]
+  [HttpPost("target-preview")]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
-  [ProducesResponseType<ScriptRunsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType<ScriptTargetPreviewResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
-  public async Task<ActionResult<ScriptRunsResponseDto>> GetRuns(
+  public async Task<ActionResult<ScriptTargetPreviewResponseDto>> PreviewTargets(
     [FromServices] AppDb appDb,
-    [FromRoute] Guid scheduleId,
+    [FromServices] IScriptScheduleTargetResolver targetResolver,
     [FromQuery] Guid tenantId,
+    [FromBody] ScriptTargetPreviewRequestDto request,
     CancellationToken cancellationToken)
   {
     if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
@@ -246,30 +263,43 @@ public class ScriptSchedulesController(
       return Forbid();
     }
 
-    var scheduleExists = await appDb.ScriptSchedules
-      .AnyAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
-
-    if (!scheduleExists)
+    if (await ValidateTargets(appDb, resolvedTenantId, request.Targets, cancellationToken) is { } targetsProblem)
     {
-      return NotFound();
+      return targetsProblem;
     }
 
-    var runs = await appDb.ScriptRuns
-      .AsNoTracking()
-      .Where(x => x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId)
-      .OrderByDescending(x => x.StartedAt)
-      .Take(ScriptRun.MaxReturnedRuns)
-      .ToListAsync(cancellationToken);
+    // The editor previews unsaved edits, so the targets come from the request rather than a stored row.
+    var targets = request.Targets
+      .Select(target => new ScriptScheduleTarget
+      {
+        TenantId = resolvedTenantId,
+        Kind = target.Kind,
+        DeviceId = target.DeviceId,
+        DeviceGroupId = target.DeviceGroupId,
+        TagId = target.TagId,
+        CustomerId = target.CustomerId,
+      })
+      .ToList();
 
-    return Ok(new ScriptRunsResponseDto
-    {
-      Items = runs.Select(run => run.ToV1RunDto()).ToList(),
-    });
+    var matched = await targetResolver.ResolveDeviceIds(
+      appDb, resolvedTenantId, targets, request.TargetFilterMatchMode, cancellationToken);
+
+    var readable = await GetExecutableDevices(appDb, resolvedTenantId, matched, cancellationToken);
+    var ordered = readable.OrderBy(x => x.Name).ToList();
+
+    var page = Math.Max(0, request.Page);
+    var pageSize = Math.Clamp(request.PageSize, 1, 200);
+
+    return Ok(new ScriptTargetPreviewResponseDto(
+      [.. ordered.Skip(page * pageSize).Take(pageSize).Select(x =>
+        new ScriptTargetPreviewDeviceDto(x.Id, x.Name, x.Alias, x.IsOnline, x.Customer?.Name))],
+      ordered.Count));
   }
 
   [HttpPost("{scheduleId:guid}/run")]
   [Authorize(Policy = PolicyNames.RequireScriptSchedulesWrite)]
   [ProducesResponseType<ScriptScheduleDto>(StatusCodes.Status202Accepted)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
@@ -293,6 +323,14 @@ public class ScriptSchedulesController(
       return NotFound();
     }
 
+    if (schedule.Targets.Count == 0)
+    {
+      return Problem(
+        detail: "Add a target to this schedule before running it.",
+        title: "Invalid targets",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
     // The request only asks for a run. Whichever instance claims the schedule performs it, which is
     // what keeps two instances from both acting on the same request.
     schedule.RunOnDemand = true;
@@ -302,6 +340,179 @@ public class ScriptSchedulesController(
       nameof(Get),
       new { scheduleId = schedule.Id, tenantId = resolvedTenantId },
       schedule.ToV1ScheduleDto());
+  }
+
+  [HttpPost("{scheduleId:guid}/runs/{runId:guid}/results/search")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+  [ProducesResponseType<ScriptRunResultsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptRunResultsResponseDto>> SearchResults(
+    [FromServices] AppDb appDb,
+    [FromServices] IDeviceAccessScopeResolver scopeResolver,
+    [FromServices] ILogger<ScriptSchedulesController> logger,
+    [FromRoute] Guid scheduleId,
+    [FromRoute] Guid runId,
+    [FromQuery] Guid tenantId,
+    [FromBody] ScriptRunResultSearchRequestDto request,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var runExists = await appDb.ScriptRuns
+      .AnyAsync(
+        x => x.Id == runId && x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId,
+        cancellationToken);
+
+    if (!runExists)
+    {
+      return NotFound();
+    }
+
+    // The execute scope is part of the query rather than a filter over materialized rows, so the count
+    // and the page both describe only the devices the caller reaches.
+    var executable = await appDb.Devices
+      .AsNoTracking()
+      .ApplyDeviceAccessScope(User, scopeResolver, cancellationToken, PermissionNames.DeviceScriptExecute);
+
+    var isRelationalDatabase = appDb.Database.IsRelational();
+
+    var query = appDb.ScriptRunResults
+      .AsNoTracking()
+      .Where(x => x.RunId == runId && x.TenantId == resolvedTenantId)
+      .Where(x => x.DeviceId != null && executable.Any(d => d.Id == x.DeviceId))
+      .FilterBySearchText(request.SearchText, isRelationalDatabase)
+      .FilterByColumnFilters(request.FilterDefinitions, isRelationalDatabase, logger);
+
+    var totalItems = await query.CountAsync(cancellationToken);
+    var (page, pageSize) = ClampPage(request.Page, request.PageSize);
+
+    var items = await query
+      .ApplySorting(request.SortDefinitions)
+      .Skip(page * pageSize)
+      .Take(pageSize)
+      .Select(x => new
+      {
+        Result = x,
+        Alias = x.Device == null ? string.Empty : x.Device.Alias,
+        CustomerName = x.Device == null || x.Device.Customer == null ? string.Empty : x.Device.Customer.Name,
+      })
+      .ToListAsync(cancellationToken);
+
+    return Ok(new ScriptRunResultsResponseDto
+    {
+      Items = items.Select(x => x.Result.ToV1RunResultDto(x.Alias, x.CustomerName)).ToList(),
+      TotalItems = totalItems,
+    });
+  }
+
+  [HttpPost("{scheduleId:guid}/runs/search")]
+  [Authorize(Policy = PolicyNames.RequireScriptSchedulesRead)]
+  [ProducesResponseType<ScriptRunsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<ScriptRunsResponseDto>> SearchRuns(
+    [FromServices] AppDb appDb,
+    [FromServices] ILogger<ScriptSchedulesController> logger,
+    [FromRoute] Guid scheduleId,
+    [FromQuery] Guid tenantId,
+    [FromBody] ScriptRunSearchRequestDto request,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var scheduleExists = await appDb.ScriptSchedules
+      .AnyAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    if (!scheduleExists)
+    {
+      return NotFound();
+    }
+
+    var query = appDb.ScriptRuns
+      .AsNoTracking()
+      .Where(x => x.ScheduleId == scheduleId && x.TenantId == resolvedTenantId)
+      .FilterByColumnFilters(request.FilterDefinitions, logger);
+
+    var totalItems = await query.CountAsync(cancellationToken);
+    var (page, pageSize) = ClampPage(request.Page, request.PageSize);
+
+    var runs = await query
+      .ApplySorting(request.SortDefinitions)
+      .Skip(page * pageSize)
+      .Take(pageSize)
+      .Select(x => new { x.Id, x.ScheduleId, x.StartedAt })
+      .ToListAsync(cancellationToken);
+
+    var runIds = runs.Select(x => x.Id).ToList();
+
+    // A run's outcome is read from its device rows rather than stored alongside them, so nothing has to
+    // keep a second copy in step as results land. Only the page's runs are aggregated.
+    var counts = await appDb.ScriptRunResults
+      .AsNoTracking()
+      .Where(x => runIds.Contains(x.RunId))
+      .GroupBy(x => x.RunId)
+      .Select(g => new
+      {
+        RunId = g.Key,
+        Total = g.Count(),
+        Succeeded = g.Count(x => x.Status == ScriptRunResultStatus.Succeeded),
+        Failed = g.Count(x =>
+          x.Status == ScriptRunResultStatus.Failed ||
+          x.Status == ScriptRunResultStatus.TimedOut),
+        Skipped = g.Count(x =>
+          x.Status == ScriptRunResultStatus.DeviceOffline ||
+          x.Status == ScriptRunResultStatus.DeviceNotFound ||
+          x.Status == ScriptRunResultStatus.Unauthorized ||
+          x.Status == ScriptRunResultStatus.Expired ||
+          x.Status == ScriptRunResultStatus.StillRunning),
+        Pending = g.Count(x =>
+          x.Status == ScriptRunResultStatus.Pending ||
+          x.Status == ScriptRunResultStatus.Dispatched),
+        FinishedAt = g.Max(x => x.FinishedAt),
+      })
+      .ToListAsync(cancellationToken);
+
+    var byRun = counts.ToDictionary(x => x.RunId);
+    var items = new List<ScriptRunDto>(runs.Count);
+
+    foreach (var run in runs)
+    {
+      var c = byRun.GetValueOrDefault(run.Id);
+      var total = c?.Total ?? 0;
+      var succeeded = c?.Succeeded ?? 0;
+      var failed = c?.Failed ?? 0;
+      var skipped = c?.Skipped ?? 0;
+      var pending = c?.Pending ?? 0;
+
+      // A run that reached no device at all has no rows, and reads as failed rather than as a green run.
+      var status =
+        pending > 0 ? ScriptRunStatus.InProgress :
+        total == 0 || succeeded == 0 ? ScriptRunStatus.Failed :
+        failed > 0 || skipped > 0 ? ScriptRunStatus.PartiallyCompleted :
+        ScriptRunStatus.Completed;
+
+      items.Add(new ScriptRunDto(
+        run.Id,
+        run.ScheduleId,
+        run.StartedAt,
+        pending > 0 ? null : c?.FinishedAt,
+        status,
+        total,
+        succeeded,
+        failed,
+        skipped));
+    }
+
+    return Ok(new ScriptRunsResponseDto { Items = items, TotalItems = totalItems });
   }
 
   [HttpPut("{scheduleId:guid}")]
@@ -324,7 +535,7 @@ public class ScriptSchedulesController(
       return Forbid();
     }
 
-    if (Validate(request.Name, request.IntervalMinutes, request.TimeoutSeconds) is { } validationProblem)
+    if (Validate(request.Name, request.RepeatInterval, request.StartAt, request.TimeZoneId, request.WeekDays) is { } validationProblem)
     {
       return validationProblem;
     }
@@ -353,21 +564,27 @@ public class ScriptSchedulesController(
       return NameConflict(request.Name);
     }
 
-    var intervalChanged = schedule.IntervalMinutes != request.IntervalMinutes;
+    var cadenceChanged =
+      schedule.RepeatInterval != request.RepeatInterval ||
+      schedule.StartAt != request.StartAt ||
+      schedule.TimeZoneId != request.TimeZoneId ||
+      schedule.WeekDays != request.WeekDays;
     var justEnabled = !schedule.IsEnabled && request.IsEnabled;
 
     schedule.Name = request.Name;
     schedule.ScriptId = request.ScriptId;
-    schedule.IntervalMinutes = request.IntervalMinutes;
-    schedule.TimeoutSeconds = request.TimeoutSeconds;
-    schedule.UpdatedAt = DateTimeOffset.UtcNow;
+    schedule.RepeatInterval = request.RepeatInterval;
+    schedule.StartAt = request.StartAt;
+    schedule.TimeZoneId = request.TimeZoneId;
+    schedule.CatchUpMissedRuns = request.CatchUpMissedRuns;
+    schedule.TargetFilterMatchMode = request.TargetFilterMatchMode;
+    schedule.WeekDays = request.WeekDays;
+    schedule.UpdatedAt = _timeProvider.GetUtcNow();
 
-    // The window is derived from the interval, so an edit that changes the interval has to move it.
-    // Otherwise a schedule shortened from weekly to five minutes waits out the weekly window it no
-    // longer has. A schedule turned back on needs a window to wait for at all.
-    if (request.IsEnabled && (justEnabled || intervalChanged || schedule.NextRunAt is null))
+    // A moved anchor or unit invalidates the stamped window, which would wait out a cadence it no longer has.
+    if (request.IsEnabled && (justEnabled || cadenceChanged || schedule.NextRunAt is null))
     {
-      schedule.NextRunAt = DateTimeOffset.UtcNow.AddMinutes(request.IntervalMinutes);
+      schedule.NextRunAt = ScriptScheduleCadence.NextWindowAfter(schedule, _timeProvider.GetUtcNow());
     }
 
     schedule.IsEnabled = request.IsEnabled;
@@ -381,11 +598,19 @@ public class ScriptSchedulesController(
       DeviceId = target.DeviceId,
       DeviceGroupId = target.DeviceGroupId,
       TagId = target.TagId,
+      CustomerId = target.CustomerId,
     })];
 
     await appDb.SaveChangesAsync(cancellationToken);
 
     return Ok(schedule.ToV1ScheduleDto());
+  }
+
+  // A page size of zero or a page index near int.MaxValue would make Skip produce a negative OFFSET.
+  private static (int Page, int PageSize) ClampPage(int page, int pageSize)
+  {
+    var size = Math.Clamp(pageSize, 1, 200);
+    return (Math.Clamp(page, 0, int.MaxValue / size), size);
   }
 
   private static Task<bool> IsNameTaken(
@@ -402,29 +627,16 @@ public class ScriptSchedulesController(
       cancellationToken);
 
   /// <summary>
-  /// Run results are derived from device access, not granted with the schedule. A row is readable
-  /// only when the caller may execute scripts on its device, so a run across ten devices shows just
-  /// the rows for the devices the caller reaches. A row whose device is gone has nothing to
-  /// authorize against and stays hidden.
+  /// The named devices the caller may run scripts on. A run across ten devices shows just the rows for
+  /// the devices the caller reaches, and a device that is gone has nothing to authorize against.
   /// </summary>
-  private async Task<List<ScriptRunResult>> FilterReadableResults(
+  private async Task<List<Device>> GetExecutableDevices(
     AppDb appDb,
     Guid tenantId,
-    List<ScriptRunResult> results,
+    List<Guid> deviceIds,
     CancellationToken cancellationToken)
   {
-    if (User.ToPrincipalDescriptor() is not { } principal)
-    {
-      return [];
-    }
-
-    var deviceIds = results
-      .Where(result => result.DeviceId is not null)
-      .Select(result => result.DeviceId!.Value)
-      .Distinct()
-      .ToList();
-
-    if (deviceIds.Count == 0)
+    if (User.ToPrincipalDescriptor() is not { } principal || deviceIds.Count == 0)
     {
       return [];
     }
@@ -432,6 +644,7 @@ public class ScriptSchedulesController(
     var devices = await appDb.Devices
       .AsNoTracking()
       .Include(x => x.DeviceGroupMembers)
+      .Include(x => x.Customer)
       .Where(x => x.TenantId == tenantId && deviceIds.Contains(x.Id))
       .ToListAsync(cancellationToken);
 
@@ -447,14 +660,7 @@ public class ScriptSchedulesController(
       [.. requests.Select(entry => entry.Request)],
       cancellationToken);
 
-    var allowedDeviceIds = requests
-      .Where(entry => decisions[entry.Request].Allowed)
-      .Select(entry => entry.Device.Id)
-      .ToHashSet();
-
-    return results
-      .Where(result => result.DeviceId is { } deviceId && allowedDeviceIds.Contains(deviceId))
-      .ToList();
+    return [.. requests.Where(entry => decisions[entry.Request].Allowed).Select(entry => entry.Device)];
   }
 
   private ObjectResult NameConflict(string name) =>
@@ -504,7 +710,12 @@ public class ScriptSchedulesController(
       title: "Unknown target",
       statusCode: StatusCodes.Status404NotFound);
 
-  private ObjectResult? Validate(string name, int intervalMinutes, int timeoutSeconds)
+  private ObjectResult? Validate(
+    string name,
+    ScriptRepeatInterval repeatInterval,
+    DateTime startAt,
+    string timeZoneId,
+    ScriptWeekDays? weekDays)
   {
     if (string.IsNullOrWhiteSpace(name))
     {
@@ -522,25 +733,38 @@ public class ScriptSchedulesController(
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (intervalMinutes < DtoLimits.ScriptScheduleIntervalMinutesMin ||
-        intervalMinutes > DtoLimits.ScriptScheduleIntervalMinutesMax)
+    if (!Enum.IsDefined(repeatInterval))
     {
       return Problem(
-        detail:
-          $"The interval must be between {DtoLimits.ScriptScheduleIntervalMinutesMin} and " +
-          $"{DtoLimits.ScriptScheduleIntervalMinutesMax} minutes.",
+        detail: "The interval must be hourly, daily, weekly, or monthly.",
         title: "Invalid interval",
         statusCode: StatusCodes.Status400BadRequest);
     }
 
-    if (timeoutSeconds < DtoLimits.PwshCommandTimeoutSecondsMin ||
-        timeoutSeconds > DtoLimits.PwshCommandTimeoutSecondsMax)
+    // An offset would be dropped silently, leaving the schedule at an hour the caller never asked for.
+    if (startAt.Kind is not DateTimeKind.Unspecified)
     {
       return Problem(
-        detail:
-          $"The command timeout must be between {DtoLimits.PwshCommandTimeoutSecondsMin} and " +
-          $"{DtoLimits.PwshCommandTimeoutSecondsMax} seconds.",
-        title: "Invalid timeout",
+        detail: "StartAt is a wall clock in TimeZoneId, so it must carry no offset or Z suffix.",
+        title: "Invalid start time",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    // An id the host cannot read would stop the schedule on a later tick, long after this returned 201.
+    if (!ScriptScheduleCadence.IsKnownTimeZone(timeZoneId))
+    {
+      return Problem(
+        detail: $"'{timeZoneId}' is not a time zone this server knows.",
+        title: "Invalid time zone",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    // A bit past Saturday would never match a day, so the schedule would silently never fire.
+    if (weekDays is { } days && (days & ~ScriptWeekDays.All) != 0)
+    {
+      return Problem(
+        detail: "WeekDays may only name days of the week.",
+        title: "Invalid weekdays",
         statusCode: StatusCodes.Status400BadRequest);
     }
 
@@ -557,12 +781,13 @@ public class ScriptSchedulesController(
     AppDb appDb,
     Guid tenantId,
     IReadOnlyList<ScriptScheduleTargetDto>? targets,
-    CancellationToken cancellationToken)
+    CancellationToken cancellationToken,
+    bool allowEmpty = false)
   {
     if (targets is null || targets.Count == 0)
     {
-      return Problem(
-        detail: "A schedule needs at least one device, device group, or tag to run against.",
+      return allowEmpty ? null : Problem(
+        detail: "A schedule needs at least one device, device group, tag, or customer to run against.",
         title: "Invalid targets",
         statusCode: StatusCodes.Status400BadRequest);
     }
@@ -572,13 +797,14 @@ public class ScriptSchedulesController(
       ScriptScheduleTargetKind.Device => target.DeviceId is null,
       ScriptScheduleTargetKind.DeviceGroup => target.DeviceGroupId is null,
       ScriptScheduleTargetKind.Tag => target.TagId is null,
+      ScriptScheduleTargetKind.Customer => target.CustomerId is null,
       _ => true,
     });
 
     if (incomplete)
     {
       return Problem(
-        detail: "Each target must name the device, device group, or tag that its kind asks for.",
+        detail: "Each target must name the device, device group, tag, or customer that its kind asks for.",
         title: "Invalid targets",
         statusCode: StatusCodes.Status400BadRequest);
     }
@@ -601,9 +827,16 @@ public class ScriptSchedulesController(
       .Distinct()
       .ToList();
 
+    var customerIds = targets
+      .Where(x => x.Kind == ScriptScheduleTargetKind.Customer)
+      .Select(x => x.CustomerId!.Value)
+      .Distinct()
+      .ToList();
+
     return await CheckTargets(appDb.Devices, deviceIds, "device")
       ?? await CheckTargets(appDb.DeviceGroups, groupIds, "device group")
-      ?? await CheckTargets(appDb.Tags, tagIds, "tag");
+      ?? await CheckTargets(appDb.Tags, tagIds, "tag")
+      ?? await CheckTargets(appDb.Customers, customerIds, "customer");
 
     async Task<ObjectResult?> CheckTargets<TEntity>(DbSet<TEntity> set, List<Guid> ids, string kind)
       where TEntity : TenantEntityBase

@@ -19,6 +19,7 @@ public partial class Scripts
   private string? _editingContent;
   private string? _editingDescription;
   private string? _editingName;
+  private int? _editingTimeoutSeconds;
   private IDisposable? _folderChangeRegistration;
   private List<TreeItemData<ScriptFolderNode>> _folderItems = [];
   private bool _isBusy;
@@ -78,6 +79,20 @@ public partial class Scripts
       StateHasChanged();
     }
   }
+  public int? EditingTimeoutSeconds
+  {
+    get => _editingTimeoutSeconds;
+    set
+    {
+      _editingTimeoutSeconds = value;
+      if (_selectedScript is { } script)
+      {
+        script.TimeoutSeconds = value;
+        script.HasUnsavedChanges = true;
+      }
+      StateHasChanged();
+    }
+  }
 
   // True only when the caller holds neither library permission. An empty tree on its own is not a
   // permission signal, since a failed refresh also leaves the store empty.
@@ -124,10 +139,11 @@ public partial class Scripts
     SelectedScript is { } script && CanDeleteLibrary(script.OwnerUserId);
 
   // A null body means the fetch has not landed (or failed); saving then would overwrite the stored
-  // script with an empty buffer. An empty string is a real, saved body and stays savable.
+  // script with an empty buffer. An empty string is a real, saved body and stays savable. A null timeout
+  // means the author has not chosen one yet, and there is no default to fall back on.
   private bool CanSave =>
     !IsBusy && CanWriteSelectedScript && SelectedScript is not null &&
-    ScriptNameError(EditingName) is null && EditingContent is not null;
+    ScriptNameError(EditingName) is null && EditingContent is not null && EditingTimeoutSeconds is not null;
   private bool CanWriteSelectedLibrary =>
     SelectedFolderNode is { } node && CanWriteLibrary(node.LibraryOwnerId);
   private bool CanWriteSelectedScript =>
@@ -319,6 +335,7 @@ public partial class Scripts
     _editingName = null;
     _editingDescription = null;
     _editingContent = null;
+    _editingTimeoutSeconds = null;
   }
 
   private async Task CreateFolder()
@@ -393,12 +410,28 @@ public partial class Scripts
       return;
     }
 
+    // There is no default timeout, so the author chooses one before the script exists.
+    var promptTimeout = await DialogService.ShowPrompt(
+      "New Script",
+      inputLabel: "Script timeout (seconds)",
+      inputHintText: "How long the script may run on a device before the agent stops it.",
+      validator: candidate => int.TryParse(candidate, out var seconds) &&
+        seconds >= DtoLimits.ScriptTimeoutSecondsMin &&
+        seconds <= DtoLimits.ScriptTimeoutSecondsMax
+          ? null
+          : $"Enter a whole number between {DtoLimits.ScriptTimeoutSecondsMin} and {DtoLimits.ScriptTimeoutSecondsMax}.");
+
+    if (!int.TryParse(promptTimeout, out var timeoutSeconds))
+    {
+      return;
+    }
+
     IsBusy = true;
     try
     {
       var result = await ControlrApi.V1.Scripts.CreateScript(
         tenantId,
-        new ScriptCreateRequestDto(promptName.Trim(), null, string.Empty, folderId, personal));
+        new ScriptCreateRequestDto(promptName.Trim(), null, string.Empty, folderId, timeoutSeconds, personal));
 
       if (!result.IsSuccess)
       {
@@ -417,7 +450,8 @@ public partial class Scripts
           created.UpdatedAt,
           created.OwnerUserId))
       {
-        Content = created.Content
+        Content = created.Content,
+        TimeoutSeconds = created.TimeoutSeconds
       };
 
       await ScriptStore.AddOrUpdate(summary);
@@ -817,7 +851,9 @@ public partial class Scripts
 
   private async Task SaveScript()
   {
-    if (SelectedScript is not { } script || string.IsNullOrWhiteSpace(EditingName))
+    if (SelectedScript is not { } script ||
+        string.IsNullOrWhiteSpace(EditingName) ||
+        EditingTimeoutSeconds is not { } timeoutSeconds)
     {
       return;
     }
@@ -837,7 +873,8 @@ public partial class Scripts
           EditingName,
           EditingDescription,
           EditingContent ?? string.Empty,
-          script.FolderId));
+          script.FolderId,
+          timeoutSeconds));
 
       if (!result.IsSuccess)
       {
@@ -847,6 +884,7 @@ public partial class Scripts
 
       script.Name = result.Value.Name;
       script.Description = result.Value.Description;
+      script.TimeoutSeconds = result.Value.TimeoutSeconds;
       script.HasUnsavedChanges = false;
       Snackbar.Add("Script saved.", Severity.Success);
     }
@@ -881,6 +919,7 @@ public partial class Scripts
     _editingName = script.Name;
     _editingDescription = script.Description;
     _editingContent = script.Content;
+    _editingTimeoutSeconds = script.TimeoutSeconds;
     StateHasChanged();
 
     if (script.Content is not null)
@@ -905,12 +944,22 @@ public partial class Scripts
         return;
       }
 
+      // An edit made while this fetch was in flight is the technician's, not the server's. Writing the
+      // fetched body over it would discard input they can still see on screen, and leave the tree showing
+      // an unsaved dot for an edit that no longer exists.
+      if (script.HasUnsavedChanges)
+      {
+        return;
+      }
+
       script.Content = result.Value.Content;
+      script.TimeoutSeconds = result.Value.TimeoutSeconds;
 
       // Only push the fetched body in if this script is still the one on screen.
       if (SelectedScript == script)
       {
         _editingContent = result.Value.Content;
+        _editingTimeoutSeconds = result.Value.TimeoutSeconds;
         StateHasChanged();
       }
     }

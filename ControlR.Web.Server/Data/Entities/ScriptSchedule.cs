@@ -1,62 +1,67 @@
+using ControlR.Libraries.Api.Contracts.FilterSort;
 using ControlR.Web.Server.Data.Entities.Bases;
 using System.ComponentModel.DataAnnotations;
 
 namespace ControlR.Web.Server.Data.Entities;
 
 /// <summary>
-/// A tenant's standing instruction to run one stored script across a set of devices on an interval.
-/// The next occurrence is stored rather than derived so a missed window is visible instead of silently
-/// recomputed, and the claim columns let several server instances compete for the same due schedule
-/// without running it twice.
+/// A tenant's standing instruction to run one stored script across a set of devices on a calendar
+/// interval. The next window is stored so a missed one stays visible, and advancing it is what keeps
+/// two server instances from dispatching the same window.
 /// </summary>
 public class ScriptSchedule : TenantEntityBase
 {
-
   /// <summary>
-  /// How long a claim is held before another instance may take the schedule. The holder renews it while
-  /// it is still working, so this only has to outlive the gap between renewals, not the whole run. It
-  /// stays well above the longest single command the model allows (300 seconds) plus the transport and
-  /// cancel grace the dispatcher adds.
+  /// Opt-in to replaying the latest missed window on a device that comes back online, and only where that
+  /// device's last attempt never executed. Off by default because a script with side effects is not always
+  /// safe to run twice.
   /// </summary>
-  public static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(10);
+  public bool CatchUpMissedRuns { get; set; }
 
   /// <summary>
-  /// The instance holding the claim, or null while free. A claim is only honoured while
-  /// <see cref="ClaimExpiresAt"/> is still in the future.
-  /// </summary>
-  public string? ClaimedBy { get; set; }
-  public DateTimeOffset? ClaimExpiresAt { get; set; }
-
-  /// <summary>
-  /// Incremented on every claim. A result write must carry the value it was dispatched with, which is
-  /// what stops a node that paused and resumed from writing into a run another node already reclaimed.
-  /// </summary>
-  public long ClaimToken { get; set; }
-
-  /// <summary>
-  /// Whose device permissions are re-checked before every run. Not a stored credential, only an
-  /// identity to evaluate against, so revoking access stops the schedule rather than leaving it
-  /// running on a grant that no longer exists.
+  /// Whose device permissions are re-checked before every run, so revoking access stops the schedule
+  /// instead of leaving it running on a grant that no longer exists. Not a stored credential.
   /// </summary>
   public Guid CreatedById { get; set; }
-  public int IntervalMinutes { get; set; } = DtoLimits.ScriptScheduleIntervalMinutesDefault;
+
   public bool IsEnabled { get; set; } = true;
   public DateTimeOffset? LastRunAt { get; set; }
 
   [StringLength(DtoLimits.ScriptScheduleNameMaxLength)]
   public required string Name { get; set; }
   public DateTimeOffset? NextRunAt { get; set; }
+  public ScriptRepeatInterval RepeatInterval { get; set; } = ScriptRepeatInterval.Hourly;
 
   /// <summary>
-  /// Set by a run-now request and cleared by the instance that claims it. A schedule that is turned off
-  /// still honours it, because starting one by hand is deliberate and not a return to the interval it
-  /// was left on.
+  /// Set by a run-now request and cleared by the instance that dispatches it. A schedule that is turned
+  /// off still honours it, because starting one by hand is deliberate and not a return to the interval
+  /// it was left on.
   /// </summary>
   public bool RunOnDemand { get; set; }
   public List<ScriptRun> Runs { get; set; } = [];
   public ScriptDefinition? Script { get; set; }
   public Guid ScriptId { get; set; }
+
+  /// <summary>
+  /// Wall clock in <see cref="TimeZoneId"/>, stored without an offset so the hour survives a DST change.
+  /// Every window is this plus a whole number of <see cref="RepeatInterval"/> units.
+  /// </summary>
+  public required DateTime StartAt { get; set; }
+
+  /// <summary>
+  /// Whether a device must match every tag, group, and customer target. Picked devices are always added,
+  /// and narrowing is the default.
+  /// </summary>
+  public FilterMatchMode TargetFilterMatchMode { get; set; } = FilterMatchMode.All;
   public List<ScriptScheduleTarget> Targets { get; set; } = [];
-  public int TimeoutSeconds { get; set; } = DtoLimits.ScriptScheduleTimeoutSecondsDefault;
+
+  [StringLength(DtoLimits.ScriptScheduleTimeZoneIdMaxLength)]
+  public required string TimeZoneId { get; set; }
   public DateTimeOffset? UpdatedAt { get; set; }
+
+  /// <summary>
+  /// The weekdays a weekly schedule runs on, all at the anchor's time. Null keeps the anchor's own
+  /// weekday, which is what a schedule saved before this field existed carries.
+  /// </summary>
+  public ScriptWeekDays? WeekDays { get; set; }
 }

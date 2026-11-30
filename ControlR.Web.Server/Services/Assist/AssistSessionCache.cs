@@ -4,32 +4,14 @@ using ControlR.Libraries.Shared.Helpers;
 namespace ControlR.Web.Server.Services.Assist;
 
 /// <summary>
-/// Store for ad-hoc assist sessions. Sessions are ephemeral by design. A server restart clears
-/// them, which matches how one-time support codes behave on the products this mirrors. The async
-/// surface is deliberate so a distributed implementation can swap in without touching callers.
-/// <para>
-/// The members below that take a <c>tenantId</c> filter on the stored session's tenant and return
-/// null on a mismatch. A null there means the caller carries no tenant claim, so no tenant filter is
-/// applied, and it is reserved for anonymous assist-side callers and server principals. A caller
-/// whose principal does carry a tenant claim must pass that id, because null from one is how a
-/// technician reaches another tenant's session. A session that no technician has joined yet carries
-/// no tenant and matches any claim, which is what lets the first joiner reach it by code.
-/// <see cref="TryBeginConsent"/> binds that tenant, and every later read is filtered by it. The
-/// binding is released again if the session empties without an approval, so a declined or expired
-/// request does not own the customer's code.
-/// </para>
-/// <para>
-/// Every viewer mutation is addressed by <c>viewerId</c> and resolved through its tenant-scoped
-/// session. Nothing reaches a viewer around its session, which is the property that stops one
-/// viewer's consent nonce from activating a different viewer's stream.
-/// </para>
+/// Store for ad-hoc assist sessions. Sessions are ephemeral, so a server restart clears them. Members
+/// taking a <c>tenantId</c> return null on a tenant mismatch, and a null filter is reserved for
+/// anonymous assist-side callers and server principals.
 /// </summary>
 public interface IAssistSessionCache
 {
   /// <summary>
-  /// Creates a waiting session holding no viewers and no tenant. The first technician to join binds
-  /// the tenant from their own claim. Codes stay unique across every session: the mint loop compares
-  /// the candidate against every stored session, so a code never resolves to two of them.
+  /// Creates a waiting session holding no viewers and no tenant.
   /// </summary>
   Task<AssistSession> Create(
     string assistConnectionId,
@@ -44,9 +26,8 @@ public interface IAssistSessionCache
   Task<IReadOnlyList<AssistSession>> Snapshot(CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Activates one pending viewer. A null <c>tenantId</c> means no tenant filter is applied, which
-  /// only an anonymous assist-side caller or a server principal may pass. The viewer id and the nonce
-  /// must both match, so a stale approve for one peer cannot activate another.
+  /// Activates one pending viewer. The viewer id and nonce must both match, so a stale approve
+  /// cannot activate another viewer.
   /// </summary>
   Task<AssistViewer?> TryActivate(
     Guid sessionId,
@@ -56,13 +37,10 @@ public interface IAssistSessionCache
     CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Adds a viewer to a session and puts it in front of the customer. The code is reusable, so this
-  /// does not consume it, and a session that already holds viewers admits another. This is where a
-  /// session takes its tenant: the first joiner's <c>tenantId</c> becomes the session's, and a later
-  /// joiner from another tenant is refused. That binding is provisional until
-  /// <see cref="TryActivate"/> approves someone, and an empty unapproved session releases it.
+  /// Adds a viewer awaiting the customer's consent. The code is not consumed. The first joiner's
+  /// <c>tenantId</c> becomes the session's, and a later joiner from another tenant is refused.
   /// Returns null when the session is gone, belongs to another tenant, already holds this user, or
-  /// is at the per-session viewer cap.
+  /// is at the viewer cap.
   /// </summary>
   Task<AssistViewer?> TryBeginConsent(
     Guid sessionId,
@@ -74,8 +52,7 @@ public interface IAssistSessionCache
     CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Gets a session by id. A null <c>tenantId</c> means no tenant filter is applied, which only an
-  /// anonymous assist-side caller or a server principal may pass.
+  /// Gets a session by id.
   /// </summary>
   Task<AssistSession?> TryGet(
     Guid sessionId,
@@ -87,8 +64,7 @@ public interface IAssistSessionCache
     CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Gets the session holding <paramref name="code"/>. A null <c>tenantId</c> means no tenant filter
-  /// is applied, which only an anonymous assist-side caller or a server principal may pass.
+  /// Gets the session holding <paramref name="code"/>.
   /// </summary>
   Task<AssistSession?> TryGetByCode(
     string code,
@@ -96,17 +72,15 @@ public interface IAssistSessionCache
     CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Gets the session holding a viewer on <paramref name="viewerConnectionId"/>, which is how
-  /// disconnect cleanup finds what to drop when it knows the connection and nothing else.
+  /// Gets the session holding a viewer on <paramref name="viewerConnectionId"/>.
   /// </summary>
   Task<AssistSession?> TryGetByViewerConnectionId(
     string viewerConnectionId,
     CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Removes the session only if it still matches the given status and status timestamp and holds
-  /// no viewers. Guards cleanup paths that decided from a stale snapshot against deleting a
-  /// since-transitioned session or one a viewer joined in the meantime.
+  /// Removes the session only if it still matches the given status and status change time and holds
+  /// no viewers.
   /// </summary>
   Task<AssistSession?> TryRemove(
     Guid sessionId,
@@ -115,9 +89,7 @@ public interface IAssistSessionCache
     CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Drops one viewer on the customer's authority, leaving the session and its code live for whoever
-  /// remains. A null <c>tenantId</c> means no tenant filter is applied, which only an anonymous
-  /// assist-side caller or a server principal may pass.
+  /// Drops one viewer, leaving the session and its code live for whoever remains.
   /// </summary>
   Task<AssistViewer?> TryRemoveViewer(
     Guid sessionId,
@@ -126,9 +98,8 @@ public interface IAssistSessionCache
     CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Drops one viewer whose consent was declined or went unanswered. Requires the nonce, because the
-  /// caller is answering one specific prompt. A null <c>tenantId</c> means no tenant filter is
-  /// applied, which only an anonymous assist-side caller or a server principal may pass.
+  /// Drops one viewer whose consent was declined or went unanswered. The nonce must match, since the
+  /// caller is answering one specific prompt.
   /// </summary>
   Task<AssistViewer?> TryReturnViewerToWaiting(
     Guid sessionId,
@@ -139,17 +110,9 @@ public interface IAssistSessionCache
 }
 
 /// <summary>
-/// <para>
-/// In-memory <see cref="IAssistSessionCache"/>. The lock serializes state transitions within this
-/// process only.
-/// </para>
-/// <para>
-/// TODO: distributed store. This dictionary is per-process, so a second node sees none of these
-/// sessions. Moving it to a shared store needs compare-and-set on each viewer's
-/// <c>(Status, StatusChangedAt)</c> and on its <c>ConsentNonce</c>, which a plain distributed cache
-/// cannot express, plus a key that carries the tenant. Sessions hold viewer PII and every viewer's
-/// relay credentials, so the store must be treated as secret material.
-/// </para>
+/// In-memory <see cref="IAssistSessionCache"/>. The lock only serializes within this process.
+/// Sessions hold viewer PII and relay credentials, so a shared store would have to treat them as
+/// secret.
 /// </summary>
 public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? codeGenerator = null) : IAssistSessionCache
 {
@@ -157,9 +120,9 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
   public const int MaxTrackedSessions = 10_000;
 
   /// <summary>
-  /// Bounds how many technicians one code admits. A code is handed out by the customer over the
-  /// phone, so this is not a defense against a determined attacker. It is set for a support call that
-  /// has gotten away from them, and it bounds what one anonymous code can make the server hold.
+  /// Bounds how many technicians one code admits. A code is handed out by the customer, so this
+  /// limits what one anonymous code can make the server hold rather than stopping a determined
+  /// attacker.
   /// </summary>
   public const int MaxViewersPerSession = 8;
 
@@ -198,9 +161,8 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
       string code;
       do
       {
-        // Uniqueness stays global, never per-tenant. Two sessions could otherwise hold the same
-        // code, and the join lookup runs before a session has a tenant to filter on, so it would be
-        // free to land on the wrong one.
+        // Uniqueness stays global. The join lookup runs before a session has a tenant, so a shared
+        // code could land on the wrong session.
         code = _codeGenerator();
       }
       while (_sessions.Values.Any(x => x.Code == code));
@@ -269,9 +231,8 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
           ConsentNonce = null
         };
 
-        // The session only moves when this approval is what makes it Active. Approving a second
-        // viewer onto an already-Active session leaves the timestamp alone, so the sweep's cap on a
-        // running session still counts from the first activation rather than the last.
+        // Only the first approval moves the session timestamp, so the expiry cap counts from the
+        // first activation rather than the last.
         var nextSession = session.Status == AssistSessionStatus.Active
           ? session with { Viewers = ReplaceViewer(session.Viewers, activated), HasApprovedViewer = true }
           : session with
@@ -306,8 +267,8 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
         return Task.FromResult<AssistViewer?>(null);
       }
 
-      // One row per technician per session. Without this, a second tab leaves the customer looking at
-      // two entries for the same person, each with its own input authority over one machine.
+      // One row per technician. A second tab would otherwise show the customer two entries for the
+      // same person.
       if (session.Viewers.Any(x => x.UserId == viewerUserId.ToString()) ||
           session.Viewers.Count >= MaxViewersPerSession)
       {
@@ -481,8 +442,7 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
 
     lock (_sync)
     {
-      // The session resolves under the tenant filter first, so a viewer is never reachable around its
-      // tenant, and the nonce is compared under the same lock that writes the result.
+      // The tenant filter runs first, and the nonce is compared under the lock that writes the result.
       if (!_sessions.TryGetValue(sessionId, out var session) || !MatchesTenant(session, tenantId))
       {
         return Task.FromResult<AssistViewer?>(null);
@@ -507,15 +467,14 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     var remaining = session.Viewers.Where(x => x.ViewerId != viewerId).ToList();
     var stillActive = remaining.Any(x => x.Status == AssistViewerStatus.Active);
 
-    // An empty session nobody was ever approved into gives its tenant back. Otherwise the first
-    // requester owns the code for good, and a customer who read it to the wrong organization, or
-    // whose prompt expired, could never reach the technician they meant without minting a new code.
+    // An empty session nobody was approved into gives its tenant back, so a customer who read the
+    // code to the wrong organization can still reach the right technician.
     var releasedTenantId = remaining.Count == 0 && !session.HasApprovedViewer
       ? null
       : session.TenantId;
 
-    // Losing the last active viewer puts the code back in front of the customer as waiting, and the
-    // waiting clock starts here rather than at the original mint.
+    // Losing the last active viewer puts the code back in front of the customer as waiting, with a
+    // fresh clock.
     return session.Status != AssistSessionStatus.Active || stillActive
       ? session with { Viewers = remaining, TenantId = releasedTenantId }
       : session with

@@ -14,6 +14,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using ControlR.Web.ServiceDefaults;
 using ControlR.Agent.Common.Services.Pwsh;
+using ControlR.Agent.Common.Services.Scripts;
 using ControlR.Agent.Common.Services.Terminal;
 using ControlR.Libraries.NativeInterop.Windows;
 using ControlR.Libraries.Ipc;
@@ -119,6 +120,9 @@ internal static class HostApplicationBuilderExtensions
     services.AddSingleton<ITerminalSessionFactory, TerminalSessionFactory>();
     services.AddSingleton<ITerminalStore, TerminalStore>();
     services.AddSingleton<IPwshCommandRunner, PwshCommandRunner>();
+    services.AddSingleton<IScriptDispatchHandler, ScriptDispatchHandler>();
+    services.AddSingleton<IScriptDispatchQueue, ScriptDispatchQueue>();
+    services.AddSingleton<IScriptResultSpool, ScriptResultSpool>();
     services.AddSingleton<IIpcServerStore, IpcServerStore>();
     services.AddSingleton<IIpcClientAuthenticator, IpcClientAuthenticator>();
     services.AddSingleton<IAgentAuthenticator, AgentAuthenticator>();
@@ -170,6 +174,8 @@ internal static class HostApplicationBuilderExtensions
       // Registered by concrete type so the load tester's RemoveImplementation<AgentHeartbeatTimer> can
       // actually find the descriptor, which the factory overload hid from it.
       services.AddHostedService<AgentHeartbeatTimer>();
+      services.AddHostedService<ScriptDispatchWorker>();
+      services.AddHostedService<ScriptResultSpoolRetryService>();
       services.AddHostedService<MessageHandler>();
       services.AddHostedService<HostLifetimeEventResponder>();
       services.AddHostedService(s => s.GetRequiredService<ICpuUtilizationSampler>());

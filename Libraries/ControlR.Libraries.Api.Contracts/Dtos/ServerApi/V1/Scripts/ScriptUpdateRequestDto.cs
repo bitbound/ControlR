@@ -13,4 +13,7 @@ public record ScriptUpdateRequestDto(
 
   [property: StringLength(DtoLimits.ScriptContentMaxLength)]
   string Content,
-  Guid? FolderId);
+  Guid? FolderId,
+
+  [property: Range(DtoLimits.ScriptTimeoutSecondsMin, DtoLimits.ScriptTimeoutSecondsMax)]
+  int TimeoutSeconds);

@@ -23,6 +23,7 @@ internal static class TestWebServerBuilder
     WebApplicationFactory<Program>? factory;
     var timeProvider = new FakeTimeProvider(DateTimeOffset.Now);
     var uniqueDatabaseName = $"{testDatabaseName}-{Guid.NewGuid()}";
+    string? appConnectionString = null;
 
     if (useInMemoryDatabase)
     {
@@ -41,6 +42,7 @@ internal static class TestWebServerBuilder
     {
       var connectionInfo = await PostgresTestContainer.GetConnectionInfo();
       var databaseName = await PostgresTestContainer.CreateDatabase($"{uniqueDatabaseName}");
+      appConnectionString = connectionInfo.GetAppConnectionString(databaseName);
 
       factory = new WebApplicationFactory<Program>()
         .WithWebHostBuilder(builder =>
@@ -60,7 +62,7 @@ internal static class TestWebServerBuilder
     }
 
 
-    return new TestWebServer(timeProvider, factory);
+    return new TestWebServer(timeProvider, factory, appConnectionString);
   }
 
   private static void ApplySettings(IWebHostBuilder builder, IReadOnlyDictionary<string, string?>? settings)

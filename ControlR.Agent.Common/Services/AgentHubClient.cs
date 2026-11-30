@@ -4,10 +4,12 @@ using ControlR.Agent.Common.Interfaces;
 using ControlR.Agent.Common.Messages;
 using ControlR.Agent.Common.Services.FileManager;
 using ControlR.Agent.Common.Services.Pwsh;
+using ControlR.Agent.Common.Services.Scripts;
 using ControlR.Agent.Common.Services.Terminal;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.PwshCommandCompletions;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 using ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
@@ -43,6 +45,7 @@ internal class AgentHubClient(
   IAgentMaintenanceService agentUpdater,
   IWakeOnLanService wakeOnLan,
   IAgentAuthenticator authenticator,
+  IScriptDispatchQueue scriptDispatchQueue,
   IRetryer retryer,
   ILogger<AgentHubClient> logger) : IAgentHubClient
 {
@@ -66,6 +69,7 @@ internal class AgentHubClient(
   private readonly IProcessManager _processManager = processManager;
   private readonly IPwshCommandRunner _pwshRunner = pwshRunner;
   private readonly IRetryer _retryer = retryer;
+  private readonly IScriptDispatchQueue _scriptDispatchQueue = scriptDispatchQueue;
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
   private readonly ITerminalStore _terminalStore = terminalStore;
   private readonly IWakeOnLanService _wakeOnLan = wakeOnLan;
@@ -290,6 +294,14 @@ internal class AgentHubClient(
     }
   }
 
+  public Task DispatchScript(ScriptDispatchRequestDto request)
+  {
+    // Queued rather than run here, so the hub dispatch loop is never held by a script and the device
+    // runs a bounded number at once. The result uploads over the API when the job finishes.
+    _scriptDispatchQueue.TryAdd(request);
+    return Task.CompletedTask;
+  }
+
   public async Task<HubResult> DownloadFileFromViewer(FileUploadHubDto dto)
   {
     try
@@ -350,7 +362,7 @@ internal class AgentHubClient(
     {
       return (await _pwshRunner.Execute(
         request.Command,
-        request.TimeoutSeconds,
+        TimeSpan.FromSeconds(request.TimeoutSeconds),
         request.ExecutionId,
         _appLifetime.ApplicationStopping)).ToHubResult();
     }

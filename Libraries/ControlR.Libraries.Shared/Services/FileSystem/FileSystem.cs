@@ -58,6 +58,7 @@ public interface IFileSystem
   Task WriteAllLines(string path, List<string> lines);
   void WriteAllText(string filePath, string contents);
   Task WriteAllTextAsync(string path, string content);
+  Task WriteAllTextAsync(string path, string content, bool flushToDisk);
 }
 
 public class FileSystem(ILogger<FileSystem> logger) : IFileSystem
@@ -361,5 +362,12 @@ public class FileSystem(ILogger<FileSystem> logger) : IFileSystem
   public Task WriteAllTextAsync(string path, string content)
   {
     return File.WriteAllTextAsync(path, content);
+  }
+
+  public async Task WriteAllTextAsync(string path, string content, bool flushToDisk)
+  {
+    await using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+    await stream.WriteAsync(Encoding.UTF8.GetBytes(content));
+    stream.Flush(flushToDisk: flushToDisk);
   }
 }

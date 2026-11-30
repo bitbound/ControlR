@@ -18,19 +18,20 @@ public class AppOptions
   public const string SectionKey = "AppOptions";
 
   /// <summary>
-  /// The maximum allowed time difference between the agent's signed timestamp and the server's
-  /// current time. If the difference exceeds this value, the agent's connection request is rejected.
+  /// <para>
+  ///   Agents sign the timestamp on connection requests and on REST requests, and the server
+  ///   verifies both the signature and the timestamp.  A request whose timestamp differs from
+  ///   the server's UTC time by more than this tolerance is rejected.
+  /// </para>
+  /// <para>
+  ///   This setting controls how far the agent's clock is allowed to drift.  The recommended
+  ///   initial value is 60 seconds.
+  /// </para>
   /// </summary>
   /// <remarks>
-  /// <para>
-  /// A value of <c>null</c> disables timestamp verification entirely. This allows agents with
-  /// unbounded clock drift to connect, but also opens the door to replay attacks — signed
-  /// connection requests can be captured and reused indefinitely.
-  /// </para>
-  /// <para>
-  /// For most deployments, a tolerance of 30-60 seconds is recommended to balance between
-  /// allowing for legitimate clock skew and limiting the window for replay attacks.
-  /// </para>
+  ///   Setting this to <c>null</c> disables the timestamp check, while retaining the
+  ///   signature verification.  Disabling the tolerance can be useful for troubleshooting,
+  ///   but it's recommended that you turn it back on afterward.
   /// </remarks>
   public TimeSpan? AgentClockSkewTolerance { get; init; }
 
@@ -232,6 +233,12 @@ public class AppOptions
   public long MaxFileTransferSize { get; init; } = 100 * 1024 * 1024;// 100 MB default
 
   /// <summary>
+  /// The largest request body accepted when a device uploads a finished script result.
+  /// Set to 0 or less for no limit. Default is 100 MB (104857600 bytes).
+  /// </summary>
+  public long MaxScriptResultSize { get; init; } = 100 * 1024 * 1024;// 100 MB default
+
+  /// <summary>
   /// The client ID for Microsoft account authentication.
   /// Create an App Registration in Azure and set this value to enable Microsoft login.
   /// </summary>
@@ -274,6 +281,12 @@ public class AppOptions
   /// Defaults to true in production, false in development.
   /// </summary>
   public bool RequireUserUniqueEmail { get; init; } = true;
+
+  /// <summary>
+  /// The number of days to retain script runs and their result rows before a background service deletes them.
+  /// Set to 0 or less to retain runs indefinitely.
+  /// </summary>
+  public int ScriptRunRetentionDays { get; init; } = 365;
 
   /// <summary>
   /// Maximum failed service-account authentication attempts allowed per limiter window.

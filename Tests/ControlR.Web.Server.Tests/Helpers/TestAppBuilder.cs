@@ -28,6 +28,7 @@ internal static class TestAppBuilder
   {
     var timeProvider = new FakeTimeProvider(DateTimeOffset.Now);
     var uniqueDatabaseName = $"{testDatabaseName}-{Guid.NewGuid()}";
+    string? appConnectionString = null;
 
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     {
@@ -46,6 +47,7 @@ internal static class TestAppBuilder
     {
       var connectionInfo = await PostgresTestContainer.GetConnectionInfo();
       var databaseName = await PostgresTestContainer.CreateDatabase($"{uniqueDatabaseName}");
+      appConnectionString = connectionInfo.GetAppConnectionString(databaseName);
       _ = builder.Configuration.AddInMemoryCollection(
       [
         new KeyValuePair<string, string?>("AppOptions:UseInMemoryDatabase", $"{useInMemoryDatabase}"),
@@ -90,6 +92,6 @@ internal static class TestAppBuilder
       await app.ApplyMigrations();
     }
 
-    return new TestApp(timeProvider, app);
+    return new TestApp(timeProvider, app, appConnectionString);
   }
 }

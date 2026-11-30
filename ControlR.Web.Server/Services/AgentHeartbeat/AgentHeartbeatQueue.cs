@@ -17,8 +17,7 @@ public interface IAgentHeartbeatQueue
   List<AgentHeartbeatBatchItem> DequeueBatch(int maxItems);
 
   /// <summary>
-  ///   Queues a beat. Returns false when it was discarded because the queue is at capacity, which the
-  ///   caller has to report rather than accept.
+  ///   Queues a beat. Returns false when the queue is at capacity and the beat was dropped.
   /// </summary>
   bool TryEnqueue(AgentHeartbeatBatchItem item);
 
@@ -29,13 +28,13 @@ public interface IAgentHeartbeatQueue
 }
 
 /// <summary>
-///   Arrival-order buffer between agent beats and the database, so a drain writes many beats in one
-///   round trip instead of one each.
+///   Arrival-order buffer between agent beats and the database, so one drain writes many beats in one
+///   round trip.
 /// </summary>
 /// <remarks>
-///   Node-local, which <c>controlr-server-state.md</c> otherwise forbids for new in-process state.
-///   Accepted because a beat only ever arrives on the node that already holds that agent's connection,
-///   Postgres stays authoritative, and a dropped beat costs a stale metric until the next beat.
+///   Node-local, which <c>controlr-server-state.md</c> otherwise forbids for new in-process state. It is
+///   allowed here because a beat only arrives on the node holding that agent's connection, the database
+///   stays authoritative, and a dropped beat costs one stale metric until the next beat.
 /// </remarks>
 public class AgentHeartbeatQueue(int capacity = AgentHeartbeatQueue.DefaultCapacity) : IAgentHeartbeatQueue
 {
@@ -66,9 +65,8 @@ public class AgentHeartbeatQueue(int capacity = AgentHeartbeatQueue.DefaultCapac
 
   public bool TryEnqueue(AgentHeartbeatBatchItem item)
   {
-    // The slot is reserved before the insert rather than credited after it. Testing the count and then
-    // adding lets two producers each see room and both add, so Count would sit below the real entry
-    // count and stop being the bound this memory relies on.
+    // The slot is reserved before the insert. Testing the count then adding lets two producers each
+    // see room, so Count would understate the real entry count.
     if (Interlocked.Increment(ref _size) > _capacity)
     {
       Interlocked.Decrement(ref _size);

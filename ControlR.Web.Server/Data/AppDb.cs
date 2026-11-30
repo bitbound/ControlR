@@ -492,6 +492,12 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
     // A target that names a device, group, or tag nobody has anymore means nothing, so the row goes
     // with the principal. Left to convention these would be NO ACTION, which makes a tag that any
     // schedule targets impossible to delete.
+    // The anchor is a wall clock, and Npgsql's default timestamptz rejects the Unspecified kind.
+    builder
+      .Entity<ScriptSchedule>()
+      .Property(x => x.StartAt)
+      .HasColumnType("timestamp without time zone");
+
     builder
       .Entity<ScriptScheduleTarget>()
       .HasOne(x => x.Device)
@@ -511,6 +517,13 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasOne(x => x.Tag)
       .WithMany()
       .HasForeignKey(x => x.TagId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptScheduleTarget>()
+      .HasOne(x => x.Customer)
+      .WithMany()
+      .HasForeignKey(x => x.CustomerId)
       .OnDelete(DeleteBehavior.Cascade);
 
     builder
@@ -554,6 +567,14 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .Entity<ScriptRunResult>()
       .HasIndex(x => new { x.RunId, x.DeviceId })
       .IsUnique();
+
+    // Only rows still waiting on a result are indexed. The sweep and the overlap check both ask about
+    // those, and the set stays small however much history the table accumulates, so neither reads the
+    // finished rows. The values come from the enum so the filter cannot drift from it.
+    builder
+      .Entity<ScriptRunResult>()
+      .HasIndex(x => new { x.Status, x.Deadline })
+      .HasFilter($"\"Status\" IN ({(int)ScriptRunResultStatus.Pending}, {(int)ScriptRunResultStatus.Dispatched})");
 
     if (_tenantId is not null)
     {

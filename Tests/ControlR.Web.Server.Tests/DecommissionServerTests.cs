@@ -8,6 +8,7 @@ using ControlR.Web.Server.Services;
 using ControlR.Web.Server.Services.AgentAuthentication;
 using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.DeviceManagement;
+using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -144,6 +145,7 @@ public class DecommissionServerTests(ITestOutputHelper testOutput)
       Microsoft.Extensions.Options.Options.Create(new DeveloperOptions()),
       serverOptions,
       new AgentHeartbeatQueue(),
+      Mock.Of<IScriptCatchUpService>(),
       mockLogger.Object)
     {
       Clients = mockClients.Object
@@ -254,6 +256,7 @@ public class DecommissionServerTests(ITestOutputHelper testOutput)
       Microsoft.Extensions.Options.Options.Create(new DeveloperOptions()),
       serverOptions,
       new AgentHeartbeatQueue(),
+      Mock.Of<IScriptCatchUpService>(),
       mockLogger.Object)
     {
       Clients = mockClients.Object

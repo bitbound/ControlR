@@ -217,6 +217,10 @@ public static class WebApplicationBuilderExtensions
       options.AddPolicy(
         AnonymousAuthRateLimitPolicy.PolicyName,
         AnonymousAuthRateLimitPolicy.Create());
+
+      options.AddPolicy(
+        ScriptResultIntakeRateLimitPolicy.PolicyName,
+        ScriptResultIntakeRateLimitPolicy.Create());
     });
 
     // A hub method gets no endpoint, so the attribute-based policies above cannot reach it. Assist
@@ -288,6 +292,8 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddHostedService(sp => sp.GetRequiredService<PatScopeTrimBackgroundService>());
     builder.Services.AddSingleton<ServiceAccountCredentialCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ServiceAccountCredentialCleanupBackgroundService>());
+    builder.Services.AddSingleton<ScriptRunCleanupBackgroundService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<ScriptRunCleanupBackgroundService>());
     builder.Services.AddSingleton<ScriptScheduleBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ScriptScheduleBackgroundService>());
     builder.Services.AddSingleton<IAssistSessionCache, AssistSessionCache>();
@@ -316,6 +322,7 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddScoped<IScriptLibraryAccess, ScriptLibraryAccess>();
     builder.Services.AddSingleton<IScriptScheduleTargetResolver, ScriptScheduleTargetResolver>();
     builder.Services.AddSingleton<IScriptScheduleRunner, ScriptScheduleRunner>();
+    builder.Services.AddSingleton<IScriptCatchUpService, ScriptCatchUpService>();
     builder.Services.AddScoped<IEffectiveUserPreferencesResolver, EffectiveUserPreferencesResolver>();
     builder.Services.AddScoped<IUserPreferencesManager, UserPreferencesManager>();
     builder.Services.AddScoped<ITenantSettingsManager, TenantSettingsManager>();

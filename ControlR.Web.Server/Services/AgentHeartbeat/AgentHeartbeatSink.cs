@@ -22,27 +22,26 @@ public class AgentHeartbeatSink(
   private static readonly TimeSpan _drainFailureBackoff = TimeSpan.FromSeconds(5);
 
   /// <summary>
-  ///   Has to stay well inside Docker's 10 second stop grace, which nothing here overrides, because a
-  ///   batch can need it twice: once for a cancelled drain and once for the final flush.
+  ///   Has to fit inside Docker's 10 second stop grace. A batch can need the grace twice, once for a
+  ///   cancelled drain and once for the final flush.
   /// </summary>
   private static readonly TimeSpan _shutdownPersistenceGrace = TimeSpan.FromSeconds(3);
 
   /// <summary>
-  ///   Acknowledged beats discarded after persistence failed twice.
-  ///   <see cref="IAgentHeartbeatQueue.DroppedCount"/> counts only capacity rejects, so loss needs both.
+  ///   Acknowledged beats that persistence failed on twice.
+  ///   <see cref="IAgentHeartbeatQueue.DroppedCount"/> counts only capacity rejects, so total loss
+  ///   needs both counters.
   /// </summary>
   private long _persistLostCount;
 
   internal long PersistLostCount => Interlocked.Read(ref _persistLostCount);
 
   /// <summary>
-  ///   Empties the queue without waiting for the coalesce window. Used on shutdown, and by tests as the
-  ///   pump seam.
+  ///   Empties the queue without waiting for the coalesce window. Used on shutdown and by tests.
   /// </summary>
   internal async Task Flush(CancellationToken cancellationToken = default)
   {
-    // Loops until empty. One batch would leave the rest queued, and on shutdown those beats were already
-    // acknowledged to their agents.
+    // Loops until empty. Beats left queued were already acknowledged to their agents.
     while (await Drain(retryOnFailure: false, cancellationToken) == MaxItemsPerDrain)
     {
     }
@@ -59,9 +58,9 @@ public class AgentHeartbeatSink(
         // Let beats already in flight land in this drain rather than starting another one.
         await Task.Delay(_drainCoalesceWindow, timeProvider, stoppingToken);
 
-        // Keeps draining while batches fill, or the rest waits up to five minutes for another beat. The
-        // stoppingToken check belongs here too, because Drain rescues every cancelled save under a fresh
-        // grace and the shutdown would otherwise grind through the whole backlog before the final flush.
+        // Keeps draining while batches keep coming, so a backlog does not wait for the next beat.
+        // The token check belongs here too, because Drain rescues every cancelled save under a fresh
+        // grace, and without it the shutdown would grind through the whole backlog first.
         while (!stoppingToken.IsCancellationRequested &&
                await Drain(retryOnFailure: true, stoppingToken) == MaxItemsPerDrain)
         {
@@ -106,8 +105,8 @@ public class AgentHeartbeatSink(
     // DetectChanges without detecting again.
     db.ChangeTracker.AutoDetectChangesEnabled = false;
 
-    // No user claims on this context means no tenant query filter, which is why the tenant check below is
-    // explicit.
+    // No user claims on this context means no tenant query filter, so the tenant check below has to
+    // be explicit.
     var devices = await db.Devices
       .IgnoreQueryFilters()
       .Include(x => x.Tags)
@@ -141,8 +140,8 @@ public class AgentHeartbeatSink(
         continue;
       }
 
-      // A beat that arrived before the last event the row recorded is stale. Batching lets one drain
-      // after the disconnect that followed it, and that disconnect stamped a later LastSeen.
+      // A beat older than the row's LastSeen is stale. Batching can place a drain after the
+      // disconnect that stamped the later LastSeen.
       if (item.LastSeen < device.LastSeen)
       {
         continue;
@@ -150,8 +149,8 @@ public class AgentHeartbeatSink(
 
       DevicePropertyWriter.ApplyDto(device, item.Dto);
 
-      // Every beat re-asserts these, the way the signed update did before batching. Another writer can
-      // store a live device offline, and the next beat is what corrects it.
+      // Every beat re-asserts these. Another writer can store a live device offline, and the next
+      // beat corrects it.
       device.ConnectionId = item.ConnectionId;
       device.IsOnline = true;
 
@@ -171,10 +170,9 @@ public class AgentHeartbeatSink(
     // Required with auto-detection off, or the assignments above are invisible to SaveChanges.
     db.ChangeTracker.DetectChanges();
 
-    // Drives is the only collection a beat can change, and it does not report itself on the Device entry.
-    // ToJson marks the owned entries Added and Deleted, leaving only the navigation's IsModified to test.
-    // Testing every collection would walk the skip navigation per device and go quadratic, and a new
-    // beat-written collection has to be added here.
+    // Drives is the only collection a beat can change, and it does not report itself on the Device
+    // entry, so the navigation's IsModified flag has to be tested directly. A new beat-written
+    // collection needs a line here.
     var modifiedDeviceIds = db.ChangeTracker
       .Entries<Device>()
       .Where(static x => x.State == EntityState.Modified ||
@@ -182,8 +180,7 @@ public class AgentHeartbeatSink(
       .Select(static x => x.Entity.Id)
       .ToHashSet();
 
-    // A forced beat asks for the broadcast even when the row did not move, which is what a viewer
-    // refresh needs. Everything else only announces a change.
+    // A forced beat asks for the broadcast even when the row did not move, which a viewer refresh needs.
     var announceDeviceIds = batch
       .Where(static x => x.Dto.Force)
       .Select(static x => x.Dto.Id)
@@ -200,13 +197,12 @@ public class AgentHeartbeatSink(
       await db.SaveChangesAsync(cancellationToken);
     }
 
-    // Post-commit only. The rows are saved, so a fault here must not read as a persistence failure
-    // and re-apply the batch. Log it and let the next beat republish.
+    // Post-commit only. A fault here must not look like a persistence failure, which would re-apply
+    // the batch.
     try
     {
-      // A disconnect commits the offline row and broadcasts it, so re-reading the columns it owns
-      // narrows the gap to between read and send. The device-access page renders this payload directly,
-      // where a stale live state outlasts a reload.
+      // Re-read the columns this broadcast owns. A disconnect that committed and broadcast in the
+      // meantime leaves a gap between that read and this send, and this narrows it.
       var storedState = (await db.Devices
           .IgnoreQueryFilters()
           .AsNoTracking()
@@ -230,8 +226,8 @@ public class AgentHeartbeatSink(
   }
 
   /// <summary>
-  ///   Viewers render live CPU, memory, and disk from this group, so a beat that moved anything is
-  ///   forwarded from the committed row rather than the beat, which reports state as stored.
+  ///   Forwards a beat that moved anything, using the committed row rather than the beat. The beat
+  ///   reports what it saw, the row reports what was stored.
   /// </summary>
   private async Task BroadcastChanges(
     IEnumerable<DeviceBeat> changed,
@@ -242,8 +238,7 @@ public class AgentHeartbeatSink(
 
     foreach (var (device, item) in changed)
     {
-      // Best-effort. The row is committed, so a throw for one device must not abort the batch or look
-      // like a persistence failure.
+      // Best-effort. The row is committed, so a throw for one device must not abort the batch.
       try
       {
         var isOutdated = await agentVersionProvider.IsAgentOutdated(device.AgentVersion, cancellationToken);
@@ -267,17 +262,17 @@ public class AgentHeartbeatSink(
       return 0;
     }
 
-    // Beats are applied in arrival order, so several for one device land as a sequence of writes and
-    // the newest one is what the row keeps.
+    // Beats apply in arrival order, so the newest beat for a device is what the row keeps.
     try
     {
       await PersistBatch(batch, retryOnFailure, cancellationToken);
     }
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && retryOnFailure)
     {
-      // The batch already left the queue and its agents were told it landed, so a SIGTERM mid-write
-      // would discard it on an ordinary deploy. Finish it on a token the shutdown cannot cancel. Only the
-      // main loop does this, since arming the shutdown flush again would make its budget unbounded.
+      // The batch left the queue and its agents were told it landed, so a SIGTERM mid-write would
+      // drop it on an ordinary deploy. Finish it on a token the shutdown cannot cancel. Only the
+      // main loop does this, since re-arming the grace in the shutdown flush would make the budget
+      // unbounded.
       logger.LogInformation(
         "Shutdown cancelled a heartbeat drain of {BatchCount} beats partway through. Finishing it on the shutdown grace.",
         batch.Count);
@@ -309,8 +304,8 @@ public class AgentHeartbeatSink(
         return;
       }
 
-      // Usually transient. A retry costs one drain, and skipping it costs every device a stale LastSeen
-      // for five minutes.
+      // Usually transient. A retry costs one drain. Skipping it costs every device a stale
+      // LastSeen for five minutes.
       await Task.Delay(_drainFailureBackoff, timeProvider, cancellationToken);
 
       try
@@ -319,9 +314,8 @@ public class AgentHeartbeatSink(
       }
       catch (Exception retryEx) when (retryEx is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
       {
-        // Nothing re-queues this batch, and putting it back would let a stale beat overwrite a newer one that
-        // arrived during the backoff. Counting is what is left, and the rethrow keeps the outer backoff
-        // against a database that is still sick.
+        // Re-queuing would let a stale beat overwrite a newer one that arrived during the backoff,
+        // so count the loss and rethrow to keep the outer backoff.
         Interlocked.Add(ref _persistLostCount, batch.Count);
         logger.LogError(
           retryEx,

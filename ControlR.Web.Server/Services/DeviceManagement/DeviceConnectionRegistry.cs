@@ -4,15 +4,13 @@ using Microsoft.Extensions.Caching.Hybrid;
 namespace ControlR.Web.Server.Services.DeviceManagement;
 
 /// <summary>
-/// Tracks the SignalR connection that currently belongs to each agent, so viewer forwarding does not
-/// read the database per message. The device row is the authority. The in-process L1 serves a
-/// single-instance server, and the Redis L2 serves the same reads once the server scales out.
+/// Tracks the SignalR connection that holds each device's claim, so a lookup does not have to read
+/// the device row. The row is the authority and the cache only accelerates reads, so a missing entry
+/// is a normal answer and not an error.
 /// </summary>
 /// <remarks>
-/// Members return tasks because the store behind them may be shared. The cached read reports absence
-/// as a failure result, because a missing entry is an ordinary outcome and the caller falls back to the
-/// device row. The two writes have no such outcome, and a store fault there is swallowed, because the
-/// cache is an accelerator and the caller has already updated the row.
+/// Store faults are swallowed. A write leaves the updated row as the authority, and a read falls
+/// back to the row. Cancellation propagates instead, so a shutdown is not mistaken for a store fault.
 /// </remarks>
 public interface IDeviceConnectionRegistry
 {
@@ -27,8 +25,8 @@ public class HybridCacheDeviceConnectionRegistry(
   HybridCache cache,
   IDeviceConnectionSource connectionSource) : IDeviceConnectionRegistry
 {
-  // Ownership changes invalidate the entry on the owning node through Set/Remove, so a stale entry
-  // only trails the row across nodes until its local TTL runs out.
+  // Set and Remove only invalidate the entry on the node that owns the claim. A stale entry on
+  // another node trails the row until the local expiration runs out.
   private static readonly HybridCacheEntryOptions _entryOptions = new()
   {
     Expiration = TimeSpan.FromMinutes(15),
@@ -52,10 +50,10 @@ public class HybridCacheDeviceConnectionRegistry(
     string connectionId,
     CancellationToken cancellationToken = default)
   {
-    // The current owner decides. A stale disconnect names an older connection while a newer
-    // handshake holds the claim, and removing by key alone would evict that claim. Absence is not a
-    // newer owner: MarkDeviceOffline clears the row before calling this, so a read-through that
-    // returns nothing must still drop the entry and broadcast the invalidation, not skip it.
+    // Only the current owner may drop the entry. A stale disconnect names an older connection while
+    // a newer handshake holds the claim, and removing by key alone would evict that claim. An empty
+    // read is not a newer owner. MarkDeviceOffline clears the row before calling this, so the entry
+    // still has to go.
     var current = await ReadCached(deviceId, cancellationToken);
     if (!string.IsNullOrEmpty(current) && current != connectionId)
     {
@@ -68,8 +66,7 @@ public class HybridCacheDeviceConnectionRegistry(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      // The cache is an accelerator; the row is the authority and is already updated by the caller.
-      // Cancellation is not a store fault and must propagate so shutdown is not swallowed.
+      // The row is the authority and the caller has already updated it.
     }
   }
 
@@ -85,7 +82,7 @@ public class HybridCacheDeviceConnectionRegistry(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      // The cache is an accelerator; the row is the authority and is already updated by the caller.
+      // The row is the authority and the caller has already updated it.
     }
   }
 
@@ -111,8 +108,7 @@ public class HybridCacheDeviceConnectionRegistry(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      // A Redis outage is a degraded, keep-taking-traffic state, so fall back to the row rather than
-      // letting admission and forwarding fail with the L2. Cancellation propagates instead.
+      // If the L2 is unreachable, read the row. The read still works, just slower.
       return await _connectionSource.GetCurrentConnectionId(deviceId, cancellationToken);
     }
   }

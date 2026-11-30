@@ -17,7 +17,7 @@ namespace ControlR.Web.Server.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -705,6 +705,9 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("TimeoutSeconds")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -769,40 +772,19 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
-                    b.Property<int>("CompletedCount")
-                        .HasColumnType("integer");
-
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-                    b.Property<int>("FailedCount")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<long>("ScheduleClaimToken")
-                        .HasColumnType("bigint");
-
                     b.Property<Guid>("ScheduleId")
                         .HasColumnType("uuid");
-
-                    b.Property<int>("SkippedCount")
-                        .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
-
-                    b.Property<int>("TotalTargets")
-                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -825,11 +807,15 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<DateTimeOffset?>("Deadline")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid?>("DeviceId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("DeviceName")
-                        .HasColumnType("text");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<int?>("ExitCode")
                         .HasColumnType("integer");
@@ -838,7 +824,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Reason")
-                        .HasColumnType("text");
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<Guid>("RunId")
                         .HasColumnType("uuid");
@@ -850,22 +837,21 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("integer");
 
                     b.Property<string>("Stderr")
-                        .HasColumnType("text");
+                        .HasMaxLength(1048576)
+                        .HasColumnType("character varying(1048576)");
 
                     b.Property<bool>("StderrTruncated")
                         .HasColumnType("boolean");
 
                     b.Property<string>("Stdout")
-                        .HasColumnType("text");
+                        .HasMaxLength(1048576)
+                        .HasColumnType("character varying(1048576)");
 
                     b.Property<bool>("StdoutTruncated")
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
-
-                    b.Property<bool>("TimedOut")
-                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 
@@ -875,6 +861,9 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.HasIndex("RunId", "DeviceId")
                         .IsUnique();
+
+                    b.HasIndex("Status", "Deadline")
+                        .HasFilter("\"Status\" IN (6, 7)");
 
                     b.ToTable("ScriptRunResults");
                 });
@@ -886,14 +875,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
-                    b.Property<DateTimeOffset?>("ClaimExpiresAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<long>("ClaimToken")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("ClaimedBy")
-                        .HasColumnType("text");
+                    b.Property<bool>("CatchUpMissedRuns")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -902,9 +885,6 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<Guid>("CreatedById")
                         .HasColumnType("uuid");
-
-                    b.Property<int>("IntervalMinutes")
-                        .HasColumnType("integer");
 
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("boolean");
@@ -920,20 +900,34 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("NextRunAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("RepeatInterval")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("RunOnDemand")
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("ScriptId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime>("StartAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("TargetFilterMatchMode")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
-                    b.Property<int>("TimeoutSeconds")
-                        .HasColumnType("integer");
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("WeekDays")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -959,6 +953,9 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("DeviceGroupId")
                         .HasColumnType("uuid");
 
@@ -978,6 +975,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
 
                     b.HasIndex("DeviceGroupId");
 
@@ -1798,6 +1797,11 @@ namespace ControlR.Web.Server.Data.Migrations
 
             modelBuilder.Entity("ControlR.Web.Server.Data.Entities.ScriptScheduleTarget", b =>
                 {
+                    b.HasOne("ControlR.Web.Server.Data.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("ControlR.Web.Server.Data.Entities.DeviceGroup", "DeviceGroup")
                         .WithMany()
                         .HasForeignKey("DeviceGroupId")
@@ -1824,6 +1828,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Customer");
 
                     b.Navigation("Device");
 

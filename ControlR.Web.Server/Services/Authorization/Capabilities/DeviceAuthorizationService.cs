@@ -53,13 +53,13 @@ public interface IDeviceAuthorizationService
   Task<bool> CanInstallAgentOnDevice(ServiceAccount serviceAccount, Device device);
 
   /// <summary>
-  /// Evaluates <see cref="PermissionNames.DeviceScriptExecute"/> against the device for a caller that
-  /// holds no claims principal, such as a background job acting as the user it stores. The decision is
-  /// returned rather than a bool so the caller can record why a device was not reached.
+  /// Evaluates <see cref="PermissionNames.DeviceScriptExecute"/> against many devices for a caller that
+  /// holds no claims principal, such as a background job acting as the user it stores. The decisions are
+  /// returned rather than bools so the caller can record why a device was not reached.
   /// </summary>
-  Task<PermissionEvaluationResult> EvaluateScriptExecute(
+  Task<IReadOnlyDictionary<Guid, PermissionEvaluationResult>> EvaluateScriptExecuteBatch(
     AppUser user,
-    Device device,
+    IReadOnlyList<Device> devices,
     string authMethod,
     CancellationToken cancellationToken);
 
@@ -161,12 +161,35 @@ public sealed class DeviceAuthorizationService(
     return await CanInstallAgentOnDevice(principal, device);
   }
 
-  public Task<PermissionEvaluationResult> EvaluateScriptExecute(
+  public async Task<IReadOnlyDictionary<Guid, PermissionEvaluationResult>> EvaluateScriptExecuteBatch(
     AppUser user,
-    Device device,
+    IReadOnlyList<Device> devices,
     string authMethod,
-    CancellationToken cancellationToken) =>
-    EvaluateDevicePermission(user, device, authMethod, PermissionNames.DeviceScriptExecute, cancellationToken);
+    CancellationToken cancellationToken)
+  {
+    var decisions = new Dictionary<Guid, PermissionEvaluationResult>(devices.Count);
+
+    var requests = new List<(Device Device, PermissionEvaluationRequest Request)>(devices.Count);
+    foreach (var device in devices)
+    {
+      var resource = await _resourceFactory.CreateDevice(device, cancellationToken);
+      requests.Add((device, new PermissionEvaluationRequest(PermissionNames.DeviceScriptExecute, resource)));
+    }
+
+    // One context load for the whole batch. A schedule's creator is the same principal for every
+    // device, so evaluating them one at a time reloaded its assignments and groups per device.
+    var results = await _permissionEvaluator.EvaluateBatch(
+      CreateUserPrincipal(user, authMethod),
+      [.. requests.Select(entry => entry.Request)],
+      cancellationToken);
+
+    foreach (var (device, request) in requests)
+    {
+      decisions[device.Id] = results[request];
+    }
+
+    return decisions;
+  }
 
   public Task<PermissionEvaluationResult> EvaluateTerminalUse(
     AppUser user,
@@ -183,6 +206,13 @@ public sealed class DeviceAuthorizationService(
       serviceAccount.Id,
       serviceAccount.TenantId,
       AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
+
+  private static PrincipalDescriptor CreateUserPrincipal(AppUser user, string authMethod)
+    => new(
+      PrincipalType.User,
+      user.Id,
+      user.TenantId,
+      AuthMethod: authMethod);
 
   private async Task<bool> CanAssignTagOnDevice(PrincipalDescriptor principal, Device device)
     => await HasDevicePermission(principal, device, PermissionNames.DeviceTagsWrite);
@@ -203,16 +233,10 @@ public sealed class DeviceAuthorizationService(
     string permissionName,
     CancellationToken cancellationToken)
   {
-    var principal = new PrincipalDescriptor(
-      PrincipalType.User,
-      user.Id,
-      user.TenantId,
-      AuthMethod: authMethod);
-
     var resource = await _resourceFactory.CreateDevice(device, cancellationToken);
 
     return await _permissionEvaluator.Evaluate(
-      principal,
+      CreateUserPrincipal(user, authMethod),
       permissionName,
       resource,
       cancellationToken);

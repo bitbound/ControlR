@@ -135,6 +135,13 @@
           Variant="Variant.Outlined" Margin="Margin.Dense" Immediate DebounceInterval="400" FullWidth="true"
           MaxLength="@DtoLimits.ScriptDescriptionMaxLength" ReadOnly="@(!CanWriteSelectedScript)" Class="mb-3" />
 
+        <MudNumericField T="int?" @bind-Value="EditingTimeoutSeconds" Label="Script timeout (seconds)"
+          Variant="Variant.Outlined" Margin="Margin.Dense" Min="@DtoLimits.ScriptTimeoutSecondsMin"
+          Max="@DtoLimits.ScriptTimeoutSecondsMax" ReadOnly="@(!CanWriteSelectedScript)"
+          Class="mb-3" Style="max-width: 240px;" />
+
+        <MudText Typo="Typo.body2" Class="mb-1">Code</MudText>
+
         <div class="script-editor">
           <CodeView @bind-CodeContent="EditingContent" IsEditable="@CanWriteSelectedScript" Language="@EditorLanguage" />
         </div>

@@ -9,7 +9,6 @@ namespace ControlR.Web.Server.Data.Entities;
 /// </summary>
 public class ScriptDefinition : TenantEntityBase
 {
-
   public required string Content { get; set; }
 
   [StringLength(DtoLimits.ScriptDescriptionMaxLength)]
@@ -26,5 +25,11 @@ public class ScriptDefinition : TenantEntityBase
   /// script in that user's personal library.
   /// </summary>
   public Guid? OwnerUserId { get; set; }
+
+  /// <summary>
+  /// How long the script may run on a device before the agent stops it, supplied by the author on create and
+  /// update. Bounds live on the DTOs and in ScriptsController, because EF Core ignores attributes on save.
+  /// </summary>
+  public int TimeoutSeconds { get; set; }
   public DateTimeOffset? UpdatedAt { get; set; }
 }

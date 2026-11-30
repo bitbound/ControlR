@@ -1,8 +1,10 @@
 namespace ControlR.Libraries.Api.Contracts.Enums;
 
-// Values are persisted as raw integers and travel over the API as bare numbers, so they must not be
-// renumbered. Zero means Succeeded, so a result row has to assign Status explicitly rather than rely
-// on the default, which would read as a success.
+// Persisted as a raw integer and sent over the agent API as a bare number, so the device and the server
+// must be built from the same values. Renumbering after a release strands rows and misreads reports.
+/// <summary>
+/// How one device's run of a schedule ended. Zero is Succeeded.
+/// </summary>
 public enum ScriptRunResultStatus
 {
   Succeeded = 0,
@@ -11,7 +13,26 @@ public enum ScriptRunResultStatus
   DeviceOffline = 3,
   DeviceNotFound = 4,
   Unauthorized = 5,
-  NoResponse = 6,
-  Canceled = 7,
-  Unexpected = 8
+
+  /// <summary>
+  /// Written when the row is created, before the dispatch is sent. The row's deadline ends this state
+  /// if no result arrives.
+  /// </summary>
+  Pending = 6,
+
+  /// <summary>
+  /// The dispatch was sent to the device's connection. The agent has not reported back yet.
+  /// </summary>
+  Dispatched = 7,
+
+  /// <summary>
+  /// The device is still working on this schedule's previous window, so this one passed it by. The rest
+  /// of the schedule's devices ran.
+  /// </summary>
+  StillRunning = 8,
+
+  /// <summary>
+  /// The agent reached the job in its queue after the cutoff had passed, so the script never ran.
+  /// </summary>
+  Expired = 9
 }
