@@ -298,7 +298,13 @@ internal class AgentHubClient(
   {
     // Queued rather than run here, so the hub dispatch loop is never held by a script and the device
     // runs a bounded number at once. The result uploads over the API when the job finishes.
-    _scriptDispatchQueue.TryAdd(request);
+    if (!_scriptDispatchQueue.TryAdd(request))
+    {
+      _logger.LogWarning(
+        "Script run {RunId} was already queued on this device, so this duplicate dispatch was dropped.",
+        request.RunId);
+    }
+
     return Task.CompletedTask;
   }
 

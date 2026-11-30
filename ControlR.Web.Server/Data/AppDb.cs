@@ -489,8 +489,8 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasForeignKey(x => x.ScheduleId)
       .OnDelete(DeleteBehavior.Cascade);
 
-    // A target that names a device, group, or tag nobody has anymore means nothing, so the row goes
-    // with the principal. Left to convention these would be NO ACTION, which makes a tag that any
+    // A target that names a device, group, tag, or customer nobody has anymore means nothing, so the row
+    // goes with the principal. Left to convention these would be NO ACTION, which makes a tag that any
     // schedule targets impossible to delete.
     // The anchor is a wall clock, and Npgsql's default timestamptz rejects the Unspecified kind.
     builder

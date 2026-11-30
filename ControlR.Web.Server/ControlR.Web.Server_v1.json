@@ -20883,7 +20883,8 @@
       },
       "ScriptRunResultsResponseDto": {
         "required": [
-          "items"
+          "items",
+          "totalItems"
         ],
         "type": "object",
         "properties": {

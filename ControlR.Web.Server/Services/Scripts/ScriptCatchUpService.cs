@@ -10,8 +10,8 @@ public interface IScriptCatchUpService
 
 /// <summary>
 /// Runs the latest missed window for a device that came back online, on schedules that opted in and only
-/// where that device's last attempt never executed. One pass per device at a time, so a reconnect that
-/// produces several handshakes cannot dispatch the same script twice.
+/// where that device's last attempt never executed. One pass per device at a time within this server
+/// instance, so a reconnect that produces several handshakes cannot dispatch the same script twice.
 /// </summary>
 public sealed class ScriptCatchUpService(
   IDbContextFactory<AppDb> dbContextFactory,
