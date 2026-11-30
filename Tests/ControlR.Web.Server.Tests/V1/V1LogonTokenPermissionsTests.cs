@@ -34,7 +34,7 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
 
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var patResult = await patManager.CreateToken(
-      new InternalDtos.CreatePersonalAccessTokenRequestDto("Limited PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("Limited PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess);
 
     httpClient.DefaultRequestHeaders.Add(
@@ -194,7 +194,7 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
 
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var patResult = await patManager.CreateToken(
-      new InternalDtos.CreatePersonalAccessTokenRequestDto("Denied PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("Denied PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess);
 
     httpClient.DefaultRequestHeaders.Add(
@@ -454,13 +454,11 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
 
     var principalA = new PrincipalDescriptor(
       PrincipalType.User, extUser.Id, tenant.Id,
-      PrincipalClaimValues.LogonTokenMethod, tokenIdA,
-      CredentialType.LogonToken, device.Id);
+      tokenIdA, CredentialType.LogonToken, device.Id);
 
     var principalB = new PrincipalDescriptor(
       PrincipalType.User, extUser.Id, tenant.Id,
-      PrincipalClaimValues.LogonTokenMethod, tokenIdB,
-      CredentialType.LogonToken, device.Id);
+      tokenIdB, CredentialType.LogonToken, device.Id);
 
     Assert.True((await evaluator.Evaluate(
       principalA, PermissionNames.DeviceTerminalUse, resource, TestContext.Current.CancellationToken)).Allowed);
@@ -573,7 +571,6 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
       PrincipalType: PrincipalType.User,
       PrincipalId: extUser.Id,
       TenantId: tenant.Id,
-      AuthMethod: PrincipalClaimValues.LogonTokenMethod,
       CredentialId: tokenId,
       CredentialType: CredentialType.LogonToken,
       DeviceScopeId: device.Id);
@@ -607,7 +604,7 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
 
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var patResult = await patManager.CreateToken(
-      new InternalDtos.CreatePersonalAccessTokenRequestDto("LimitedUser PAT", PersonalAccessTokenPermissionMode.InheritOwner), caller.Id, new PrincipalDescriptor(PrincipalType.User, caller.Id, caller.TenantId, "test"));
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("LimitedUser PAT", PersonalAccessTokenPermissionMode.InheritOwner), caller.Id, new PrincipalDescriptor(PrincipalType.User, caller.Id, caller.TenantId));
     Assert.True(patResult.IsSuccess);
 
     httpClient.DefaultRequestHeaders.Add(
@@ -642,7 +639,7 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
 
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var patResult = await patManager.CreateToken(
-      new InternalDtos.CreatePersonalAccessTokenRequestDto("UserEndpoint PAT", PersonalAccessTokenPermissionMode.InheritOwner), caller.Id, new PrincipalDescriptor(PrincipalType.User, caller.Id, caller.TenantId, "test"));
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("UserEndpoint PAT", PersonalAccessTokenPermissionMode.InheritOwner), caller.Id, new PrincipalDescriptor(PrincipalType.User, caller.Id, caller.TenantId));
     Assert.True(patResult.IsSuccess);
 
     httpClient.DefaultRequestHeaders.Add(

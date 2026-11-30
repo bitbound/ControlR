@@ -229,7 +229,7 @@ public class DeviceAuthorizationServiceTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Device,
       Guid.NewGuid(),
       tenantId,
-      new PrincipalDescriptor(PrincipalType.ServerServiceAccount, serverAccount.Id, null, "test")));
+      new PrincipalDescriptor(PrincipalType.ServerServiceAccount, serverAccount.Id, null)));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var canScopedServerInstall = await authorizationService.CanInstallAgentOnDevice(serverAccount, device);

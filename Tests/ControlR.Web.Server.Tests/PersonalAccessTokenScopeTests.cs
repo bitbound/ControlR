@@ -34,7 +34,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
     var assignmentManager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
 
     var patResult = await patManager.CreateToken(
-      new InternalDtos.CreatePersonalAccessTokenRequestDto("Panel-Scoped PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("Panel-Scoped PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess);
 
     var tokenId = patResult.Value.PersonalAccessToken.Id;
@@ -49,7 +49,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
         device.Id,
         null),
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id),
       TestContext.Current.CancellationToken);
 
     Assert.False(result.IsSuccess);
@@ -74,7 +74,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
     var assignmentManager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
 
     var patResult = await patManager.CreateToken(
-      new InternalDtos.CreatePersonalAccessTokenRequestDto("Panel-Scoped PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("Panel-Scoped PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess);
 
     var tokenId = patResult.Value.PersonalAccessToken.Id;
@@ -89,7 +89,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
         device.Id,
         null),
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id),
       TestContext.Current.CancellationToken);
 
     Assert.True(result.IsSuccess, $"Expected panel assignment to succeed: {result.Reason}");
@@ -158,7 +158,6 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
       PrincipalType.User,
       user.Id,
       user.TenantId,
-      "test",
       CredentialId: Guid.NewGuid(),
       CredentialType: CredentialType.PersonalAccessToken);
 
@@ -195,7 +194,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
         PersonalAccessTokenPermissionMode.InheritOwner,
         [new InternalDtos.CredentialScopeDto(PermissionNames.DeviceRead, PermissionScopeKind.Device, device.Id)]),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     Assert.False(result.IsSuccess);
 
@@ -224,7 +223,6 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
       PrincipalType.User,
       user.Id,
       user.TenantId,
-      "test",
       CredentialId: Guid.NewGuid(),
       CredentialType: CredentialType.PersonalAccessToken);
 
@@ -253,7 +251,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
     var result = await manager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Empty Restricted PAT", PersonalAccessTokenPermissionMode.Restricted),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     Assert.True(result.IsSuccess);
 
@@ -287,7 +285,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
     var result = await manager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Unscoped PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     Assert.True(result.IsSuccess);
 
@@ -322,7 +320,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
         "Scoped PAT", PersonalAccessTokenPermissionMode.Restricted,
         Scopes: [new InternalDtos.CredentialScopeDto(PermissionNames.DeviceRead, PermissionScopeKind.Device, device.Id)]),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     Assert.False(result.IsSuccess);
 
@@ -354,7 +352,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
         "Scoped PAT", PersonalAccessTokenPermissionMode.Restricted,
         Scopes: [new InternalDtos.CredentialScopeDto(PermissionNames.DeviceRead, PermissionScopeKind.Device, device.Id)]),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     Assert.True(result.IsSuccess, $"Scoped PAT creation failed: {result.Reason}");
 
@@ -398,7 +396,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
         "Scoped PAT", PersonalAccessTokenPermissionMode.Restricted,
         Scopes: [new InternalDtos.CredentialScopeDto(PermissionNames.DeviceRead, PermissionScopeKind.Device, device.Id)]),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     Assert.True(result.IsSuccess, $"Scoped PAT creation failed: {result.Reason}");
 
@@ -443,7 +441,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
         "Scoped PAT", PersonalAccessTokenPermissionMode.Restricted,
         Scopes: [new InternalDtos.CredentialScopeDto(PermissionNames.DeviceRead, PermissionScopeKind.Device, device.Id)]),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(createResult.IsSuccess, $"Scoped PAT creation failed: {createResult.Reason}");
     var tokenId = createResult.Value.PersonalAccessToken.Id;
 

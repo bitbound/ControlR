@@ -1101,7 +1101,7 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
       scopeKind,
       scopeId,
       tenantId,
-      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
+      new PrincipalDescriptor(PrincipalType.User, userId, tenantId)));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 
@@ -1121,7 +1121,7 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Integration Test PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess, $"PAT creation failed: {patResult.Reason}");
 
     httpClient.DefaultRequestHeaders.Add(

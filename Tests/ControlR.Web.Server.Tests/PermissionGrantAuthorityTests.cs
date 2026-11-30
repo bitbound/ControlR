@@ -43,7 +43,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -51,7 +51,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     // The target has no user row. Every preset key is seeded as held, so a merge must not
     // short-circuit the no-op path past principal validation.
@@ -67,7 +67,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
         scopeKind,
         isServerScope ? null : tenant.Id,
         isServerScope ? null : tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     }
 
     using var scope = testApp.CreateScope();
@@ -104,7 +104,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     // The target already holds every Server Administrator key, including the null-owner
     // server rows that tenant callers cannot see. A merge that would be a no-op must not
@@ -120,7 +120,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
         scopeKind,
         isServerScope ? null : tenant.Id,
         isServerScope ? null : tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     }
 
     using var scope = testApp.CreateScope();
@@ -156,7 +156,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -164,7 +164,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -212,7 +212,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -220,7 +220,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     string connectionString;
     using (var setupScope = testApp.CreateScope())
@@ -293,7 +293,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     // Seed a DENY for DeviceRead at Tenant scope on the target. ApplyPresets selects existing
     // keys by (PermissionName, ScopeKind) regardless of effect, so this deny must suppress the
@@ -305,7 +305,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id),
       PermissionEffect.Deny));
 
     using var scope = testApp.CreateScope();
@@ -347,7 +347,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -355,7 +355,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     // Server-scoped rows carry no OwningTenantId. The merge pre-filter must still see them so an
     // already-held server grant is skipped rather than resurfacing as a conflict.
@@ -366,7 +366,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       null,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -416,7 +416,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -424,7 +424,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     // Integrity anomaly: the row is keyed to this tenant but owned by a foreign one. It must
     // not count as already-held (the merge would silently under-grant); the strict duplicate
@@ -436,7 +436,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       foreignTenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -471,7 +471,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Server,
         null,
         tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
       await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
         PermissionPrincipalKind.User,
         actor.Id,
@@ -479,7 +479,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Tenant,
         tenant.Id,
         tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
       using var scope = testApp.CreateScope();
       var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -514,7 +514,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -548,7 +548,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, owner.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, owner.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var patManager = scope.ServiceProvider.GetRequiredService<IPersonalAccessTokenManager>();
@@ -580,7 +580,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, owner.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, owner.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var patManager = scope.ServiceProvider.GetRequiredService<IPersonalAccessTokenManager>();
@@ -611,7 +611,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var setupScope = testApp.CreateScope();
     var accountManager = setupScope.ServiceProvider.GetRequiredService<IServiceAccountManager>();
@@ -657,7 +657,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     // Create a server-scoped service account to target.
     using var setupScope = testApp.CreateScope();
@@ -704,7 +704,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -752,7 +752,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -760,7 +760,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -799,7 +799,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
@@ -808,7 +808,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
@@ -817,7 +817,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, recipient.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, recipient.Id, tenant.Id)));
 
     var tokenId = Guid.NewGuid();
     await SeedLogonToken(testApp, tokenId, recipient.Id, tokenDevice.Id, tenant.Id);
@@ -861,7 +861,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -869,7 +869,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -913,7 +913,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
@@ -922,7 +922,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     var tokenId = Guid.NewGuid();
     await SeedLogonToken(testApp, tokenId, recipient.Id, device.Id, tenant.Id);
@@ -966,7 +966,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
@@ -975,7 +975,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     // Deny validation skips owner grant-authority entirely (a deny confers nothing, so there is
     // nothing for the owner to be able to grant), and the Server-scope rule is allow-only. The
@@ -987,7 +987,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, owner.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, owner.Id, tenant.Id)));
 
     var tokenId = Guid.NewGuid();
     await SeedPersonalAccessToken(testApp, tokenId, owner.Id);
@@ -1027,7 +1027,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
@@ -1036,7 +1036,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -1075,7 +1075,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var setupScope = testApp.CreateScope();
     var patManager = setupScope.ServiceProvider.GetRequiredService<IPersonalAccessTokenManager>();
@@ -1125,7 +1125,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var setupScope = testApp.CreateScope();
     var accountManager = setupScope.ServiceProvider.GetRequiredService<IServiceAccountManager>();
@@ -1168,7 +1168,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var setupScope = testApp.CreateScope();
     var accountManager = setupScope.ServiceProvider.GetRequiredService<IServiceAccountManager>();
@@ -1213,7 +1213,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     // Principal identity is only unique within a PermissionPrincipalKind. A user whose id matches a
     // server account id must still be classified as tenant-bound.
@@ -1258,7 +1258,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -1353,7 +1353,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -1390,7 +1390,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -1423,7 +1423,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
 
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var patResult = await patManager.CreateToken(
-      new InternalDtos.CreatePersonalAccessTokenRequestDto("Grant Authority Test PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("Grant Authority Test PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess);
     httpClient.DefaultRequestHeaders.Add(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,
@@ -1459,7 +1459,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var setupScope = testApp.CreateScope();
     var accountManager = setupScope.ServiceProvider.GetRequiredService<IServiceAccountManager>();
@@ -1475,7 +1475,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id));
     await SeedAssignment(testApp, saRow);
 
     using var scope = testApp.CreateScope();
@@ -1510,7 +1510,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IPermissionAssignmentManager>();
@@ -1544,7 +1544,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -1552,7 +1552,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -1560,7 +1560,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     var tenantRow = PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
@@ -1569,7 +1569,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id));
 
     var serverRow = PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
@@ -1578,7 +1578,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id));
 
     await SeedAssignment(testApp, tenantRow);
     await SeedAssignment(testApp, serverRow);
@@ -1633,7 +1633,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -1641,7 +1641,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     var tenantRow = PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
@@ -1650,7 +1650,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id));
     var serverRow = PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       target.Id,
@@ -1658,7 +1658,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id));
 
     await SeedAssignment(testApp, tenantRow);
     await SeedAssignment(testApp, serverRow);
@@ -1714,7 +1714,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     var denyRow = PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
@@ -1723,7 +1723,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id),
       PermissionEffect.Deny);
     await SeedAssignment(testApp, denyRow);
 
@@ -1778,7 +1778,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -1786,7 +1786,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     var denyRow = PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
@@ -1795,7 +1795,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id),
       PermissionEffect.Deny);
     await SeedAssignment(testApp, denyRow);
 
@@ -1847,7 +1847,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var setupScope = testApp.CreateScope();
     var accountManager = setupScope.ServiceProvider.GetRequiredService<IServiceAccountManager>();
@@ -1863,7 +1863,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id));
     await SeedAssignment(testApp, saRow);
 
     using var scope = testApp.CreateScope();
@@ -1901,7 +1901,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Server,
       null,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       actor.Id,
@@ -1909,7 +1909,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     var userRow = PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
@@ -1918,7 +1918,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id));
     await SeedAssignment(testApp, userRow);
 
     using var scope = testApp.CreateScope();
@@ -1956,7 +1956,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
     using var setupScope = testApp.CreateScope();
     var accountManager = setupScope.ServiceProvider.GetRequiredService<IServiceAccountManager>();
@@ -1972,7 +1972,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id));
     await SeedAssignment(testApp, saRow);
 
     using var scope = testApp.CreateScope();
@@ -2011,7 +2011,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Server,
         null,
         tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id)));
 
       var assignment = PermissionAssignment.CreateGrant(
         PermissionPrincipalKind.User,
@@ -2020,7 +2020,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Server,
         null,
         tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"));
+        new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id));
       await SeedAssignment(testApp, assignment);
 
       using var scope = testApp.CreateScope();
@@ -2059,7 +2059,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id));
 
     await SeedAssignment(testApp, assignment);
 
@@ -2084,7 +2084,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
   }
 
     private static PrincipalDescriptor Actor(Guid principalId, Guid tenantId) =>
-      new(PrincipalType.User, principalId, tenantId, "test");
+      new(PrincipalType.User, principalId, tenantId);
 
   private static async Task SeedAssignment(TestApp testApp, PermissionAssignment assignment)
   {

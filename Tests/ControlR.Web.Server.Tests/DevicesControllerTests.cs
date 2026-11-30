@@ -1699,7 +1699,7 @@ public class DevicesControllerTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Device,
       scopedDeviceId,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id)));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var claims = new List<Claim>

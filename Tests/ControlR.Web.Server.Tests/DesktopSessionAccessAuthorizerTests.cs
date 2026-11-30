@@ -1,4 +1,3 @@
-using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Services.Authorization.Capabilities;
 
@@ -11,7 +10,7 @@ public class DesktopSessionAccessAuthorizerTests
   [Fact]
   public void NonLogonToken_IsUnrestricted()
   {
-    var principal = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), Guid.NewGuid(), "cookie");
+    var principal = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), Guid.NewGuid());
 
     Assert.True(_authorizer.CanUse(principal, Guid.NewGuid(), 23));
   }
@@ -54,7 +53,6 @@ public class DesktopSessionAccessAuthorizerTests
       PrincipalType.User,
       Guid.NewGuid(),
       Guid.NewGuid(),
-      PrincipalClaimValues.LogonTokenMethod,
       Guid.NewGuid(),
       CredentialType.LogonToken,
       deviceId,

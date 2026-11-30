@@ -2542,7 +2542,7 @@ public class DeviceFileSystemV1ControllerTests(ITestOutputHelper testOutput)
   {
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var user = await testServer.Services.CreateTestUser(tenantId, $"v1-dfs-{Guid.NewGuid():N}@t.local");
-    var actor = new PrincipalDescriptor(PrincipalType.User, user.Id, tenantId, "test");
+    var actor = new PrincipalDescriptor(PrincipalType.User, user.Id, tenantId);
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto(
         "V1 DFS PAT",

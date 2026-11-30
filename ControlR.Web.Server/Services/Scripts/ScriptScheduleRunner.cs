@@ -125,7 +125,7 @@ public sealed class ScriptScheduleRunner(
     IReadOnlyDictionary<Guid, PermissionEvaluationResult> decisions =
       context.Creator is not null && context.Script is not null
         ? await deviceAuthorization.EvaluateScriptExecuteBatch(
-            context.Creator, context.Devices, "script-schedule", cancellationToken)
+            context.Creator, context.Devices, cancellationToken)
         : new Dictionary<Guid, PermissionEvaluationResult>();
 
     foreach (var device in context.Devices)

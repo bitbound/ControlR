@@ -272,8 +272,7 @@ public class PermissionPersistenceInvariantsTests(ITestOutputHelper testOutput)
     return new PrincipalDescriptor(
       PrincipalType.User,
       userId,
-      tenantId,
-      AuthMethod: "cookie");
+      tenantId);
   }
 
   private static IPermissionEvaluator GetEvaluator(TestApp testApp)

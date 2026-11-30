@@ -1479,7 +1479,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Device,
       deviceId,
       tenantId,
-      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
+      new PrincipalDescriptor(PrincipalType.User, userId, tenantId)));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 
@@ -1535,7 +1535,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenantId,
       tenantId,
-      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
+      new PrincipalDescriptor(PrincipalType.User, userId, tenantId)));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 }

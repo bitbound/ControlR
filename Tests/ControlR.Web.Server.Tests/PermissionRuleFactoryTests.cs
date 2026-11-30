@@ -124,7 +124,7 @@ public class PermissionRuleFactoryTests
       scopeKind,
       scopeId,
       owningTenantId,
-      new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), owningTenantId, "test"),
+      new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), owningTenantId),
       effect,
       isEnabled: isEnabled);
 }

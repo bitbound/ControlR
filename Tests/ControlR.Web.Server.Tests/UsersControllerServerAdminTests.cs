@@ -97,7 +97,7 @@ public class UsersControllerServerAdminTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Tenant,
         tenant.Id,
         tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id, "test")),
+        new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id)),
       PermissionAssignment.CreateGrant(
         PermissionPrincipalKind.User,
         caller.Id,
@@ -105,7 +105,7 @@ public class UsersControllerServerAdminTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Tenant,
         tenant.Id,
         tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id)));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var request = new InternalDtos.CreateUserRequestDto(
@@ -150,7 +150,7 @@ public class UsersControllerServerAdminTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id)));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var request = new InternalDtos.CreateUserRequestDto(

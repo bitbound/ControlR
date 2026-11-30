@@ -94,5 +94,5 @@ public class PermissionEvaluatorBulkTests
   }
 
   private static PrincipalDescriptor CreatePrincipal() =>
-    new(PrincipalType.User, Guid.NewGuid(), Guid.NewGuid(), "test");
+    new(PrincipalType.User, Guid.NewGuid(), Guid.NewGuid());
 }

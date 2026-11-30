@@ -51,9 +51,9 @@ public class TagsControllerTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Device,
       readableDevice.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "tags-test")));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id)));
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     var response = await httpClient.GetAsync(
       $"{HttpConstants.Internal.TagsEndpoint}?includeLinkedIds=true",

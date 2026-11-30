@@ -200,7 +200,7 @@ public class PermissionAssignmentTenantIsolationTests(ITestOutputHelper testOutp
     var regularUser = await testServer.Services.CreateTestUser(
       tenant.Id, $"user-{Guid.NewGuid():N}@t.local");
 
-    var client = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, admin.Id, admin.TenantId, "test"));
+    var client = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, admin.Id, admin.TenantId));
     return (client, tenant.Id, admin, regularUser);
   }
 }

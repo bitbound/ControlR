@@ -248,7 +248,7 @@ public class ClientPolicyGrantTests(ITestOutputHelper testOutput)
   }
 
   private static PrincipalDescriptor CreateUserPrincipal(Guid userId, Guid tenantId) =>
-    new(PrincipalType.User, userId, tenantId, AuthMethod: "cookie");
+    new(PrincipalType.User, userId, tenantId);
 
   private static IPermissionEvaluator GetEvaluator(TestApp testApp) =>
     testApp.App.Services.GetRequiredService<IPermissionEvaluator>();

@@ -140,7 +140,7 @@ public class PermissionWriteMatrixTests(ITestOutputHelper testOutput)
       new InternalDtos.CreatePermissionAssignmentRequestDto(
         kind, principalId, permissionName, effect, scopeKind, scopeId, null),
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id),
       TestContext.Current.CancellationToken);
 
     Assert.True(
@@ -158,7 +158,7 @@ public class PermissionWriteMatrixTests(ITestOutputHelper testOutput)
 
   private static async Task SeedGodActorAsync(TestApp testApp, Guid actorId, Guid tenantId)
   {
-    var self = new PrincipalDescriptor(PrincipalType.User, actorId, tenantId, "test");
+    var self = new PrincipalDescriptor(PrincipalType.User, actorId, tenantId);
     await SeedAssignmentAsync(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User, actorId, PermissionNames.ServerPermissionsWrite,
       PermissionScopeKind.Server, null, tenantId, self));
@@ -191,7 +191,7 @@ public class PermissionWriteMatrixTests(ITestOutputHelper testOutput)
     await SeedAssignmentAsync(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User, userId, PermissionNames.DeviceRead,
       PermissionScopeKind.Tenant, tenantId, tenantId,
-      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
+      new PrincipalDescriptor(PrincipalType.User, userId, tenantId)));
   }
 
   private static async Task SeedPersonalAccessTokenAsync(TestApp testApp, Guid tokenId, Guid userId)

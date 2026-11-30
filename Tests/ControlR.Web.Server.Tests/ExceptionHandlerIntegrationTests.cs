@@ -26,7 +26,7 @@ public class ExceptionHandlerIntegrationTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("404 Test PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess, patResult.Reason);
 
     using var client = testServer.Factory.CreateClient();

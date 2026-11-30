@@ -137,8 +137,7 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
       var principalDescriptor = new PrincipalDescriptor(
         PrincipalType.User,
         user.Id,
-        user.TenantId,
-        principal.FindFirst(UserClaimTypes.AuthenticationMethod)?.Value ?? string.Empty);
+        user.TenantId);
 
       var grantedPolicies = await evaluator.GetGrantedPolicies(principalDescriptor, CancellationToken.None);
 

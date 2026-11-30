@@ -110,8 +110,7 @@ public class PatScopeTrimBackgroundService(
     var principal = new PrincipalDescriptor(
       PrincipalType: PrincipalType.User,
       PrincipalId: owner.UserId,
-      TenantId: owner.UserTenantId,
-      AuthMethod: "pat-scope-trim");
+      TenantId: owner.UserTenantId);
 
     var rowsWithResources = new List<(PermissionAssignment Row, ResourceDescriptor Resource)>();
     foreach (var row in scopeRows)

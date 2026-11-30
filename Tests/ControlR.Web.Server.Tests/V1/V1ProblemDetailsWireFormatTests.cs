@@ -98,7 +98,7 @@ public class V1ProblemDetailsWireFormatTests(ITestOutputHelper testOutput)
         "V1 wire format PAT",
         PersonalAccessTokenPermissionMode.InheritOwner),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess, patResult.Reason);
 
     var client = testServer.Factory.CreateClient();

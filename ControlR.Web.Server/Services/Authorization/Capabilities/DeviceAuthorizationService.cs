@@ -1,4 +1,3 @@
-using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Authz.Permissions;
 
 namespace ControlR.Web.Server.Services.Authorization.Capabilities;
@@ -60,18 +59,6 @@ public interface IDeviceAuthorizationService
   Task<IReadOnlyDictionary<Guid, PermissionEvaluationResult>> EvaluateScriptExecuteBatch(
     AppUser user,
     IReadOnlyList<Device> devices,
-    string authMethod,
-    CancellationToken cancellationToken);
-
-  /// <summary>
-  /// Evaluates <see cref="PermissionNames.DeviceTerminalUse"/> against the device for a caller that
-  /// holds no claims principal, such as a background job acting as the user it stores. The decision is
-  /// returned rather than a bool so the caller can record why a device was not reached.
-  /// </summary>
-  Task<PermissionEvaluationResult> EvaluateTerminalUse(
-    AppUser user,
-    Device device,
-    string authMethod,
     CancellationToken cancellationToken);
 }
 
@@ -87,7 +74,7 @@ public sealed class DeviceAuthorizationService(
 
   public async Task<bool> CanAssignTagOnDevice(AppUser user, Device device)
     => await CanAssignTagOnDevice(
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, AuthMethod: "cookie"),
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId),
       device);
 
   public async Task<bool> CanAssignTagOnDevice(ServiceAccount serviceAccount, Device device)
@@ -152,7 +139,7 @@ public sealed class DeviceAuthorizationService(
 
   public async Task<bool> CanInstallAgentOnDevice(AppUser user, Device device)
     => await CanInstallAgentOnDevice(
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, AuthMethod: "cookie"),
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId),
       device);
 
   public async Task<bool> CanInstallAgentOnDevice(ServiceAccount serviceAccount, Device device)
@@ -164,7 +151,6 @@ public sealed class DeviceAuthorizationService(
   public async Task<IReadOnlyDictionary<Guid, PermissionEvaluationResult>> EvaluateScriptExecuteBatch(
     AppUser user,
     IReadOnlyList<Device> devices,
-    string authMethod,
     CancellationToken cancellationToken)
   {
     var decisions = new Dictionary<Guid, PermissionEvaluationResult>(devices.Count);
@@ -179,7 +165,7 @@ public sealed class DeviceAuthorizationService(
     // One context load for the whole batch. A schedule's creator is the same principal for every
     // device, so evaluating them one at a time reloaded its assignments and groups per device.
     var results = await _permissionEvaluator.EvaluateBatch(
-      CreateUserPrincipal(user, authMethod),
+      CreateUserPrincipal(user),
       [.. requests.Select(entry => entry.Request)],
       cancellationToken);
 
@@ -191,28 +177,19 @@ public sealed class DeviceAuthorizationService(
     return decisions;
   }
 
-  public Task<PermissionEvaluationResult> EvaluateTerminalUse(
-    AppUser user,
-    Device device,
-    string authMethod,
-    CancellationToken cancellationToken) =>
-    EvaluateDevicePermission(user, device, authMethod, PermissionNames.DeviceTerminalUse, cancellationToken);
-
   private static PrincipalDescriptor CreateServiceAccountPrincipal(ServiceAccount serviceAccount)
     => new(
       serviceAccount.Kind == ServiceAccountKind.Server
         ? PrincipalType.ServerServiceAccount
         : PrincipalType.TenantServiceAccount,
       serviceAccount.Id,
-      serviceAccount.TenantId,
-      AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
+      serviceAccount.TenantId);
 
-  private static PrincipalDescriptor CreateUserPrincipal(AppUser user, string authMethod)
+  private static PrincipalDescriptor CreateUserPrincipal(AppUser user)
     => new(
       PrincipalType.User,
       user.Id,
-      user.TenantId,
-      AuthMethod: authMethod);
+      user.TenantId);
 
   private async Task<bool> CanAssignTagOnDevice(PrincipalDescriptor principal, Device device)
     => await HasDevicePermission(principal, device, PermissionNames.DeviceTagsWrite);
@@ -226,21 +203,6 @@ public sealed class DeviceAuthorizationService(
   private async Task<bool> CanInstallAgentOnDevice(PrincipalDescriptor principal, Device device)
     => await HasDevicePermission(principal, device, PermissionNames.AgentInstall);
 
-  private async Task<PermissionEvaluationResult> EvaluateDevicePermission(
-    AppUser user,
-    Device device,
-    string authMethod,
-    string permissionName,
-    CancellationToken cancellationToken)
-  {
-    var resource = await _resourceFactory.CreateDevice(device, cancellationToken);
-
-    return await _permissionEvaluator.Evaluate(
-      CreateUserPrincipal(user, authMethod),
-      permissionName,
-      resource,
-      cancellationToken);
-  }
 
   private async Task<bool> HasDevicePermission(PrincipalDescriptor principal, Device device, string permissionName)
   {

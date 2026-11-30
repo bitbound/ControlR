@@ -157,7 +157,7 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id)));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var result = await controller.Create(
@@ -196,7 +196,7 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Tenant,
         tenant.Id,
         tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id, "test")),
+        new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id)),
       PermissionAssignment.CreateGrant(
         PermissionPrincipalKind.User,
         caller.Id,
@@ -204,7 +204,7 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Tenant,
         tenant.Id,
         tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, caller.Id, tenant.Id)));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var result = await controller.Create(
@@ -341,7 +341,7 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
     var token = await manager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Foreign PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       otherUser.Id,
-      new PrincipalDescriptor(PrincipalType.User, otherUser.Id, otherTenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, otherUser.Id, otherTenant.Id));
     Assert.True(token.IsSuccess);
 
     var result = await controller.DeleteUserPersonalAccessToken(
@@ -677,7 +677,7 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
     var token = await manager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Foreign PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       otherUser.Id,
-      new PrincipalDescriptor(PrincipalType.User, otherUser.Id, otherTenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, otherUser.Id, otherTenant.Id));
     Assert.True(token.IsSuccess);
 
     var result = await controller.GetUserPersonalAccessTokens(
@@ -776,7 +776,7 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
     var token = await manager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Foreign PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       otherUser.Id,
-      new PrincipalDescriptor(PrincipalType.User, otherUser.Id, otherTenant.Id, "test"));
+      new PrincipalDescriptor(PrincipalType.User, otherUser.Id, otherTenant.Id));
     Assert.True(token.IsSuccess);
 
     var result = await controller.UpdateUserPersonalAccessToken(

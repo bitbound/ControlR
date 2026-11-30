@@ -258,7 +258,7 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
       scopeKind,
       scopeId,
       tenantId,
-      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
+      new PrincipalDescriptor(PrincipalType.User, userId, tenantId)));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 }

@@ -1360,8 +1360,7 @@ public class PermissionAssignmentManager(
     var ownerPrincipal = new PrincipalDescriptor(
       PrincipalType: PrincipalType.User,
       PrincipalId: owner.Id,
-      TenantId: owner.TenantId,
-      AuthMethod: "credential-scope-validation");
+      TenantId: owner.TenantId);
 
     var validation = await _credentialScopeService.ValidateGrantableScopes(
       ownerPrincipal,

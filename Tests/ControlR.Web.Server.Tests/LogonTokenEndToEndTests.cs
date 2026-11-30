@@ -32,7 +32,7 @@ public class LogonTokenEndToEndTests(ITestOutputHelper testOutput)
     // Issue a personal access token for that user
     var patManager = testServer.TestServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var createPatRequest = new InternalDtos.CreatePersonalAccessTokenRequestDto("Test Key for Cross-Device Access", PersonalAccessTokenPermissionMode.InheritOwner);
-    var createResult = await patManager.CreateToken(createPatRequest, user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    var createResult = await patManager.CreateToken(createPatRequest, user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     Assert.True(createResult.IsSuccess, $"PAT creation failed: {createResult.Reason}");
     var pat = createResult.Value.PlainTextToken;
@@ -88,7 +88,7 @@ public class LogonTokenEndToEndTests(ITestOutputHelper testOutput)
     // Issue a personal access token for that user
     var patManager = testServer.TestServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var createPatRequest = new InternalDtos.CreatePersonalAccessTokenRequestDto("Test Key for Logon Token", PersonalAccessTokenPermissionMode.InheritOwner);
-    var createResult = await patManager.CreateToken(createPatRequest, user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    var createResult = await patManager.CreateToken(createPatRequest, user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     Assert.True(createResult.IsSuccess, $"PAT creation failed: {createResult.Reason}");
     var pat = createResult.Value.PlainTextToken;

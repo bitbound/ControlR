@@ -91,7 +91,7 @@ public class AuthorizationChangeLogFactoryTests
 
     var log = factory.Create(
       "action",
-      new PrincipalDescriptor(PrincipalType.User, actorId, null, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actorId, null),
       "ServiceAccount",
       targetId,
       owningTenantId: null);

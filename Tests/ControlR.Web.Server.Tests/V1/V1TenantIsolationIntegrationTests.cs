@@ -38,7 +38,7 @@ public class V1TenantIsolationIntegrationTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Tenant A PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       userA.Id,
-      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId));
     Assert.True(patResult.IsSuccess);
     httpClient.DefaultRequestHeaders.Add(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,
@@ -79,7 +79,7 @@ public class V1TenantIsolationIntegrationTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Tenant A PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       userA.Id,
-      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId));
     Assert.True(patResult.IsSuccess);
     httpClient.DefaultRequestHeaders.Add(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,
@@ -117,7 +117,7 @@ public class V1TenantIsolationIntegrationTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Tenant A PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       userA.Id,
-      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId));
     Assert.True(patResult.IsSuccess);
     httpClient.DefaultRequestHeaders.Add(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,
@@ -243,7 +243,7 @@ public class V1TenantIsolationIntegrationTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Tenant A PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       userA.Id,
-      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId));
     Assert.True(patResult.IsSuccess);
     httpClient.DefaultRequestHeaders.Add(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,
@@ -280,7 +280,7 @@ public class V1TenantIsolationIntegrationTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Tenant A PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       userA.Id,
-      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId));
     Assert.True(patResult.IsSuccess);
     httpClient.DefaultRequestHeaders.Add(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,
@@ -315,7 +315,7 @@ public class V1TenantIsolationIntegrationTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Tenant A PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       userA.Id,
-      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId));
     Assert.True(patResult.IsSuccess);
     httpClient.DefaultRequestHeaders.Add(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,
@@ -350,7 +350,7 @@ public class V1TenantIsolationIntegrationTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Tenant A PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       userA.Id,
-      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId));
     Assert.True(patResult.IsSuccess);
     httpClient.DefaultRequestHeaders.Add(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,
@@ -386,7 +386,7 @@ public class V1TenantIsolationIntegrationTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Tenant A PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       userA.Id,
-      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, userA.Id, userA.TenantId));
     Assert.True(patResult.IsSuccess);
     httpClient.DefaultRequestHeaders.Add(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,

@@ -41,9 +41,9 @@ public class InvitesControllerTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, readOnlyUser.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, readOnlyUser.Id, tenant.Id)));
 
-    using var readerClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, readOnlyUser.Id, readOnlyUser.TenantId, "test"));
+    using var readerClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, readOnlyUser.Id, readOnlyUser.TenantId));
     var readerResponse = await readerClient.GetAsync(
       HttpConstants.Internal.InvitesEndpoint, TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, readerResponse.StatusCode);
@@ -57,7 +57,7 @@ public class InvitesControllerTests(ITestOutputHelper testOutput)
     var writeUser = await services.CreateTestUser(
       tenant.Id, $"writer-{Guid.NewGuid():N}@t.local", PermissionPresets.TenantAdministrator);
 
-    using var writerClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, writeUser.Id, writeUser.TenantId, "test"));
+    using var writerClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, writeUser.Id, writeUser.TenantId));
     var writerResponse = await writerClient.GetAsync(
       HttpConstants.Internal.InvitesEndpoint, TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, writerResponse.StatusCode);

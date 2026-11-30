@@ -198,7 +198,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   private static async Task<HttpClient> CreatePatClient(TestWebServer testServer, AppUser user)
   {
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
-    var actor = new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test");
+    var actor = new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId);
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto(
         "Installer Key Others Test PAT",

@@ -96,8 +96,7 @@ public class PersonalAccessTokenManager(
         var ownerPrincipal = new PrincipalDescriptor(
           PrincipalType: PrincipalType.User,
           PrincipalId: userId,
-          TenantId: owner.TenantId,
-          AuthMethod: "pat-scope-validation");
+          TenantId: owner.TenantId);
 
         var scopeValidation = await _credentialScopeService.ValidateGrantableScopes(
           ownerPrincipal, owner.TenantId, requestScopes);

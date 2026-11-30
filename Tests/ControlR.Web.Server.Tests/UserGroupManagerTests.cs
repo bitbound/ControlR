@@ -17,7 +17,7 @@ public class UserGroupManagerTests(ITestOutputHelper testOutput)
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IUserGroupManager>();
-    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id, "test");
+    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id);
 
     var created = await manager.Create("Group A", null, tenant.Id, actor, TestContext.Current.CancellationToken);
     Assert.True(created.IsSuccess);
@@ -41,7 +41,7 @@ public class UserGroupManagerTests(ITestOutputHelper testOutput)
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IUserGroupManager>();
-    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id, "test");
+    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id);
 
     var first = await manager.Create("Group A", null, tenant.Id, actor, TestContext.Current.CancellationToken);
     Assert.True(first.IsSuccess);
@@ -64,7 +64,7 @@ public class UserGroupManagerTests(ITestOutputHelper testOutput)
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IUserGroupManager>();
-    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id, "test");
+    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id);
 
     var created = await manager.Create("Group A", null, tenant.Id, actor, TestContext.Current.CancellationToken);
     Assert.True(created.IsSuccess);

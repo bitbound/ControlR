@@ -140,7 +140,7 @@ public class ServiceAccountManagerTests(ITestOutputHelper testOutput)
     var createResult = await manager.CreateForServer(
       "Created By Service Account", null, ServiceAccountAccessMode.Unrestricted,
       TestContext.Current.CancellationToken,
-      new PrincipalDescriptor(PrincipalType.ServerServiceAccount, actorId, null, "test"));
+      new PrincipalDescriptor(PrincipalType.ServerServiceAccount, actorId, null));
     Assert.True(createResult.IsSuccess, createResult.Reason);
 
     using var verifyScope = testApp.CreateScope();
@@ -166,7 +166,7 @@ public class ServiceAccountManagerTests(ITestOutputHelper testOutput)
     var createResult = await manager.CreateForServer(
       "Created By User", null, ServiceAccountAccessMode.Unrestricted,
       TestContext.Current.CancellationToken,
-      new PrincipalDescriptor(PrincipalType.User, actorId, null, "test"));
+      new PrincipalDescriptor(PrincipalType.User, actorId, null));
     Assert.True(createResult.IsSuccess, createResult.Reason);
 
     using var verifyScope = testApp.CreateScope();

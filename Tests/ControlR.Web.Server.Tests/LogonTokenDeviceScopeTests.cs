@@ -33,7 +33,7 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
     var patCreate = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Escalation Test PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patCreate.IsSuccess, patCreate.Reason);
 
     httpClient.DefaultRequestHeaders.Add(PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName, patCreate.Value.PlainTextToken);
@@ -80,7 +80,7 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
     await testApp.TestServer.Services.CreateTestDevice(user.TenantId, otherDeviceId);
 
     var patManager = testApp.TestServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
-    var patCreate = await patManager.CreateToken(new InternalDtos.CreatePersonalAccessTokenRequestDto("ScopeTest PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    var patCreate = await patManager.CreateToken(new InternalDtos.CreatePersonalAccessTokenRequestDto("ScopeTest PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patCreate.IsSuccess, patCreate.Reason);
     var pat = patCreate.Value.PlainTextToken;
 
