@@ -147,6 +147,9 @@ internal class PwshCommandRunner(
     }
     finally
     {
+      // A throw before the inner try leaves the entry registered against the disposed instance below.
+      _running.TryRemove(executionId, out _);
+
       if (stopCompleted)
       {
         powerShell?.Dispose();
