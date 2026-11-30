@@ -454,6 +454,50 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task RunAsync_WhenTheDeviceIsUnenrolled_ResultKeepsItsAliasAndCustomerName()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (tenant, _, _, scheduleId, deviceId) = await CreateScheduleAsync(
+      scope,
+      "Snapshot Tenant",
+      "snapshot@test.local",
+      PermissionPresets.TenantAdministrator,
+      PermissionPresets.DeviceSuperUser);
+
+    await SetDeviceOffline(db, deviceId);
+
+    var customer = new Customer { TenantId = tenant.Id, Name = "Acme" };
+    db.Customers.Add(customer);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var device = await db.Devices.FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+    device.Alias = "Front desk";
+    device.CustomerId = customer.Id;
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
+    var run = await runner.Run(scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(run);
+
+    // Unenrolling hard-deletes the device row and leaves the result standing with a null foreign key.
+    db.Devices.Remove(device);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = Assert.Single(await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .Where(x => x.RunId == run!.Id)
+      .ToListAsync(TestContext.Current.CancellationToken));
+
+    Assert.Null(result.DeviceId);
+    Assert.Equal("Front desk", result.Alias);
+    Assert.Equal("Acme", result.CustomerName);
+  }
+
+  [Fact]
   public async Task RunAsync_WhenTheNextWindowIsAlreadyPast_DoesNotCutTheRunOff()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);

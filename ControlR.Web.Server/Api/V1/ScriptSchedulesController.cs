@@ -395,17 +395,13 @@ public class ScriptSchedulesController(
       .ApplySorting(request.SortDefinitions)
       .Skip(page * pageSize)
       .Take(pageSize)
-      .Select(x => new
-      {
-        Result = x,
-        Alias = x.Device == null ? string.Empty : x.Device.Alias,
-        CustomerName = x.Device == null || x.Device.Customer == null ? string.Empty : x.Device.Customer.Name,
-      })
       .ToListAsync(cancellationToken);
 
     return Ok(new ScriptRunResultsResponseDto
     {
-      Items = items.Select(x => x.Result.ToV1RunResultDto(x.Alias, x.CustomerName)).ToList(),
+      Items = items
+        .Select(x => x.ToV1RunResultDto(x.Alias ?? string.Empty, x.CustomerName ?? string.Empty))
+        .ToList(),
       TotalItems = totalItems,
     });
   }

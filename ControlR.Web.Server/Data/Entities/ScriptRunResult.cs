@@ -6,11 +6,17 @@ namespace ControlR.Web.Server.Data.Entities;
 /// <summary>
 /// What one device produced for one run. A device that was offline or that the schedule's identity no
 /// longer reaches still gets a row, so the gap is reported rather than left as a missing result the
-/// reader has to infer. The device name is copied here rather than read through the relationship, so
-/// unenrolling a device does not silently shorten the history of a run that reached it.
+/// reader has to infer. The device name, alias, and customer name are copied here rather than read
+/// through the relationship, so unenrolling a device does not blank them on a run that reached it.
 /// </summary>
 public class ScriptRunResult : TenantEntityBase
 {
+  [StringLength(100)]
+  public string? Alias { get; set; }
+
+  [StringLength(100)]
+  public string? CustomerName { get; set; }
+
   /// <summary>
   /// When the server stops expecting a result. It is the dispatch cutoff plus room for the upload to
   /// arrive. Null for a row that never dispatched, such as an offline or unauthorized device.

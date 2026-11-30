@@ -26,16 +26,8 @@ public static class ScriptRunResultQueryExtensions
       orderedQuery = sortDef.PropertyName switch
       {
         nameof(ScriptRunResult.DeviceName) => query.ThenSort(orderedQuery, x => x.DeviceName, sortDef.Descending),
-        nameof(ScriptRunResultDto.Alias) =>
-          query.ThenSort(
-            orderedQuery,
-            x => x.Device == null ? string.Empty : x.Device.Alias,
-            sortDef.Descending),
-        nameof(ScriptRunResultDto.CustomerName) =>
-          query.ThenSort(
-            orderedQuery,
-            x => x.Device == null || x.Device.Customer == null ? string.Empty : x.Device.Customer.Name,
-            sortDef.Descending),
+        nameof(ScriptRunResultDto.Alias) => query.ThenSort(orderedQuery, x => x.Alias, sortDef.Descending),
+        nameof(ScriptRunResultDto.CustomerName) => query.ThenSort(orderedQuery, x => x.CustomerName, sortDef.Descending),
         nameof(ScriptRunResult.Status) => query.ThenSort(orderedQuery, x => x.Status, sortDef.Descending),
         nameof(ScriptRunResult.ExitCode) => query.ThenSort(orderedQuery, x => x.ExitCode, sortDef.Descending),
         nameof(ScriptRunResult.StartedAt) => query.ThenSort(orderedQuery, x => x.StartedAt, sortDef.Descending),
@@ -79,7 +71,7 @@ public static class ScriptRunResultQueryExtensions
           query = query.FilterByStringColumn(
             filter.Operator,
             filter.Value,
-            x => x.Device == null ? string.Empty : x.Device.Alias,
+            x => x.Alias,
             isRelationalDatabase,
             logger);
           break;
@@ -87,7 +79,7 @@ public static class ScriptRunResultQueryExtensions
           query = query.FilterByStringColumn(
             filter.Operator,
             filter.Value,
-            x => x.Device == null || x.Device.Customer == null ? string.Empty : x.Device.Customer.Name,
+            x => x.CustomerName,
             isRelationalDatabase,
             logger);
           break;
@@ -127,16 +119,13 @@ public static class ScriptRunResultQueryExtensions
       var pattern = $"%{searchText.EscapeLikePattern()}%";
       return query.Where(x =>
         EF.Functions.ILike(x.DeviceName ?? "", pattern, PostgresQueryHelper.LikeEscapeCharacter) ||
-        EF.Functions.ILike(
-          x.Device == null ? "" : x.Device.Alias,
-          pattern,
-          PostgresQueryHelper.LikeEscapeCharacter) ||
+        EF.Functions.ILike(x.Alias ?? "", pattern, PostgresQueryHelper.LikeEscapeCharacter) ||
         EF.Functions.ILike(x.Reason ?? "", pattern, PostgresQueryHelper.LikeEscapeCharacter));
     }
 
     return query.Where(x =>
       (x.DeviceName ?? "").Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
-      (x.Device == null ? "" : x.Device.Alias).Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+      (x.Alias ?? "").Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
       (x.Reason ?? "").Contains(searchText, StringComparison.OrdinalIgnoreCase));
   }
 }

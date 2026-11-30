@@ -764,12 +764,34 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     var unreachable = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
     var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
     var scheduleId = await CreateScheduleAsync(db, tenant.Id, caller.Id, scriptId, "Postgres");
-    var (runId, _) = await SeedResultAsync(db, tenant.Id, scheduleId, reachable.Id, "Front desk", "output");
+
+    var customer = new Customer { TenantId = tenant.Id, Name = "Postgres Customer" };
+    db.Customers.Add(customer);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var reachableDevice = await db.Devices.FirstAsync(x => x.Id == reachable.Id, TestContext.Current.CancellationToken);
+    reachableDevice.Alias = "zulu";
+    reachableDevice.CustomerId = customer.Id;
+
+    var unreachableDevice = await db.Devices.FirstAsync(x => x.Id == unreachable.Id, TestContext.Current.CancellationToken);
+    unreachableDevice.Alias = "alpha";
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var (runId, _) = await SeedResultAsync(
+      db,
+      tenant.Id,
+      scheduleId,
+      reachable.Id,
+      "Front desk",
+      "output",
+      alias: "zulu",
+      customerName: "Postgres Customer");
 
     db.ScriptRunResults.Add(new ScriptRunResult
     {
       TenantId = tenant.Id,
       RunId = runId,
+      Alias = "alpha",
       DeviceId = unreachable.Id,
       DeviceName = "Back office",
       StartedAt = DateTimeOffset.UtcNow,
@@ -914,21 +936,8 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     Assert.Equal("Front desk", row.DeviceName);
     Assert.Equal(1, resultPage.TotalItems);
 
-    // The alias and the customer name come from the device, so sorting and filtering on them are joins
-    // rather than columns of the result row.
-    var customer = new Customer { TenantId = tenant.Id, Name = "Postgres Customer" };
-    db.Customers.Add(customer);
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-    var reachableDevice = await db.Devices.FirstAsync(x => x.Id == reachable.Id, TestContext.Current.CancellationToken);
-    reachableDevice.Alias = "zulu";
-    reachableDevice.CustomerId = customer.Id;
-
-    var unreachableDevice = await db.Devices.FirstAsync(x => x.Id == unreachable.Id, TestContext.Current.CancellationToken);
-    unreachableDevice.Alias = "alpha";
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-    // Both rows now reach the caller, so an alias sort has two rows to order.
+    // Both rows now reach the caller, so the alias sort has two stored columns to order rather than a
+    // join to the device.
     await SeedDeviceGrant(scope, caller.Id, tenant.Id, unreachable.Id, PermissionNames.DeviceScriptExecute);
 
     var byAlias = await controller.SearchResults(
@@ -1480,7 +1489,9 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     Guid scheduleId,
     Guid deviceId,
     string deviceName,
-    string stdout)
+    string stdout,
+    string? alias = null,
+    string? customerName = null)
   {
     var run = new ScriptRun
     {
@@ -1493,6 +1504,8 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     {
       TenantId = tenantId,
       Run = run,
+      Alias = alias,
+      CustomerName = customerName,
       DeviceId = deviceId,
       DeviceName = deviceName,
       StartedAt = DateTimeOffset.UtcNow,

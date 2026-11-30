@@ -133,6 +133,8 @@ public sealed class ScriptScheduleRunner(
       var row = new ScriptRunResult
       {
         TenantId = context.TenantId,
+        Alias = device.Alias,
+        CustomerName = device.Customer?.Name ?? string.Empty,
         DeviceId = device.Id,
         DeviceName = device.Name,
         StartedAt = now,
@@ -277,10 +279,13 @@ public sealed class ScriptScheduleRunner(
 
     var (creator, creatorUnavailableReason) = await LoadCreator(db, schedule, cancellationToken);
 
+    // The customer travels with the device because the result row copies its name. Without the include
+    // the navigation stays null and the row records a blank customer for a device that has one.
     var devices = await db.Devices
       .IgnoreQueryFilters()
       .AsNoTracking()
       .Include(x => x.DeviceGroupMembers)
+      .Include(x => x.Customer)
       .Where(x => x.TenantId == schedule.TenantId && deviceIds.Contains(x.Id))
       .OrderBy(x => x.Name)
       .ToListAsync(cancellationToken);

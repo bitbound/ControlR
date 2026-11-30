@@ -206,6 +206,8 @@ namespace ControlR.Web.Server.Data.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
+                    Alias = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
+                    CustomerName = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
                     Deadline = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     DeviceId = table.Column<Guid>(type: "uuid", nullable: true),
                     DeviceName = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
