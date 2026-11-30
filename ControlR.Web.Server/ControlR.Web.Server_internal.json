@@ -8567,19 +8567,21 @@
             "format": "int32"
           },
           "stdout": {
+            "maxLength": 1048576,
             "type": "string"
           },
           "stdoutTruncated": {
             "type": "boolean"
           },
           "stderr": {
+            "maxLength": 1048576,
             "type": "string"
           },
           "stderrTruncated": {
             "type": "boolean"
           }
         },
-        "description": "A finished background script result the agent uploads. The signature already proves the device id, and\nthe output travels whole. The truncated flags stay because a future agent may cap an oversized stream."
+        "description": "A finished background script result the agent uploads. The signature already proves the device id. The\nagent caps each output stream at the same width as the column that stores it, so the truncated flags\nsay when output was dropped."
       },
       "ScriptRunResultStatus": {
         "type": "integer",

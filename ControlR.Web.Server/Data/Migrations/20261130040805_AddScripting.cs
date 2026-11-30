@@ -5,29 +5,100 @@
 namespace ControlR.Web.Server.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class AddScriptSchedules : Migration
+    public partial class AddScripting : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.CreateTable(
+                name: "ScriptFolders",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
+                    Name = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                    OwnerUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    ParentId = table.Column<Guid>(type: "uuid", nullable: true),
+                    CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false, defaultValueSql: "CURRENT_TIMESTAMP"),
+                    TenantId = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ScriptFolders", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ScriptFolders_AspNetUsers_OwnerUserId",
+                        column: x => x.OwnerUserId,
+                        principalTable: "AspNetUsers",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_ScriptFolders_ScriptFolders_ParentId",
+                        column: x => x.ParentId,
+                        principalTable: "ScriptFolders",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_ScriptFolders_Tenants_TenantId",
+                        column: x => x.TenantId,
+                        principalTable: "Tenants",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ScriptDefinitions",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
+                    Content = table.Column<string>(type: "text", nullable: false),
+                    Description = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
+                    FolderId = table.Column<Guid>(type: "uuid", nullable: true),
+                    Name = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                    OwnerUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    TimeoutSeconds = table.Column<int>(type: "integer", nullable: false),
+                    UpdatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false, defaultValueSql: "CURRENT_TIMESTAMP"),
+                    TenantId = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ScriptDefinitions", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ScriptDefinitions_AspNetUsers_OwnerUserId",
+                        column: x => x.OwnerUserId,
+                        principalTable: "AspNetUsers",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_ScriptDefinitions_ScriptFolders_FolderId",
+                        column: x => x.FolderId,
+                        principalTable: "ScriptFolders",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_ScriptDefinitions_Tenants_TenantId",
+                        column: x => x.TenantId,
+                        principalTable: "Tenants",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "ScriptSchedules",
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
-                    ClaimedBy = table.Column<string>(type: "text", nullable: true),
-                    ClaimExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    ClaimToken = table.Column<long>(type: "bigint", nullable: false),
+                    CatchUpMissedRuns = table.Column<bool>(type: "boolean", nullable: false),
                     CreatedById = table.Column<Guid>(type: "uuid", nullable: false),
-                    IntervalMinutes = table.Column<int>(type: "integer", nullable: false),
                     IsEnabled = table.Column<bool>(type: "boolean", nullable: false),
                     LastRunAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     Name = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                     NextRunAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    RepeatInterval = table.Column<int>(type: "integer", nullable: false),
                     RunOnDemand = table.Column<bool>(type: "boolean", nullable: false),
                     ScriptId = table.Column<Guid>(type: "uuid", nullable: false),
-                    TimeoutSeconds = table.Column<int>(type: "integer", nullable: false),
+                    StartAt = table.Column<DateTime>(type: "timestamp without time zone", nullable: false),
+                    TargetFilterMatchMode = table.Column<int>(type: "integer", nullable: false),
+                    TimeZoneId = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
                     UpdatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    WeekDays = table.Column<int>(type: "integer", nullable: true),
                     CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false, defaultValueSql: "CURRENT_TIMESTAMP"),
                     TenantId = table.Column<Guid>(type: "uuid", nullable: false)
                 },
@@ -39,7 +110,7 @@ namespace ControlR.Web.Server.Data.Migrations
                         column: x => x.ScriptId,
                         principalTable: "ScriptDefinitions",
                         principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
+                        onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_ScriptSchedules_Tenants_TenantId",
                         column: x => x.TenantId,
@@ -53,15 +124,8 @@ namespace ControlR.Web.Server.Data.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
-                    CompletedCount = table.Column<int>(type: "integer", nullable: false),
-                    FailedCount = table.Column<int>(type: "integer", nullable: false),
-                    FinishedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    SkippedCount = table.Column<int>(type: "integer", nullable: false),
-                    ScheduleClaimToken = table.Column<long>(type: "bigint", nullable: false),
                     ScheduleId = table.Column<Guid>(type: "uuid", nullable: false),
                     StartedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                    Status = table.Column<int>(type: "integer", nullable: false),
-                    TotalTargets = table.Column<int>(type: "integer", nullable: false),
                     CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false, defaultValueSql: "CURRENT_TIMESTAMP"),
                     TenantId = table.Column<Guid>(type: "uuid", nullable: false)
                 },
@@ -87,6 +151,7 @@ namespace ControlR.Web.Server.Data.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
+                    CustomerId = table.Column<Guid>(type: "uuid", nullable: true),
                     DeviceGroupId = table.Column<Guid>(type: "uuid", nullable: true),
                     DeviceId = table.Column<Guid>(type: "uuid", nullable: true),
                     Kind = table.Column<int>(type: "integer", nullable: false),
@@ -99,15 +164,23 @@ namespace ControlR.Web.Server.Data.Migrations
                 {
                     table.PrimaryKey("PK_ScriptScheduleTargets", x => x.Id);
                     table.ForeignKey(
+                        name: "FK_ScriptScheduleTargets_Customers_CustomerId",
+                        column: x => x.CustomerId,
+                        principalTable: "Customers",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
                         name: "FK_ScriptScheduleTargets_DeviceGroups_DeviceGroupId",
                         column: x => x.DeviceGroupId,
                         principalTable: "DeviceGroups",
-                        principalColumn: "Id");
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_ScriptScheduleTargets_Devices_DeviceId",
                         column: x => x.DeviceId,
                         principalTable: "Devices",
-                        principalColumn: "Id");
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_ScriptScheduleTargets_ScriptSchedules_ScheduleId",
                         column: x => x.ScheduleId,
@@ -118,7 +191,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         name: "FK_ScriptScheduleTargets_Tags_TagId",
                         column: x => x.TagId,
                         principalTable: "Tags",
-                        principalColumn: "Id");
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_ScriptScheduleTargets_Tenants_TenantId",
                         column: x => x.TenantId,
@@ -132,18 +206,19 @@ namespace ControlR.Web.Server.Data.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
+                    Deadline = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    DeviceId = table.Column<Guid>(type: "uuid", nullable: true),
+                    DeviceName = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
                     ExitCode = table.Column<int>(type: "integer", nullable: true),
-                    DeviceId = table.Column<Guid>(type: "uuid", nullable: false),
                     FinishedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    Reason = table.Column<string>(type: "text", nullable: true),
+                    Reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
                     RunId = table.Column<Guid>(type: "uuid", nullable: false),
                     StartedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                    Stderr = table.Column<string>(type: "text", nullable: true),
-                    StderrTruncated = table.Column<bool>(type: "boolean", nullable: false),
-                    Stdout = table.Column<string>(type: "text", nullable: true),
-                    StdoutTruncated = table.Column<bool>(type: "boolean", nullable: false),
                     Status = table.Column<int>(type: "integer", nullable: false),
-                    TimedOut = table.Column<bool>(type: "boolean", nullable: false),
+                    Stderr = table.Column<string>(type: "character varying(1048576)", maxLength: 1048576, nullable: true),
+                    StderrTruncated = table.Column<bool>(type: "boolean", nullable: false),
+                    Stdout = table.Column<string>(type: "character varying(1048576)", maxLength: 1048576, nullable: true),
+                    StdoutTruncated = table.Column<bool>(type: "boolean", nullable: false),
                     CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false, defaultValueSql: "CURRENT_TIMESTAMP"),
                     TenantId = table.Column<Guid>(type: "uuid", nullable: false)
                 },
@@ -155,7 +230,7 @@ namespace ControlR.Web.Server.Data.Migrations
                         column: x => x.DeviceId,
                         principalTable: "Devices",
                         principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.SetNull);
                     table.ForeignKey(
                         name: "FK_ScriptRunResults_ScriptRuns_RunId",
                         column: x => x.RunId,
@@ -171,6 +246,40 @@ namespace ControlR.Web.Server.Data.Migrations
                 });
 
             migrationBuilder.CreateIndex(
+                name: "IX_ScriptDefinitions_FolderId",
+                table: "ScriptDefinitions",
+                column: "FolderId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ScriptDefinitions_OwnerUserId",
+                table: "ScriptDefinitions",
+                column: "OwnerUserId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ScriptDefinitions_TenantId_FolderId_Name_OwnerUserId",
+                table: "ScriptDefinitions",
+                columns: new[] { "TenantId", "FolderId", "Name", "OwnerUserId" },
+                unique: true)
+                .Annotation("Npgsql:NullsDistinct", false);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ScriptFolders_OwnerUserId",
+                table: "ScriptFolders",
+                column: "OwnerUserId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ScriptFolders_ParentId",
+                table: "ScriptFolders",
+                column: "ParentId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ScriptFolders_TenantId_ParentId_Name_OwnerUserId",
+                table: "ScriptFolders",
+                columns: new[] { "TenantId", "ParentId", "Name", "OwnerUserId" },
+                unique: true)
+                .Annotation("Npgsql:NullsDistinct", false);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ScriptRunResults_DeviceId",
                 table: "ScriptRunResults",
                 column: "DeviceId");
@@ -180,6 +289,12 @@ namespace ControlR.Web.Server.Data.Migrations
                 table: "ScriptRunResults",
                 columns: new[] { "RunId", "DeviceId" },
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ScriptRunResults_Status_Deadline",
+                table: "ScriptRunResults",
+                columns: new[] { "Status", "Deadline" },
+                filter: "\"Status\" IN (6, 7)");
 
             migrationBuilder.CreateIndex(
                 name: "IX_ScriptRunResults_TenantId",
@@ -211,6 +326,11 @@ namespace ControlR.Web.Server.Data.Migrations
                 table: "ScriptSchedules",
                 columns: new[] { "TenantId", "Name" },
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ScriptScheduleTargets_CustomerId",
+                table: "ScriptScheduleTargets",
+                column: "CustomerId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_ScriptScheduleTargets_DeviceGroupId",
@@ -252,6 +372,12 @@ namespace ControlR.Web.Server.Data.Migrations
 
             migrationBuilder.DropTable(
                 name: "ScriptSchedules");
+
+            migrationBuilder.DropTable(
+                name: "ScriptDefinitions");
+
+            migrationBuilder.DropTable(
+                name: "ScriptFolders");
         }
     }
 }

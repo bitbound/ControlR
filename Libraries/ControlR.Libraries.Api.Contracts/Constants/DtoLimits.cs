@@ -28,6 +28,12 @@ public static class DtoLimits
   public const int ScriptFolderNameMaxLength = 100;
   public const int ScriptNameMaxLength = 200;
 
+  /// <summary>
+  /// Ceiling on one captured output stream of a script result. The agent stops capturing at it and the
+  /// column storing it is the same width, so a stored result is never a truncated surprise.
+  /// </summary>
+  public const int ScriptResultOutputMaxLength = 1024 * 1024;
+
   public const int ScriptScheduleNameMaxLength = 200;
 
   /// <summary>

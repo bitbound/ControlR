@@ -30,8 +30,12 @@ public class ScriptRunResult : TenantEntityBase
   public Guid RunId { get; set; }
   public DateTimeOffset StartedAt { get; set; }
   public ScriptRunResultStatus Status { get; set; }
+
+  [StringLength(DtoLimits.ScriptResultOutputMaxLength)]
   public string? Stderr { get; set; }
   public bool StderrTruncated { get; set; }
+
+  [StringLength(DtoLimits.ScriptResultOutputMaxLength)]
   public string? Stdout { get; set; }
   public bool StdoutTruncated { get; set; }
 }

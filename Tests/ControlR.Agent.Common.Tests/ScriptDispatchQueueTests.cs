@@ -3,12 +3,12 @@ using ControlR.Agent.Common.Services.Pwsh;
 using ControlR.Agent.Common.Services.Scripts;
 using ControlR.Agent.Shared.Services;
 using ControlR.ApiClient;
+using ControlR.Libraries.Api.Contracts.Constants;
 using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 using ControlR.Libraries.Api.Contracts.Enums;
-using ControlR.Libraries.Shared.Constants;
 using ControlR.Libraries.Shared.Primitives;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -111,7 +111,7 @@ public class ScriptDispatchQueueTests
         It.IsAny<TimeSpan>(),
         It.IsAny<Guid>(),
         It.IsAny<CancellationToken>(),
-        AppConstants.PwshMaxBackgroundOutputBytesPerStream),
+        DtoLimits.ScriptResultOutputMaxLength),
       Times.Once);
   }
 

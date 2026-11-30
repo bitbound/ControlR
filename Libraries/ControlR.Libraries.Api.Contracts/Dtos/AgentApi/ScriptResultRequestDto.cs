@@ -1,10 +1,13 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using ControlR.Libraries.Api.Contracts.Constants;
 
 namespace ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 
 /// <summary>
-/// A finished background script result the agent uploads. The signature already proves the device id, and
-/// the output travels whole. The truncated flags stay because a future agent may cap an oversized stream.
+/// A finished background script result the agent uploads. The signature already proves the device id. The
+/// agent caps each output stream at the same width as the column that stores it, so the truncated flags
+/// say when output was dropped.
 /// </summary>
 /// <remarks>
 /// Status is required because an omitted field would bind to its default, Succeeded, and record a failure
@@ -16,7 +19,9 @@ public record ScriptResultRequestDto(
   [property: JsonRequired]
   ScriptRunResultStatus Status,
   int? ExitCode,
+  [property: MaxLength(DtoLimits.ScriptResultOutputMaxLength)]
   string Stdout,
   bool StdoutTruncated,
+  [property: MaxLength(DtoLimits.ScriptResultOutputMaxLength)]
   string Stderr,
   bool StderrTruncated);

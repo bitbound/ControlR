@@ -837,13 +837,15 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("integer");
 
                     b.Property<string>("Stderr")
-                        .HasColumnType("text");
+                        .HasMaxLength(1048576)
+                        .HasColumnType("character varying(1048576)");
 
                     b.Property<bool>("StderrTruncated")
                         .HasColumnType("boolean");
 
                     b.Property<string>("Stdout")
-                        .HasColumnType("text");
+                        .HasMaxLength(1048576)
+                        .HasColumnType("character varying(1048576)");
 
                     b.Property<bool>("StdoutTruncated")
                         .HasColumnType("boolean");
@@ -861,7 +863,7 @@ namespace ControlR.Web.Server.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("Status", "Deadline")
-                        .HasFilter("\"Status\" IN (9, 10)");
+                        .HasFilter("\"Status\" IN (6, 7)");
 
                     b.ToTable("ScriptRunResults");
                 });

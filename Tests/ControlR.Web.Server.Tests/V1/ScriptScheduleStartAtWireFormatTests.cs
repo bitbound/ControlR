@@ -12,31 +12,6 @@ public class ScriptScheduleStartAtWireFormatTests
   private const string ScriptId = "11111111-1111-1111-1111-111111111111";
 
   [Fact]
-  public void StartAt_WithoutAnOffset_BindsAsAnUnspecifiedWallClock()
-  {
-    var request = DeserializeWithStartAt("2026-01-01T09:30:00");
-
-    Assert.Equal(DateTimeKind.Unspecified, request.StartAt.Kind);
-    Assert.Equal(new DateTime(2026, 1, 1, 9, 30, 0), request.StartAt);
-  }
-
-  [Fact]
-  public void StartAt_WithAZSuffix_BindsAsSomethingTheControllerRefuses()
-  {
-    var request = DeserializeWithStartAt("2026-01-01T09:30:00Z");
-
-    Assert.NotEqual(DateTimeKind.Unspecified, request.StartAt.Kind);
-  }
-
-  [Fact]
-  public void StartAt_WithANumericOffset_BindsAsSomethingTheControllerRefuses()
-  {
-    var request = DeserializeWithStartAt("2026-01-01T09:30:00+02:00");
-
-    Assert.NotEqual(DateTimeKind.Unspecified, request.StartAt.Kind);
-  }
-
-  [Fact]
   public void StartAt_SerializesWithoutZOrOffset()
   {
     var request = new ScriptScheduleCreateRequestDto(
@@ -52,6 +27,31 @@ public class ScriptScheduleStartAtWireFormatTests
 
     Assert.Contains("\"startAt\":\"2026-01-01T09:30:00\"", json);
     Assert.DoesNotContain("2026-01-01T09:30:00Z", json);
+  }
+
+  [Fact]
+  public void StartAt_WithANumericOffset_BindsAsSomethingTheControllerRefuses()
+  {
+    var request = DeserializeWithStartAt("2026-01-01T09:30:00+02:00");
+
+    Assert.NotEqual(DateTimeKind.Unspecified, request.StartAt.Kind);
+  }
+
+  [Fact]
+  public void StartAt_WithAZSuffix_BindsAsSomethingTheControllerRefuses()
+  {
+    var request = DeserializeWithStartAt("2026-01-01T09:30:00Z");
+
+    Assert.NotEqual(DateTimeKind.Unspecified, request.StartAt.Kind);
+  }
+
+  [Fact]
+  public void StartAt_WithoutAnOffset_BindsAsAnUnspecifiedWallClock()
+  {
+    var request = DeserializeWithStartAt("2026-01-01T09:30:00");
+
+    Assert.Equal(DateTimeKind.Unspecified, request.StartAt.Kind);
+    Assert.Equal(new DateTime(2026, 1, 1, 9, 30, 0), request.StartAt);
   }
 
   private static ScriptScheduleCreateRequestDto DeserializeWithStartAt(string startAt)

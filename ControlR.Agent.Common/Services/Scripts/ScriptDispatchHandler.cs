@@ -1,4 +1,5 @@
 using ControlR.Agent.Common.Services.Pwsh;
+using ControlR.Libraries.Api.Contracts.Constants;
 using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
@@ -104,14 +105,14 @@ internal class ScriptDispatchHandler(
 
     try
     {
-      // One run is one job on this device, so the run id keys it. This result is bounded by the stored
-      // row, not a hub message, because it goes up over the signed API.
+      // One run is one job on this device, so the run id keys it. The bound is the width of the column
+      // that stores this result, because it goes up over the signed API rather than a hub message.
       var outcome = await _pwshRunner.Execute(
         request.Command,
         timeout,
         request.RunId,
         cancellationToken,
-        maxBytesPerStream: AppConstants.PwshMaxBackgroundOutputBytesPerStream);
+        maxBytesPerStream: DtoLimits.ScriptResultOutputMaxLength);
 
       payload = outcome is { IsSuccess: true, Value: { } value } ?
         value :

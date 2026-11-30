@@ -1,7 +1,7 @@
 namespace ControlR.Libraries.Api.Contracts.Enums;
 
-// Persisted as a raw integer and sent over the API as a bare number, so the values must never be
-// renumbered.
+// Persisted as a raw integer and sent over the agent API as a bare number, so the device and the server
+// must be built from the same values. Renumbering after a release strands rows and misreads reports.
 /// <summary>
 /// How one device's run of a schedule ended. Zero is Succeeded.
 /// </summary>
@@ -14,27 +14,25 @@ public enum ScriptRunResultStatus
   DeviceNotFound = 4,
   Unauthorized = 5,
 
-  // 6 through 8 are reserved. Do not reuse them.
-
-  /// <summary>
-  /// The agent reached the job in its queue after the cutoff had passed, so the script never ran.
-  /// </summary>
-  Expired = 11,
-
   /// <summary>
   /// Written when the row is created, before the dispatch is sent. The row's deadline ends this state
   /// if no result arrives.
   /// </summary>
-  Pending = 9,
+  Pending = 6,
 
   /// <summary>
   /// The dispatch was sent to the device's connection. The agent has not reported back yet.
   /// </summary>
-  Dispatched = 10,
+  Dispatched = 7,
 
   /// <summary>
   /// The device is still working on this schedule's previous window, so this one passed it by. The rest
   /// of the schedule's devices ran.
   /// </summary>
-  StillRunning = 12
+  StillRunning = 8,
+
+  /// <summary>
+  /// The agent reached the job in its queue after the cutoff had passed, so the script never ran.
+  /// </summary>
+  Expired = 9
 }
