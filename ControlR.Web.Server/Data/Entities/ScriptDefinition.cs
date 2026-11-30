@@ -27,9 +27,8 @@ public class ScriptDefinition : TenantEntityBase
   public Guid? OwnerUserId { get; set; }
 
   /// <summary>
-  /// How long the script may run on a device before the agent stops it. The author supplies it on create
-  /// and update, though the column still defaults to 120 from the migration that added it. Bounds live on
-  /// the request DTOs and in ScriptsController, because EF Core does not evaluate attributes on save.
+  /// How long the script may run on a device before the agent stops it, supplied by the author on create and
+  /// update. Bounds live on the DTOs and in ScriptsController, because EF Core ignores attributes on save.
   /// </summary>
   public int TimeoutSeconds { get; set; }
   public DateTimeOffset? UpdatedAt { get; set; }
