@@ -18,8 +18,8 @@ public interface IPermissionAssignmentSeeder
 
   /// <summary>
   /// Seeds the default permission baseline every interactive (non-external) user receives.
-  /// Call sites must not inline the preset list. Growing the baseline is a change here plus
-  /// the unreleased-migration parity update in RoleBackfillMigrationTests.
+  /// Call sites must not inline the preset list. The released role-backfill migration carries its
+  /// own fixed set, so growing this baseline needs no migration.
   /// </summary>
   Task SeedUserBaseline(
     Guid userId,

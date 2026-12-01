@@ -157,12 +157,13 @@ public static class PermissionPresets
         PermissionNames.ServiceAccountRotateCredentials,
       ],
 
-      // Baseline every interactive user gets: managing their own personal access tokens.
-      // Baseline every interactive user gets: managing their own personal access tokens.
+      // Baseline every interactive user gets: their own personal access tokens and their own script
+      // library. External guest accounts are created outside UserCreator, so they receive neither.
       [SelfService] =
       [
         PermissionNames.PersonalAccessTokenSelfRead,
         PermissionNames.PersonalAccessTokenSelfWrite,
+        PermissionNames.TenantScriptsSelfWrite,
       ],
     };
   }

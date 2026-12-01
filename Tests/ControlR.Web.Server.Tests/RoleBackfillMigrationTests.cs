@@ -19,6 +19,13 @@ public class RoleBackfillMigrationTests(ITestOutputHelper output)
 {
   private const string PreRemoveRolesMigration = "20260729192550_Update_EntityBase";
 
+  // The self-service baseline as Permissions_Phase2 hard-coded it. That migration is released, so its
+  // SQL is fixed even though the live SelfService preset keeps growing.
+  private static readonly string[] _backfilledSelfPermissions = [
+    PermissionNames.PersonalAccessTokenSelfRead,
+    PermissionNames.PersonalAccessTokenSelfWrite,
+  ];
+
   /// <summary>
   /// Regression guard: the role→permission backfill must be a complete,
   /// correctly-scoped superset of every preset. TenantPermissionsRead and
@@ -242,14 +249,12 @@ public class RoleBackfillMigrationTests(ITestOutputHelper output)
       .Select(x => x.PermissionName)
       .ToListAsync(TestContext.Current.CancellationToken);
 
-    // The role backfill plus the all-users self-service PAT baseline (released behavior:
-    // any authenticated user could manage their own tokens). Expected set is derived from
-    // the live preset so that growing SelfService fails this test until the migration's
-    // hard-coded SQL is updated in step. Retire this coupling once Permissions_Phase2 ships.
+    // The role backfill plus the all-users self-service baseline. Pinned to the released migration's
+    // hard-coded SQL instead of the live preset, which has since grown.
     Assert.Equal(
       PermissionPresets
         .GetPermissions(PermissionPresets.AgentInstaller)
-        .Concat(PermissionPresets.GetPermissions(PermissionPresets.SelfService))
+        .Concat(_backfilledSelfPermissions)
         .Order()
         .ToArray(),
       agentInstallerPermissions.Order());
@@ -259,9 +264,8 @@ public class RoleBackfillMigrationTests(ITestOutputHelper output)
   /// The self-service baseline backfill grants every non-external user the tenant-scoped
   /// self permissions (pre-permissions, the self-PAT endpoints were open to any authenticated
   /// user), skips external/guest accounts, and does not duplicate rows for users whose role
-  /// backfill already granted them. Expected permissions are derived from the live
-  /// <see cref="PermissionPresets.SelfService"/> preset so the unreleased migration's SQL and
-  /// the preset cannot silently drift apart.
+  /// backfill already granted them. Expected permissions are the released migration's own set, not
+  /// the live <see cref="PermissionPresets.SelfService"/> preset, which has since grown.
   /// </summary>
   [Fact]
   public async Task RemoveRoles_BackfillsSelfServicePatPermissions_ForAllNonExternalUsers()
@@ -320,9 +324,7 @@ public class RoleBackfillMigrationTests(ITestOutputHelper output)
     using var verifyScope = testApp.CreateScope();
     await using var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
 
-    var selfPermissions = PermissionPresets
-      .GetPermissions(PermissionPresets.SelfService)
-      .ToArray();
+    var selfPermissions = _backfilledSelfPermissions;
 
     var plainRows = await verifyDb.PermissionAssignments
       .Where(x => x.PrincipalId == plainUser.Id && selfPermissions.Contains(x.PermissionName))
