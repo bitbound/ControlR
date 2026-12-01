@@ -142,18 +142,6 @@ public static class EntityToV1DtoExtensions
       schedule.WeekDays);
   }
 
-  public static V1Dtos.Scripts.ScriptSummaryDto ToV1SummaryDto(this ScriptDefinition script)
-  {
-    return new V1Dtos.Scripts.ScriptSummaryDto(
-      script.Id,
-      script.Name,
-      script.Description,
-      script.FolderId,
-      script.CreatedAt,
-      script.UpdatedAt,
-      script.OwnerUserId);
-  }
-
   public static V1Dtos.DeviceSummaryDto ToV1SummaryDto(this Device device)
   {
     return new V1Dtos.DeviceSummaryDto(
