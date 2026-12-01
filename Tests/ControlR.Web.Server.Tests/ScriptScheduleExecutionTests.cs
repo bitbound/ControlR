@@ -221,7 +221,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
     var tenant = await scope.ServiceProvider.CreateTestTenant("Tag Skip Tenant");
-    var creator = await scope.ServiceProvider.CreateTestUser(tenant.Id, "creator@test.local", PermissionPresets.TenantAdministrator);
+    var creator = await scope.ServiceProvider.CreateTestUser(tenant.Id, "creator@test.local", PermissionPresets.ScriptsManager);
 
     var allowedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
     var deniedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
@@ -294,7 +294,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       scope,
       "Unauthorized Tenant",
       "no-terminal@test.local",
-      PermissionPresets.TenantAdministrator);
+      PermissionPresets.ScriptsManager);
 
     await SetDeviceOffline(db, deviceId);
 

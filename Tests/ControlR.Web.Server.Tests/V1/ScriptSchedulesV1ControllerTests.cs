@@ -492,7 +492,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
       "Output Deny Tenant",
       "output-deny@test.local",
-      PermissionPresets.TenantAdministrator);
+      PermissionPresets.ScriptsManager);
 
     var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
     var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
@@ -996,7 +996,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     var (controller, tenant, caller) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
       "Result Filter Tenant",
       "reader@test.local",
-      PermissionPresets.TenantAdministrator);
+      PermissionPresets.ScriptsManager);
 
     var allowedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
     var deniedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);

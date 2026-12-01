@@ -12,6 +12,7 @@ public static class PermissionCategories
   public const string Devices = "Devices";
   public const string InstallerKeys = "Installer Keys";
   public const string PersonalAccessTokens = "Personal Access Tokens";
+  public const string Scripts = "Scripts";
   public const string Servers = "Servers";
   public const string ServiceAccounts = "Service Accounts";
   public const string Tenants = "Tenants";

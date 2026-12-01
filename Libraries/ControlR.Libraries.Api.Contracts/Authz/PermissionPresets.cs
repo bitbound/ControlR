@@ -11,6 +11,7 @@ public static class PermissionPresets
   public const string AgentInstaller = "Agent Installer";
   public const string DeviceSuperUser = "Device Superuser";
   public const string InstallerKeyManager = "Installer Key Manager";
+  public const string ScriptsManager = "Scripts Manager";
   public const string SelfService = "Self Service";
   public const string ServerAdministrator = "Server Administrator";
   public const string ServiceAccountManager = "Service Account Manager";
@@ -68,6 +69,7 @@ public static class PermissionPresets
         PermissionNames.TenantScriptSchedulesRead,
         PermissionNames.TenantScriptSchedulesWrite,
         PermissionNames.TenantScriptSchedulesDelete,
+        PermissionNames.DeviceScriptExecute,
         PermissionNames.TenantPermissionsRead,
         PermissionNames.TenantAuthorizationLogsRead,
         PermissionNames.TenantPermissionsWrite,
@@ -117,6 +119,19 @@ public static class PermissionPresets
         PermissionNames.DevicePowerManage,
         PermissionNames.DeviceAgentUpdate,
         PermissionNames.AssistSessionsConnect,
+      ],
+
+      // Authorship only: with no device.script.execute, a holder can write a schedule but nothing it
+      // targets will run until device reach is granted separately.
+      [ScriptsManager] =
+      [
+        PermissionNames.TenantScriptsRead,
+        PermissionNames.TenantScriptsWrite,
+        PermissionNames.TenantScriptsDelete,
+        PermissionNames.TenantScriptsSelfWrite,
+        PermissionNames.TenantScriptSchedulesRead,
+        PermissionNames.TenantScriptSchedulesWrite,
+        PermissionNames.TenantScriptSchedulesDelete,
       ],
 
       [AgentInstaller] =
