@@ -833,7 +833,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     var (tenant, _, _, scheduleId, deviceId) = await CreateScheduleAsync(
       scope,
       "Overlap Tenant",
-      "overlap@test.local",
+      $"overlap-{waitingStatus}@test.local",
       PermissionPresets.TenantAdministrator);
 
     // Postgres keeps microseconds, so the fixture is truncated to what round-trips exactly.
