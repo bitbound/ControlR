@@ -64,11 +64,12 @@ public sealed class CalloutContrastTests
   public void CalloutMessageText_ClearsTheBodyTextContrastFloorOnItsTintedContainer(string theme)
   {
     var section = ReadThemeSection(theme);
+    var styles = ReadStyles();
     var surface = ParseColor(ReadColor(section, "SurfaceBrush"), "SurfaceBrush");
 
     foreach (var severity in _severities)
     {
-      var textKey = $"{severity}TextBrush";
+      var textKey = ReadMessageTextBrushKey(styles, severity);
       var tintKey = $"{severity}BackgroundBrush";
       var text = ParseColor(ReadColor(section, textKey), textKey);
       var tint = ParseColor(ReadColor(section, tintKey), tintKey);
@@ -76,7 +77,7 @@ public sealed class CalloutContrastTests
 
       Assert.True(
         contrast >= BodyTextContrastFloor,
-        $"{theme} {severity} callout text is {contrast:F2}:1 against its tinted container, under the {BodyTextContrastFloor}:1 floor.");
+        $"{theme} {severity} callout text ({textKey}) is {contrast:F2}:1 against its tinted container, under the {BodyTextContrastFloor}:1 floor.");
     }
   }
 
@@ -131,6 +132,16 @@ public sealed class CalloutContrastTests
       $@"PathIcon\.Callout{severity}"">\s*<Setter Property=""Foreground"" Value=""\{{DynamicResource (?<key>[A-Za-z]+)\}}""",
       RegexOptions.Singleline);
     Assert.True(match.Success, $"Styles have no foreground setter for the {severity} callout icon.");
+    return match.Groups["key"].Value;
+  }
+
+  private static string ReadMessageTextBrushKey(string styles, string severity)
+  {
+    var match = Regex.Match(
+      styles,
+      $@"Border\.Callout{severity} TextBlock#MessageText""\s*>\s*<Setter Property=""Foreground"" Value=""\{{DynamicResource (?<key>[A-Za-z]+)\}}""",
+      RegexOptions.Singleline);
+    Assert.True(match.Success, $"Styles have no foreground setter for the {severity} callout message text.");
     return match.Groups["key"].Value;
   }
 
