@@ -56,7 +56,8 @@ public static class ScriptRunQueryExtensions
               r.Status == ScriptRunResultStatus.DeviceNotFound ||
               r.Status == ScriptRunResultStatus.Unauthorized ||
               r.Status == ScriptRunResultStatus.Expired ||
-              r.Status == ScriptRunResultStatus.StillRunning),
+              r.Status == ScriptRunResultStatus.StillRunning ||
+              r.Status == ScriptRunResultStatus.NotDelivered),
             sortDef.Descending),
         nameof(ScriptRunStatus) =>
           query.ThenSort(
@@ -72,7 +73,8 @@ public static class ScriptRunQueryExtensions
                 r.Status == ScriptRunResultStatus.DeviceNotFound ||
                 r.Status == ScriptRunResultStatus.Unauthorized ||
                 r.Status == ScriptRunResultStatus.Expired ||
-                r.Status == ScriptRunResultStatus.StillRunning) ? 2 :
+                r.Status == ScriptRunResultStatus.StillRunning ||
+                r.Status == ScriptRunResultStatus.NotDelivered) ? 2 :
               3,
             sortDef.Descending),
         _ => orderedQuery
@@ -139,7 +141,8 @@ public static class ScriptRunQueryExtensions
               r.Status == ScriptRunResultStatus.DeviceNotFound ||
               r.Status == ScriptRunResultStatus.Unauthorized ||
               r.Status == ScriptRunResultStatus.Expired ||
-              r.Status == ScriptRunResultStatus.StillRunning),
+              r.Status == ScriptRunResultStatus.StillRunning ||
+              r.Status == ScriptRunResultStatus.NotDelivered),
             logger);
           break;
         case nameof(ScriptRunStatus):
@@ -193,7 +196,8 @@ public static class ScriptRunQueryExtensions
           r.Status == ScriptRunResultStatus.DeviceNotFound ||
           r.Status == ScriptRunResultStatus.Unauthorized ||
           r.Status == ScriptRunResultStatus.Expired ||
-          r.Status == ScriptRunResultStatus.StillRunning)),
+          r.Status == ScriptRunResultStatus.StillRunning ||
+          r.Status == ScriptRunResultStatus.NotDelivered)),
       _ => query.Where(x =>
         !x.Results.Any(r =>
           r.Status == ScriptRunResultStatus.Pending || r.Status == ScriptRunResultStatus.Dispatched) &&
@@ -205,7 +209,8 @@ public static class ScriptRunQueryExtensions
           r.Status == ScriptRunResultStatus.DeviceNotFound ||
           r.Status == ScriptRunResultStatus.Unauthorized ||
           r.Status == ScriptRunResultStatus.Expired ||
-          r.Status == ScriptRunResultStatus.StillRunning)),
+          r.Status == ScriptRunResultStatus.StillRunning ||
+          r.Status == ScriptRunResultStatus.NotDelivered)),
     };
 
     if (filter.Operator is FilterOperator.Enum.Is)

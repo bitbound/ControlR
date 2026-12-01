@@ -881,7 +881,7 @@ public partial class ScriptSchedules
       ScriptRunResultStatus.Succeeded => Color.Success,
       ScriptRunResultStatus.Pending or ScriptRunResultStatus.Dispatched => Color.Info,
       ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.Expired or ScriptRunResultStatus.DeviceOffline
-        or ScriptRunResultStatus.StillRunning => Color.Warning,
+        or ScriptRunResultStatus.StillRunning or ScriptRunResultStatus.NotDelivered => Color.Warning,
       _ => Color.Error
     };
   }

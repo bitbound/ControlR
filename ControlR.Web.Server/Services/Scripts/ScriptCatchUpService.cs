@@ -56,9 +56,13 @@ public sealed class ScriptCatchUpService(
         .Select(x => (ScriptRunResultStatus?)x.Status)
         .FirstOrDefaultAsync(cancellationToken);
 
-      // Expired means the agent reached the job after the cutoff, so the script never ran and the window
-      // is still owed. Every other answer, including a timeout, may have executed something.
-      if (latestStatus is not (null or ScriptRunResultStatus.DeviceOffline or ScriptRunResultStatus.Expired))
+      // Expired and NotDelivered both mean the script never ran, so the window is still owed. Every other
+      // answer, including a timeout, may have executed something.
+      if (latestStatus is not (
+        null or
+        ScriptRunResultStatus.DeviceOffline or
+        ScriptRunResultStatus.Expired or
+        ScriptRunResultStatus.NotDelivered))
       {
         continue;
       }

@@ -16,7 +16,7 @@ public class ScriptScheduleBackgroundService(
 {
   private const int MaxConcurrentRuns = 4;
   private const int MaxSchedulesPerTick = 20;
-  private const string UndeliveredReason = "The dispatch was never delivered to the device.";
+  private const string UndeliveredReason = "The dispatch was not confirmed before the deadline passed.";
   private const string UnreportedReason = "The device accepted the dispatch and never reported a result.";
 
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
@@ -152,6 +152,9 @@ public class ScriptScheduleBackgroundService(
           .SetProperty(x => x.Reason, UnreportedReason),
         cancellationToken);
 
+    // A row still Pending here is ambiguous: a send that landed whose status update was lost looks exactly
+    // like one that never went out, so this cannot claim the script never ran. NotDelivered is written by
+    // the runner, where the send failure is known.
     await db.ScriptRunResults
       .IgnoreQueryFilters()
       .Where(x => x.Status == ScriptRunResultStatus.Pending && x.Deadline < now)

@@ -469,7 +469,8 @@ public class ScriptSchedulesController(
           x.Status == ScriptRunResultStatus.DeviceNotFound ||
           x.Status == ScriptRunResultStatus.Unauthorized ||
           x.Status == ScriptRunResultStatus.Expired ||
-          x.Status == ScriptRunResultStatus.StillRunning),
+          x.Status == ScriptRunResultStatus.StillRunning ||
+          x.Status == ScriptRunResultStatus.NotDelivered),
         Pending = g.Count(x =>
           x.Status == ScriptRunResultStatus.Pending ||
           x.Status == ScriptRunResultStatus.Dispatched),

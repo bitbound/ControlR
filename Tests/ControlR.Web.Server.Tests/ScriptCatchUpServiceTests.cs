@@ -58,6 +58,7 @@ public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
   [Theory]
   [InlineData(ScriptRunResultStatus.DeviceOffline)]
   [InlineData(ScriptRunResultStatus.Expired)]
+  [InlineData(ScriptRunResultStatus.NotDelivered)]
   public async Task RunMissedForDevice_WhenTheLastAttemptNeverRan_DispatchesIt(ScriptRunResultStatus status)
   {
     await using var fixture = await CatchUpFixture.Create(_testOutput);

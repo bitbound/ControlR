@@ -1,14 +1,20 @@
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
+using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using ControlR.Libraries.Hosting;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
+using ControlR.Web.Server.Hubs;
 using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Moq;
 
 namespace ControlR.Web.Server.Tests;
 
@@ -641,6 +647,50 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Run_WhenThePushFails_RecordsTheRowAsNeverDelivered()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var (_, _, _, scheduleId, deviceId) = await CreateScheduleAsync(
+      scope,
+      "Lost Push Tenant",
+      "lost-push@test.local",
+      PermissionPresets.TenantAdministrator,
+      PermissionPresets.DeviceSuperUser);
+
+    var agentClient = new Mock<IAgentHubClient>();
+    agentClient
+      .Setup(client => client.DispatchScript(It.IsAny<ScriptDispatchRequestDto>()))
+      .ThrowsAsync(new InvalidOperationException("no route to the agent"));
+    var hubClients = new Mock<IHubClients<IAgentHubClient>>();
+    hubClients
+      .Setup(clients => clients.Clients(It.IsAny<string[]>()))
+      .Returns(agentClient.Object);
+    var agentHub = new Mock<IHubContext<AgentHub, IAgentHubClient>>();
+    agentHub.SetupGet(context => context.Clients).Returns(hubClients.Object);
+
+    var runner = new ScriptScheduleRunner(
+      scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>(),
+      scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
+      scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>(),
+      agentHub.Object,
+      testApp.TimeProvider,
+      scope.ServiceProvider.GetRequiredService<ILogger<ScriptScheduleRunner>>());
+
+    var run = await runner.Run(scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(run);
+    var row = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == run!.Id && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriptRunResultStatus.NotDelivered, row.Status);
+    Assert.Equal("The dispatch was never delivered to the device.", row.Reason);
+    Assert.NotNull(row.FinishedAt);
+  }
+
+  [Fact]
   public async Task Sweep_ExpiresOnlyRowsPastTheirDeadline()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
@@ -705,15 +755,12 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       .Where(x => x.RunId == run.Id)
       .ToListAsync(TestContext.Current.CancellationToken);
 
-    var expired = rows
-      .Where(x => x.Status == ScriptRunResultStatus.TimedOut)
-      .Select(x => x.DeviceId!.Value)
-      .OrderBy(x => x)
-      .ToArray();
-    Guid[] expected = [deviceId, thirdDevice.Id];
-    Assert.Equal(expected.OrderBy(x => x).ToArray(), expired);
+    // A row still Pending at its deadline is ambiguous: a send that landed and lost its status update
+    // looks the same as one that never went out, so the sweep ends it as a timeout, which catch-up skips.
+    Assert.Equal(ScriptRunResultStatus.TimedOut, rows.Single(x => x.DeviceId == deviceId).Status);
+    Assert.Equal(ScriptRunResultStatus.TimedOut, rows.Single(x => x.DeviceId == thirdDevice.Id).Status);
 
-    foreach (var row in expired)
+    foreach (var row in new[] { deviceId, thirdDevice.Id })
     {
       Assert.NotNull(rows.Single(x => x.DeviceId == row).FinishedAt);
     }
@@ -722,7 +769,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       "The device accepted the dispatch and never reported a result.",
       rows.Single(x => x.DeviceId == thirdDevice.Id).Reason);
     Assert.Equal(
-      "The dispatch was never delivered to the device.",
+      "The dispatch was not confirmed before the deadline passed.",
       rows.Single(x => x.DeviceId == deviceId).Reason);
 
     var stillRunning = rows.Single(x => x.DeviceId == otherDevice.Id);

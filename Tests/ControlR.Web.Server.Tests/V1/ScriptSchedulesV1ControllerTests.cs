@@ -1237,6 +1237,16 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       StartedAt = DateTimeOffset.UtcNow,
       Status = ScriptRunResultStatus.Expired,
     });
+    var undeliveredDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      Run = run,
+      DeviceId = undeliveredDevice.Id,
+      DeviceName = undeliveredDevice.Name,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.NotDelivered,
+    });
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var controller = await scope.CreateControllerWithServerPrincipal<ScriptSchedulesController>();
@@ -1253,10 +1263,11 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     Assert.Equal(1, dto.TotalItems);
 
     // A device the push reached is still waiting, so the run is in progress and carries no finish time.
-    // A device whose job expired in its queue was reached but never ran, which is a skip.
+    // An expired job was reached but never ran, and an undelivered push never arrived at all, so both are
+    // skips rather than failures.
     Assert.Equal(ScriptRunStatus.InProgress, item.Status);
-    Assert.Equal(2, item.TotalTargets);
-    Assert.Equal(1, item.SkippedCount);
+    Assert.Equal(3, item.TotalTargets);
+    Assert.Equal(2, item.SkippedCount);
     Assert.Null(item.FinishedAt);
   }
 
