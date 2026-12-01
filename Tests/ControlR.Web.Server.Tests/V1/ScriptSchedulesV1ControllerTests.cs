@@ -1315,6 +1315,162 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task CreateSchedule_WhenATargetDeviceIsOutOfReach_ReturnsForbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Create Reach Tenant",
+      "create-reach@test.local",
+      PermissionPresets.ScriptsManager);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var result = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptScheduleCreateRequestDto(
+        "Nightly",
+        scriptId,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
+        true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status403Forbidden, problem.StatusCode);
+
+    Assert.False(await db.ScriptSchedules.AnyAsync(
+      x => x.TenantId == tenant.Id,
+      TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task UpdateSchedule_WhenATargetDeviceIsOutOfReach_ReturnsForbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Update Reach Tenant",
+      "update-reach@test.local",
+      PermissionPresets.ScriptsManager);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Reach");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var result = await controller.Update(
+      db,
+      scheduleId,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Reach",
+        scriptId,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
+        true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status403Forbidden, problem.StatusCode);
+  }
+
+  [Fact]
+  public async Task RunNow_WhenATargetDeviceIsOutOfReach_KeepsTheScheduleUnclaimed()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Run Reach Tenant",
+      "run-reach@test.local",
+      PermissionPresets.ScriptsManager);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Now.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Reach");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    db.ScriptScheduleTargets.Add(new ScriptScheduleTarget
+    {
+      TenantId = tenant.Id,
+      ScheduleId = scheduleId,
+      Kind = ScriptScheduleTargetKind.Device,
+      DeviceId = device.Id,
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
+    await using var requestDb = await dbFactory.CreateDbContextAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.RunNow(requestDb, scheduleId, tenant.Id, TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status403Forbidden, problem.StatusCode);
+
+    await using var verifyDb = await dbFactory.CreateDbContextAsync(TestContext.Current.CancellationToken);
+    Assert.False(await verifyDb.ScriptSchedules
+      .Where(x => x.Id == scheduleId)
+      .Select(x => x.RunOnDemand)
+      .FirstAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task UpdateSchedule_WhenOneTargetDeviceIsOutOfReach_ReturnsForbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Partial Reach Tenant",
+      "partial-reach@test.local",
+      PermissionPresets.ScriptsManager);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Partial");
+    var reachableDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var unreachableDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    await SeedDeviceGrant(
+      scope,
+      user.Id,
+      tenant.Id,
+      reachableDevice.Id,
+      PermissionNames.DeviceScriptExecute);
+
+    var result = await controller.Update(
+      db,
+      scheduleId,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Partial",
+        scriptId,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
+        true,
+        [
+          new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, reachableDevice.Id, null, null),
+          new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, unreachableDevice.Id, null, null),
+        ]),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status403Forbidden, problem.StatusCode);
+
+    var stored = await db.ScriptSchedules
+      .Include(x => x.Targets)
+      .FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+    Assert.Empty(stored.Targets);
+  }
+
+  [Fact]
   public async Task UpdateSchedule_WhenTargetGroupDoesNotExist_ReturnsNotFound()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);

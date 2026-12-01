@@ -1,5 +1,6 @@
 using Asp.Versioning;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
+using ControlR.Libraries.Api.Contracts.FilterSort;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data.Entities.Bases;
 using ControlR.Web.Server.Extensions.Dtos.V1;
@@ -23,11 +24,13 @@ public class ScriptSchedulesController(
   TimeProvider timeProvider,
   IPermissionEvaluator permissionEvaluator,
   IResourceDescriptorFactory resourceFactory,
-  IScriptLibraryAccess libraryAccess) : ControllerBase
+  IScriptLibraryAccess libraryAccess,
+  IScriptScheduleTargetResolver targetResolver) : ControllerBase
 {
   private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
+  private readonly IScriptScheduleTargetResolver _targetResolver = targetResolver;
   private readonly TimeProvider _timeProvider = timeProvider;
 
   [HttpPost]
@@ -73,6 +76,18 @@ public class ScriptSchedulesController(
       return targetsProblem;
     }
 
+    var targetRows = ToTargets(resolvedTenantId, targets);
+
+    if (await RequireTargetExecuteReach(
+      appDb,
+      resolvedTenantId,
+      targetRows,
+      request.TargetFilterMatchMode,
+      cancellationToken) is { } reachProblem)
+    {
+      return reachProblem;
+    }
+
     if (request.IsEnabled && targets.Count == 0)
     {
       return Problem(
@@ -99,15 +114,7 @@ public class ScriptSchedulesController(
       WeekDays = request.WeekDays,
       IsEnabled = request.IsEnabled,
       CreatedById = createdById,
-      Targets = [.. targets.Select(target => new ScriptScheduleTarget
-      {
-        TenantId = resolvedTenantId,
-        Kind = target.Kind,
-        DeviceId = target.DeviceId,
-        DeviceGroupId = target.DeviceGroupId,
-        TagId = target.TagId,
-        CustomerId = target.CustomerId,
-      })],
+      Targets = targetRows,
     };
 
     schedule.NextRunAt = request.IsEnabled
@@ -269,17 +276,7 @@ public class ScriptSchedulesController(
     }
 
     // The editor previews unsaved edits, so the targets come from the request rather than a stored row.
-    var targets = request.Targets
-      .Select(target => new ScriptScheduleTarget
-      {
-        TenantId = resolvedTenantId,
-        Kind = target.Kind,
-        DeviceId = target.DeviceId,
-        DeviceGroupId = target.DeviceGroupId,
-        TagId = target.TagId,
-        CustomerId = target.CustomerId,
-      })
-      .ToList();
+    var targets = ToTargets(resolvedTenantId, request.Targets);
 
     var matched = await targetResolver.ResolveDeviceIds(
       appDb, resolvedTenantId, targets, request.TargetFilterMatchMode, cancellationToken);
@@ -329,6 +326,16 @@ public class ScriptSchedulesController(
         detail: "Add a target to this schedule before running it.",
         title: "Invalid targets",
         statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (await RequireTargetExecuteReach(
+      appDb,
+      resolvedTenantId,
+      schedule.Targets,
+      schedule.TargetFilterMatchMode,
+      cancellationToken) is { } reachProblem)
+    {
+      return reachProblem;
     }
 
     // The request only asks for a run. Whichever instance claims the schedule performs it, which is
@@ -556,6 +563,18 @@ public class ScriptSchedulesController(
       return NotFound();
     }
 
+    var targetRows = ToTargets(resolvedTenantId, request.Targets);
+
+    if (await RequireTargetExecuteReach(
+      appDb,
+      resolvedTenantId,
+      targetRows,
+      request.TargetFilterMatchMode,
+      cancellationToken) is { } reachProblem)
+    {
+      return reachProblem;
+    }
+
     if (await IsNameTaken(appDb, resolvedTenantId, request.Name, scheduleId, cancellationToken))
     {
       return NameConflict(request.Name);
@@ -588,15 +607,7 @@ public class ScriptSchedulesController(
 
     appDb.ScriptScheduleTargets.RemoveRange(schedule.Targets);
 
-    schedule.Targets = [.. request.Targets.Select(target => new ScriptScheduleTarget
-    {
-      TenantId = resolvedTenantId,
-      Kind = target.Kind,
-      DeviceId = target.DeviceId,
-      DeviceGroupId = target.DeviceGroupId,
-      TagId = target.TagId,
-      CustomerId = target.CustomerId,
-    })];
+    schedule.Targets = targetRows;
 
     await appDb.SaveChangesAsync(cancellationToken);
 
@@ -622,6 +633,21 @@ public class ScriptSchedulesController(
         x.Name == name &&
         (excludeScheduleId == null || x.Id != excludeScheduleId),
       cancellationToken);
+
+  private static List<ScriptScheduleTarget> ToTargets(
+    Guid tenantId,
+    IReadOnlyList<ScriptScheduleTargetDto>? targets) =>
+    [
+      .. (targets ?? []).Select(target => new ScriptScheduleTarget
+      {
+        TenantId = tenantId,
+        Kind = target.Kind,
+        DeviceId = target.DeviceId,
+        DeviceGroupId = target.DeviceGroupId,
+        TagId = target.TagId,
+        CustomerId = target.CustomerId,
+      }),
+    ];
 
   /// <summary>
   /// The named devices the caller may run scripts on. A run across ten devices shows just the rows for
@@ -665,6 +691,45 @@ public class ScriptSchedulesController(
       detail: $"A schedule named '{name}' already exists in this tenant.",
       title: "Name in use",
       statusCode: StatusCodes.Status409Conflict);
+
+  /// <summary>
+  /// Refuses targets that reach a device the caller cannot run scripts on. A schedule runs as its
+  /// creator, so without this a schedules-write holder could repoint one at their own script and have
+  /// it execute with someone else's device reach.
+  /// </summary>
+  private async Task<ObjectResult?> RequireTargetExecuteReach(
+    AppDb appDb,
+    Guid tenantId,
+    List<ScriptScheduleTarget> targets,
+    FilterMatchMode targetFilterMatchMode,
+    CancellationToken cancellationToken)
+  {
+    if (targets.Count == 0)
+    {
+      return null;
+    }
+
+    var deviceIds = await _targetResolver.ResolveDeviceIds(
+      appDb,
+      tenantId,
+      targets,
+      targetFilterMatchMode,
+      cancellationToken);
+
+    var reachable = await GetExecutableDevices(appDb, tenantId, deviceIds, cancellationToken);
+
+    // A target matching nothing today passes. An empty group is a legitimate thing to schedule against,
+    // so the gate only constrains the devices a list reaches now; devices that join later are dispatch's
+    // to judge against the creator.
+    var unreachable = deviceIds.Except(reachable.Select(x => x.Id)).ToArray();
+
+    return unreachable.Length == 0
+      ? null
+      : Problem(
+        detail: "A schedule can only target devices you can run scripts on.",
+        title: "Outside your device access",
+        statusCode: StatusCodes.Status403Forbidden);
+  }
 
   private async Task<ObjectResult?> ScriptExists(
     AppDb appDb,
