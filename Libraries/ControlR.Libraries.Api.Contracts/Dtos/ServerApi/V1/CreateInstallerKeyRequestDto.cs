@@ -8,4 +8,7 @@ public record CreateInstallerKeyRequestDto(
   InstallerKeyType KeyType,
   string? FriendlyName = null,
   uint? AllowedUses = null,
-  DateTimeOffset? Expiration = null);
+  DateTimeOffset? Expiration = null,
+  bool RevokeBlocksAuth = false,
+  bool RevokeAutoUninstalls = false,
+  bool AutoDelete = false);

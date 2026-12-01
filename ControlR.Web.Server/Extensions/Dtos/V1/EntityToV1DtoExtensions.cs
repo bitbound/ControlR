@@ -14,7 +14,10 @@ public static class EntityToV1DtoExtensions
       key.CreatedAt,
       key.AllowedUses,
       key.Expiration,
-      key.FriendlyName);
+      key.FriendlyName,
+      key.RevokeBlocksAuth,
+      key.RevokeAutoUninstalls,
+      key.AutoDelete);
   }
 
   public static V1Dtos.DeviceResponseDto ToV1ResponseDto(this Device device, bool isOutdated)
@@ -47,6 +50,7 @@ public static class EntityToV1DtoExtensions
       isOutdated,
       device.DnsHostName)
     {
+      AgentInstallerKeyId = device.AgentInstallerKeyId,
       Alias = device.Alias,
       TagIds = device.Tags?.Select(x => x.Id).ToImmutableArray(),
       CustomerId = device.CustomerId,
@@ -159,6 +163,7 @@ public static class EntityToV1DtoExtensions
     return new V1Dtos.DeviceSummaryDto(
       device.Id,
       device.LastSeen,
-      device.AgentVersion);
+      device.AgentVersion,
+      device.AgentInstallerKeyId);
   }
 }

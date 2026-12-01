@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 using ControlR.Web.Server.Data;
@@ -978,6 +979,12 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       HttpConstants.Agent.DevicesEndpoint, firstRequest, TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+
+    var payloadText = await firstResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+    using (var payload = JsonDocument.Parse(payloadText))
+    {
+      Assert.Equal(firstKey.Id.ToString(), payload.RootElement.GetProperty("agentInstallerKeyId").GetString());
+    }
 
     using (var scope = services.CreateScope())
     {

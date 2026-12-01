@@ -15,7 +15,10 @@ public interface IAgentInstallerKeyManager
       InstallerKeyType keyType,
       uint? allowedUses,
       DateTimeOffset? expiration,
-      string? friendlyName);
+      string? friendlyName,
+      bool revokeBlocksAuth = false,
+      bool revokeAutoUninstalls = false,
+      bool autoDelete = false);
   Task<HttpResult> DeleteKey(Guid keyId, Guid userId, Guid tenantId, bool isTenantAdmin);
   Task<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>> GetAllKeys(Guid tenantId, Guid userId, bool isTenantAdmin);
   Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, Guid userId, Guid tenantId, bool isTenantAdmin);
@@ -55,7 +58,10 @@ public class AgentInstallerKeyManager(
       InstallerKeyType keyType,
       uint? allowedUses,
       DateTimeOffset? expiration,
-      string? friendlyName)
+      string? friendlyName,
+      bool revokeBlocksAuth = false,
+      bool revokeAutoUninstalls = false,
+      bool autoDelete = false)
   {
     var plaintextKey = RandomGenerator.CreateAccessToken();
     var hashedKey = _passwordHasher.HashPassword(string.Empty, plaintextKey);
@@ -73,7 +79,10 @@ public class AgentInstallerKeyManager(
       KeyType = keyType,
       AllowedUses = allowedUses,
       Expiration = effectiveExpiration,
-      FriendlyName = friendlyName
+      FriendlyName = friendlyName,
+      RevokeBlocksAuth = revokeBlocksAuth,
+      RevokeAutoUninstalls = revokeAutoUninstalls,
+      AutoDelete = autoDelete
     };
 
     await using var db = await _dbContextFactory.CreateDbContextAsync();
@@ -142,6 +151,11 @@ public class AgentInstallerKeyManager(
             x.AllowedUses,
             x.Expiration,
             x.FriendlyName,
+            x.RevokedAt,
+            x.RevokedReason,
+            x.RevokeBlocksAuth,
+            x.RevokeAutoUninstalls,
+            x.AutoDelete,
             UsageCount = db.AgentInstallerKeyUsages.Count(u =>
                 u.AgentInstallerKeyId == x.Id &&
                 u.TenantId == x.TenantId &&
@@ -149,7 +163,7 @@ public class AgentInstallerKeyManager(
         })
         .ToListAsync();
 
-      return keyData.Select(x => new InternalDtos.AgentInstallerKeyDto(
+      return [.. keyData.Select(x => new InternalDtos.AgentInstallerKeyDto(
         x.Id,
         x.CreatorId,
         x.CreatorName,
@@ -158,7 +172,12 @@ public class AgentInstallerKeyManager(
         x.AllowedUses,
         x.Expiration,
         x.FriendlyName,
-        x.UsageCount)).ToList();
+        x.UsageCount,
+        x.RevokedAt,
+        x.RevokedReason,
+        x.RevokeBlocksAuth,
+        x.RevokeAutoUninstalls,
+        x.AutoDelete))];
   }
 
   public async Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, Guid userId, Guid tenantId, bool isTenantAdmin)

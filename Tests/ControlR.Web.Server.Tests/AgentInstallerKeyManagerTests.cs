@@ -42,6 +42,34 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task CreateKey_WithRevocationPolicy_ReturnsAndStoresFlags()
+  {
+    var created = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.Persistent,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "Policy Key",
+        revokeBlocksAuth: true,
+        revokeAutoUninstalls: true,
+        autoDelete: true);
+
+    Assert.True(created.RevokeBlocksAuth);
+    Assert.True(created.RevokeAutoUninstalls);
+    Assert.True(created.AutoDelete);
+
+    var keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
+    var key = Assert.Single(keys);
+    Assert.True(key.RevokeBlocksAuth);
+    Assert.True(key.RevokeAutoUninstalls);
+    Assert.True(key.AutoDelete);
+    Assert.Null(key.RevokedAt);
+    Assert.Null(key.RevokedReason);
+  }
+
+  [Fact]
   public async Task DeleteKey_ByAdmin_Succeeds()
   {
     var otherUser = await _testApp.Services.CreateTestUser(_tenantId, email: $"other-{Guid.NewGuid():N}@test.local");

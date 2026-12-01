@@ -44,7 +44,10 @@ public class InstallerKeysController(
         request.KeyType,
         request.AllowedUses,
         request.Expiration,
-        request.FriendlyName);
+        request.FriendlyName,
+        request.RevokeBlocksAuth,
+        request.RevokeAutoUninstalls,
+        request.AutoDelete);
 
     var dto = V1Dtos.CreateInstallerKeyResponseDto.From(internalDto);
 
@@ -191,7 +194,12 @@ public class InstallerKeysController(
       source.AllowedUses,
       source.Expiration,
       source.FriendlyName,
-      source.UsageCount);
+      source.UsageCount,
+      source.RevokedAt,
+      source.RevokedReason,
+      source.RevokeBlocksAuth,
+      source.RevokeAutoUninstalls,
+      source.AutoDelete);
   }
 
   private static InstallerKeyUsageDto ToV1Dto(InternalDtos.AgentInstallerKeyUsageDto source)

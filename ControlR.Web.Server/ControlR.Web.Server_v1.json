@@ -18074,6 +18074,18 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "revokeBlocksAuth": {
+            "type": "boolean",
+            "default": false
+          },
+          "revokeAutoUninstalls": {
+            "type": "boolean",
+            "default": false
+          },
+          "autoDelete": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -18125,6 +18137,18 @@
               "null",
               "string"
             ]
+          },
+          "revokeBlocksAuth": {
+            "type": "boolean",
+            "default": false
+          },
+          "revokeAutoUninstalls": {
+            "type": "boolean",
+            "default": false
+          },
+          "autoDelete": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -19406,6 +19430,13 @@
               "format": "uuid"
             }
           },
+          "agentInstallerKeyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
           "alias": {
             "type": [
               "null",
@@ -19643,6 +19674,13 @@
           },
           "agentVersion": {
             "type": "string"
+          },
+          "agentInstallerKeyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -19874,8 +19912,45 @@
             "type": "integer",
             "format": "int32",
             "default": 0
+          },
+          "revokedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "revokedReason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InstallerKeyRevokedReason"
+              }
+            ]
+          },
+          "revokeBlocksAuth": {
+            "type": "boolean",
+            "default": false
+          },
+          "revokeAutoUninstalls": {
+            "type": "boolean",
+            "default": false
+          },
+          "autoDelete": {
+            "type": "boolean",
+            "default": false
           }
         }
+      },
+      "InstallerKeyRevokedReason": {
+        "enum": [
+          "Retired",
+          "Compromised",
+          "Other",
+          null
+        ]
       },
       "InstallerKeysResponseDto": {
         "type": "object",
