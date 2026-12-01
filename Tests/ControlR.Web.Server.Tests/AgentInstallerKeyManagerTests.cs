@@ -163,24 +163,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task GetAllKeys_DoesNotReturnExpiredKeys()
-  {
-    await _keyManager.CreateKey(
-        tenantId: _tenantId,
-        creatorId: _creatorId,
-        creatorKind: InstallerKeyCreatorKind.User,
-        keyType: InstallerKeyType.TimeBased,
-        allowedUses: null,
-        expiration: _timeProvider.GetLocalNow().AddHours(1),
-        friendlyName: "Expiring");
-
-    _timeProvider.Advance(TimeSpan.FromHours(2));
-
-    var keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
-    Assert.Empty(keys);
-  }
-
-  [Fact]
   public async Task GetAllKeys_FiltersOldUsageEntriesFromSummary()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput,
@@ -218,6 +200,38 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task GetAllKeys_KeepsExpiredKeysListed()
+  {
+    await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.Persistent,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "Valid Key");
+
+    await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.TimeBased,
+        allowedUses: null,
+        expiration: _timeProvider.GetLocalNow().AddHours(1),
+        friendlyName: "Expiring Key");
+
+    var keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
+    Assert.Equal(2, keys.Count);
+
+    _timeProvider.Advance(TimeSpan.FromHours(2));
+
+    keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
+    Assert.Equal(2, keys.Count);
+    Assert.Contains("Valid Key", keys.Select(x => x.FriendlyName));
+    Assert.Contains("Expiring Key", keys.Select(x => x.FriendlyName));
+  }
+
+  [Fact]
   public async Task GetAllKeys_NonAdmin_ReturnsOnlyOwnKeys()
   {
     var otherUser = await _testApp.Services.CreateTestUser(_tenantId, email: $"other-{Guid.NewGuid():N}@test.local");
@@ -246,17 +260,8 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task GetAllKeys_ReturnsOnlyValidKeys()
+  public async Task GetAllKeys_ReturnsExpiredTimeBasedKey()
   {
-    await _keyManager.CreateKey(
-        tenantId: _tenantId,
-        creatorId: _creatorId,
-        creatorKind: InstallerKeyCreatorKind.User,
-        keyType: InstallerKeyType.Persistent,
-        allowedUses: null,
-        expiration: null,
-        friendlyName: "Valid Key");
-
     await _keyManager.CreateKey(
         tenantId: _tenantId,
         creatorId: _creatorId,
@@ -264,16 +269,13 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         keyType: InstallerKeyType.TimeBased,
         allowedUses: null,
         expiration: _timeProvider.GetLocalNow().AddHours(1),
-        friendlyName: "Expiring Key");
-
-    var keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
-    Assert.Equal(2, keys.Count);
+        friendlyName: "Expiring");
 
     _timeProvider.Advance(TimeSpan.FromHours(2));
 
-    keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
+    var keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
     Assert.Single(keys);
-    Assert.Equal("Valid Key", keys[0].FriendlyName);
+    Assert.Equal("Expiring", keys[0].FriendlyName);
   }
 
   [Fact]
@@ -525,7 +527,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task ValidateAndConsumeKey_WhenTimeBasedKeyExpired_RemovesKey()
+  public async Task ValidateAndConsumeKey_WhenTimeBasedKeyExpired_RejectsRequest()
   {
     var dto = await _keyManager.CreateKey(
         tenantId: _tenantId,
@@ -721,7 +723,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task ValidateKey_WhenTimeBasedKeyExpired_RemovesKey()
+  public async Task ValidateKey_WhenTimeBasedKeyExpired_RejectsAndKeepsKey()
   {
     var dto = await _keyManager.CreateKey(
         tenantId: _tenantId,
@@ -737,9 +739,8 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(validateResult.IsSuccess);
 
-    // Verify key was removed by trying to validate it again
-    validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
-    Assert.False(validateResult.IsSuccess);
+    var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
+    Assert.True(stored.IsSuccess);
   }
 
   [Fact]

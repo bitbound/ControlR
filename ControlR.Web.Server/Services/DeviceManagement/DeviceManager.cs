@@ -16,8 +16,9 @@ public interface IDeviceManager
   /// <param name="tagIds">Tag ids to set; null = leave unchanged, empty = clear.</param>
   /// <param name="publicKeyBase64">The agent's public key to store; null = leave unchanged.</param>
   /// <param name="customerId">Customer to assign; null = leave unchanged.</param>
+  /// <param name="installerKeyId">Installer key that authorized the enrollment; null = leave unchanged.</param>
   /// <returns>The added or updated <see cref="Device"/> entity.</returns>
-  Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null);
+  Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null, Guid? installerKeyId = null);
 
   /// <summary>
   /// Marks a specific device as offline, but only if the connection that is dropping still owns the row.
@@ -55,7 +56,7 @@ public class DeviceManager(
   private readonly IDeviceConnectionRegistry _deviceConnectionRegistry = deviceConnectionRegistry;
   private readonly ILogger<DeviceManager> _logger = logger;
 
-  public async Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null)
+  public async Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null, Guid? installerKeyId = null)
   {
     var entity = await _appDb.Devices
       .IgnoreQueryFilters()
@@ -70,7 +71,7 @@ public class DeviceManager(
     // A device proposes its own id at enrollment, so a new row takes the reported key.
     entity ??= new Device { Id = deviceDto.Id };
 
-    await UpdateDeviceEntity(entity, deviceDto, context, entityState, tagIds, publicKeyBase64, customerId);
+    await UpdateDeviceEntity(entity, deviceDto, context, entityState, tagIds, publicKeyBase64, customerId, installerKeyId);
 
     return entity;
   }
@@ -144,7 +145,8 @@ public class DeviceManager(
     EntityState entityState,
     IReadOnlyList<Guid>? tagIds = null,
     string? publicKeyBase64 = null,
-    Guid? customerId = null)
+    Guid? customerId = null,
+    Guid? installerKeyId = null)
   {
     var entry = _appDb.Entry(entity);
 
@@ -191,6 +193,13 @@ public class DeviceManager(
       }
 
       entity.CustomerId = customerId;
+    }
+
+    // A re-install under a new key re-points the row, so revocation reaches the key the agent
+    // actually runs under now.
+    if (installerKeyId is not null)
+    {
+      entity.AgentInstallerKeyId = installerKeyId;
     }
 
     entity.ConnectionId = context.ConnectionId;

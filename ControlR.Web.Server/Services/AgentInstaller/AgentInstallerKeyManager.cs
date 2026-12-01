@@ -99,6 +99,14 @@ public class AgentInstallerKeyManager(
       return HttpResult.Fail(HttpResultErrorCode.Forbidden, "Permission denied");
     }
 
+    var deviceCount = await CountDeviceReferences(db, key);
+    if (deviceCount > 0)
+    {
+      return HttpResult.Fail(
+        HttpResultErrorCode.Conflict,
+        $"Key is in use by {deviceCount} device{(deviceCount == 1 ? string.Empty : "s")}. Revoke it instead.");
+    }
+
     db.AgentInstallerKeys.Remove(key);
     await db.SaveChangesAsync();
 
@@ -118,12 +126,7 @@ public class AgentInstallerKeyManager(
       query = query.Where(x => x.CreatorId == userId);
     }
 
-    var now = _timeProvider.GetUtcNow();
     var cutoff = GetUsageHistoryCutoff();
-
-    query = query.Where(x =>
-        x.KeyType == InstallerKeyType.Persistent ||
-        (x.Expiration.HasValue && x.Expiration.Value >= now));
 
     var keyData = await query
         .Select(x => new
@@ -144,9 +147,6 @@ public class AgentInstallerKeyManager(
                 u.TenantId == x.TenantId &&
                 (!cutoff.HasValue || u.CreatedAt >= cutoff.Value))
         })
-        .Where(x =>
-          x.KeyType != InstallerKeyType.UsageBased ||
-          (x.AllowedUses.HasValue && x.UsageCount < x.AllowedUses.Value))
         .ToListAsync();
 
       return keyData.Select(x => new InternalDtos.AgentInstallerKeyDto(
@@ -263,6 +263,9 @@ public class AgentInstallerKeyManager(
     return result;
   }
 
+  private static async Task<int> CountDeviceReferences(AppDb db, AgentInstallerKey key) =>
+    await db.Devices.CountAsync(x => x.AgentInstallerKeyId == key.Id && x.TenantId == key.TenantId);
+
   private static bool IsExpired(
     InstallerKeyType keyType,
     DateTimeOffset? expiration,
@@ -278,10 +281,11 @@ public class AgentInstallerKeyManager(
     };
   }
 
-  private async Task<bool> AddUsageAndUpdateKey(
+  // Enrollment never removes the key. The device row that will reference it is written after this
+  // save, so any reference count taken here misses it.
+  private async Task AddUsage(
     AppDb db,
     AgentInstallerKey installerKey,
-    int currentUsageCount,
     Guid? deviceId,
     string? remoteIpAddress)
   {
@@ -293,16 +297,8 @@ public class AgentInstallerKeyManager(
       DeviceId = deviceId ?? Guid.Empty,
       RemoteIpAddress = remoteIpAddress
     });
-    if (installerKey.KeyType == InstallerKeyType.UsageBased && currentUsageCount + 1 >= installerKey.AllowedUses)
-    {
-      db.AgentInstallerKeys.Remove(installerKey);
-      await db.SaveChangesAsync();
-      return true;
-    }
-
 
     await db.SaveChangesAsync();
-    return false;
   }
 
   private DateTimeOffset? GetUsageHistoryCutoff()
@@ -364,8 +360,11 @@ public class AgentInstallerKeyManager(
 
     if (!isValid)
     {
-      if (installerKey.KeyType == InstallerKeyType.TimeBased ||
-          installerKey.KeyType == InstallerKeyType.UsageBased)
+      // A key that installed devices keeps its row so revocation can still reach them.
+      if ((installerKey.KeyType == InstallerKeyType.TimeBased ||
+          installerKey.KeyType == InstallerKeyType.UsageBased) &&
+          installerKey.AutoDelete &&
+          await CountDeviceReferences(db, installerKey) == 0)
       {
         db.AgentInstallerKeys.Remove(installerKey);
         await db.SaveChangesAsync();
@@ -375,7 +374,7 @@ public class AgentInstallerKeyManager(
 
     if (consumeUsage)
     {
-      _ = await AddUsageAndUpdateKey(db, installerKey, usageCount, deviceId, remoteIpAddress);
+      await AddUsage(db, installerKey, deviceId, remoteIpAddress);
     }
 
     return HttpResult.Ok(installerKey);

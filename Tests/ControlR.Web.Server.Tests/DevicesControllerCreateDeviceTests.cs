@@ -753,7 +753,7 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
   [InlineData(SystemPlatform.Windows)]
   [InlineData(SystemPlatform.Linux)]
   [InlineData(SystemPlatform.MacOs)]
-  public async Task CreateDevice_NewDevice_WithSingleUseKey_KeyIsRemovedAfterUse(SystemPlatform platform)
+  public async Task CreateDevice_NewDevice_WithSingleUseKey_KeySurvivesAfterUse(SystemPlatform platform)
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     using var httpClient = await testServer.GetHttpClient();
@@ -783,7 +783,7 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
     await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
     var key = await db.AgentInstallerKeys.FirstOrDefaultAsync(k => k.Id == installerKey.Id, cancellationToken: TestContext.Current.CancellationToken);
 
-    Assert.Null(key);
+    Assert.NotNull(key);
   }
 
   [Theory]
@@ -945,6 +945,75 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     Assert.NotNull(key);
     Assert.Equal(10, key.Usages.Count);
+  }
+
+  [Fact]
+  public async Task CreateDevice_ReinstalledUnderSecondKey_StoresCurrentInstallerKeyId()
+  {
+    // PostgreSQL, because the in-memory provider never enforces the Devices foreign key.
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
+    using var httpClient = await testServer.GetHttpClient();
+    var services = testServer.Services;
+
+    var tenant = await services.CreateTestTenant();
+    var user = await services.CreateTestUser(
+      tenantId: tenant.Id,
+      email: "reinstall-key@example.com",
+      presets: [PermissionPresets.DeviceSuperUser, PermissionPresets.AgentInstaller]);
+    var deviceDto = CreateDeviceDto(tenant.Id);
+    var keyManager = services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var firstKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.UsageBased,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "First Key");
+
+    var firstRequest = new InternalDtos.CreateDeviceRequestDto(
+      deviceDto, firstKey.Id, firstKey.KeySecret, TagIds: null);
+    var firstResponse = await httpClient.PostAsJsonAsync(
+      HttpConstants.Agent.DevicesEndpoint, firstRequest, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+
+    using (var scope = services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var dbDevice = await db.Devices.FirstOrDefaultAsync(
+        d => d.Id == deviceDto.Id, cancellationToken: TestContext.Current.CancellationToken);
+      Assert.NotNull(dbDevice);
+      Assert.Equal(firstKey.Id, dbDevice.AgentInstallerKeyId);
+      Assert.NotNull(await db.AgentInstallerKeys.FirstOrDefaultAsync(
+        k => k.Id == firstKey.Id, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    var secondKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.UsageBased,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "Second Key");
+
+    var secondRequest = new InternalDtos.CreateDeviceRequestDto(
+      deviceDto, secondKey.Id, secondKey.KeySecret, TagIds: null);
+    var secondResponse = await httpClient.PostAsJsonAsync(
+      HttpConstants.Agent.DevicesEndpoint, secondRequest, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
+
+    using (var scope = services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var dbDevice = await db.Devices.FirstOrDefaultAsync(
+        d => d.Id == deviceDto.Id, cancellationToken: TestContext.Current.CancellationToken);
+      Assert.NotNull(dbDevice);
+      Assert.Equal(secondKey.Id, dbDevice.AgentInstallerKeyId);
+    }
   }
 
   [Fact]
