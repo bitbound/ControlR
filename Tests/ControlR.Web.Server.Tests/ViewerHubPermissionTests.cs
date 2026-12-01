@@ -9,6 +9,7 @@ using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Hubs;
 using ControlR.Web.Server.Options;
+using ControlR.Web.Server.Services;
 using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Services.Settings;
@@ -248,63 +249,181 @@ public class ViewerHubPermissionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task RequestVncSession_AllowedDevice_ForwardsDtoDeviceIdentity()
+  public async Task RequestVncSession2_CompatibilityShim_IgnoresTheCallerSuppliedOrigin()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "https://lab.example" });
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var device = await testApp.Services.CreateTestDevice(tenant.Id);
     await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceVncRelayConnect);
+    var sessionId = Guid.NewGuid();
     var request = new VncSessionRequestDto(
-      Guid.NewGuid(),
-      new Uri("wss://localhost/vnc"),
+      sessionId,
+      new Uri("wss://attacker.example/relay?sessionId=other&accessToken=abc123"),
       string.Empty,
       device.Id,
       false,
-      5900);
+      5901);
 
     var (hub, agentClient) = CreateHub(testApp, user, tenant.Id);
     agentClient
       .Setup(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()))
       .ReturnsAsync(HubResult.Ok());
 
+#pragma warning disable CS0618
     var result = await hub.RequestVncSession2(request);
+#pragma warning restore CS0618
 
     Assert.True(result.IsSuccess);
     agentClient.Verify(client => client.CreateVncSession(
       It.Is<VncSessionRequestDto>(forwarded =>
-        forwarded.DeviceId == request.DeviceId &&
-        forwarded.ViewerConnectionId == hub.Context.ConnectionId)), Times.Once);
+        forwarded.WebsocketUri.Host == "lab.example" &&
+        forwarded.WebsocketUri.Query.Contains($"sessionId={sessionId}") &&
+        forwarded.WebsocketUri.Query.Contains("accessToken=abc123") &&
+        forwarded.Port == 5901)), Times.Once);
   }
 
   [Fact]
-  public async Task RequestVncSession_CompatibilityOverload_ForwardsDtoDeviceIdentity()
+  public async Task RequestVncSession3_AllowedDevice_BuildsRelayUriFromTheConfiguredOrigin()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "https://lab.example" });
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var device = await testApp.Services.CreateTestDevice(tenant.Id);
     await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceVncRelayConnect);
-    var request = new VncSessionRequestDto(
-      Guid.NewGuid(),
-      new Uri("wss://localhost/vnc"),
-      string.Empty,
-      Guid.Empty,
-      false,
-      5900);
+    var sessionId = Guid.NewGuid();
 
     var (hub, agentClient) = CreateHub(testApp, user, tenant.Id);
     agentClient
       .Setup(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()))
       .ReturnsAsync(HubResult.Ok());
 
-    var result = await hub.RequestVncSession(device.Id, request);
+    var result = await hub.RequestVncSession3(
+      new StartVncSessionRequestDto(sessionId, "abc123", device.Id, 5900));
 
     Assert.True(result.IsSuccess);
     agentClient.Verify(client => client.CreateVncSession(
       It.Is<VncSessionRequestDto>(forwarded =>
         forwarded.DeviceId == device.Id &&
-        forwarded.ViewerConnectionId == hub.Context.ConnectionId)), Times.Once);
+        forwarded.ViewerConnectionId == hub.Context.ConnectionId &&
+        forwarded.WebsocketUri ==
+          new Uri($"wss://lab.example/relay?sessionId={sessionId}&accessToken=abc123&timeout=30&role=responder"))),
+      Times.Once);
+  }
+
+  [Fact]
+  public async Task RequestVncSession3_MissingPublicBaseUrl_RefusesWithoutTouchingTheAgent()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "" });
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+    var device = await testApp.Services.CreateTestDevice(tenant.Id);
+    await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceVncRelayConnect);
+
+    var (hub, agentClient) = CreateHub(testApp, user, tenant.Id);
+    agentClient
+      .Setup(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()))
+      .ReturnsAsync(HubResult.Ok());
+
+    var result = await hub.RequestVncSession3(new StartVncSessionRequestDto(Guid.NewGuid(), "abc123", device.Id, 5900));
+
+    Assert.False(result.IsSuccess);
+    agentClient.Verify(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task RequestVncSession3_MissingRelayAccessToken_RefusesWithoutTouchingTheAgent()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "https://lab.example" });
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+    var device = await testApp.Services.CreateTestDevice(tenant.Id);
+    await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceVncRelayConnect);
+
+    var (hub, agentClient) = CreateHub(testApp, user, tenant.Id);
+    agentClient
+      .Setup(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()))
+      .ReturnsAsync(HubResult.Ok());
+
+    var result = await hub.RequestVncSession3(new StartVncSessionRequestDto(Guid.NewGuid(), "", device.Id, 5900));
+
+    Assert.False(result.IsSuccess);
+    agentClient.Verify(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task RequestVncSession3_WithoutVncRelayConnectPermission_RefusesWithoutTouchingTheAgent()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "https://lab.example" });
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+    var device = await testApp.Services.CreateTestDevice(tenant.Id);
+
+    var (hub, agentClient) = CreateHub(testApp, user, tenant.Id);
+    agentClient
+      .Setup(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()))
+      .ReturnsAsync(HubResult.Ok());
+
+    var result = await hub.RequestVncSession3(new StartVncSessionRequestDto(Guid.NewGuid(), "abc123", device.Id, 5900));
+
+    Assert.False(result.IsSuccess);
+    agentClient.Verify(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task RequestVncSession_LegacyOverload_UsesTheRouteDeviceIdAndRefusesAnUnreadableUri()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "https://lab.example" });
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+    var device = await testApp.Services.CreateTestDevice(tenant.Id);
+    await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceVncRelayConnect);
+    var sessionId = Guid.NewGuid();
+
+    var (hub, agentClient) = CreateHub(testApp, user, tenant.Id);
+    agentClient
+      .Setup(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()))
+      .ReturnsAsync(HubResult.Ok());
+
+#pragma warning disable CS0618
+    var result = await hub.RequestVncSession(
+      device.Id,
+      new VncSessionRequestDto(sessionId, null!, string.Empty, Guid.Empty, false, 5900));
+
+    Assert.False(result.IsSuccess);
+    agentClient.Verify(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()), Times.Never);
+
+    var readable = await hub.RequestVncSession(
+      device.Id,
+      new VncSessionRequestDto(
+        sessionId,
+        new Uri("wss://attacker.example/relay?accessToken=abc123"),
+        string.Empty,
+        Guid.Empty,
+        false,
+        5901));
+#pragma warning restore CS0618
+
+    Assert.True(readable.IsSuccess);
+    agentClient.Verify(client => client.CreateVncSession(
+      It.Is<VncSessionRequestDto>(forwarded =>
+        forwarded.DeviceId == device.Id &&
+        forwarded.WebsocketUri.Host == "lab.example" &&
+        forwarded.WebsocketUri.Query.Contains($"sessionId={sessionId}") &&
+        forwarded.WebsocketUri.Query.Contains("accessToken=abc123") &&
+        forwarded.Port == 5901)), Times.Once);
   }
 
   [Fact]
@@ -465,6 +584,7 @@ public class ViewerHubPermissionTests(ITestOutputHelper testOutput)
       preferences.Object,
       services.GetRequiredService<IHubStreamStore>(),
       services.GetRequiredService<IDesktopSessionAccessAuthorizer>(),
+      services.GetRequiredService<IPublicUrlProvider>(),
       services.GetRequiredService<IOptionsMonitor<AppOptions>>(),
       services.GetRequiredService<ILogger<ViewerHub>>());
     hub.Context = new TestHubCallerContext(CreatePrincipal(user, tenantId));

@@ -90,13 +90,12 @@ public partial class ViewerHub
     return await RequestRemoteControlSessionCore(sessionRequestDto);
   }
 
-  [Obsolete("Use RequestVncSession2. (deprecated 2026-09-03, v0.28.x)")]
+  [Obsolete("Use RequestVncSession3. (deprecated 2026-09-03, v0.28.x)")]
   public async Task<HubResult> RequestVncSession(
     Guid deviceId,
     VncSessionRequestDto sessionRequestDto)
   {
-    return await RequestVncSession2(
-      sessionRequestDto with { DeviceId = deviceId });
+    return await RequestVncSessionCore(ToStartRequest(sessionRequestDto, deviceId));
   }
 
   [Obsolete("Use SendAgentUpdateTrigger2. (deprecated 2026-09-03, v0.28.x)")]

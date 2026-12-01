@@ -9,13 +9,9 @@ public partial class VncRelay
   [Inject]
   public required IDeviceState DeviceAccessState { get; init; }
   [Inject]
-  public required IEffectiveUserPreferences EffectiveUserPreferences { get; init; }
-  [Inject]
   public required ILogger<VncRelay> Logger { get; init; }
   [Inject]
   public required NavigationManager NavManager { get; init; }
-  [Inject]
-  public required IServerUriResolver ServerUriResolver { get; init; }
   [Inject]
   public required ISnackbar Snackbar { get; init; }
   [Inject]
@@ -65,29 +61,13 @@ public partial class VncRelay
       Logger.LogInformation("Resolved NoVNC relay URI: {NoVncUri}", _noVncUri);
       Logger.LogInformation("Creating streaming session.");
 
-      var notifyUserPreference = await EffectiveUserPreferences.GetNotifyUserOnSessionStart();
-
-      var deviceServerUri = await ServerUriResolver.ResolveBaseUri();
-
-      var deviceRelayUri = RelayUriBuilder.Build(
-          baseUri: deviceServerUri.ToWebsocketUri(),
-          path: AppConstants.WebSocketRelayPath,
-          sessionId: sessionId,
-          accessToken: accessToken,
-          role: RelayRole.Responder,
-          timeoutSeconds: 30);
-
-      Logger.LogInformation("Resolved device relay URI: {DeviceRelayUri}", deviceRelayUri);
-
-      var requestDto = new VncSessionRequestDto(
+      var requestDto = new StartVncSessionRequestDto(
           sessionId,
-          deviceRelayUri,
-          ViewerHub.ConnectionId ?? string.Empty,
+          accessToken,
           device.Id,
-          notifyUserPreference.Value,
           _port);
 
-      var sessionResult = await ViewerHub.Server.RequestVncSession2(requestDto);
+      var sessionResult = await ViewerHub.Server.RequestVncSession3(requestDto);
 
       if (!sessionResult.IsSuccess)
       {
