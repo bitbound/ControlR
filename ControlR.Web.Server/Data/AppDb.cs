@@ -221,6 +221,14 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
 
   private void ConfigureAgentInstallerKeys(ModelBuilder builder)
   {
+    // Stored by name with a wide cap, so the table reads without the code and a longer member
+    // name added later cannot fail a revoke at write time.
+    builder
+      .Entity<AgentInstallerKey>()
+      .Property(x => x.RevokedReason)
+      .HasConversion<string>()
+      .HasMaxLength(64);
+
     builder
       .Entity<AgentInstallerKey>()
       .HasMany(x => x.Usages)
