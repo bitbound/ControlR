@@ -228,6 +228,15 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasForeignKey(x => x.AgentInstallerKeyId)
       .OnDelete(DeleteBehavior.Cascade);
 
+    // NoAction instead of Restrict, so deleting a tenant cascades to devices and keys in one
+    // statement without a per-row check aborting it on deletion order.
+    builder
+      .Entity<Device>()
+      .HasOne<AgentInstallerKey>()
+      .WithMany()
+      .HasForeignKey(x => x.AgentInstallerKeyId)
+      .OnDelete(DeleteBehavior.NoAction);
+
     if (_tenantId is not null)
     {
       builder

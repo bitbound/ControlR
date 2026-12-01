@@ -15,6 +15,8 @@ public class Device : TenantEntityBase
   public const int MaxNameLength = 100;
   public const int MaxOsDescriptionLength = 300;
 
+  public Guid? AgentInstallerKeyId { get; set; }
+
   [StringLength(MaxAgentVersionLength)]
   public string AgentVersion { get; set; } = string.Empty;
 
