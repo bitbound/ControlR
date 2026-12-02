@@ -46,7 +46,8 @@ public class AgentInstallerKeyManager(
     IAuthorizationChangeLogFactory changeLogFactory,
     IOptions<AppOptions> appOptions,
     ILogger<AgentInstallerKeyManager> logger,
-    IAsyncLock asyncLock) : IAgentInstallerKeyManager
+    IAsyncLock asyncLock,
+    IInstallerKeyUninstaller uninstaller) : IAgentInstallerKeyManager
 {
   private readonly IOptions<AppOptions> _appOptions = appOptions;
   private readonly IAsyncLock _asyncLock = asyncLock;
@@ -55,6 +56,7 @@ public class AgentInstallerKeyManager(
   private readonly ILogger<AgentInstallerKeyManager> _logger = logger;
   private readonly IPasswordHasher<string> _passwordHasher = passwordHasher;
   private readonly TimeProvider _timeProvider = timeProvider;
+  private readonly IInstallerKeyUninstaller _uninstaller = uninstaller;
 
   public async Task<InternalDtos.CreateInstallerKeyResponseDto> CreateKey(
       Guid tenantId,
@@ -275,6 +277,23 @@ public class AgentInstallerKeyManager(
       after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, reason)));
 
     await db.SaveChangesAsync();
+
+    if (InstallerKeyRevocationPolicy.Uninstalls(key))
+    {
+      // The revoke is committed, so a failed broadcast must not fail the request. The handshake guard
+      // refuses the agent's next connect either way.
+      try
+      {
+        await _uninstaller.UninstallOnlineDevices(key.Id, key.TenantId);
+      }
+      catch (Exception ex)
+      {
+        _logger.LogWarning(
+          ex,
+          "Revoked installer key {KeyId} but could not command the uninstall for its online devices.",
+          key.Id);
+      }
+    }
 
     return HttpResult.Ok();
   }

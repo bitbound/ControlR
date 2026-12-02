@@ -2,6 +2,7 @@
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using ControlR.Libraries.Shared.Services.Encryption;
+using ControlR.Libraries.Shared.Services.Locks;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Hubs;
@@ -10,9 +11,11 @@ using ControlR.Web.Server.Services;
 using ControlR.Web.Server.Services.AgentAuthentication;
 using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.AgentInstaller;
+using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -129,7 +132,18 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
 
     var appDb = services.GetRequiredService<AppDb>();
     var timeProvider = testApp.TimeProvider;
-    var keyManager = services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    // The revoke-time uninstaller is inert so the revoke leaves the row online, and the guard alone
+    // has to be what takes it offline.
+    var keyManager = new AgentInstallerKeyManager(
+      timeProvider,
+      services.GetRequiredService<IDbContextFactory<AppDb>>(),
+      services.GetRequiredService<IPasswordHasher<string>>(),
+      services.GetRequiredService<IAuthorizationChangeLogFactory>(),
+      services.GetRequiredService<IOptions<AppOptions>>(),
+      NullLogger<AgentInstallerKeyManager>.Instance,
+      services.GetRequiredService<IAsyncLock>(),
+      Mock.Of<IInstallerKeyUninstaller>());
 
     var key = await keyManager.CreateKey(
       tenantId: tenant.Id,

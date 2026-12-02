@@ -5,6 +5,7 @@ using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using Microsoft.AspNetCore.SignalR;
 using ControlR.Web.Server.Services.AgentAuthentication;
 using ControlR.Web.Server.Services.AgentHeartbeat;
+using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Services.Scripts;
 using ControlR.Libraries.Shared.Logging;
@@ -476,9 +477,9 @@ public partial class AgentHub(
       return HubResult.Ok();
     }
 
-    const string reason = "Installer key has been revoked.";
+    var reason = InstallerKeyRevocationPolicy.UninstallReason;
 
-    if (key.RevokeAutoUninstalls || key.RevokedReason == InstallerKeyRevokedReason.Compromised)
+    if (InstallerKeyRevocationPolicy.Uninstalls(key))
     {
       _logger.LogInformation(
         "Commanding uninstall for device {DeviceId} because installer key {KeyId} was revoked.",
@@ -502,39 +503,9 @@ public partial class AgentHub(
   /// <summary>
   ///   Maps the disconnect payload from the stored row. The beat path does not refresh the DTO cached
   ///   on the connection, so mapping from that cache would republish connect-time metrics as current.
-  ///   Returns null if the row is gone.
   /// </summary>
-  private async Task<InternalDtos.DeviceResponseDto?> GetOfflineDeviceDto(
-    Guid deviceId,
-    DateTimeOffset lastSeen)
-  {
-    var deviceEntity = await _appDb.Devices
-      .IgnoreQueryFilters()
-      .AsNoTracking()
-      .Include(x => x.Tags)
-      .FirstOrDefaultAsync(x => x.Id == deviceId);
-
-    if (deviceEntity is null)
-    {
-      return null;
-    }
-
-    // A new handshake may have won the row in that window, and its own handshake already broadcast
-    // online. Pushing offline here would contradict it.
-    if (deviceEntity.IsOnline)
-    {
-      return null;
-    }
-
-    var isOutdated = await _agentVersionProvider.IsAgentOutdated(deviceEntity.AgentVersion);
-
-    return deviceEntity.ToInternalResponseDto(isOutdated) with
-    {
-      IsOnline = false,
-      ConnectionId = string.Empty,
-      LastSeen = lastSeen
-    };
-  }
+  private Task<InternalDtos.DeviceResponseDto?> GetOfflineDeviceDto(Guid deviceId, DateTimeOffset lastSeen) =>
+    DeviceOfflineReader.Read(_appDb, _agentVersionProvider, deviceId, lastSeen);
 
   private async Task HandleAgentUpdateForDecommission(
     DeviceUpdateRequestDto agentDto,
