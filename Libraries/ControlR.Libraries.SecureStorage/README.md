@@ -38,10 +38,10 @@ A cross-platform secure storage library for ControlR, providing a simple key/val
 using ControlR.Libraries.SecureStorage;
 
 // Store a value
-await SecureStorage.Default.SetAsync("api_token", "secret-token-value");
+await SecureStorage.Default.Set("api_token", "secret-token-value");
 
 // Retrieve a value
-var token = await SecureStorage.Default.GetAsync("api_token");
+var token = await SecureStorage.Default.Get("api_token");
 if (token == null)
 {
     // No value found for this key
@@ -78,7 +78,7 @@ var serviceProvider = services.BuildServiceProvider();
 // Resolve ISecureStorage from the service provider
 var secureStorage = serviceProvider.GetRequiredService<ISecureStorage>();
 
-await secureStorage.SetAsync("key", "value");
+await secureStorage.Set("key", "value");
 
 // Alternatively, you can still create an instance manually if needed:
 var loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
@@ -119,9 +119,9 @@ The service name affects storage location:
 
 ### ISecureStorage Interface
 
-#### GetAsync
+#### Get
 ```csharp
-Task<string?> GetAsync(string key)
+Task<string?> Get(string key)
 ```
 Gets a value from secure storage for the given key. Returns `null` if not found.
 
@@ -129,9 +129,9 @@ Gets a value from secure storage for the given key. Returns `null` if not found.
 - `ArgumentException` - If key is null or whitespace
 - `SecureStorageException` - If an error occurs during decryption or storage access
 
-#### SetAsync
+#### Set
 ```csharp
-Task SetAsync(string key, string value)
+Task Set(string key, string value)
 ```
 Sets a value in secure storage for the given key.
 
