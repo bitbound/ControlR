@@ -311,21 +311,28 @@ public partial class Scripts
     var rootLabel = script.OwnerUserId is null ? TenantLibraryLabel : MyScriptsLabel;
     var options = new List<ScriptFolderOption> { new(null, rootLabel) };
 
-    foreach (var folder in ScriptFolderStore.Items.Where(f => f.OwnerUserId == script.OwnerUserId))
-    {
-      var segments = new List<string> { folder.Name };
-      var cursor = folder.ParentId;
-
-      while (cursor is { } parentId && ScriptFolderStore.TryGet(parentId, out var parent))
+    var folderOptions = ScriptFolderStore.Items
+      .Where(f => f.OwnerUserId == script.OwnerUserId)
+      .Select(folder =>
       {
-        segments.Add(parent.Name);
-        cursor = parent.ParentId;
-      }
+        var segments = new List<string> { folder.Name };
+        var cursor = folder.ParentId;
 
-      segments.Reverse();
-      options.Add(new ScriptFolderOption(folder.Id, string.Join(" / ", segments)));
-    }
+        while (cursor is { } parentId && ScriptFolderStore.TryGet(parentId, out var parent))
+        {
+          segments.Add(parent.Name);
+          cursor = parent.ParentId;
+        }
 
+        segments.Reverse();
+        return new ScriptFolderOption(folder.Id, string.Join(" / ", segments));
+      })
+      // The store orders siblings by name alone, so without this a child sorts in under a parent
+      // whose own name sorts later.
+      .OrderBy(option => option.Path, StringComparer.OrdinalIgnoreCase)
+      .ToList();
+
+    options.AddRange(folderOptions);
     return options;
   }
 
