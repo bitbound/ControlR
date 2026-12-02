@@ -488,6 +488,31 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task RevokeKey_AlreadyRevoked_WritesNoSecondAuditRow()
+  {
+    var dto = await CreateRevokeSubject("Twice Audited Key");
+    var actor = TestActors.User(_creatorId);
+
+    var firstResult = await _keyManager.RevokeKey(
+      dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, isTenantAdmin: false);
+    Assert.True(firstResult.IsSuccess, firstResult.Reason);
+
+    var secondResult = await _keyManager.RevokeKey(
+      dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, isTenantAdmin: false);
+    Assert.True(secondResult.IsSuccess, secondResult.Reason);
+
+    using var scope = _testApp.Services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var auditRows = await db.AuthorizationChangeLogs
+      .IgnoreQueryFilters()
+      .CountAsync(
+        x => x.ActionType == AuthorizationChangeLogActions.InstallerKeyRevoked && x.TargetId == dto.Id,
+        TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, auditRows);
+  }
+
+  [Fact]
   public async Task RevokeKey_ByCreator_SetsRevokedAtAndReason()
   {
     var dto = await CreateRevokeSubject("Revoke Target");
