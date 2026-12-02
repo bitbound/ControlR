@@ -21,12 +21,12 @@ public interface IDeviceManager
   Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null, Guid? installerKeyId = null);
 
   /// <summary>
-  /// Marks a specific device as offline, but only if the connection that is dropping still owns the row.
+  /// Marks a specific device as offline, but only while the given connection still owns the row.
   /// </summary>
   /// <param name="deviceId">The unique identifier of the device to mark offline.</param>
   /// <param name="expectedConnectionId">
-  ///   The connection that is dropping. Pass the dropping connection, never the value currently stored
-  ///   on the row, or a reconnect that already claimed the row loses the protection.
+  ///   The connection id the row is expected to still carry. A dropping connection passes its own; a
+  ///   caller acting on the device's behalf passes the value it just read from the row.
   /// </param>
   /// <param name="lastSeen">The timestamp indicating when the device was last seen.</param>
   /// <returns>
