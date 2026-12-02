@@ -114,6 +114,12 @@ public partial class AgentHub(
         return HubResult.Fail<InternalDtos.DeviceResponseDto>("Server is decommissioned.");
       }
 
+      var revocation = await CheckInstallerKeyRevocation(device);
+      if (!revocation.IsSuccess)
+      {
+        return HubResult.Fail<InternalDtos.DeviceResponseDto>(revocation.Reason);
+      }
+
       var tenant = await _authenticationManager.ResolveTenant(agentDto, device);
       if (!tenant.IsSuccess)
       {
@@ -447,6 +453,50 @@ public partial class AgentHub(
     await SendDeviceUpdate(deviceEntity.Id, Device);
 
     return HubResult.Ok(Device);
+  }
+
+  /// <summary>
+  ///   Refuses a handshake whose installer key was revoked, and commands the uninstall when the key's
+  ///   policy or its reason calls for it. A device enrolled before the key link existed carries no key
+  ///   id and stays out of reach.
+  /// </summary>
+  private async Task<HubResult> CheckInstallerKeyRevocation(Device? device)
+  {
+    if (device?.AgentInstallerKeyId is not { } keyId)
+    {
+      return HubResult.Ok();
+    }
+
+    var key = await _appDb.AgentInstallerKeys
+      .IgnoreQueryFilters()
+      .FirstOrDefaultAsync(x => x.Id == keyId);
+
+    if (key?.RevokedAt is null)
+    {
+      return HubResult.Ok();
+    }
+
+    const string reason = "Installer key has been revoked.";
+
+    if (key.RevokeAutoUninstalls || key.RevokedReason == InstallerKeyRevokedReason.Compromised)
+    {
+      _logger.LogInformation(
+        "Commanding uninstall for device {DeviceId} because installer key {KeyId} was revoked.",
+        device.Id,
+        key.Id);
+
+      await Clients.Caller.UninstallAgent(reason);
+
+      // Naming the row's own connection keeps the write conditional on that claim, and passing its
+      // stored LastSeen leaves the device's last check-in intact.
+      var offline = await _deviceManager.MarkDeviceOffline(device.Id, device.ConnectionId, device.LastSeen);
+      if (offline.IsSuccess && await GetOfflineDeviceDto(device.Id, device.LastSeen) is { } offlineDto)
+      {
+        await SendDeviceUpdate(device.Id, offlineDto);
+      }
+    }
+
+    return HubResult.Fail(reason);
   }
 
   /// <summary>
