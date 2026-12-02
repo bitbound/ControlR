@@ -57,4 +57,14 @@ internal partial class V1Api
       await response.EnsureSuccessStatusCodeWithDetails();
     });
   }
+
+  async Task<ApiResult> IInstallerKeysApi.RevokeInstallerKey(Guid keyId, Guid tenantId, RevokeInstallerKeyRequestDto? request, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+    {
+      using var content = JsonContent.Create(request ?? new RevokeInstallerKeyRequestDto());
+      using var response = await _client.HttpClient.PostAsync($"{HttpConstants.V1.InstallerKeysEndpoint}/{keyId}/revoke?tenantId={tenantId}", content, cancellationToken);
+      await response.EnsureSuccessStatusCodeWithDetails();
+    });
+  }
 }

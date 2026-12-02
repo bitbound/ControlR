@@ -5,6 +5,7 @@ using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Services.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1;
 
 namespace ControlR.Web.Server.Api.V1;
@@ -60,6 +61,7 @@ public class InstallerKeysController(
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
   public async Task<IActionResult> Delete(
       Guid keyId,
       [FromQuery] Guid tenantId,
@@ -174,6 +176,44 @@ public class InstallerKeysController(
 
     var isAdmin = await CanManageAllKeys(resolvedTenantId, cancellationToken);
     var result = await _installerKeyManager.RenameKey(keyId, request.FriendlyName, callerPrincipalId, resolvedTenantId, isAdmin);
+
+    if (!result.IsSuccess)
+    {
+      return ToV1Failure(result);
+    }
+
+    return NoContent();
+  }
+
+  [HttpPost("{keyId:guid}/revoke")]
+  [Authorize(Policy = PolicyNames.RequireInstallerKeyAnyWrite)]
+  [ProducesResponseType(StatusCodes.Status204NoContent)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<IActionResult> Revoke(
+      Guid keyId,
+      [FromQuery] Guid tenantId,
+      [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RevokeInstallerKeyRequestDto? request,
+      CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    if (User.ToPrincipalDescriptor() is not { } actor)
+    {
+      return Unauthorized();
+    }
+
+    var isAdmin = await CanManageAllKeys(resolvedTenantId, cancellationToken);
+    var result = await _installerKeyManager.RevokeKey(
+      keyId,
+      request?.Reason,
+      actor,
+      resolvedTenantId,
+      isAdmin);
 
     if (!result.IsSuccess)
     {

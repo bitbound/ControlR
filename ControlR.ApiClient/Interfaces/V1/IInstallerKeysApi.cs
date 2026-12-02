@@ -21,4 +21,7 @@ public interface IInstallerKeysApi
 
   [ApiRoute($"{HttpConstants.V1.InstallerKeysEndpoint}/{{keyId}}?tenantId={{tenantId}}", "PUT")]
   Task<ApiResult> RenameInstallerKey(Guid keyId, Guid tenantId, RenameInstallerKeyRequestDto request, CancellationToken cancellationToken = default);
+
+  [ApiRoute($"{HttpConstants.V1.InstallerKeysEndpoint}/{{keyId}}/revoke?tenantId={{tenantId}}", "POST")]
+  Task<ApiResult> RevokeInstallerKey(Guid keyId, Guid tenantId, RevokeInstallerKeyRequestDto? request = null, CancellationToken cancellationToken = default);
 }

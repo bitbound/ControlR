@@ -24,14 +24,9 @@ internal static class PostgresTestContainer
     await using var command = connection.CreateCommand();
     command.CommandText = $"CREATE DATABASE \"{normalizedDatabaseName}\";";
 
-    try
-    {
-      _ = await command.ExecuteNonQueryAsync();
-    }
-    catch (PostgresException ex) when (ex.SqlState == "42P04")
-    {
-      // duplicate_database
-    }
+    // A duplicate name means two tests are about to share one database, so it must fail here
+    // rather than let the second test inherit the first test's rows.
+    _ = await command.ExecuteNonQueryAsync();
 
     return normalizedDatabaseName;
   }

@@ -5,6 +5,7 @@ namespace ControlR.Libraries.Api.Contracts.Constants;
 /// </summary>
 public static class AuthorizationChangeLogTargetTypes
 {
+  public const string AgentInstallerKey = "AgentInstallerKey";
   public const string Customer = "Customer";
   public const string DeviceGroup = "DeviceGroup";
   public const string LogonToken = "LogonToken";

@@ -46,3 +46,8 @@ public sealed record PermissionAssignmentSnapshot(
   PermissionEffect Effect,
   PermissionScopeKind ScopeKind,
   Guid? ScopeId);
+
+public sealed record InstallerKeySnapshot(
+  string? FriendlyName,
+  InstallerKeyType KeyType,
+  InstallerKeyRevokedReason? RevokedReason);

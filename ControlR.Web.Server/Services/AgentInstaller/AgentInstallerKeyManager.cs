@@ -1,8 +1,10 @@
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Shared.Services.Locks;
+using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Constants;
 using ControlR.Web.Server.Extensions.Dtos.Internal;
 using ControlR.Web.Server.Primitives;
+using ControlR.Web.Server.Services.Authorization;
 
 namespace ControlR.Web.Server.Services.AgentInstaller;
 
@@ -23,6 +25,7 @@ public interface IAgentInstallerKeyManager
   Task<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>> GetAllKeys(Guid tenantId, Guid userId, bool isTenantAdmin);
   Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, Guid userId, Guid tenantId, bool isTenantAdmin);
   Task<HttpResult> RenameKey(Guid keyId, string friendlyName, Guid userId, Guid tenantId, bool isTenantAdmin);
+  Task<HttpResult> RevokeKey(Guid keyId, InstallerKeyRevokedReason? reason, PrincipalDescriptor actor, Guid tenantId, bool isTenantAdmin);
   Task<HttpResult<AgentInstallerKey>> TryGetKey(Guid keyId, Guid tenantId);
   /// <summary>
   /// Validates the key, consumes a usage if it is valid, and returns the key.
@@ -40,12 +43,14 @@ public class AgentInstallerKeyManager(
     TimeProvider timeProvider,
     IDbContextFactory<AppDb> dbContextFactory,
     IPasswordHasher<string> passwordHasher,
+    IAuthorizationChangeLogFactory changeLogFactory,
     IOptions<AppOptions> appOptions,
     ILogger<AgentInstallerKeyManager> logger,
     IAsyncLock asyncLock) : IAgentInstallerKeyManager
 {
   private readonly IOptions<AppOptions> _appOptions = appOptions;
   private readonly IAsyncLock _asyncLock = asyncLock;
+  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<AgentInstallerKeyManager> _logger = logger;
   private readonly IPasswordHasher<string> _passwordHasher = passwordHasher;
@@ -231,6 +236,49 @@ public class AgentInstallerKeyManager(
     return HttpResult.Ok();
   }
 
+  public async Task<HttpResult> RevokeKey(
+    Guid keyId,
+    InstallerKeyRevokedReason? reason,
+    PrincipalDescriptor actor,
+    Guid tenantId,
+    bool isTenantAdmin)
+  {
+    await using var db = await _dbContextFactory.CreateDbContextAsync();
+    var key = await db.AgentInstallerKeys
+        .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId);
+
+    if (key is null)
+    {
+      return HttpResult.Fail(HttpResultErrorCode.NotFound, "Key not found");
+    }
+
+    if (!isTenantAdmin && key.CreatorId != actor.PrincipalId)
+    {
+      return HttpResult.Fail(HttpResultErrorCode.Forbidden, "Permission denied");
+    }
+
+    if (key.RevokedAt is not null)
+    {
+      return HttpResult.Ok();
+    }
+
+    key.RevokedAt = _timeProvider.GetUtcNow();
+    key.RevokedReason = reason;
+
+    db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
+      AuthorizationChangeLogActions.InstallerKeyRevoked,
+      actor,
+      AuthorizationChangeLogTargetTypes.AgentInstallerKey,
+      key.Id,
+      key.TenantId,
+      before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null),
+      after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, reason)));
+
+    await db.SaveChangesAsync();
+
+    return HttpResult.Ok();
+  }
+
   public async Task<HttpResult<AgentInstallerKey>> TryGetKey(Guid keyId, Guid tenantId)
   {
     if (keyId == Guid.Empty)
@@ -356,6 +404,11 @@ public class AgentInstallerKeyManager(
     if (hashResult != PasswordVerificationResult.Success)
     {
       return HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.Unauthorized, "Invalid key secret");
+    }
+
+    if (installerKey.RevokedAt is not null)
+    {
+      return HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.Forbidden, "Key has been revoked");
     }
 
     var now = _timeProvider.GetUtcNow();

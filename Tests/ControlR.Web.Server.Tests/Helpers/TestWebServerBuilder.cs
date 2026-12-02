@@ -22,7 +22,9 @@ internal static class TestWebServerBuilder
   {
     WebApplicationFactory<Program>? factory;
     var timeProvider = new FakeTimeProvider(DateTimeOffset.Now);
-    var uniqueDatabaseName = $"{testDatabaseName}-{Guid.NewGuid()}";
+    // The GUID leads because PostgreSQL truncates identifiers at 63 bytes, so a trailing GUID
+    // disappears under a long test name and theory cases land in one database.
+    var uniqueDatabaseName = $"{Guid.NewGuid()}-{testDatabaseName}";
     string? appConnectionString = null;
 
     if (useInMemoryDatabase)
