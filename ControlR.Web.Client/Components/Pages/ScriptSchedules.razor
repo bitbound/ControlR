@@ -32,7 +32,7 @@
     }
     else
     {
-      <MudList T="ScriptScheduleDto" Dense="true" SelectedValue="@SelectedSchedule"
+      <MudList @key="@_scheduleListKey" T="ScriptScheduleDto" Dense="true" SelectedValue="@SelectedSchedule"
         SelectedValueChanged="OnScheduleSelected" Class="py-0">
         @foreach (var schedule in _scheduleItems)
         {

@@ -41,6 +41,7 @@ public partial class ScriptSchedules
   private int _runsPerPage = 10;
   private int _runsTotal;
   private List<ScriptScheduleDto> _scheduleItems = [];
+  private int _scheduleListKey;
   private IDisposable? _scriptChangeRegistration;
   private bool _scrollToResults;
   private ScriptRunDto? _selectedRun;
@@ -740,6 +741,9 @@ public partial class ScriptSchedules
 
     if (HasUnsavedChanges && !await ConfirmDiscard())
     {
+      // MudList moves its highlight on the click itself, so re-key it to rebuild from
+      // SelectedValue, which still points at the schedule being kept.
+      _scheduleListKey++;
       return;
     }
 
