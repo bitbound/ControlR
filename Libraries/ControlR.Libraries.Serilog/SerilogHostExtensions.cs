@@ -228,7 +228,7 @@ public static class SerilogHostExtensions
   }
 
   // The rolling sink opens its target on the first write rather than when it is built, so the check
-  // has to produce a write to have anything to look at. Detection is deliberately advisory: losing
+  // has to produce a write to have anything to look at. Detection is deliberately advisory. Losing
   // file logging must not also stop the process that lost it.
   private static void WarnIfSinkDidNotOpen(ILogger logger, string logFilePath)
   {
