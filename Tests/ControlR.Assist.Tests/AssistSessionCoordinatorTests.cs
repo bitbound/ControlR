@@ -88,6 +88,32 @@ public class AssistSessionCoordinatorTests
   }
 
   [Fact]
+  public async Task HandleConsentCancelled_QueuedJoinerLeaves_RaisesStateChangedForTheRemainingCount()
+  {
+    var hub = new FakeHubClient();
+    var controller = CreateController(hub);
+    var stateChanges = 0;
+    controller.StateChanged += () => stateChanges++;
+
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
+    var sessionId = hub.LastSessionId;
+    var frontId = Guid.NewGuid();
+    var queuedId = Guid.NewGuid();
+
+    await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, frontId, "Jane")));
+    await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, queuedId, "Raj")));
+    await WaitFor(() => controller.PendingConsentCount == 2);
+    stateChanges = 0;
+
+    await RunWithinTimeout(controller.HandleConsentCancelled(new(sessionId, queuedId)));
+    await WaitFor(() => controller.PendingConsentCount == 1);
+
+    Assert.Equal(frontId, controller.PendingConsentViewerId);
+    Assert.True(stateChanges > 0, "The count changed, so the modal has to be told to redraw it.");
+    await RunWithinTimeout(controller.DisposeAsync());
+  }
+
+  [Fact]
   public async Task HandleConsentCancelled_StaleSession_IsIgnored()
   {
     var hub = new FakeHubClient();

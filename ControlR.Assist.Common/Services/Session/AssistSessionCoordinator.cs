@@ -536,8 +536,9 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     if (wasFront)
     {
       SettleStateAfterPromptRemoved();
-      RaiseStateChanged();
     }
+
+    RaiseStateChanged();
 
     return Task.CompletedTask;
   }
@@ -592,8 +593,9 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     if (wasFront)
     {
       SettleStateAfterPromptRemoved();
-      RaiseStateChanged();
     }
+
+    RaiseStateChanged();
 
     return Task.CompletedTask;
   }
