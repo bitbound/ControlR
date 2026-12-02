@@ -61,6 +61,11 @@ internal static class HttpExtensions
     return problemDetails.Detail ?? problemDetails.Title ?? "An error occurred.";
   }
 
+  // Extension tokens are read as text because every ControlR extension carries a label, and a caller
+  // comparing one against an enum name should not have to know the wire's JSON value kind.
+  private static string? ToExtensionText(JsonElement value) =>
+    value.ValueKind == JsonValueKind.Null ? null : value.ToString();
+
 
   private static async Task<HttpRequestException?> TryGetEnrichedException(HttpResponseMessage response)
   {
@@ -80,7 +85,13 @@ internal static class HttpExtensions
       }
 
       var enrichedMessage = EnrichErrorMessage(rawContent, problemDetails);
-      return new HttpRequestException(enrichedMessage, null, response.StatusCode);
+
+      return problemDetails?.Extensions is { Count: > 0 } bodyExtensions
+        ? new ProblemDetailsHttpRequestException(
+          enrichedMessage,
+          response.StatusCode,
+          bodyExtensions.ToDictionary(kvp => kvp.Key, kvp => ToExtensionText(kvp.Value)))
+        : new HttpRequestException(enrichedMessage, null, response.StatusCode);
     }
     catch
     {

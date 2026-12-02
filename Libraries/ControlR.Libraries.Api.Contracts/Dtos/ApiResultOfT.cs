@@ -18,7 +18,8 @@ public class ApiResult<T>
     bool isSuccess,
     HttpStatusCode? statusCode,
     string? reason = null,
-    HttpRequestError? httpRequestError = null)
+    HttpRequestError? httpRequestError = null,
+    IReadOnlyDictionary<string, string?>? extensions = null)
   {
     if (!isSuccess && string.IsNullOrWhiteSpace(reason))
     {
@@ -30,8 +31,15 @@ public class ApiResult<T>
     Reason = reason;
     StatusCode = statusCode;
     HttpRequestError = httpRequestError;
+    Extensions = extensions;
   }
 
+  /// <summary>
+  /// Machine-readable tokens from the ProblemDetails extensions of the failed response, so a caller
+  /// acts on a cause instead of parsing <see cref="Reason" />. Server-supplied, so it is absent when
+  /// the server predates the field or answered without a ProblemDetails body.
+  /// </summary>
+  public IReadOnlyDictionary<string, string?>? Extensions { get; }
   public HttpRequestError? HttpRequestError { get; }
   [MemberNotNullWhen(true, nameof(Value))]
   [MemberNotNullWhen(false, nameof(Reason))]
