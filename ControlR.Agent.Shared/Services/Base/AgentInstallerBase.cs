@@ -1,3 +1,4 @@
+using ControlR.Agent.Shared.Constants;
 using ControlR.Agent.Shared.Options;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.Internal;
 using ControlR.Libraries.Branding;
@@ -169,7 +170,15 @@ internal abstract class AgentInstallerBase(
     }
     else
     {
-      Logger.LogError("Device creation failed.  Reason: {Reason}", createResult.Reason);
+      var cause = InstallerKeyRejectionMessages.Describe(createResult.Extensions);
+      if (cause is not null)
+      {
+        Logger.LogError("Device creation failed.  {Cause}  Reason: {Reason}", cause, createResult.Reason);
+      }
+      else
+      {
+        Logger.LogError("Device creation failed.  Reason: {Reason}", createResult.Reason);
+      }
     }
 
     return createResult.ToResult();
