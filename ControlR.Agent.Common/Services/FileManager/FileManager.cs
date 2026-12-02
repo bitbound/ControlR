@@ -738,18 +738,18 @@ internal class FileManager(
 
   private async Task AddDirectoryToZip(ZipArchive archive, string directoryPath, string entryPrefix)
   {
-    try
+    var files = _fileSystem.GetFiles(directoryPath);
+    var directories = _fileSystem.GetDirectories(directoryPath);
+
+    if (files.Length == 0 && directories.Length == 0 && !string.IsNullOrWhiteSpace(entryPrefix))
     {
-      var files = _fileSystem.GetFiles(directoryPath);
-      var directories = _fileSystem.GetDirectories(directoryPath);
+      archive.CreateEntry($"{entryPrefix}/");
+      return;
+    }
 
-      if (files.Length == 0 && directories.Length == 0 && !string.IsNullOrWhiteSpace(entryPrefix))
-      {
-        archive.CreateEntry($"{entryPrefix}/");
-        return;
-      }
-
-      foreach (var filePath in files)
+    foreach (var filePath in files)
+    {
+      try
       {
         var fileInfo = _fileSystem.GetFileInfo(filePath);
         var entryName = string.IsNullOrEmpty(entryPrefix)
@@ -758,8 +758,15 @@ internal class FileManager(
 
         await AddFileToZip(archive, filePath, entryName);
       }
+      catch (Exception ex)
+      {
+        _logger.LogWarning(ex, "Error adding file to ZIP: {FilePath}", filePath);
+      }
+    }
 
-      foreach (var subDirectoryPath in directories)
+    foreach (var subDirectoryPath in directories)
+    {
+      try
       {
         var dirInfo = _fileSystem.GetDirectoryInfo(subDirectoryPath);
         var newEntryPrefix = string.IsNullOrEmpty(entryPrefix)
@@ -768,11 +775,10 @@ internal class FileManager(
 
         await AddDirectoryToZip(archive, subDirectoryPath, newEntryPrefix);
       }
-    }
-    catch (Exception ex)
-    {
-      _logger.LogWarning(ex, "Error adding directory to ZIP: {DirectoryPath}", directoryPath);
-      // Continue with other files/directories even if one fails
+      catch (Exception ex)
+      {
+        _logger.LogWarning(ex, "Error adding directory to ZIP: {DirectoryPath}", subDirectoryPath);
+      }
     }
   }
 
