@@ -2,6 +2,7 @@ using ControlR.Libraries.Hosting;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
+using ControlR.Web.Server.Extensions.Database;
 using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Identity;
@@ -31,7 +32,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [InlineData(FilterMatchMode.Any, 4)]
   public async Task ResolveDeviceIds_AppliesMatchModeToEveryTarget(FilterMatchMode matchMode, int expectedCount)
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -76,7 +77,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task ResolveDeviceIds_ExpandsGroupsAndTagsAndIgnoresOtherTenantDevices()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -128,7 +129,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task ResolveDeviceIds_WhenMatchModeIsAll_AddsPickedDevicesInsteadOfNarrowing()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -155,7 +156,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task ResolveSchedulesForDevice_WhenMatchModeIsAll_ExcludesADeviceMissingOneTarget()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -210,7 +211,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RunAsync_TagTarget_SkipsDeviceTheCreatorMayNotExecuteOn()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -280,7 +281,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RunAsync_WhenCreatorCannotUseTheTerminal_RecordsUnauthorizedResult()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -314,7 +315,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RunAsync_WhenDeviceIsOffline_RecordsDeviceOfflineInsteadOfThrowing()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -351,7 +352,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RunAsync_WhenNoTargetsResolve_RecordsARunWithNoDeviceRows()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -380,7 +381,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RunAsync_WhenTheCreatorIsLockedOut_RecordsTheLockoutReason()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -422,6 +423,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RunAsync_WhenTheCreatorNoLongerExists_DisablesTheSchedule()
   {
+    // The only CI run of the disable-orphan update's SQL, so it needs a relational provider.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
@@ -456,6 +458,9 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RunAsync_WhenTheDeviceIsUnenrolled_ResultKeepsItsAliasAndCustomerName()
   {
+    // Production unenrolls with a bulk delete that never loads the results, so only the database's
+    // ON DELETE SET NULL keeps the run history. The in-memory provider would null the key client-side
+    // instead and leave that constraint untested.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
@@ -500,7 +505,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RunAsync_WhenTheNextWindowIsAlreadyPast_DoesNotCutTheRunOff()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -539,7 +544,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RunAsync_WhenTheNextWindowIsSoonerThanTheTimeout_BoundsTheDeadlineByIt()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -578,6 +583,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task Run_WhenOneDeviceIsStillWorking_SkipsItAndDispatchesTheOther()
   {
+    // The only CI run of the dispatched-status update's SQL, so it needs a relational provider.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
@@ -643,6 +649,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task Sweep_ExpiresOnlyRowsPastTheirDeadline()
   {
+    // The only CI run of the two overdue-expire updates' SQL, so it needs a relational provider.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
@@ -734,7 +741,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task Sweep_RunsClaimedSchedulesConcurrently()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
     var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
@@ -778,7 +785,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   public async Task Sweep_WhenADeviceIsStillWaitingOnAResult_StillClaimsTheWindow(
     ScriptRunResultStatus waitingStatus)
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
     var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
@@ -833,7 +840,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task Sweep_WhenAScheduleHasAnUnusableTimeZone_StillDispatchesTheOtherDueSchedules()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
     var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
@@ -859,7 +866,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task Sweep_WhenScheduleIsDisabledAndNothingRequested_SkipsIt()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
     var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
@@ -886,7 +893,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task Sweep_WhenTheClaimBatchTakesTime_StampsEachClaimWithItsOwnInstant()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
     var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
@@ -942,7 +949,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task Sweep_WhenTheRunnerThrows_LeavesTheWindowConsumed()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
     var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
@@ -980,6 +987,8 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task Sweep_WhenTwoInstancesRaceForOneSchedule_RunsItOnce()
   {
+    // The in-memory claim fallback is load-mutate-save, so it cannot fail to be atomic. Only a real
+    // database can lose this race.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
@@ -1055,8 +1064,12 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   {
     await db.Devices
       .Where(x => x.Id == deviceId)
-      .ExecuteUpdateAsync(
-        setters => setters.SetProperty(x => x.CustomerId, customerId),
+      .ExecuteUpdateCompat(
+        db,
+        query => query.ExecuteUpdateAsync(
+          setters => setters.SetProperty(x => x.CustomerId, customerId),
+          TestContext.Current.CancellationToken),
+        entity => entity.CustomerId = customerId,
         TestContext.Current.CancellationToken);
   }
 
@@ -1064,10 +1077,18 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   {
     await db.Devices
       .Where(x => x.Id == deviceId)
-      .ExecuteUpdateAsync(
-        setters => setters
-          .SetProperty(x => x.IsOnline, false)
-          .SetProperty(x => x.ConnectionId, string.Empty),
+      .ExecuteUpdateCompat(
+        db,
+        query => query.ExecuteUpdateAsync(
+          setters => setters
+            .SetProperty(x => x.IsOnline, false)
+            .SetProperty(x => x.ConnectionId, string.Empty),
+          TestContext.Current.CancellationToken),
+        entity =>
+        {
+          entity.IsOnline = false;
+          entity.ConnectionId = string.Empty;
+        },
         TestContext.Current.CancellationToken);
   }
 

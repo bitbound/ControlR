@@ -16,9 +16,12 @@ namespace ControlR.Web.Server.Api.V1;
 [ApiController]
 [Authorize]
 [ApiVersion(ApiVersions.V1)]
-public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerBase
+public class ScriptsController(
+  TimeProvider timeProvider,
+  IScriptLibraryAccess libraryAccess) : ControllerBase
 {
   private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
+  private readonly TimeProvider _timeProvider = timeProvider;
 
   [HttpPost]
   [Authorize(Policy = PolicyNames.RequireScriptsAnyWrite)]
@@ -329,7 +332,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
     }
 
     script.FolderId = request.FolderId;
-    script.UpdatedAt = DateTimeOffset.UtcNow;
+    script.UpdatedAt = _timeProvider.GetUtcNow();
 
     var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
       x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == script.Name && x.Id != scriptId,
@@ -402,7 +405,7 @@ public class ScriptsController(IScriptLibraryAccess libraryAccess) : ControllerB
     script.Content = request.Content;
     script.FolderId = request.FolderId;
     script.TimeoutSeconds = request.TimeoutSeconds;
-    script.UpdatedAt = DateTimeOffset.UtcNow;
+    script.UpdatedAt = _timeProvider.GetUtcNow();
 
     var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
       x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == request.Name && x.Id != scriptId,

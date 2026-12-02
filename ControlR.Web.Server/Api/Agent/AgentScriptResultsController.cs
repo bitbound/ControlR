@@ -16,10 +16,12 @@ namespace ControlR.Web.Server.Api.Agent;
 [EndpointGroupName(OpenApiConstants.InternalGroupName)]
 public class AgentScriptResultsController(
   IDbContextFactory<AppDb> dbContextFactory,
+  TimeProvider timeProvider,
   ILogger<AgentScriptResultsController> logger) : ControllerBase
 {
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<AgentScriptResultsController> _logger = logger;
+  private readonly TimeProvider _timeProvider = timeProvider;
 
   [HttpPost]
   [EnableRateLimiting(ScriptResultIntakeRateLimitPolicy.PolicyName)]
@@ -65,6 +67,8 @@ public class AgentScriptResultsController(
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
+    var finishedAt = _timeProvider.GetUtcNow();
+
     // A row the tick timed out on silence alone is still writable, because the agent's report says what
     // actually happened. Succeeded and Failed stay closed, so a duplicate cannot rewrite a real outcome.
     var rows = await db.ScriptRunResults
@@ -76,16 +80,30 @@ public class AgentScriptResultsController(
         (x.Status == ScriptRunResultStatus.Pending ||
          x.Status == ScriptRunResultStatus.Dispatched ||
          x.Status == ScriptRunResultStatus.TimedOut))
-      .ExecuteUpdateAsync(
-        setters => setters
-          .SetProperty(x => x.Status, request.Status)
-          .SetProperty(x => x.ExitCode, request.ExitCode)
-          .SetProperty(x => x.Stdout, request.Stdout)
-          .SetProperty(x => x.StdoutTruncated, request.StdoutTruncated)
-          .SetProperty(x => x.Stderr, request.Stderr)
-          .SetProperty(x => x.StderrTruncated, request.StderrTruncated)
-          .SetProperty(x => x.FinishedAt, DateTimeOffset.UtcNow)
-          .SetProperty(x => x.Reason, (string?)null),
+      .ExecuteUpdateCompat(
+        db,
+        query => query.ExecuteUpdateAsync(
+          setters => setters
+            .SetProperty(x => x.Status, request.Status)
+            .SetProperty(x => x.ExitCode, request.ExitCode)
+            .SetProperty(x => x.Stdout, request.Stdout)
+            .SetProperty(x => x.StdoutTruncated, request.StdoutTruncated)
+            .SetProperty(x => x.Stderr, request.Stderr)
+            .SetProperty(x => x.StderrTruncated, request.StderrTruncated)
+            .SetProperty(x => x.FinishedAt, finishedAt)
+            .SetProperty(x => x.Reason, (string?)null),
+          cancellationToken),
+        entity =>
+        {
+          entity.Status = request.Status;
+          entity.ExitCode = request.ExitCode;
+          entity.Stdout = request.Stdout;
+          entity.StdoutTruncated = request.StdoutTruncated;
+          entity.Stderr = request.Stderr;
+          entity.StderrTruncated = request.StderrTruncated;
+          entity.FinishedAt = finishedAt;
+          entity.Reason = null;
+        },
         cancellationToken);
 
     if (rows == 0)

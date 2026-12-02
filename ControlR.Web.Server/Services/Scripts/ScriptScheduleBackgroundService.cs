@@ -112,11 +112,20 @@ public class ScriptScheduleBackgroundService(
           .IgnoreQueryFilters()
           .Where(x => x.Id == schedule.Id)
           .Where(IsDueAt(claimNow))
-          .ExecuteUpdateAsync(
-            setters => setters
-              .SetProperty(x => x.RunOnDemand, false)
-              .SetProperty(x => x.LastRunAt, claimNow)
-              .SetProperty(x => x.NextRunAt, nextRunAt),
+          .ExecuteUpdateCompat(
+            db,
+            query => query.ExecuteUpdateAsync(
+              setters => setters
+                .SetProperty(x => x.RunOnDemand, false)
+                .SetProperty(x => x.LastRunAt, claimNow)
+                .SetProperty(x => x.NextRunAt, nextRunAt),
+              cancellationToken),
+            entity =>
+            {
+              entity.RunOnDemand = false;
+              entity.LastRunAt = claimNow;
+              entity.NextRunAt = nextRunAt;
+            },
             cancellationToken);
 
         if (rows == 1)
@@ -145,21 +154,39 @@ public class ScriptScheduleBackgroundService(
     await db.ScriptRunResults
       .IgnoreQueryFilters()
       .Where(x => x.Status == ScriptRunResultStatus.Dispatched && x.Deadline < now)
-      .ExecuteUpdateAsync(
-        setters => setters
-          .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
-          .SetProperty(x => x.FinishedAt, now)
-          .SetProperty(x => x.Reason, UnreportedReason),
+      .ExecuteUpdateCompat(
+        db,
+        query => query.ExecuteUpdateAsync(
+          setters => setters
+            .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
+            .SetProperty(x => x.FinishedAt, now)
+            .SetProperty(x => x.Reason, UnreportedReason),
+          cancellationToken),
+        entity =>
+        {
+          entity.Status = ScriptRunResultStatus.TimedOut;
+          entity.FinishedAt = now;
+          entity.Reason = UnreportedReason;
+        },
         cancellationToken);
 
     await db.ScriptRunResults
       .IgnoreQueryFilters()
       .Where(x => x.Status == ScriptRunResultStatus.Pending && x.Deadline < now)
-      .ExecuteUpdateAsync(
-        setters => setters
-          .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
-          .SetProperty(x => x.FinishedAt, now)
-          .SetProperty(x => x.Reason, UndeliveredReason),
+      .ExecuteUpdateCompat(
+        db,
+        query => query.ExecuteUpdateAsync(
+          setters => setters
+            .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
+            .SetProperty(x => x.FinishedAt, now)
+            .SetProperty(x => x.Reason, UndeliveredReason),
+          cancellationToken),
+        entity =>
+        {
+          entity.Status = ScriptRunResultStatus.TimedOut;
+          entity.FinishedAt = now;
+          entity.Reason = UndeliveredReason;
+        },
         cancellationToken);
   }
 }

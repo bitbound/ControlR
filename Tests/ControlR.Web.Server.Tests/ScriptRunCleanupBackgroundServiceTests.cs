@@ -17,6 +17,8 @@ public class ScriptRunCleanupBackgroundServiceTests(ITestOutputHelper testOutput
   [Fact]
   public async Task CleanExpiredRuns_OldRunAndRecentRun_DeletesOldRunWithItsResults()
   {
+    // The results go because the foreign key cascades, and the bulk delete never loads them. No
+    // provider without that constraint can observe the cascade.
     await using var testApp = await TestAppBuilder.CreateTestApp(testOutput,
       useInMemoryDatabase: false,
       extraConfiguration: new Dictionary<string, string?>
@@ -123,7 +125,6 @@ public class ScriptRunCleanupBackgroundServiceTests(ITestOutputHelper testOutput
   public async Task CleanExpiredRuns_WhenRetentionDisabled_KeepsEveryRun()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(testOutput,
-      useInMemoryDatabase: false,
       extraConfiguration: new Dictionary<string, string?>
       {
         { "AppOptions:ScriptRunRetentionDays", "0" }
