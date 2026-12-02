@@ -32,7 +32,7 @@ public interface IAgentHeartbeatQueue
 ///   round trip.
 /// </summary>
 /// <remarks>
-///   Node-local, which <c>controlr-server-state.md</c> otherwise forbids for new in-process state. It is
+///   Node-local, which the rule against new in-process server state otherwise forbids. It is
 ///   allowed here because a beat only arrives on the node holding that agent's connection, the database
 ///   stays authoritative, and a dropped beat costs one stale metric until the next beat.
 /// </remarks>
