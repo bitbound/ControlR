@@ -13,7 +13,7 @@ public class LogonTokenProviderTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task CreateTokenForExternal_RepeatWithSameCorrelationId_UpdatesDisplayNamePreference()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.App.Services.CreateScope();
     var logonTokenProvider = scope.ServiceProvider.GetRequiredService<ILogonTokenProvider>();
     var preferencesManager = scope.ServiceProvider.GetRequiredService<IUserPreferencesManager>();

@@ -199,10 +199,18 @@ public sealed class ScriptScheduleRunner(
     await db.ScriptSchedules
       .IgnoreQueryFilters()
       .Where(x => x.Id == schedule.Id)
-      .ExecuteUpdateAsync(
-        setters => setters
-          .SetProperty(x => x.IsEnabled, false)
-          .SetProperty(x => x.NextRunAt, (DateTimeOffset?)null),
+      .ExecuteUpdateCompat(
+        db,
+        query => query.ExecuteUpdateAsync(
+          setters => setters
+            .SetProperty(x => x.IsEnabled, false)
+            .SetProperty(x => x.NextRunAt, (DateTimeOffset?)null),
+          cancellationToken),
+        entity =>
+        {
+          entity.IsEnabled = false;
+          entity.NextRunAt = null;
+        },
         cancellationToken);
   }
 
@@ -401,16 +409,28 @@ public sealed class ScriptScheduleRunner(
 
     if (undeliveredDeviceIds.Length > 0)
     {
+      // One instant for both branches. The relational setter captures it once as a SQL parameter and the
+      // fallback would otherwise stamp a fresh one per row, so the two providers would not agree.
+      var finishedAt = _timeProvider.GetUtcNow();
+
       await db.ScriptRunResults
         .IgnoreQueryFilters()
         .Where(x =>
           x.RunId == runId &&
           x.Status == ScriptRunResultStatus.Pending &&
           undeliveredDeviceIds.Contains(x.DeviceId!.Value))
-        .ExecuteUpdateAsync(
-          setters => setters
-            .SetProperty(x => x.Status, ScriptRunResultStatus.DeviceOffline)
-            .SetProperty(x => x.FinishedAt, _timeProvider.GetUtcNow()),
+        .ExecuteUpdateCompat(
+          db,
+          query => query.ExecuteUpdateAsync(
+            setters => setters
+              .SetProperty(x => x.Status, ScriptRunResultStatus.DeviceOffline)
+              .SetProperty(x => x.FinishedAt, finishedAt),
+            cancellationToken),
+          entity =>
+          {
+            entity.Status = ScriptRunResultStatus.DeviceOffline;
+            entity.FinishedAt = finishedAt;
+          },
           cancellationToken);
     }
 
@@ -473,8 +493,12 @@ public sealed class ScriptScheduleRunner(
             x.RunId == runId &&
             x.Status == ScriptRunResultStatus.Pending &&
             batchDeviceIds.Contains(x.DeviceId!.Value))
-          .ExecuteUpdateAsync(
-            setters => setters.SetProperty(x => x.Status, ScriptRunResultStatus.Dispatched),
+          .ExecuteUpdateCompat(
+            db,
+            query => query.ExecuteUpdateAsync(
+              setters => setters.SetProperty(x => x.Status, ScriptRunResultStatus.Dispatched),
+              cancellationToken),
+            entity => entity.Status = ScriptRunResultStatus.Dispatched,
             cancellationToken);
       }
       catch (Exception ex) when (ex is not OperationCanceledException)

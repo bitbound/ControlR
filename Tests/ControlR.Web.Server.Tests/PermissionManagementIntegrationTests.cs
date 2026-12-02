@@ -705,6 +705,8 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task TenantDeletion_CascadesPermissionAssignments()
   {
+    // DeleteTenant clears the assignments with a bulk delete. A non-relational provider refuses
+    // that delete before the tenant row is ever removed.
     using var testServer = await TestWebServerBuilder.CreateTestServer(testOutput, useInMemoryDatabase: false);
     var services = testServer.Services;
 

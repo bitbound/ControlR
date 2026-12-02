@@ -19,6 +19,7 @@ public class DevicesController : ControllerBase
     [FromBody] InternalDtos.CreateDeviceRequestDto requestDto,
     [FromServices] AppDb appDb,
     [FromServices] UserManager<AppUser> userManager,
+    [FromServices] TimeProvider timeProvider,
     [FromServices] IAgentInstallerKeyManager keyManager,
     [FromServices] IDeviceManager deviceManager,
     [FromServices] IAgentVersionProvider agentVersionProvider,
@@ -192,7 +193,7 @@ public class DevicesController : ControllerBase
     var connectionContext = new DeviceConnectionContext(
       ConnectionId: string.Empty,
       RemoteIpAddress: HttpContext.Connection.RemoteIpAddress,
-      LastSeen: DateTimeOffset.UtcNow,
+      LastSeen: timeProvider.GetUtcNow(),
       IsOnline: false);
 
     var entity = await deviceManager.AddOrUpdate(deviceDto, connectionContext, requestDto.TagIds, requestDto.PublicKey, requestDto.CustomerId);

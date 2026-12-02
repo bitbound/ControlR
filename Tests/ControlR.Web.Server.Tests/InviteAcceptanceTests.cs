@@ -1,4 +1,5 @@
 using ControlR.Web.Server.Api.Internal;
+using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Services;
@@ -18,7 +19,6 @@ public class InviteAcceptanceTests(ITestOutputHelper testOutput)
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(
       testOutput,
-      useInMemoryDatabase: false,
       extraConfiguration: new Dictionary<string, string?>
       {
         ["AppOptions:PublicBaseUrl"] = "https://test.example.com",
@@ -90,6 +90,21 @@ public class InviteAcceptanceTests(ITestOutputHelper testOutput)
         .FirstAsync(u => u.Id == user2Id, cancellationToken: TestContext.Current.CancellationToken);
       user2.TenantId = tenantBId;
 
+      // Seeded against Tenant B, so Step 8 can tell these rows apart from the self-service baseline
+      // AcceptInvite re-seeds against the destination tenant.
+      var formerGroupId = Guid.NewGuid();
+      db.UserGroups.Add(new UserGroup { Id = formerGroupId, Name = $"ugroup-{formerGroupId:N}", TenantId = tenantBId });
+      db.UserGroupMembers.Add(new UserGroupMember { UserId = user2Id, UserGroupId = formerGroupId });
+
+      db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
+        PermissionPrincipalKind.User,
+        user2Id,
+        PermissionNames.DeviceLogsRead,
+        PermissionScopeKind.Tenant,
+        tenantBId,
+        tenantBId,
+        new PrincipalDescriptor(PrincipalType.User, user2Id, tenantBId)));
+
       // Create preferences in Tenant B
       db.UserPreferences.Add(new UserPreference
       {
@@ -160,6 +175,22 @@ public class InviteAcceptanceTests(ITestOutputHelper testOutput)
       // PersonalAccessTokens and UserPreferences should be retained
       Assert.Equal(2, user2Final.PersonalAccessTokens?.Count ?? 0);
       Assert.Equal(2, user2Final.UserPreferences?.Count ?? 0);
+
+      // Grants are counted per tenant rather than as an empty set, because AcceptInvite re-seeds a
+      // self-service baseline against the destination tenant.
+      var formerTenantGrants = await db.PermissionAssignments
+        .IgnoreQueryFilters()
+        .CountAsync(
+          x => x.PrincipalKind == PermissionPrincipalKind.User &&
+            x.PrincipalId == user2Id &&
+            x.OwningTenantId == tenantBId,
+          TestContext.Current.CancellationToken);
+      Assert.Equal(0, formerTenantGrants);
+
+      var memberships = await db.UserGroupMembers
+        .IgnoreQueryFilters()
+        .CountAsync(x => x.UserId == user2Id, TestContext.Current.CancellationToken);
+      Assert.Equal(0, memberships);
     }
   }
 }

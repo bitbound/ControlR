@@ -5,6 +5,7 @@ using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
+using ControlR.Web.Server.Extensions.Database;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -93,7 +94,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task Upload_WhenTheRowAlreadyRecordedAResult_IsNotFoundAndStaysClosed()
   {
-    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
     var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
 
@@ -123,7 +124,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task Upload_WhenTheRowAlreadyTimedOut_IsSupersededByTheAgentsReport()
   {
-    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
     var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
 
@@ -133,10 +134,24 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       await db.ScriptRunResults
         .IgnoreQueryFilters()
         .Where(x => x.RunId == runId && x.DeviceId == deviceId)
-        .ExecuteUpdateAsync(
-          setters => setters.SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut),
+        .ExecuteUpdateCompat(
+          db,
+          query => query.ExecuteUpdateAsync(
+            setters => setters
+              .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
+              .SetProperty(x => x.Reason, "No result by the deadline."),
+            TestContext.Current.CancellationToken),
+          entity =>
+          {
+            entity.Status = ScriptRunResultStatus.TimedOut;
+            entity.Reason = "No result by the deadline.";
+          },
           TestContext.Current.CancellationToken);
     }
+
+    // A whole-hour instant past the seeded start, so a stamp taken from the wall clock cannot match it.
+    var finishedAt = testServer.TimeProvider.GetUtcNow() + TimeSpan.FromHours(1);
+    testServer.TimeProvider.SetUtcNow(finishedAt);
 
     // The job sat in the agent's queue past its cutoff, so it never ran. The tick could only guess at a
     // timeout from silence, and this report says what actually happened.
@@ -154,6 +169,8 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
 
     Assert.Equal(ScriptRunResultStatus.Expired, row.Status);
     Assert.Null(row.ExitCode);
+    Assert.Null(row.Reason);
+    Assert.Equal(finishedAt, row.FinishedAt);
   }
 
   [Theory]
@@ -180,9 +197,15 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task Upload_WithAValidDispatch_ReturnsOk()
   {
+    // The only CI run of the result-intake update's SQL, so it needs a relational provider.
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
     var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    // Postgres stores microseconds, so the sentinel is a whole second. A stamp from the wall clock cannot
+    // equal it, which pins this relational setter's FinishedAt to the injected provider.
+    var finishedAt = DateTimeOffset.FromUnixTimeSeconds(testServer.TimeProvider.GetUtcNow().ToUnixTimeSeconds() + 120);
+    testServer.TimeProvider.SetUtcNow(finishedAt);
 
     var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "ok", false, string.Empty, false);
     using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
@@ -190,6 +213,14 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
 
     // A 200 means the row is written, not queued, so the agent may drop its spooled copy.
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal(finishedAt, row.FinishedAt);
   }
 
   [Fact]
@@ -268,11 +299,15 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     db.ScriptSchedules.Add(schedule);
     await db.SaveChangesAsync(ct);
 
+    // The endpoint stamps FinishedAt from the harness clock, so the row must start on that same clock or
+    // the stored row finishes before it began.
+    var startedAt = testServer.TimeProvider.GetUtcNow();
+
     var run = new ScriptRun
     {
       TenantId = tenantId,
       ScheduleId = schedule.Id,
-      StartedAt = DateTimeOffset.UtcNow,
+      StartedAt = startedAt,
     };
     db.ScriptRuns.Add(run);
     await db.SaveChangesAsync(ct);
@@ -283,9 +318,9 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       RunId = run.Id,
       DeviceId = deviceId,
       DeviceName = "Device",
-      StartedAt = DateTimeOffset.UtcNow,
+      StartedAt = startedAt,
       Status = ScriptRunResultStatus.Pending,
-      Deadline = DateTimeOffset.UtcNow.AddMinutes(5),
+      Deadline = startedAt.AddMinutes(5),
     });
     await db.SaveChangesAsync(ct);
 
