@@ -42,10 +42,7 @@ export function initMonacoEditor(container, content, language, isEditable, theme
     registerLogLanguage();
     defineControlRThemes();
 
-    _currentTheme =
-      themeMode === 'Light' ? LIGHT_THEME_NAME :
-      themeMode === 'Dark' ? DARK_THEME_NAME :
-      detectThemeMode();
+    _currentTheme = resolveThemeName(themeMode);
 
     monaco.editor.setTheme(_currentTheme);
 
@@ -163,10 +160,7 @@ export function updateMonacoTheme(themeMode) {
   if (typeof monaco === 'undefined') return;
 
   defineControlRThemes();
-  _currentTheme =
-      themeMode === 'Light' ? LIGHT_THEME_NAME :
-      themeMode === 'Dark' ? DARK_THEME_NAME :
-      detectThemeMode();
+  _currentTheme = resolveThemeName(themeMode);
   monaco.editor.setTheme(_currentTheme);
 }
 
@@ -310,6 +304,16 @@ function defineControlRThemes() {
       'scrollbarSlider.activeBackground': '#b3b3b3'
     }
   });
+}
+
+function resolveThemeName(themeMode) {
+  if (themeMode === 'Light') {
+    return LIGHT_THEME_NAME;
+  }
+  if (themeMode === 'Dark') {
+    return DARK_THEME_NAME;
+  }
+  return detectThemeMode();
 }
 
 function detectThemeMode() {
