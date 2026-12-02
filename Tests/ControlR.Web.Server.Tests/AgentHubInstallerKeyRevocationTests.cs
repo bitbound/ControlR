@@ -77,6 +77,22 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
     Assert.Equal(string.Empty, stored.ConnectionId);
   }
 
+  [Theory]
+  [InlineData(true, InstallerKeyRevokedReason.Retired)]
+  [InlineData(false, InstallerKeyRevokedReason.Compromised)]
+  public async Task AuthenticateAgent_WhenKeyRevokedWithBlocksAuthAndUninstallPolicy_CommandsUninstall(
+    bool revokeAutoUninstalls,
+    InstallerKeyRevokedReason reason)
+  {
+    var fixture = await CreateFixture(revokeBlocksAuth: true, revokeAutoUninstalls: revokeAutoUninstalls);
+    await fixture.RevokeKey(reason);
+
+    var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
+
+    Assert.False(result.IsSuccess);
+    fixture.Caller.Verify(x => x.UninstallAgent(InstallerKeyRevocationPolicy.UninstallReason), Times.Once);
+  }
+
   [Fact]
   public async Task AuthenticateAgent_WhenKeyRevokedWithBlocksAuth_RefusesWithoutUninstalling()
   {
@@ -91,6 +107,19 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
 
     var stored = await fixture.ReadDevice();
     Assert.True(stored.IsOnline);
+  }
+
+  [Fact]
+  public async Task AuthenticateAgent_WhenKeyRevokedWithoutBlocksAuth_StillAuthenticates()
+  {
+    var fixture = await CreateFixture();
+    await fixture.RevokeKey(InstallerKeyRevokedReason.Retired);
+
+    var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
+
+    Assert.True(result.IsSuccess, result.Reason);
+    fixture.Caller.Verify(x => x.UninstallAgent(It.IsAny<string>()), Times.Never);
+    Assert.True((await fixture.ReadDevice()).IsOnline);
   }
 
   private static DeviceUpdateRequestDto CreateDeviceDto(Guid deviceId, Guid tenantId) => new(
