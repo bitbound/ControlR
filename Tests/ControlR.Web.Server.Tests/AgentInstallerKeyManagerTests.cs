@@ -45,6 +45,85 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task CreateKey_WhenBothLimitsGiven_StoresUsageBasedTypeAndKeepsBoth()
+  {
+    var expiration = _timeProvider.GetUtcNow() + TimeSpan.FromDays(7);
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.Unknown,
+        allowedUses: 3,
+        expiration: expiration,
+        friendlyName: "Both Limits");
+
+    var stored = (await _keyManager.TryGetKey(dto.Id, _tenantId)).Value!;
+
+    Assert.Equal(InstallerKeyType.UsageBased, stored.KeyType);
+    Assert.Equal(3u, stored.AllowedUses);
+    Assert.Equal(expiration, stored.Expiration);
+  }
+
+  [Fact]
+  public async Task CreateKey_WhenDeclaredTimeBasedCarriesUses_KeepsTheUseLimit()
+  {
+    var expiration = _timeProvider.GetUtcNow() + TimeSpan.FromHours(6);
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.TimeBased,
+        allowedUses: 4,
+        expiration: expiration,
+        friendlyName: "Called TimeBased");
+
+    var stored = (await _keyManager.TryGetKey(dto.Id, _tenantId)).Value!;
+
+    Assert.Equal(InstallerKeyType.UsageBased, stored.KeyType);
+    Assert.Equal(4u, stored.AllowedUses);
+    Assert.Equal(expiration, stored.Expiration);
+  }
+
+  [Fact]
+  public async Task CreateKey_WhenDeclaredUsageBasedCarriesExpiration_KeepsBothLimits()
+  {
+    var expiration = _timeProvider.GetUtcNow() + TimeSpan.FromDays(3);
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.UsageBased,
+        allowedUses: 2,
+        expiration: expiration,
+        friendlyName: "Called UsageBased");
+
+    var stored = (await _keyManager.TryGetKey(dto.Id, _tenantId)).Value!;
+
+    Assert.Equal(InstallerKeyType.UsageBased, stored.KeyType);
+    Assert.Equal(2u, stored.AllowedUses);
+    Assert.Equal(expiration, stored.Expiration);
+  }
+
+  [Fact]
+  public async Task CreateKey_WhenNoLimitsGiven_StoresPersistentType()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.Unknown,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "No Limits");
+
+    var stored = (await _keyManager.TryGetKey(dto.Id, _tenantId)).Value!;
+
+    Assert.Equal(InstallerKeyType.Persistent, stored.KeyType);
+    Assert.Null(stored.Expiration);
+    Assert.Null(stored.AllowedUses);
+  }
+
+  [Fact]
   public async Task CreateKey_WithRevocationPolicy_ReturnsAndStoresFlags()
   {
     var created = await _keyManager.CreateKey(
@@ -750,6 +829,34 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task ValidateAndConsumeKey_WhenOnlyUsesSet_IgnoresTheClockUntilUsesRunOut()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.Unknown,
+        allowedUses: 2,
+        expiration: null,
+        friendlyName: "Uses Only");
+
+    for (var i = 0; i < 2; i++)
+    {
+      var consumed = await _keyManager.ValidateAndConsumeKey(
+        dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+      Assert.True(consumed.IsSuccess, consumed.Reason);
+    }
+
+    _timeProvider.Advance(TimeSpan.FromDays(365));
+
+    var result = await _keyManager.ValidateAndConsumeKey(
+      dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    AssertCause(InstallerKeyRejectionCause.UsesExhausted, result);
+  }
+
+  [Fact]
   public async Task ValidateAndConsumeKey_WhenTimeBasedKeyExpired_RejectsRequest()
   {
     var dto = await _keyManager.CreateKey(
@@ -859,6 +966,68 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task ValidateKey_LegacyRowStoredAsUnknownType_ReportsIncompleteCause()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.Unknown,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "Legacy Unknown");
+
+    await SetStoredKeyAsync(dto.Id, key => key.KeyType = InstallerKeyType.Unknown);
+
+    var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+
+    Assert.False(validateResult.IsSuccess);
+    AssertCause(InstallerKeyRejectionCause.Incomplete, validateResult);
+  }
+
+  [Fact]
+  public async Task ValidateKey_LegacyRowWithNoLimitsAndAutoDelete_RemovesTheKey()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.Unknown,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "Legacy Auto Delete",
+        autoDelete: true);
+
+    await SetStoredKeyAsync(dto.Id, key => key.KeyType = InstallerKeyType.Unknown);
+
+    var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+    Assert.False(validateResult.IsSuccess);
+
+    Assert.Empty(await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true));
+  }
+
+  [Fact]
+  public async Task ValidateKey_LegacyTimeBasedRowWithoutExpiration_ReportsIncompleteCause()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.TimeBased,
+        allowedUses: null,
+        expiration: _timeProvider.GetUtcNow() + TimeSpan.FromHours(1),
+        friendlyName: "Legacy TimeBased");
+
+    // Validity reads only the limits, so without the stored type this row would become a permanent key.
+    await SetStoredKeyAsync(dto.Id, key => key.Expiration = null);
+
+    var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+
+    Assert.False(validateResult.IsSuccess);
+    AssertCause(InstallerKeyRejectionCause.Incomplete, validateResult);
+  }
+
+  [Fact]
   public async Task ValidateKey_UsageBasedKey_ExpiredAfter24Hours_Fails()
   {
     var dto = await _keyManager.CreateKey(
@@ -876,6 +1045,51 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     _timeProvider.Advance(TimeSpan.FromHours(25));
     validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(validateResult.IsSuccess);
+  }
+
+  [Fact]
+  public async Task ValidateKey_WhenBothLimitsSetAndTimeRunsOutFirst_ReportsExpiredCause()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.Unknown,
+        allowedUses: 3,
+        expiration: _timeProvider.GetUtcNow() + TimeSpan.FromHours(1),
+        friendlyName: "Both Limits");
+
+    _timeProvider.Advance(TimeSpan.FromHours(2));
+
+    var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+
+    Assert.False(validateResult.IsSuccess);
+    AssertCause(InstallerKeyRejectionCause.Expired, validateResult);
+  }
+
+  [Fact]
+  public async Task ValidateKey_WhenBothLimitsSetAndUsesRunOutFirst_ReportsUsesExhaustedCause()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.Unknown,
+        allowedUses: 3,
+        expiration: _timeProvider.GetUtcNow() + TimeSpan.FromHours(1),
+        friendlyName: "Both Limits");
+
+    for (var i = 0; i < 3; i++)
+    {
+      var consumed = await _keyManager.ValidateAndConsumeKey(
+        dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+      Assert.True(consumed.IsSuccess, consumed.Reason);
+    }
+
+    var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+
+    Assert.False(validateResult.IsSuccess);
+    AssertCause(InstallerKeyRejectionCause.UsesExhausted, validateResult);
   }
 
   [Fact]
@@ -1079,6 +1293,30 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task ValidateKey_WhenUsesExhaustedOnAutoDeleteKeyWithOnlyUses_RemovesTheKey()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.Unknown,
+        allowedUses: 1,
+        expiration: null,
+        friendlyName: "Auto Delete Uses",
+        autoDelete: true);
+
+    var first = await _keyManager.ValidateAndConsumeKey(
+      dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(first.IsSuccess, first.Reason);
+
+    var second = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+    Assert.False(second.IsSuccess);
+    AssertCause(InstallerKeyRejectionCause.UsesExhausted, second);
+
+    Assert.False((await _keyManager.TryGetKey(dto.Id, _tenantId)).IsSuccess);
+  }
+
+  [Fact]
   public async Task ValidateKey_WithIncorrectKeyId_Fails()
   {
     var dto = await _keyManager.CreateKey(
@@ -1124,4 +1362,17 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         allowedUses: null,
         expiration: null,
         friendlyName: friendlyName);
+
+  // Writes a row the current create path can no longer produce, standing in for one a released version
+  // had already saved.
+  private async Task SetStoredKeyAsync(Guid keyId, Action<AgentInstallerKey> modify)
+  {
+    using var scope = _testApp.Services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var key = await db.AgentInstallerKeys
+      .IgnoreQueryFilters()
+      .FirstAsync(x => x.Id == keyId, TestContext.Current.CancellationToken);
+    modify(key);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+  }
 }

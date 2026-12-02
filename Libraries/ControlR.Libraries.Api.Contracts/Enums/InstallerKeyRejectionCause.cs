@@ -45,7 +45,7 @@ public enum InstallerKeyRejectionCause
   RevokedAutoUninstall = 40,
 
   /// <summary>
-  /// The key's expiration has passed, or it never carried one it required.
+  /// The key's expiration has passed.
   /// </summary>
   [JsonStringEnumMemberName("expired")]
   Expired = 50,
@@ -54,5 +54,12 @@ public enum InstallerKeyRejectionCause
   /// The key's allowed installs are all used.
   /// </summary>
   [JsonStringEnumMemberName("uses-exhausted")]
-  UsesExhausted = 60
+  UsesExhausted = 60,
+
+  /// <summary>
+  /// The key row declares a limit it never carried, which only a row written before the key type
+  /// became computed can look like.
+  /// </summary>
+  [JsonStringEnumMemberName("incomplete-key")]
+  Incomplete = 70
 }

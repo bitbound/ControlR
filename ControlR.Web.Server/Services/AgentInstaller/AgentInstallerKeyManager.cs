@@ -73,7 +73,11 @@ public class AgentInstallerKeyManager(
     var plaintextKey = RandomGenerator.CreateAccessToken();
     var hashedKey = _passwordHasher.HashPassword(string.Empty, plaintextKey);
 
-    var effectiveExpiration = keyType == InstallerKeyType.UsageBased
+    // A declared usage type with no expiration still buys the 24 hours it always has, so an install
+    // script written against the old form behaves the same. An expiration the caller named is kept:
+    // nothing else reads the declared type, because the key is its limits and the stored type is
+    // computed from them rather than from what the caller called it.
+    var effectiveExpiration = keyType == InstallerKeyType.UsageBased && expiration is null
       ? _timeProvider.GetUtcNow() + TimeSpan.FromHours(24)
       : expiration;
 
@@ -83,7 +87,7 @@ public class AgentInstallerKeyManager(
       CreatorId = creatorId,
       CreatorKind = creatorKind,
       HashedKey = hashedKey,
-      KeyType = keyType,
+      KeyType = GetKeyType(allowedUses, effectiveExpiration),
       AllowedUses = allowedUses,
       Expiration = effectiveExpiration,
       FriendlyName = friendlyName,
@@ -352,29 +356,31 @@ public class AgentInstallerKeyManager(
   private static async Task<int> CountDeviceReferences(AppDb db, AgentInstallerKey key) =>
     await db.Devices.CountAsync(x => x.AgentInstallerKeyId == key.Id && x.TenantId == key.TenantId);
 
-  // A usage-based key inside its window that ran out of installs is exhausted; anything else that
-  // failed the validity check failed on time, including a usage-based key that never carried one.
+  // A usage-based key inside its window that ran out of installs is exhausted; a key that failed on
+  // time, or that never carried a limit its own type required, is not.
   private static InstallerKeyRejectionCause GetInvalidityCause(AgentInstallerKey key, int usageCount, DateTimeOffset now) =>
-    key.KeyType == InstallerKeyType.UsageBased &&
-    key.Expiration.HasValue && key.Expiration.Value >= now &&
-    usageCount >= key.AllowedUses
-      ? InstallerKeyRejectionCause.UsesExhausted
-      : InstallerKeyRejectionCause.Expired;
+    IsLegacyUninstallable(key)
+      ? InstallerKeyRejectionCause.Incomplete
+      : key.AllowedUses.HasValue && usageCount >= key.AllowedUses.Value
+        ? InstallerKeyRejectionCause.UsesExhausted
+        : InstallerKeyRejectionCause.Expired;
 
-  private static bool IsExpired(
-    InstallerKeyType keyType,
-    DateTimeOffset? expiration,
-    uint? allowedUses,
-    int usageCount,
-    DateTimeOffset now)
-  {
-    return keyType switch
-    {
-      InstallerKeyType.TimeBased => !expiration.HasValue || expiration.Value < now,
-      InstallerKeyType.UsageBased => !expiration.HasValue || expiration.Value < now || usageCount >= allowedUses,
-      _ => false
-    };
-  }
+  private static InstallerKeyType GetKeyType(uint? allowedUses, DateTimeOffset? expiration) =>
+    allowedUses.HasValue
+      ? InstallerKeyType.UsageBased
+      : expiration.HasValue ? InstallerKeyType.TimeBased : InstallerKeyType.Persistent;
+
+  // A row written before the stored type became computed can declare a limit it never carries, and
+  // such a row was already un-installable. Validity reads only the limits, so the stored type still
+  // has to get this one say or those rows would turn into permanently valid keys.
+  private static bool IsLegacyUninstallable(AgentInstallerKey key) =>
+    key.KeyType == InstallerKeyType.Unknown ||
+    (key.KeyType == InstallerKeyType.TimeBased && key.Expiration is null);
+
+  private static bool IsValid(AgentInstallerKey key, int usageCount, DateTimeOffset now) =>
+    !IsLegacyUninstallable(key) &&
+    (!key.Expiration.HasValue || key.Expiration.Value >= now) &&
+    (!key.AllowedUses.HasValue || usageCount < key.AllowedUses.Value);
 
   private static HttpResult<AgentInstallerKey> Refuse(
     HttpResultErrorCode errorCode,
@@ -455,30 +461,18 @@ public class AgentInstallerKeyManager(
     var now = _timeProvider.GetUtcNow();
 
     var usageCount = 0;
-    if (installerKey.KeyType == InstallerKeyType.UsageBased)
+    if (installerKey.AllowedUses.HasValue)
     {
       usageCount = await db.AgentInstallerKeyUsages
           .CountAsync(u => u.AgentInstallerKeyId == keyId);
     }
 
-    var isValid = installerKey.KeyType switch
-    {
-      InstallerKeyType.Persistent => true,
-      InstallerKeyType.UsageBased =>
-        !IsExpired(installerKey.KeyType, installerKey.Expiration, installerKey.AllowedUses, usageCount, now) &&
-        installerKey.Expiration.HasValue && installerKey.Expiration.Value >= now,
-      InstallerKeyType.TimeBased => installerKey.Expiration.HasValue && installerKey.Expiration.Value >= now,
-      _ => false
-    };
-
-    if (!isValid)
+    if (!IsValid(installerKey, usageCount, now))
     {
       var cause = GetInvalidityCause(installerKey, usageCount, now);
 
-      // A key that installed devices keeps its row so revocation can still reach them.
-      if ((installerKey.KeyType == InstallerKeyType.TimeBased ||
-          installerKey.KeyType == InstallerKeyType.UsageBased) &&
-          installerKey.AutoDelete &&
+      // A row that installed devices keeps itself so revocation can still reach those devices.
+      if (installerKey.AutoDelete &&
           await CountDeviceReferences(db, installerKey) == 0)
       {
         db.AgentInstallerKeys.Remove(installerKey);
@@ -498,9 +492,15 @@ public class AgentInstallerKeyManager(
         }
       }
 
-      return cause == InstallerKeyRejectionCause.UsesExhausted
-        ? Refuse(HttpResultErrorCode.BadRequest, cause, "Key has no allowed installs remaining")
-        : Refuse(HttpResultErrorCode.BadRequest, cause, "Key has expired");
+      return Refuse(
+        HttpResultErrorCode.BadRequest,
+        cause,
+        cause switch
+        {
+          InstallerKeyRejectionCause.UsesExhausted => "Key has no allowed installs remaining",
+          InstallerKeyRejectionCause.Incomplete => "Key is missing a limit that its type requires",
+          _ => "Key has expired"
+        });
     }
 
     if (consumeUsage)

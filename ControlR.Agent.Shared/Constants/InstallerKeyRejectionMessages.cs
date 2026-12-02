@@ -36,6 +36,7 @@ internal static class InstallerKeyRejectionMessages
       InstallerKeyRejectionCause.RevokedAutoUninstall => "An administrator revoked the installer key and ordered its agents uninstalled.",
       InstallerKeyRejectionCause.Expired => "The installer key has expired.",
       InstallerKeyRejectionCause.UsesExhausted => "The installer key has already been used for every install it allows.",
+      InstallerKeyRejectionCause.Incomplete => "The installer key is incomplete on the server. Create a new key.",
       _ => null,
     };
   }

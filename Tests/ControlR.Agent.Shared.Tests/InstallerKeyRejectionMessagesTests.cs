@@ -15,7 +15,8 @@ public class InstallerKeyRejectionMessagesTests
       "revoked-auth-blocked",
       "revoked-auto-uninstall",
       "expired",
-      "uses-exhausted"
+      "uses-exhausted",
+      "incomplete-key"
     }.Select(Describe).ToList();
 
     Assert.Equal(messages.Count, messages.Distinct().Count());
@@ -34,6 +35,7 @@ public class InstallerKeyRejectionMessagesTests
   [InlineData("revoked-auto-uninstall")]
   [InlineData("expired")]
   [InlineData("uses-exhausted")]
+  [InlineData("incomplete-key")]
   public void Describe_WhenServerNamesACause_ReturnsASentenceForIt(string token)
   {
     var message = Describe(token);

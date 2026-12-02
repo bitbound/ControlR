@@ -25,6 +25,10 @@ public class InstallerKeysController(
 
   [HttpPost]
   [Authorize(Policy = PolicyNames.RequireInstallerKeySelfWrite)]
+  [ProducesResponseType(typeof(V1Dtos.CreateInstallerKeyResponseDto), StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
   public async Task<ActionResult<V1Dtos.CreateInstallerKeyResponseDto>> Create(
       [FromBody] CreateInstallerKeyRequestDto request)
   {
@@ -36,6 +40,12 @@ public class InstallerKeysController(
     if (!User.TryResolveTenantId(request.TenantId, out var tenantId))
     {
       return Forbid();
+    }
+
+    var limitsResult = InstallerKeyCreatePolicy.ValidateLimits(request.KeyType, request.AllowedUses, request.Expiration);
+    if (!limitsResult.IsSuccess)
+    {
+      return HttpResult.Fail<V1Dtos.CreateInstallerKeyResponseDto>(limitsResult.ErrorCode, limitsResult.Reason).ToActionResult();
     }
 
     var internalDto = await _installerKeyManager.CreateKey(

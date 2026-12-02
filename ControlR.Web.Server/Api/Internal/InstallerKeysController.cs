@@ -30,6 +30,12 @@ public class InstallerKeysController(
       return BadRequest("User tenant or id not found.");
     }
 
+    var limitsResult = InstallerKeyCreatePolicy.ValidateLimits(request.KeyType, request.AllowedUses, request.Expiration);
+    if (!limitsResult.IsSuccess)
+    {
+      return limitsResult.ToActionResult();
+    }
+
     var dto = await _installerKeyManager.CreateKey(
         tenantId,
         creatorId,

@@ -20,6 +20,43 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Fact]
+  public async Task Create_WhenDeclaredPersistentKeyCarriesUses_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Key Tenant",
+      "limits@test.local");
+
+    var result = await controller.Create(new CreateInstallerKeyRequestDto(
+      tenant.Id,
+      InstallerKeyType.Persistent,
+      AllowedUses: 3));
+
+    var problem = Assert.IsType<ProblemDetails>(Assert.IsType<ObjectResult>(result.Result!).Value);
+    Assert.Equal(400, problem.Status);
+  }
+
+  [Fact]
+  public async Task Create_WhenDeclaredTimeBasedKeyOmitsExpiration_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Key Tenant",
+      "limits@test.local");
+
+    var result = await controller.Create(new CreateInstallerKeyRequestDto(
+      tenant.Id,
+      InstallerKeyType.TimeBased));
+
+    var problem = Assert.IsType<ProblemDetails>(Assert.IsType<ObjectResult>(result.Result!).Value);
+    Assert.Equal(400, problem.Status);
+  }
+
+  [Fact]
   public async Task Delete_WhenCallerHasOthersReadWithoutOthersWrite_ReturnsNotFound()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
