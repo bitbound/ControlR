@@ -16,6 +16,7 @@ public partial class Scripts
   private bool _canPersonal;
   private bool _canReadTenant;
   private bool _canWriteTenant;
+  private bool _disposed;
   private string? _editingContent;
   private string? _editingDescription;
   private string? _editingName;
@@ -48,7 +49,7 @@ public partial class Scripts
         script.Content = value;
         script.HasUnsavedChanges = true;
       }
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
   public string? EditingDescription
@@ -62,7 +63,7 @@ public partial class Scripts
         script.Description = value;
         script.HasUnsavedChanges = true;
       }
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
   public string? EditingName
@@ -76,7 +77,7 @@ public partial class Scripts
         script.Name = value ?? string.Empty;
         script.HasUnsavedChanges = true;
       }
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
   public int? EditingTimeoutSeconds
@@ -90,7 +91,7 @@ public partial class Scripts
         script.TimeoutSeconds = value;
         script.HasUnsavedChanges = true;
       }
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
 
@@ -103,7 +104,7 @@ public partial class Scripts
     set
     {
       _isBusy = value;
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
   public bool IsLoadingTree
@@ -112,7 +113,7 @@ public partial class Scripts
     set
     {
       _isLoadingTree = value;
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
 
@@ -128,7 +129,7 @@ public partial class Scripts
     set
     {
       _selectedScript = value;
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
 
@@ -163,7 +164,7 @@ public partial class Scripts
     set
     {
       _folderItems = value;
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
 
@@ -178,7 +179,7 @@ public partial class Scripts
     set
     {
       _selectedFolderNode = value;
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
 
@@ -194,6 +195,7 @@ public partial class Scripts
 
   public void Dispose()
   {
+    _disposed = true;
     _scriptChangeRegistration?.Dispose();
     _folderChangeRegistration?.Dispose();
   }
@@ -596,7 +598,7 @@ public partial class Scripts
         : visible.Where(s => s.FolderId == null && s.OwnerUserId == node.LibraryOwnerId));
     }
 
-    StateHasChanged();
+    RenderIfNotDisposed();
     return Task.CompletedTask;
   }
 
@@ -856,6 +858,14 @@ public partial class Scripts
     }
   }
 
+  private void RenderIfNotDisposed()
+  {
+    if (!_disposed)
+    {
+      StateHasChanged();
+    }
+  }
+
   private async Task SaveScript()
   {
     if (SelectedScript is not { } script ||
@@ -927,7 +937,7 @@ public partial class Scripts
     _editingDescription = script.Description;
     _editingContent = script.Content;
     _editingTimeoutSeconds = script.TimeoutSeconds;
-    StateHasChanged();
+    RenderIfNotDisposed();
 
     if (script.Content is not null)
     {
@@ -967,7 +977,7 @@ public partial class Scripts
       {
         _editingContent = result.Value.Content;
         _editingTimeoutSeconds = result.Value.TimeoutSeconds;
-        StateHasChanged();
+        RenderIfNotDisposed();
       }
     }
     finally
