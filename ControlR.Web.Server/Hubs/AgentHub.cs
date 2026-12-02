@@ -468,6 +468,8 @@ public partial class AgentHub(
       return HubResult.Ok();
     }
 
+    // No tenant predicate: the id comes off the device row, whose link DevicesController writes only
+    // after matching the key's tenant. Filtering here would admit the handshake on a mismatch.
     var key = await _appDb.AgentInstallerKeys
       .IgnoreQueryFilters()
       .FirstOrDefaultAsync(x => x.Id == keyId);
