@@ -72,13 +72,6 @@ public interface IAssistSessionCache
     CancellationToken cancellationToken = default);
 
   /// <summary>
-  /// Gets the session holding a viewer on <paramref name="viewerConnectionId"/>.
-  /// </summary>
-  Task<AssistSession?> TryGetByViewerConnectionId(
-    string viewerConnectionId,
-    CancellationToken cancellationToken = default);
-
-  /// <summary>
   /// Removes the session only if it still matches the given status and status change time and holds
   /// no viewers.
   /// </summary>
@@ -328,15 +321,6 @@ public sealed class AssistSessionCache(TimeProvider timeProvider, Func<string>? 
     CancellationToken cancellationToken = default)
   {
     return TryGetFirst(x => x.Code == code && MatchesTenant(x, tenantId), cancellationToken);
-  }
-
-  public Task<AssistSession?> TryGetByViewerConnectionId(
-    string viewerConnectionId,
-    CancellationToken cancellationToken = default)
-  {
-    return TryGetFirst(
-      x => x.Viewers.Any(viewer => viewer.ConnectionId == viewerConnectionId),
-      cancellationToken);
   }
 
   public Task<AssistSession?> TryRemove(
