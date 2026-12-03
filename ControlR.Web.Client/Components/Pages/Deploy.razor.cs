@@ -351,10 +351,8 @@ public partial class Deploy
       }
     }
 
-    // The server ignores the declared type, so the form sends an empty one.
     var dto = new CreateInstallerKeyRequestDto(
       TenantId: tenantId,
-      KeyType: InstallerKeyType.Unknown,
       FriendlyName: _friendlyName,
       AllowedUses: allowedUses,
       Expiration: expiration,
