@@ -484,6 +484,25 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task RevokeKey_AlreadyRevokedWithoutUninstall_WhenEscalatingToCompromised_ReturnsConflict()
+  {
+    var dto = await CreateRevokeSubject("Escalated Key");
+    var first = await _keyManager.RevokeKey(
+      dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
+    Assert.True(first.IsSuccess, first.Reason);
+
+    var second = await _keyManager.RevokeKey(
+      dto.Id, InstallerKeyRevokedReason.Compromised, _creator, _tenantId, TestContext.Current.CancellationToken);
+
+    Assert.False(second.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.Conflict, second.ErrorCode);
+
+    var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
+    Assert.True(stored.IsSuccess);
+    Assert.Equal(InstallerKeyRevokedReason.Retired, stored.Value.RevokedReason);
+  }
+
+  [Fact]
   public async Task RevokeKey_AlreadyRevoked_KeepsOriginalTimeAndReason()
   {
     var dto = await CreateRevokeSubject("Double Revoke Key");
@@ -497,7 +516,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     _timeProvider.Advance(TimeSpan.FromDays(3));
     var secondResult = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Compromised, _creator, _tenantId, TestContext.Current.CancellationToken);
+      dto.Id, InstallerKeyRevokedReason.Other, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(secondResult.IsSuccess, secondResult.Reason);
 
     var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
@@ -517,7 +536,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.True(firstResult.IsSuccess, firstResult.Reason);
 
     var secondResult = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, TestContext.Current.CancellationToken);
+      dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(secondResult.IsSuccess, secondResult.Reason);
 
     using var scope = _testApp.Services.CreateScope();
@@ -558,6 +577,43 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
+  }
+
+  // The in-memory provider completes its async calls synchronously, so two revokes only overlap
+  // against a real provider.
+  [Fact]
+  public async Task RevokeKey_Concurrent_OnPostgres_RevokesOnce()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"pg-racing-{Guid.NewGuid():N}@test.local");
+    var keyManager = (AgentInstallerKeyManager)testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+    var caller = TestActors.UserPrincipal(user.Id, tenant.Id);
+
+    var dto = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.Persistent,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Racing Revokes Key");
+
+    var results = await Task.WhenAll(
+      keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, caller, tenant.Id, TestContext.Current.CancellationToken),
+      keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, caller, tenant.Id, TestContext.Current.CancellationToken));
+
+    Assert.All(results, result => Assert.True(result.IsSuccess, result.Reason));
+
+    using var scope = testApp.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var auditRows = await db.AuthorizationChangeLogs
+      .IgnoreQueryFilters()
+      .CountAsync(
+        x => x.ActionType == AuthorizationChangeLogActions.InstallerKeyRevoked && x.TargetId == dto.Id,
+        TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, auditRows);
   }
 
   [Fact]

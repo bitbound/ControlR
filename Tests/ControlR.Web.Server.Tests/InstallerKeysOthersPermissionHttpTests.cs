@@ -220,6 +220,28 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   }
 
   [Fact]
+  public async Task V1Revoke_WhenEscalatingAnExistingRevokeToCompromised_ReturnsConflict()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
+      PermissionNames.InstallerKeyOthersWrite);
+
+    using var httpClient = await CreatePatClient(testServer, keyManager);
+    var url = $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/revoke?tenantId={tenant.Id}";
+    await httpClient.PostAsJsonAsync(url, new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Retired),
+      TestContext.Current.CancellationToken);
+
+    var response = await httpClient.PostAsJsonAsync(url, new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Compromised),
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+    var keys = await ReadKeysAsync(testServer, tenant.Id);
+    Assert.Equal(InstallerKeyRevokedReason.Retired, keys.Single(x => x.Id == keyOfA).RevokedReason);
+  }
+
+  [Fact]
   public async Task V1Revoke_WithMissingReason_RevokesAsRetired()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);

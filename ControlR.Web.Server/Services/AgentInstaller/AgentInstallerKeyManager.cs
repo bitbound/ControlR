@@ -286,53 +286,68 @@ public class AgentInstallerKeyManager(
 
     var canManageAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersWrite, tenantId, cancellationToken);
 
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-    var key = await db.AgentInstallerKeys
-        .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId, cancellationToken);
+    // The boundary enrollment uses, so a second revoke waits and finds the key already revoked
+    // instead of writing another audit row or commanding the uninstall again.
+    var uninstalls = false;
 
-    if (key is null)
+    await using (var lockHandle = await _asyncLock.Acquire(LockKeys.GetInstallerKey(keyId), cancellationToken))
     {
-      return HttpResult.Fail(HttpResultErrorCode.NotFound, "Key not found");
+      await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+      var key = await db.AgentInstallerKeys
+          .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId, cancellationToken);
+
+      if (key is null)
+      {
+        return HttpResult.Fail(HttpResultErrorCode.NotFound, "Key not found");
+      }
+
+      if (!canManageAllKeys && key.CreatorId != actor.PrincipalId)
+      {
+        return HttpResult.Fail(HttpResultErrorCode.Forbidden, "Permission denied");
+      }
+
+      if (key.RevokedAt is not null)
+      {
+        // The recorded revoke stands, and one that commanded no uninstall cannot be escalated in
+        // place. Refusing tells the caller the uninstall they asked for did not happen.
+        return reason == InstallerKeyRevokedReason.Compromised && !InstallerKeyRevocationPolicy.Uninstalls(key)
+          ? HttpResult.Fail(
+            HttpResultErrorCode.Conflict,
+            "Key is already revoked without an uninstall. Unrevoke it, then revoke it again as compromised.")
+          : HttpResult.Ok();
+      }
+
+      key.RevokedAt = _timeProvider.GetUtcNow();
+      key.RevokedReason = reason;
+
+      db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
+        AuthorizationChangeLogActions.InstallerKeyRevoked,
+        actor,
+        AuthorizationChangeLogTargetTypes.AgentInstallerKey,
+        key.Id,
+        key.TenantId,
+        before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null),
+        after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, reason)));
+
+      await db.SaveChangesAsync(cancellationToken);
+
+      uninstalls = InstallerKeyRevocationPolicy.Uninstalls(key);
     }
 
-    if (!canManageAllKeys && key.CreatorId != actor.PrincipalId)
-    {
-      return HttpResult.Fail(HttpResultErrorCode.Forbidden, "Permission denied");
-    }
-
-    if (key.RevokedAt is not null)
-    {
-      return HttpResult.Ok();
-    }
-
-    key.RevokedAt = _timeProvider.GetUtcNow();
-    key.RevokedReason = reason;
-
-    db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.InstallerKeyRevoked,
-      actor,
-      AuthorizationChangeLogTargetTypes.AgentInstallerKey,
-      key.Id,
-      key.TenantId,
-      before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null),
-      after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, reason)));
-
-    await db.SaveChangesAsync(cancellationToken);
-
-    if (InstallerKeyRevocationPolicy.Uninstalls(key))
+    if (uninstalls)
     {
       // The revoke is committed, so a failed broadcast must not fail the request. The handshake guard
       // refuses the agent's next connect either way.
       try
       {
-        await _uninstaller.UninstallOnlineDevices(key.Id, key.TenantId);
+        await _uninstaller.UninstallOnlineDevices(keyId, tenantId);
       }
       catch (Exception ex)
       {
         _logger.LogWarning(
           ex,
           "Revoked installer key {KeyId} but could not command the uninstall for its online devices.",
-          key.Id);
+          keyId);
       }
     }
 
@@ -370,6 +385,9 @@ public class AgentInstallerKeyManager(
     }
 
     var canManageAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersWrite, tenantId, cancellationToken);
+
+    // Shares the revoke boundary, so an unrevoke cannot clear a revoke that is still being written.
+    await using var lockHandle = await _asyncLock.Acquire(LockKeys.GetInstallerKey(keyId), cancellationToken);
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
     var key = await db.AgentInstallerKeys
