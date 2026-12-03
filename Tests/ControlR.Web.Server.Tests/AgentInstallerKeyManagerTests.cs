@@ -631,6 +631,143 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task UnrevokeKey_ByCreator_ClearsRevocationAndWritesAudit()
+  {
+    var dto = await CreateRevokeSubject("Unrevoke Target");
+    var actor = TestActors.User(_creatorId);
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, isTenantAdmin: false);
+    Assert.True(revoke.IsSuccess, revoke.Reason);
+
+    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, isTenantAdmin: false);
+    Assert.True(result.IsSuccess, result.Reason);
+
+    var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
+    Assert.True(stored.IsSuccess);
+    Assert.Null(stored.Value.RevokedAt);
+    Assert.Null(stored.Value.RevokedReason);
+
+    using var scope = _testApp.Services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var log = await db.AuthorizationChangeLogs
+      .IgnoreQueryFilters()
+      .SingleAsync(x =>
+        x.ActionType == AuthorizationChangeLogActions.InstallerKeyUnrevoked &&
+        x.TargetId == dto.Id,
+        TestContext.Current.CancellationToken);
+
+    Assert.Equal(_creatorId, log.ActorPrincipalId);
+    Assert.Contains("Retired", log.BeforeJson);
+  }
+
+  [Fact]
+  public async Task UnrevokeKey_ByNonCreatorNonAdmin_Fails()
+  {
+    var dto = await CreateRevokeSubject("Not My Key");
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, TestActors.User(_creatorId), _tenantId, isTenantAdmin: false);
+    Assert.True(revoke.IsSuccess, revoke.Reason);
+
+    var result = await _keyManager.UnrevokeKey(dto.Id, TestActors.User(), _tenantId, isTenantAdmin: false);
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
+  }
+
+  [Fact]
+  public async Task UnrevokeKey_CrossTenant_Fails()
+  {
+    var otherTenant = await _testApp.Services.CreateTestTenant();
+    var otherUser = await _testApp.Services.CreateTestUser(otherTenant.Id, email: $"cross-unrevoke-{Guid.NewGuid():N}@test.local");
+    var dto = await _keyManager.CreateKey(
+      tenantId: otherTenant.Id,
+      creatorId: otherUser.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.Persistent,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Other Tenant Key");
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, TestActors.User(otherUser.Id), otherTenant.Id, isTenantAdmin: false);
+    Assert.True(revoke.IsSuccess, revoke.Reason);
+
+    var result = await _keyManager.UnrevokeKey(dto.Id, TestActors.User(_creatorId), _tenantId, isTenantAdmin: true);
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.NotFound, result.ErrorCode);
+  }
+
+  [Fact]
+  public async Task UnrevokeKey_ThenRevokeWithNewReason_Succeeds()
+  {
+    var dto = await CreateRevokeSubject("Reason Fix Key");
+    var actor = TestActors.User(_creatorId);
+    var first = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, isTenantAdmin: false);
+    Assert.True(first.IsSuccess, first.Reason);
+
+    var unrevoke = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, isTenantAdmin: false);
+    Assert.True(unrevoke.IsSuccess, unrevoke.Reason);
+
+    var second = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, isTenantAdmin: false);
+    Assert.True(second.IsSuccess, second.Reason);
+
+    var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
+    Assert.True(stored.IsSuccess);
+    Assert.Equal(InstallerKeyRevokedReason.Compromised, stored.Value.RevokedReason);
+  }
+
+  [Fact]
+  public async Task UnrevokeKey_WhenKeyAutoUninstalls_ReturnsConflict()
+  {
+    var dto = await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.Persistent,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Auto Uninstall Key",
+      revokeAutoUninstalls: true);
+    var actor = TestActors.User(_creatorId);
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, isTenantAdmin: false);
+    Assert.True(revoke.IsSuccess, revoke.Reason);
+
+    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, isTenantAdmin: false);
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.Conflict, result.ErrorCode);
+  }
+
+  [Fact]
+  public async Task UnrevokeKey_WhenNotRevoked_WritesNoAuditRow()
+  {
+    var dto = await CreateRevokeSubject("Untouched Key");
+    var actor = TestActors.User(_creatorId);
+
+    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, isTenantAdmin: false);
+    Assert.True(result.IsSuccess, result.Reason);
+
+    using var scope = _testApp.Services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var count = await db.AuthorizationChangeLogs
+      .IgnoreQueryFilters()
+      .CountAsync(x => x.TargetId == dto.Id, TestContext.Current.CancellationToken);
+    Assert.Equal(0, count);
+  }
+
+  [Fact]
+  public async Task UnrevokeKey_WhenRevokedAsCompromised_ReturnsConflict()
+  {
+    var dto = await CreateRevokeSubject("Compromised Key");
+    var actor = TestActors.User(_creatorId);
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, isTenantAdmin: false);
+    Assert.True(revoke.IsSuccess, revoke.Reason);
+
+    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, isTenantAdmin: false);
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.Conflict, result.ErrorCode);
+
+    var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
+    Assert.True(stored.IsSuccess);
+    Assert.NotNull(stored.Value.RevokedAt);
+    Assert.Equal(InstallerKeyRevokedReason.Compromised, stored.Value.RevokedReason);
+  }
+
+  [Fact]
   public async Task ValidateAndConsumeKey_Concurrent_DoesNotExceedAllowedUses()
   {
     var dto = await _keyManager.CreateKey(

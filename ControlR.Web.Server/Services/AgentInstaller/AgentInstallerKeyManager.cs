@@ -27,6 +27,7 @@ public interface IAgentInstallerKeyManager
   Task<HttpResult> RenameKey(Guid keyId, string friendlyName, Guid userId, Guid tenantId, bool isTenantAdmin);
   Task<HttpResult> RevokeKey(Guid keyId, InstallerKeyRevokedReason? reason, PrincipalDescriptor actor, Guid tenantId, bool isTenantAdmin);
   Task<HttpResult<AgentInstallerKey>> TryGetKey(Guid keyId, Guid tenantId);
+  Task<HttpResult> UnrevokeKey(Guid keyId, PrincipalDescriptor actor, Guid tenantId, bool isTenantAdmin);
   /// <summary>
   /// Validates the key, consumes a usage if it is valid, and returns the key.
   /// Use this as the final step when creating/updating a device, not for non-consuming checks.
@@ -315,6 +316,55 @@ public class AgentInstallerKeyManager(
     }
 
     return HttpResult.Ok(storedKey);
+  }
+
+  public async Task<HttpResult> UnrevokeKey(
+    Guid keyId,
+    PrincipalDescriptor actor,
+    Guid tenantId,
+    bool isTenantAdmin)
+  {
+    await using var db = await _dbContextFactory.CreateDbContextAsync();
+    var key = await db.AgentInstallerKeys
+      .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId);
+
+    if (key is null)
+    {
+      return HttpResult.Fail(HttpResultErrorCode.NotFound, "Key not found");
+    }
+
+    if (!isTenantAdmin && key.CreatorId != actor.PrincipalId)
+    {
+      return HttpResult.Fail(HttpResultErrorCode.Forbidden, "Permission denied");
+    }
+
+    if (key.RevokedAt is null)
+    {
+      return HttpResult.Ok();
+    }
+
+    // Uninstall commands cannot be recalled, so a revoke that sent them stays final.
+    if (InstallerKeyRevocationPolicy.Uninstalls(key))
+    {
+      return HttpResult.Fail(
+        HttpResultErrorCode.Conflict,
+        "A revocation that commanded an uninstall cannot be undone.");
+    }
+
+    db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
+      AuthorizationChangeLogActions.InstallerKeyUnrevoked,
+      actor,
+      AuthorizationChangeLogTargetTypes.AgentInstallerKey,
+      key.Id,
+      key.TenantId,
+      before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, key.RevokedReason),
+      after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null)));
+
+    key.RevokedAt = null;
+    key.RevokedReason = null;
+    await db.SaveChangesAsync();
+
+    return HttpResult.Ok();
   }
 
   public async Task<HttpResult<AgentInstallerKey>> ValidateAndConsumeKey(

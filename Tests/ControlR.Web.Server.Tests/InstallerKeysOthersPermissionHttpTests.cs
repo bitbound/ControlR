@@ -239,6 +239,79 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
     Assert.Null(revoked.RevokedReason);
   }
 
+  [Fact]
+  public async Task V1Unrevoke_WhenCallerHasOthersWriteOnly_ReturnsNoContent()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    await GrantTenantPermissions(testServer.Services, tenant.Id, keyManager.Id,
+      PermissionNames.InstallerKeyOthersWrite);
+
+    using var httpClient = await CreatePatClient(testServer, keyManager);
+    var revoke = await httpClient.PostAsJsonAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/revoke?tenantId={tenant.Id}",
+      new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Retired),
+      TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+
+    var response = await httpClient.PostAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/unrevoke?tenantId={tenant.Id}",
+      null,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+    var keys = await ListKeysViaManagerAsync(testServer, tenant.Id, keyManager.Id);
+    var restored = keys.Single(x => x.Id == keyOfA);
+    Assert.Null(restored.RevokedAt);
+    Assert.Null(restored.RevokedReason);
+  }
+
+  [Fact]
+  public async Task V1Unrevoke_WhenKeyNotRevoked_ReturnsNoContent()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    await GrantTenantPermissions(testServer.Services, tenant.Id, keyManager.Id,
+      PermissionNames.InstallerKeyOthersWrite);
+
+    using var httpClient = await CreatePatClient(testServer, keyManager);
+    var response = await httpClient.PostAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/unrevoke?tenantId={tenant.Id}",
+      null,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+  }
+
+  [Fact]
+  public async Task V1Unrevoke_WhenRevokeCommandedUninstalls_ReturnsConflict()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    await GrantTenantPermissions(testServer.Services, tenant.Id, keyManager.Id,
+      PermissionNames.InstallerKeyOthersWrite);
+
+    using var httpClient = await CreatePatClient(testServer, keyManager);
+    var revoke = await httpClient.PostAsJsonAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/revoke?tenantId={tenant.Id}",
+      new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Compromised),
+      TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+
+    var response = await httpClient.PostAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/unrevoke?tenantId={tenant.Id}",
+      null,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+    var keys = await ListKeysViaManagerAsync(testServer, tenant.Id, keyManager.Id);
+    var revoked = keys.Single(x => x.Id == keyOfA);
+    Assert.NotNull(revoked.RevokedAt);
+    Assert.Equal(InstallerKeyRevokedReason.Compromised, revoked.RevokedReason);
+  }
+
   private static async Task<HttpClient> CreatePatClient(TestWebServer testServer, AppUser user)
   {
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();

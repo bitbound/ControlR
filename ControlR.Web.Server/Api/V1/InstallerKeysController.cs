@@ -223,6 +223,39 @@ public class InstallerKeysController(
     return NoContent();
   }
 
+  [HttpPost("{keyId:guid}/unrevoke")]
+  [Authorize(Policy = PolicyNames.RequireInstallerKeyAnyWrite)]
+  [ProducesResponseType(StatusCodes.Status204NoContent)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
+  public async Task<IActionResult> Unrevoke(
+      Guid keyId,
+      [FromQuery] Guid tenantId,
+      CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    if (User.ToPrincipalDescriptor() is not { } actor)
+    {
+      return Unauthorized();
+    }
+
+    var isAdmin = await CanManageAllKeys(resolvedTenantId, cancellationToken);
+    var result = await _installerKeyManager.UnrevokeKey(keyId, actor, resolvedTenantId, isAdmin);
+
+    if (!result.IsSuccess)
+    {
+      return ToV1Failure(result);
+    }
+
+    return NoContent();
+  }
+
   private static InstallerKeyDto ToV1Dto(InternalDtos.AgentInstallerKeyDto source)
   {
     return new InstallerKeyDto(
