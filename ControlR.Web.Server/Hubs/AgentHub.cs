@@ -480,7 +480,7 @@ public partial class AgentHub(
       return HubResult.Ok();
     }
 
-    var reason = InstallerKeyRevocationPolicy.UninstallReason;
+    var reason = InstallerKeyRevocationPolicy.RevocationMessage;
 
     if (InstallerKeyRevocationPolicy.Uninstalls(key))
     {

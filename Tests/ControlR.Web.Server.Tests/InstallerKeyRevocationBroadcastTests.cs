@@ -71,7 +71,7 @@ public class InstallerKeyRevocationBroadcastTests(ITestOutputHelper testOutput)
     await fixture.RevokeKey(reason);
 
     Assert.Collection(fixture.SentConnectionIds, connectionId => Assert.Equal(OnlineConnectionId, connectionId));
-    fixture.AgentClient.Verify(x => x.UninstallAgent(InstallerKeyRevocationPolicy.UninstallReason), Times.Once);
+    fixture.AgentClient.Verify(x => x.UninstallAgent(InstallerKeyRevocationPolicy.RevocationMessage), Times.Once);
 
     var stored = await fixture.ReadDevice(fixture.OnlineDeviceId);
     Assert.False(stored.IsOnline);

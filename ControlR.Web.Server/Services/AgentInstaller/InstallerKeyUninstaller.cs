@@ -42,7 +42,7 @@ public sealed class InstallerKeyUninstaller(
     {
       try
       {
-        await _agentHub.Clients.Client(device.ConnectionId).UninstallAgent(InstallerKeyRevocationPolicy.UninstallReason);
+        await _agentHub.Clients.Client(device.ConnectionId).UninstallAgent(InstallerKeyRevocationPolicy.RevocationMessage);
 
         var offline = await _deviceManager.MarkDeviceOffline(device.Id, device.ConnectionId, device.LastSeen);
         if (!offline.IsSuccess)

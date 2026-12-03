@@ -90,7 +90,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
     var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
 
     Assert.False(result.IsSuccess);
-    fixture.Caller.Verify(x => x.UninstallAgent(InstallerKeyRevocationPolicy.UninstallReason), Times.Once);
+    fixture.Caller.Verify(x => x.UninstallAgent(InstallerKeyRevocationPolicy.RevocationMessage), Times.Once);
   }
 
   [Fact]

@@ -5,7 +5,7 @@ namespace ControlR.Web.Server.Services.AgentInstaller;
 /// </summary>
 public static class InstallerKeyRevocationPolicy
 {
-  public const string UninstallReason = "Installer key has been revoked.";
+  public const string RevocationMessage = "Installer key has been revoked.";
 
   public static bool Uninstalls(AgentInstallerKey key) =>
     key.RevokeAutoUninstalls || key.RevokedReason == InstallerKeyRevokedReason.Compromised;
