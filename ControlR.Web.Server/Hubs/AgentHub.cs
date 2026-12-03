@@ -144,7 +144,7 @@ public partial class AgentHub(
         // which a concurrent handshake could have changed.
         if (previous is { } old && old.DeviceId != identity.DeviceId)
         {
-          await _deviceManager.MarkDeviceOffline(old.DeviceId, Context.ConnectionId, _timeProvider.GetLocalNow());
+          await _deviceManager.MarkDeviceOffline(old.DeviceId, Context.ConnectionId, _timeProvider.GetLocalNow(), Context.ConnectionAborted);
         }
 
         TriggerCatchUp(identity.DeviceId, identity.TenantId);
@@ -197,14 +197,16 @@ public partial class AgentHub(
 
         // MarkDeviceOffline conditions its write on this connection still owning the row. A read
         // before the write would let a handshake landing in between get clobbered.
+        // ConnectionAborted is already cancelled by the time a disconnect runs, so this cleanup cannot use it.
         var offlineResult = await _deviceManager.MarkDeviceOffline(
           cachedDeviceDto.Id,
           Context.ConnectionId,
-          lastSeen);
+          lastSeen,
+          CancellationToken.None);
 
         if (offlineResult.IsSuccess)
         {
-          var offlineDto = await GetOfflineDeviceDto(cachedDeviceDto.Id, lastSeen);
+          var offlineDto = await GetOfflineDeviceDto(cachedDeviceDto.Id, lastSeen, CancellationToken.None);
 
           if (offlineDto is { } offlinePayload)
           {
@@ -457,9 +459,8 @@ public partial class AgentHub(
   }
 
   /// <summary>
-  ///   Refuses a handshake whose installer key was revoked, and commands the uninstall when the key's
-  ///   policy or its reason calls for it. A device enrolled before the key link existed carries no key
-  ///   id and stays out of reach.
+  ///   Refuses the handshake under a revoked installer key that blocks auth or calls for an uninstall, sending
+  ///   the uninstall command first. A device enrolled before the key link existed is out of reach.
   /// </summary>
   private async Task<HubResult> CheckInstallerKeyRevocation(Device? device)
   {
@@ -479,7 +480,7 @@ public partial class AgentHub(
       return HubResult.Ok();
     }
 
-    var reason = InstallerKeyRevocationPolicy.UninstallReason;
+    var reason = InstallerKeyRevocationPolicy.RevocationMessage;
 
     if (InstallerKeyRevocationPolicy.Uninstalls(key))
     {
@@ -488,26 +489,45 @@ public partial class AgentHub(
         device.Id,
         key.Id);
 
-      await Clients.Caller.UninstallAgent(reason);
+      try
+      {
+        await Clients.Caller.UninstallAgent(reason);
+      }
+      catch (Exception ex) when (ex is not OperationCanceledException)
+      {
+        _logger.LogWarning(
+          ex,
+          "Could not command the uninstall for device {DeviceId} under revoked installer key {KeyId}.",
+          device.Id,
+          key.Id);
+      }
 
       // Naming the row's own connection keeps the write conditional on that claim, and passing its
       // stored LastSeen leaves the device's last check-in intact.
-      var offline = await _deviceManager.MarkDeviceOffline(device.Id, device.ConnectionId, device.LastSeen);
-      if (offline.IsSuccess && await GetOfflineDeviceDto(device.Id, device.LastSeen) is { } offlineDto)
+      var offline = await _deviceManager.MarkDeviceOffline(device.Id, device.ConnectionId, device.LastSeen, Context.ConnectionAborted);
+      if (offline.IsSuccess && await GetOfflineDeviceDto(device.Id, device.LastSeen, Context.ConnectionAborted) is { } offlineDto)
       {
         await SendDeviceUpdate(device.Id, offlineDto);
       }
+
+      return HubResult.Fail(reason);
     }
 
-    return HubResult.Fail(reason);
+    // Revocation always stops new installs. This flag is what also refuses an already-enrolled device.
+    return key.RevokeBlocksAuth
+      ? HubResult.Fail(reason)
+      : HubResult.Ok();
   }
 
   /// <summary>
   ///   Maps the disconnect payload from the stored row. The beat path does not refresh the DTO cached
   ///   on the connection, so mapping from that cache would republish connect-time metrics as current.
   /// </summary>
-  private Task<InternalDtos.DeviceResponseDto?> GetOfflineDeviceDto(Guid deviceId, DateTimeOffset lastSeen) =>
-    DeviceOfflineReader.Read(_appDb, _agentVersionProvider, deviceId, lastSeen);
+  private Task<InternalDtos.DeviceResponseDto?> GetOfflineDeviceDto(
+    Guid deviceId,
+    DateTimeOffset lastSeen,
+    CancellationToken cancellationToken) =>
+    DeviceOfflineReader.Read(_appDb, _agentVersionProvider, deviceId, lastSeen, cancellationToken);
 
   private async Task HandleAgentUpdateForDecommission(
     DeviceUpdateRequestDto agentDto,

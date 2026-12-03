@@ -1,5 +1,6 @@
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using ControlR.Web.Server.Extensions.Dtos.Internal;
+using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Services.DeviceManagement;
 using Microsoft.AspNetCore.SignalR;
 
@@ -114,6 +115,19 @@ public class AgentHeartbeatSink(
       .ToListAsync(cancellationToken);
 
     var deviceLookup = devices.ToDictionary(x => x.Id);
+    var keyIds = devices
+      .Select(static x => x.AgentInstallerKeyId)
+      .OfType<Guid>()
+      .Distinct()
+      .ToArray();
+
+    var uninstallKeys = await db.AgentInstallerKeys
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Where(x => keyIds.Contains(x.Id) && x.RevokedAt != null)
+      .ToDictionaryAsync(
+        x => x.Id,
+        cancellationToken);
 
     // Every beat is applied, but a device is announced once per drain. Keyed by device so the newest
     // beat is the one whose connection the broadcast is checked against.
@@ -143,6 +157,13 @@ public class AgentHeartbeatSink(
       // A beat older than the row's LastSeen is stale. Batching can place a drain after the
       // disconnect that stamped the later LastSeen.
       if (item.LastSeen < device.LastSeen)
+      {
+        continue;
+      }
+
+      if (device.AgentInstallerKeyId is { } keyId &&
+          uninstallKeys.TryGetValue(keyId, out var key) &&
+          InstallerKeyRevocationPolicy.Uninstalls(key))
       {
         continue;
       }

@@ -50,4 +50,7 @@ public sealed record PermissionAssignmentSnapshot(
 public sealed record InstallerKeySnapshot(
   string? FriendlyName,
   InstallerKeyType KeyType,
-  InstallerKeyRevokedReason? RevokedReason);
+  InstallerKeyRevokedReason? RevokedReason,
+  DateTimeOffset? RevokedAt,
+  bool RevokeBlocksAuth,
+  bool RevokeAutoUninstalls);

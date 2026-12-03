@@ -37,7 +37,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task AuthenticateAgent_WhenKeyExpiredButNotRevoked_StillAuthenticates()
   {
-    var fixture = await CreateFixture(expireKey: true);
+    await using var fixture = await CreateFixture(expireKey: true);
     fixture.AdvancePastExpiration();
 
     var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
@@ -49,27 +49,27 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task AuthenticateAgent_WhenKeyRevokedAsCompromisedWithoutPolicy_CommandsUninstall()
   {
-    var fixture = await CreateFixture();
+    await using var fixture = await CreateFixture();
     await fixture.RevokeKey(InstallerKeyRevokedReason.Compromised);
 
     var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
 
     Assert.False(result.IsSuccess);
-    fixture.Caller.Verify(x => x.UninstallAgent("Installer key has been revoked."), Times.Once);
+    fixture.Caller.Verify(x => x.UninstallAgent(InstallerKeyRevocationPolicy.RevocationMessage), Times.Once);
     Assert.False((await fixture.ReadDevice()).IsOnline);
   }
 
   [Fact]
   public async Task AuthenticateAgent_WhenKeyRevokedWithAutoUninstall_CommandsUninstallAndKeepsRow()
   {
-    var fixture = await CreateFixture(revokeAutoUninstalls: true);
+    await using var fixture = await CreateFixture(revokeAutoUninstalls: true);
     await fixture.RevokeKey(InstallerKeyRevokedReason.Retired);
     var lastSeenBefore = (await fixture.ReadDevice()).LastSeen;
 
     var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
 
     Assert.False(result.IsSuccess);
-    fixture.Caller.Verify(x => x.UninstallAgent("Installer key has been revoked."), Times.Once);
+    fixture.Caller.Verify(x => x.UninstallAgent(InstallerKeyRevocationPolicy.RevocationMessage), Times.Once);
 
     var stored = await fixture.ReadDevice();
     Assert.False(stored.IsOnline);
@@ -77,20 +77,67 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
     Assert.Equal(string.Empty, stored.ConnectionId);
   }
 
+  [Theory]
+  [InlineData(true, InstallerKeyRevokedReason.Retired)]
+  [InlineData(false, InstallerKeyRevokedReason.Compromised)]
+  public async Task AuthenticateAgent_WhenKeyRevokedWithBlocksAuthAndUninstallPolicy_CommandsUninstall(
+    bool revokeAutoUninstalls,
+    InstallerKeyRevokedReason reason)
+  {
+    await using var fixture = await CreateFixture(revokeBlocksAuth: true, revokeAutoUninstalls: revokeAutoUninstalls);
+    await fixture.RevokeKey(reason);
+
+    var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
+
+    Assert.False(result.IsSuccess);
+    fixture.Caller.Verify(x => x.UninstallAgent(InstallerKeyRevocationPolicy.RevocationMessage), Times.Once);
+  }
+
   [Fact]
   public async Task AuthenticateAgent_WhenKeyRevokedWithBlocksAuth_RefusesWithoutUninstalling()
   {
-    var fixture = await CreateFixture(revokeBlocksAuth: true);
+    await using var fixture = await CreateFixture(revokeBlocksAuth: true);
     await fixture.RevokeKey(InstallerKeyRevokedReason.Retired);
 
     var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
 
     Assert.False(result.IsSuccess);
-    Assert.Equal("Installer key has been revoked.", result.Reason);
+    Assert.Equal(InstallerKeyRevocationPolicy.RevocationMessage, result.Reason);
     fixture.Caller.Verify(x => x.UninstallAgent(It.IsAny<string>()), Times.Never);
 
     var stored = await fixture.ReadDevice();
     Assert.True(stored.IsOnline);
+  }
+
+  [Fact]
+  public async Task AuthenticateAgent_WhenKeyRevokedWithoutBlocksAuth_StillAuthenticates()
+  {
+    await using var fixture = await CreateFixture();
+    await fixture.RevokeKey(InstallerKeyRevokedReason.Retired);
+
+    var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
+
+    Assert.True(result.IsSuccess, result.Reason);
+    fixture.Caller.Verify(x => x.UninstallAgent(It.IsAny<string>()), Times.Never);
+    Assert.True((await fixture.ReadDevice()).IsOnline);
+  }
+
+  [Fact]
+  public async Task OnDisconnectedAsync_WhenConnectionAbortedIsAlreadyCancelled_MarksDeviceOffline()
+  {
+    await using var fixture = await CreateFixture();
+    var handshake = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
+    Assert.True(handshake.IsSuccess, handshake.Reason);
+    Assert.True((await fixture.ReadDevice()).IsOnline);
+
+    // SignalR aborts the connection before it raises the disconnect.
+    fixture.CallerContext.Setup(x => x.ConnectionAborted).Returns(new CancellationToken(canceled: true));
+
+    await fixture.Hub.OnDisconnectedAsync(null);
+
+    var stored = await fixture.ReadDevice();
+    Assert.False(stored.IsOnline);
+    Assert.Equal(string.Empty, stored.ConnectionId);
   }
 
   private static DeviceUpdateRequestDto CreateDeviceDto(Guid deviceId, Guid tenantId) => new(
@@ -143,7 +190,9 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
       services.GetRequiredService<IOptions<AppOptions>>(),
       NullLogger<AgentInstallerKeyManager>.Instance,
       services.GetRequiredService<IAsyncLock>(),
-      Mock.Of<IInstallerKeyUninstaller>());
+      Mock.Of<IInstallerKeyUninstaller>(),
+      services.GetRequiredService<IPermissionEvaluator>(),
+      services.GetRequiredService<IResourceDescriptorFactory>());
 
     var key = await keyManager.CreateKey(
       tenantId: tenant.Id,
@@ -205,7 +254,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
 
     var signedDto = keyProvider.Sign(CreateDeviceDto(deviceId, tenant.Id), keyPair.PrivateKey, publicKeyBase64);
 
-    return new RevocationFixture(testApp, scope, appDb, hub, caller, signedDto, deviceId, key.Id, keyManager, tenant.Id, timeProvider);
+    return new RevocationFixture(testApp, scope, appDb, hub, caller, callerContext, signedDto, deviceId, key.Id, keyManager, tenant.Id, timeProvider);
   }
 
   private sealed class RevocationFixture(
@@ -214,6 +263,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
     AppDb appDb,
     AgentHub hub,
     Mock<IAgentHubClient> caller,
+    Mock<HubCallerContext> callerContext,
     SignedDto<DeviceUpdateRequestDto> signedDto,
     Guid deviceId,
     Guid keyId,
@@ -222,6 +272,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
     Microsoft.Extensions.Time.Testing.FakeTimeProvider timeProvider) : IAsyncDisposable
   {
     public Mock<IAgentHubClient> Caller { get; } = caller;
+    public Mock<HubCallerContext> CallerContext { get; } = callerContext;
     public AgentHub Hub { get; } = hub;
     public SignedDto<DeviceUpdateRequestDto> SignedDto { get; } = signedDto;
 
@@ -245,7 +296,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
 
     public async Task RevokeKey(InstallerKeyRevokedReason reason)
     {
-      var result = await keyManager.RevokeKey(keyId, reason, TestActors.User(), tenantId, isTenantAdmin: true);
+      var result = await keyManager.RevokeKey(keyId, reason, TestActors.UserPrincipal(deviceId, tenantId), tenantId, TestContext.Current.CancellationToken);
       Assert.True(result.IsSuccess, result.Reason);
     }
   }

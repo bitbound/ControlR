@@ -29,11 +29,12 @@ public interface IDeviceManager
   ///   caller acting on the device's behalf passes the value it just read from the row.
   /// </param>
   /// <param name="lastSeen">The timestamp indicating when the device was last seen.</param>
+  /// <param name="cancellationToken">Cancels the write.</param>
   /// <returns>
   ///   A <see cref="Result"/> reporting success when this call took the row offline. A failure is an
   ///   ordinary outcome, meaning the row is gone or another connection has claimed it since.
   /// </returns>
-  Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen);
+  Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen, CancellationToken cancellationToken = default);
 
   /// <summary>
   /// Updates an existing device with the details the agent reported.
@@ -76,7 +77,7 @@ public class DeviceManager(
     return entity;
   }
 
-  public async Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen)
+  public async Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen, CancellationToken cancellationToken)
   {
     // Conditional in SQL. Reading the row and then writing it unconditionally is the race: a handshake
     // that lands in between is clobbered, leaving an agent that is connected stored as offline.
@@ -90,13 +91,14 @@ public class DeviceManager(
         query => query.ExecuteUpdateAsync(setters => setters
           .SetProperty(x => x.IsOnline, false)
           .SetProperty(x => x.LastSeen, lastSeen)
-          .SetProperty(x => x.ConnectionId, string.Empty)),
+          .SetProperty(x => x.ConnectionId, string.Empty), cancellationToken),
         entity =>
         {
           entity.IsOnline = false;
           entity.LastSeen = lastSeen;
           entity.ConnectionId = string.Empty;
-        });
+        },
+        cancellationToken);
 
     // ExecuteUpdate bypasses the change tracker, so a Device this scope already tracks would keep
     // IsOnline=true and the old ConnectionId, and a later SaveChanges in the same scope would write
@@ -110,7 +112,7 @@ public class DeviceManager(
 
     // Key-value removal, so a stale disconnect cannot evict the entry of an agent that has already
     // reconnected. Run it even when the row was not ours, because this connection is gone either way.
-    await _deviceConnectionRegistry.Remove(deviceId, expectedConnectionId);
+    await _deviceConnectionRegistry.Remove(deviceId, expectedConnectionId, CancellationToken.None);
 
     return rowsAffected == 1
       ? Result.Ok()

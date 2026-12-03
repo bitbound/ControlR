@@ -256,6 +256,33 @@ internal static class ServiceExtensions
     return user;
   }
 
+  /// <summary>
+  /// Grants a user tenant-scoped permissions directly, bypassing presets.
+  /// </summary>
+  public static async Task GrantTenantPermissions(
+    this IServiceProvider services,
+    Guid tenantId,
+    Guid userId,
+    params string[] permissionNames)
+  {
+    using var scope = services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    foreach (var permissionName in permissionNames)
+    {
+      db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
+        PermissionPrincipalKind.User,
+        userId,
+        permissionName,
+        PermissionScopeKind.Tenant,
+        tenantId,
+        tenantId,
+        createdBy: null));
+    }
+
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+  }
+
   private static async Task SeedPresetAssignmentsAsync(
     IServiceProvider provider,
     AppUser user,

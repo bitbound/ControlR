@@ -6170,42 +6170,135 @@
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
-                  }
-                ]
+                "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
               }
             },
             "text/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
-                  }
-                ]
+                "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
               }
             },
             "application/*+json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
-                  }
-                ]
+                "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
               }
             }
           }
         },
+        "security": [
+          {
+            "ServiceAccountCredential": [ ]
+          },
+          {
+            "Cookie": [ ]
+          },
+          {
+            "PersonalAccessToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/installer-keys/{keyId}/unrevoke": {
+      "post": {
+        "tags": [
+          "InstallerKeys"
+        ],
+        "parameters": [
+          {
+            "name": "keyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "api-version",
+            "in": "query",
+            "description": "The requested API version",
+            "schema": {
+              "enum": [
+                "1.0"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "No Content"
@@ -6232,6 +6325,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18270,7 +18373,8 @@
             "type": "boolean",
             "default": false
           }
-        }
+        },
+        "description": "Body for `POST /api/v1/installer-keys`.\nRevocation always blocks new installs. `RevokeBlocksAuth` also refuses enrolled agents at their next handshake, and `RevokeAutoUninstalls` or a revocation with reason `Compromised` also commands an uninstall of the devices installed with the key.\n`AutoDelete` removes a time-based or usage-based key once it expires or uses up, as long as no device references it."
       },
       "CreateInstallerKeyResponseDto": {
         "required": [
@@ -20710,17 +20814,10 @@
         "type": "object",
         "properties": {
           "reason": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/InstallerKeyRevokedReason"
-              }
-            ]
+            "$ref": "#/components/schemas/InstallerKeyRevokedReason"
           }
         },
-        "description": "Body for `POST /api/v1/installer-keys/{keyId}/revoke`. The key id travels in the route."
+        "description": "Body for `POST /api/v1/installer-keys/{keyId}/revoke`. The key id travels in the route, and an omitted reason is recorded as `Retired`."
       },
       "ScriptCreateRequestDto": {
         "required": [
