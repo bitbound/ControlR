@@ -442,6 +442,17 @@ public class AgentInstallerKeyManager(
         "A revocation that commanded an uninstall cannot be undone.");
     }
 
+    // A spent or expired key cannot install again, so restoring it would reactivate a dead row.
+    var usageCount = key.AllowedUses.HasValue
+      ? await db.AgentInstallerKeyUsages.CountAsync(u => u.AgentInstallerKeyId == key.Id, cancellationToken)
+      : 0;
+    if (!IsValid(key, usageCount, _timeProvider.GetUtcNow()))
+    {
+      return HttpResult.Fail(
+        HttpResultErrorCode.Conflict,
+        "An expired or spent key cannot be restored. Delete it instead.");
+    }
+
     db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
       AuthorizationChangeLogActions.InstallerKeyUnrevoked,
       actor,

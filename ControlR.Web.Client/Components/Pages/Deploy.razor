@@ -97,10 +97,12 @@
 }
 else
 {
-  <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="@ResetToKeySelection"
-    StartIcon="@Icons.Material.Filled.ArrowBack" Class="mb-4">
-    Back to Create Key
-  </MudButton>
+  <div class="mb-4">
+    <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="@ResetToKeySelection"
+      StartIcon="@Icons.Material.Filled.ArrowBack">
+      Back to Create Key
+    </MudButton>
+  </div>
 
   <MudText Typo="Typo.subtitle1" GutterBottom>
     Run these scripts on a remote device to install the agent.

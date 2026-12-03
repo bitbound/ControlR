@@ -10,6 +10,11 @@
 
 <PrimaryTitle>Installer Keys</PrimaryTitle>
 
+<MudText Typo="Typo.body2" Class="mb-2">
+    Policy legend: B = Block device sign-in when revoked, U = Uninstall its agents when revoked,
+    R = Remove the key once it is spent.
+</MudText>
+
 <MudDataGrid T="InstallerKeyDto"
              Items="@_keys"
              Hover="true"
@@ -47,6 +52,35 @@
                 </MudChip>
             </CellTemplate>
         </TemplateColumn>
+        <TemplateColumn Title="Policy" Sortable="false">
+            <CellTemplate>
+                @if (!context.Item.RevokeBlocksAuth && !context.Item.RevokeAutoUninstalls && !context.Item.AutoDelete)
+                {
+                    <MudText Typo="Typo.body2">None</MudText>
+                }
+                else
+                {
+                    @if (context.Item.RevokeBlocksAuth)
+                    {
+                        <MudTooltip Text="Block device sign-in when revoked">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">B</MudChip>
+                        </MudTooltip>
+                    }
+                    @if (context.Item.RevokeAutoUninstalls)
+                    {
+                        <MudTooltip Text="Uninstall its agents when revoked">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">U</MudChip>
+                        </MudTooltip>
+                    }
+                    @if (context.Item.AutoDelete)
+                    {
+                        <MudTooltip Text="Remove the key once it is spent">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">R</MudChip>
+                        </MudTooltip>
+                    }
+                }
+            </CellTemplate>
+        </TemplateColumn>
         <PropertyColumn Property="@(x => x.AllowedUses)" Title="Allowed Uses" />
         <PropertyColumn Property="@(x => x.UsageCount)" Title="Times Used" />
         <PropertyColumn Property="@(x => x.Expiration)" Title="Expiration">
@@ -71,6 +105,10 @@
                     @if (CanManageKey(keyItem) && keyItem.RevokedAt is null)
                     {
                         <MudMenuItem Icon="@Icons.Material.Filled.Block" IconColor="Color.Warning" OnClick="@(() => RevokeKey(keyItem))">Revoke</MudMenuItem>
+                    }
+                    @if (CanManageKey(keyItem) && keyItem.RevokedAt is not null && CanRestoreKey(keyItem))
+                    {
+                        <MudMenuItem Icon="@Icons.Material.Filled.Restore" IconColor="Color.Info" OnClick="@(() => RestoreKey(keyItem))">Restore</MudMenuItem>
                     }
                     @if (CanManageKey(keyItem))
                     {

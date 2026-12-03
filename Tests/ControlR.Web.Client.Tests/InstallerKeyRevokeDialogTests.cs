@@ -9,11 +9,25 @@ using MudBlazor.Services;
 namespace ControlR.Web.Client.Tests;
 
 /// <summary>
-/// Pins the revoke dialog's two contracts with the page: the uninstall warning is shown because the
-/// key's own policy orders it, and confirming hands the caller the reason to send.
+/// Pins the revoke dialog's contracts with the page: the uninstall warning appears whenever the
+/// key's policy or the chosen reason orders it, the no-uninstall case says the installed agents
+/// keep running, and confirming hands the caller the reason to send.
 /// </summary>
 public class InstallerKeyRevokeDialogTests
 {
+  [Fact]
+  public async Task Body_ShowsKeepRunning_WhenNothingOrdersAnUninstall()
+  {
+    await using var ctx = CreateContext();
+    var provider = ctx.Render<MudDialogProvider>();
+    await ShowRevokeDialog(ctx, uninstallsAgents: false);
+
+    provider.WaitForAssertion(
+      () => Assert.Contains(provider.FindAll("p"), p => p.TextContent.Contains("keep running")),
+      TimeSpan.FromSeconds(3));
+    Assert.DoesNotContain(provider.FindAll(".mud-alert"), a => a.TextContent.Contains("uninstalled"));
+  }
+
   [Fact]
   public async Task Submit_ReturnsTheSelectedReason()
   {

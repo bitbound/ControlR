@@ -88,6 +88,13 @@ public partial class InstallerKeys
     return _hasSelfWrite && _currentUserId == key.CreatorId;
   }
 
+  // Mirrors the server's restore guards, so the menu entry only appears when the call will succeed.
+  private bool CanRestoreKey(InstallerKeyDto key) =>
+    key.RevokedReason != InstallerKeyRevokedReason.Compromised &&
+    !key.RevokeAutoUninstalls &&
+    !(key.Expiration is { } expiration && expiration < TimeProvider.GetUtcNow()) &&
+    !(key.AllowedUses is { } allowedUses && key.TotalUsageCount >= allowedUses);
+
   private async Task DeleteKey(InstallerKeyDto key)
   {
     try
@@ -229,6 +236,28 @@ public partial class InstallerKeys
     {
       Logger.LogError(ex, "Error renaming installer key {KeyId}.", key?.Id);
       Snackbar.Add("An error occurred while renaming the key.", Severity.Error);
+    }
+  }
+
+  private async Task RestoreKey(InstallerKeyDto key)
+  {
+    try
+    {
+      var result = await ControlrApi.V1.InstallerKeys.UnrevokeInstallerKey(key.Id, _tenantId);
+      if (result.IsSuccess)
+      {
+        Snackbar.Add("Key restored.", Severity.Success);
+        await LoadKeys();
+      }
+      else
+      {
+        Snackbar.Add($"Failed to restore key: {result.Reason}", Severity.Error);
+      }
+    }
+    catch (Exception ex)
+    {
+      Logger.LogError(ex, "Error restoring installer key {KeyId}.", key?.Id);
+      Snackbar.Add("An error occurred while restoring the key.", Severity.Error);
     }
   }
 

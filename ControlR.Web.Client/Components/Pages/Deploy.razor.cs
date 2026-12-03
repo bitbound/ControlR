@@ -28,7 +28,7 @@ public partial class Deploy
   private string? _installerKeySecret;
   private string? _instanceId;
   private string? _keyExpiration;
-  private bool _limitExpiration = true;
+  private bool _limitExpiration;
   private bool _limitUses;
   private bool _revokeAutoUninstalls;
   private bool _revokeBlocksAuth;
@@ -171,7 +171,7 @@ public partial class Deploy
   {
     await base.OnInitializedAsync();
 
-    // The expiration limit is on by default, so its pickers start an hour ahead.
+    // Pre-set the pickers an hour ahead so checking the lifetime box yields a valid default.
     var defaultExpiration = TimeProvider.GetLocalNow().AddHours(1);
     _inputExpirationDate = defaultExpiration.Date;
     _inputExpirationTime = defaultExpiration.TimeOfDay;
@@ -535,7 +535,7 @@ public partial class Deploy
     _installerKeyId = null;
     _keyExpiration = null;
     _limitUses = false;
-    _limitExpiration = true;
+    _limitExpiration = false;
     _revokeAutoUninstalls = false;
     _revokeBlocksAuth = false;
     _autoDelete = false;

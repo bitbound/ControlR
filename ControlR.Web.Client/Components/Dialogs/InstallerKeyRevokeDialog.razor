@@ -6,16 +6,17 @@
         <MudText Typo="Typo.h6">Revoke Installer Key</MudText>
     </TitleContent>
     <DialogContent>
-        <MudText GutterBottom="true">
-            Revoking "@KeyLabel" stops it installing any more agents. Agents already installed with
-            it keep running unless you choose to remove them.
+        <MudText>
+            Are you sure you want to revoke key "@KeyLabel"? Revoking stops it from installing
+            any more agents.
         </MudText>
 
         <MudSelect T="InstallerKeyRevokedReason"
                    @bind-Value="_reason"
                    Label="Reason"
                    Dense="true"
-                   Margin="Margin.Dense">
+                   Margin="Margin.Dense"
+                   Class="mt-4">
             <MudSelectItem T="InstallerKeyRevokedReason" Value="InstallerKeyRevokedReason.Retired">Retired</MudSelectItem>
             <MudSelectItem T="InstallerKeyRevokedReason" Value="InstallerKeyRevokedReason.Compromised">Compromised</MudSelectItem>
             <MudSelectItem T="InstallerKeyRevokedReason" Value="InstallerKeyRevokedReason.Other">Other</MudSelectItem>
@@ -24,9 +25,13 @@
         @if (_uninstalls)
         {
             <MudAlert Severity="Severity.Warning" Class="mt-3">
-                Every agent still online that was installed with this key will be uninstalled.
-                Devices that are offline are skipped until they next check in.
+                Agents already installed with this key will be uninstalled. Devices that are
+                offline will uninstall the agent the next time they check in.
             </MudAlert>
+        }
+        else
+        {
+            <MudText Class="mt-3">Agents already installed with it keep running.</MudText>
         }
     </DialogContent>
     <DialogActions>
