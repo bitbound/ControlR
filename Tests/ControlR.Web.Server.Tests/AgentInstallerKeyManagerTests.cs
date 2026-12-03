@@ -314,6 +314,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.True(result.IsSuccess, result.Reason);
     var key = Assert.Single(result.Value);
     Assert.Equal(1, key.UsageCount);
+    Assert.Equal(3, key.TotalUsageCount);
     Assert.NotNull(key.CreatorName);
   }
 
@@ -370,6 +371,21 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     Assert.Equal(InstallerKeyType.Limited, Assert.Single(keys, x => x.FriendlyName == "Expiring Key").KeyType);
     Assert.Equal(InstallerKeyType.Persistent, Assert.Single(keys, x => x.FriendlyName == "Valid Key").KeyType);
+  }
+
+  [Fact]
+  public async Task GetAllKeys_WhenADeviceWasInstalledWithTheKey_ReportsTheDeviceCount()
+  {
+    var dto = await CreateRevokeSubject("Installed With");
+    var device = await _testApp.Services.CreateTestDevice(_tenantId);
+
+    using var scope = _testApp.Services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var storedDevice = await db.Devices.SingleAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+    storedDevice.AgentInstallerKeyId = dto.Id;
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, Assert.Single(await GetAllKeysAsync(_creator)).DeviceCount);
   }
 
   [Fact]

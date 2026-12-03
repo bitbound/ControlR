@@ -191,7 +191,13 @@ public class AgentInstallerKeyManager(
             UsageCount = db.AgentInstallerKeyUsages.Count(u =>
                 u.AgentInstallerKeyId == x.Id &&
                 u.TenantId == x.TenantId &&
-                (!cutoff.HasValue || u.CreatedAt >= cutoff.Value))
+                (!cutoff.HasValue || u.CreatedAt >= cutoff.Value)),
+            TotalUsageCount = db.AgentInstallerKeyUsages.Count(u =>
+                u.AgentInstallerKeyId == x.Id &&
+                u.TenantId == x.TenantId),
+            DeviceCount = db.Devices.Count(d =>
+                d.AgentInstallerKeyId == x.Id &&
+                d.TenantId == x.TenantId)
         })
         .ToListAsync(cancellationToken);
 
@@ -209,7 +215,9 @@ public class AgentInstallerKeyManager(
         x.RevokedReason,
         RevokeBlocksAuth: x.RevokeBlocksAuth,
         RevokeAutoUninstalls: x.RevokeAutoUninstalls,
-        AutoDelete: x.AutoDelete))]);
+        AutoDelete: x.AutoDelete,
+        TotalUsageCount: x.TotalUsageCount,
+        DeviceCount: x.DeviceCount))]);
   }
 
   public async Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken)

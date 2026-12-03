@@ -37,7 +37,16 @@
         <PropertyColumn Property="@(x => x.Id)" Title="Key Id" />
         <PropertyColumn Property="@(x => x.FriendlyName)" Title="Friendly Name" />
         <PropertyColumn Property="@(x => x.CreatorName)" Title="Created By" />
-        <PropertyColumn Property="@(x => x.KeyType)" Title="Key Type" />
+        <TemplateColumn Title="Status" Sortable="false">
+            <CellTemplate>
+                <MudChip T="string"
+                         Color="@StatusColor(context.Item)"
+                         Variant="Variant.Filled"
+                         Size="Size.Small">
+                    @StatusText(context.Item)
+                </MudChip>
+            </CellTemplate>
+        </TemplateColumn>
         <PropertyColumn Property="@(x => x.AllowedUses)" Title="Allowed Uses" />
         <PropertyColumn Property="@(x => x.UsageCount)" Title="Times Used" />
         <PropertyColumn Property="@(x => x.Expiration)" Title="Expiration">
@@ -59,9 +68,18 @@
                         <MudMenuItem Icon="@Icons.Material.Filled.Edit" IconColor="Color.Info" OnClick="@(() => RenameKey(keyItem))">Rename</MudMenuItem>
                     }
                     <MudMenuItem Icon="@Icons.Material.Filled.Visibility" IconColor="Color.Info" OnClick="@(() => ShowUsages(keyItem))">Show Usages</MudMenuItem>
+                    @if (CanManageKey(keyItem) && keyItem.RevokedAt is null)
+                    {
+                        <MudMenuItem Icon="@Icons.Material.Filled.Block" IconColor="Color.Warning" OnClick="@(() => RevokeKey(keyItem))">Revoke</MudMenuItem>
+                    }
                     @if (CanManageKey(keyItem))
                     {
-                        <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" OnClick="@(() => DeleteKey(keyItem))">Delete</MudMenuItem>
+                        <MudTooltip Text="@DeleteTooltip(keyItem)" Placement="Placement.Left">
+                            <MudMenuItem Icon="@Icons.Material.Filled.Delete"
+                                         IconColor="Color.Error"
+                                         Disabled="@(keyItem.DeviceCount > 0)"
+                                         OnClick="@(() => DeleteKey(keyItem))">Delete</MudMenuItem>
+                        </MudTooltip>
                     }
                 </MudMenu>
             </CellTemplate>

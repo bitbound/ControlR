@@ -27,6 +27,9 @@ public partial class InstallerKeys
   [Inject]
   public required ISnackbar Snackbar { get; init; }
 
+  [Inject]
+  public required TimeProvider TimeProvider { get; init; }
+
   private Func<InstallerKeyDto, bool> QuickFilter => key =>
   {
     if (string.IsNullOrWhiteSpace(_searchString))
@@ -117,6 +120,31 @@ public partial class InstallerKeys
     }
   }
 
+  private string DeleteTooltip(InstallerKeyDto key) =>
+    key.DeviceCount > 0
+      ? $"Installed on {key.DeviceCount} device{(key.DeviceCount == 1 ? string.Empty : "s")}. Revoke it instead."
+      : "Delete this key";
+
+  // This is a display reading of the key's facts. The server still decides whether an install succeeds.
+  private KeyStatus GetStatus(InstallerKeyDto key)
+  {
+    if (key.RevokedAt is not null)
+    {
+      return key.RevokeAutoUninstalls || key.RevokedReason == InstallerKeyRevokedReason.Compromised
+        ? KeyStatus.Removing
+        : KeyStatus.Revoked;
+    }
+
+    if (key.AllowedUses is { } allowedUses && key.TotalUsageCount >= allowedUses)
+    {
+      return KeyStatus.Exhausted;
+    }
+
+    return key.Expiration is { } expiration && expiration < TimeProvider.GetUtcNow()
+      ? KeyStatus.Expired
+      : KeyStatus.Active;
+  }
+
   private async Task<bool> LoadKeys()
   {
     try
@@ -204,6 +232,56 @@ public partial class InstallerKeys
     }
   }
 
+  private async Task RevokeKey(InstallerKeyDto key)
+  {
+    try
+    {
+      var parameters = new DialogParameters
+      {
+        { nameof(InstallerKeyRevokeDialog.KeyLabel), key.FriendlyName ?? key.Id.ToString() },
+        { nameof(InstallerKeyRevokeDialog.UninstallsAgents), key.RevokeAutoUninstalls }
+      };
+
+      var options = new DialogOptions
+      {
+        CloseButton = true,
+        MaxWidth = MaxWidth.Small,
+        FullWidth = true
+      };
+
+      var dialog = await DialogService.ShowAsync<InstallerKeyRevokeDialog>(
+          "Revoke Installer Key",
+          parameters,
+          options);
+
+      var result = await dialog.Result;
+      if (result is null || result.Canceled || result.Data is not InstallerKeyRevokedReason reason)
+      {
+        return;
+      }
+
+      var apiResult = await ControlrApi.V1.InstallerKeys.RevokeInstallerKey(
+          key.Id,
+          _tenantId,
+          new RevokeInstallerKeyRequestDto(reason));
+
+      if (apiResult.IsSuccess)
+      {
+        Snackbar.Add("Key revoked.", Severity.Success);
+        await LoadKeys();
+      }
+      else
+      {
+        Snackbar.Add($"Failed to revoke key: {apiResult.Reason}", Severity.Error);
+      }
+    }
+    catch (Exception ex)
+    {
+      Logger.LogError(ex, "Error revoking installer key {KeyId}.", key?.Id);
+      Snackbar.Add("An error occurred while revoking the key.", Severity.Error);
+    }
+  }
+
   private async Task ShowUsages(InstallerKeyDto key)
   {
     try
@@ -234,5 +312,34 @@ public partial class InstallerKeys
       Logger.LogError(ex, "Error showing usages for installer key {KeyId}.", key?.Id);
       Snackbar.Add("An error occurred while showing key usages.", Severity.Error);
     }
+  }
+
+  private Color StatusColor(InstallerKeyDto key) =>
+    GetStatus(key) switch
+    {
+      KeyStatus.Active => Color.Success,
+      KeyStatus.Exhausted => Color.Warning,
+      KeyStatus.Removing => Color.Error,
+      KeyStatus.Revoked => Color.Secondary,
+      _ => Color.Default
+    };
+
+  private string StatusText(InstallerKeyDto key)
+  {
+    var status = GetStatus(key);
+    var revoked = status is KeyStatus.Removing or KeyStatus.Revoked;
+
+    return revoked && key.RevokedReason is { } reason
+      ? $"{status} - {reason}"
+      : status.ToString();
+  }
+
+  private enum KeyStatus
+  {
+    Active,
+    Expired,
+    Exhausted,
+    Removing,
+    Revoked
   }
 }
