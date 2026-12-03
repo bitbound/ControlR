@@ -79,9 +79,23 @@ internal static class HostApplicationBuilderExtensions
 
     var pathProvider = GetTempPathProvider(builder);
 
+    // Read the session's server URI before the instance settings file is added below. That file is
+    // the last config source, so its value wins the key.
+    var sessionServerUri = serverUri?.ToString()
+      ?? builder.Configuration[$"{AgentAppOptions.SectionKey}:{nameof(AgentAppOptions.ServerUri)}"];
+
     if (loadAppSettings)
     {
       builder.Configuration.AddJsonFile(pathProvider.GetAgentAppSettingsPath(), true, true);
+
+      if (SystemEnvironment.Instance.IsDebug)
+      {
+        DebugServerUriRestamper.Restamp(
+          new FileSystem(new SerilogLogger<FileSystem>()),
+          pathProvider.GetAgentAppSettingsPath(),
+          sessionServerUri,
+          builder.Configuration);
+      }
     }
 
     var appOptions = builder.Configuration
