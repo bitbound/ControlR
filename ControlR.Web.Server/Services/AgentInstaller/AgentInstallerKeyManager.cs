@@ -53,6 +53,10 @@ public class AgentInstallerKeyManager(
     IPermissionEvaluator permissionEvaluator,
     IResourceDescriptorFactory resourceFactory) : IAgentInstallerKeyManager
 {
+  // Enrollment commits its usage row before it writes the device row, so a usage younger than this
+  // may still belong to a device that does not reference the key yet.
+  private static readonly TimeSpan _enrollmentGracePeriod = TimeSpan.FromMinutes(5);
+
   private readonly IOptions<AppOptions> _appOptions = appOptions;
   private readonly IAsyncLock _asyncLock = asyncLock;
   private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
@@ -463,6 +467,10 @@ public class AgentInstallerKeyManager(
 
   public async Task<HttpResult<AgentInstallerKey>> ValidateKey(Guid keyId, string keySecret)
   {
+    // A failed check can remove the key, so it shares the consume boundary to keep that removal
+    // from landing between another request's committed usage and its device row.
+    await using var lockHandle = await _asyncLock.Acquire(LockKeys.GetInstallerKey(keyId), CancellationToken.None);
+
     var result = await ValidateKeyImpl(keyId, keySecret, consumeUsage: false, deviceId: null, remoteIpAddress: null);
     if (!result.IsSuccess)
     {
@@ -595,7 +603,9 @@ public class AgentInstallerKeyManager(
       if ((installerKey.KeyType == InstallerKeyType.TimeBased ||
           installerKey.KeyType == InstallerKeyType.UsageBased) &&
           installerKey.AutoDelete &&
-          await CountDeviceReferences(db, installerKey) == 0)
+          await CountDeviceReferences(db, installerKey) == 0 &&
+          !await db.AgentInstallerKeyUsages.AnyAsync(
+            u => u.AgentInstallerKeyId == keyId && u.CreatedAt > now - _enrollmentGracePeriod))
       {
         db.AgentInstallerKeys.Remove(installerKey);
         await db.SaveChangesAsync();

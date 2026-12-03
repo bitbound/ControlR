@@ -175,6 +175,26 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.Equal(HttpResultErrorCode.Unauthorized, result.ErrorCode);
   }
 
+  [Fact]
+  public async Task DeleteKey_WhenDeviceReferencesKey_ReturnsConflict()
+  {
+    var dto = await CreateRevokeSubject("Linked Key");
+    var device = await _testApp.Services.CreateTestDevice(_tenantId);
+
+    using var scope = _testApp.Services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var storedDevice = await db.Devices.SingleAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+    storedDevice.AgentInstallerKeyId = dto.Id;
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = await _keyManager.DeleteKey(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.Conflict, result.ErrorCode);
+    Assert.Contains("1 device", result.Reason);
+    Assert.True((await _keyManager.TryGetKey(dto.Id, _tenantId)).IsSuccess);
+  }
+
   public async ValueTask DisposeAsync()
   {
     await _testApp.DisposeAsync();
@@ -1087,6 +1107,55 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task ValidateKey_WhenAutoDeleteKeyExpires_RemovesKey()
+  {
+    var dto = await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.TimeBased,
+      allowedUses: null,
+      expiration: _timeProvider.GetLocalNow().AddHours(1),
+      friendlyName: "Expiring Auto Delete Key",
+      autoDelete: true);
+
+    _timeProvider.Advance(TimeSpan.FromHours(2));
+
+    var result = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+
+    Assert.False(result.IsSuccess);
+    Assert.False((await _keyManager.TryGetKey(dto.Id, _tenantId)).IsSuccess);
+  }
+
+  [Fact]
+  public async Task ValidateKey_WhenAutoDeleteKeyHasRecentUsage_KeepsKey()
+  {
+    var dto = await CreateSingleUseAutoDeleteKey();
+    var consumed = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(consumed.IsSuccess, consumed.Reason);
+
+    var result = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+
+    Assert.False(result.IsSuccess);
+    Assert.True((await _keyManager.TryGetKey(dto.Id, _tenantId)).IsSuccess);
+  }
+
+  [Fact]
+  public async Task ValidateKey_WhenAutoDeleteKeyUsageIsOld_RemovesKey()
+  {
+    var dto = await CreateSingleUseAutoDeleteKey();
+    var consumed = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(consumed.IsSuccess, consumed.Reason);
+
+    _timeProvider.Advance(TimeSpan.FromMinutes(10));
+
+    var result = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+
+    Assert.False(result.IsSuccess);
+    Assert.False((await _keyManager.TryGetKey(dto.Id, _tenantId)).IsSuccess);
+  }
+
+  [Fact]
   public async Task ValidateKey_WhenKeyDoesNotExist_Fails()
   {
     var validateResult = await _keyManager.ValidateKey(Guid.NewGuid(), "asdf");
@@ -1232,6 +1301,17 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         allowedUses: null,
         expiration: null,
         friendlyName: friendlyName);
+
+  private async Task<InternalDtos.CreateInstallerKeyResponseDto> CreateSingleUseAutoDeleteKey() =>
+    await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.UsageBased,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "Single Use Auto Delete Key",
+      autoDelete: true);
 
   private async Task<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>> GetAllKeysAsync(ClaimsPrincipal caller)
   {
