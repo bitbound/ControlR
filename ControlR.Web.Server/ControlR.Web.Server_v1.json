@@ -18344,7 +18344,7 @@
             "default": false
           }
         },
-        "description": "Body for `POST /api/v1/installer-keys`.\nRevocation always blocks new installs. `RevokeBlocksAuth` also refuses enrolled agents at their next handshake, and `RevokeAutoUninstalls` or a revocation with reason `Compromised` also commands an uninstall of the devices installed with the key.\n`AutoDelete` removes a limited key once it expires or uses up its limit, as long as no device references it."
+        "description": "Body for `POST /api/v1/installer-keys`.\n`AllowedUses` and `Expiration` set the key's limits, and a key with neither is persistent. `KeyType` is accepted for compatibility with released callers and is otherwise ignored.\nRevocation always blocks new installs. `RevokeBlocksAuth` also refuses enrolled agents at their next handshake, and `RevokeAutoUninstalls` or a revocation with reason `Compromised` also commands an uninstall of the devices installed with the key.\n`AutoDelete` removes a limited key once it expires or uses up its limit, as long as no device references it."
       },
       "CreateInstallerKeyResponseDto": {
         "required": [
