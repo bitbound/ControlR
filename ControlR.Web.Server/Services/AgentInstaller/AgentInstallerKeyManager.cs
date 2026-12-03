@@ -326,8 +326,12 @@ public class AgentInstallerKeyManager(
         AuthorizationChangeLogTargetTypes.AgentInstallerKey,
         key.Id,
         key.TenantId,
-        before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null),
-        after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, reason)));
+        before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null, null,
+          RevokeBlocksAuth: key.RevokeBlocksAuth,
+          RevokeAutoUninstalls: key.RevokeAutoUninstalls),
+        after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, reason, key.RevokedAt,
+          RevokeBlocksAuth: key.RevokeBlocksAuth,
+          RevokeAutoUninstalls: key.RevokeAutoUninstalls)));
 
       await db.SaveChangesAsync(cancellationToken);
 
@@ -422,8 +426,12 @@ public class AgentInstallerKeyManager(
       AuthorizationChangeLogTargetTypes.AgentInstallerKey,
       key.Id,
       key.TenantId,
-      before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, key.RevokedReason),
-      after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null)));
+      before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, key.RevokedReason, key.RevokedAt,
+        RevokeBlocksAuth: key.RevokeBlocksAuth,
+        RevokeAutoUninstalls: key.RevokeAutoUninstalls),
+      after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null, null,
+        RevokeBlocksAuth: key.RevokeBlocksAuth,
+        RevokeAutoUninstalls: key.RevokeAutoUninstalls)));
 
     key.RevokedAt = null;
     key.RevokedReason = null;

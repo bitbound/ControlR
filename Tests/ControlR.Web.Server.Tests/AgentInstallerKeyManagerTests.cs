@@ -671,7 +671,15 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   [Fact]
   public async Task RevokeKey_WritesAuditLogNamingTheActor()
   {
-    var dto = await CreateRevokeSubject("Audited Key");
+    var dto = await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.Persistent,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Audited Key",
+      revokeBlocksAuth: true);
     var actor = _creator;
 
     var result = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, TestContext.Current.CancellationToken);
@@ -688,7 +696,9 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     Assert.Equal(_creatorId, log.ActorPrincipalId);
     Assert.Equal(_tenantId, log.OwningTenantId);
+    Assert.Equal(AuthorizationChangeLogTargetTypes.AgentInstallerKey, log.TargetType);
     Assert.Contains("Compromised", log.AfterJson);
+    Assert.Contains("\"revokeBlocksAuth\":true", log.AfterJson);
   }
 
   [Fact]
@@ -717,6 +727,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         TestContext.Current.CancellationToken);
 
     Assert.Equal(_creatorId, log.ActorPrincipalId);
+    Assert.Equal(AuthorizationChangeLogTargetTypes.AgentInstallerKey, log.TargetType);
     Assert.Contains("Retired", log.BeforeJson);
   }
 
