@@ -527,6 +527,44 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task CreateDevice_NewDevice_WithCompromisedKey_Fails()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    using var httpClient = await testServer.GetHttpClient();
+    var services = testServer.Services;
+
+    var tenant = await services.CreateTestTenant();
+    var user = await services.CreateTestUser(tenant.Id, presets: PermissionPresets.TenantAdministrator);
+
+    var keyManager = services.GetRequiredService<IAgentInstallerKeyManager>();
+    var installerKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.Persistent,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Compromised Key");
+
+    var revoke = await keyManager.RevokeKey(
+      installerKey.Id,
+      InstallerKeyRevokedReason.Compromised,
+      TestActors.UserPrincipal(user.Id, tenant.Id),
+      tenant.Id,
+      TestContext.Current.CancellationToken);
+    Assert.True(revoke.IsSuccess);
+
+    var deviceDto = CreateDeviceDto(tenant.Id);
+    var requestDto = new InternalDtos.CreateDeviceRequestDto(deviceDto, installerKey.Id, installerKey.KeySecret, TagIds: null);
+
+    var response = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
+    Assert.Equal("Key has been revoked and its agents are being uninstalled", problem!.Detail);
+  }
+
+  [Fact]
   public async Task CreateDevice_NewDevice_WithEmptyDeviceId_Fails()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
@@ -584,6 +622,8 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
     var response2 = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto2, TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.BadRequest, response2.StatusCode);
+    var problem = await response2.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
+    Assert.Equal("Key has no allowed installs remaining", problem!.Detail);
   }
 
   [Fact]
@@ -614,6 +654,8 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
     var response = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
+    Assert.Equal("Key has expired", problem!.Detail);
   }
 
   [Fact]
@@ -692,7 +734,9 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     var response = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
 
-    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
+    Assert.Equal("Invalid key secret", problem!.Detail);
   }
 
   [Fact]
@@ -709,7 +753,9 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     var response = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
 
-    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
+    Assert.Equal("Key not found", problem!.Detail);
   }
 
   [Theory]

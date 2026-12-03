@@ -613,7 +613,10 @@ public class AgentInstallerKeyManager(
 
     if (installerKey.RevokedAt is not null)
     {
-      return HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.Forbidden, "Key has been revoked");
+      // The operator needs to know whether the agents installed with this key are being wiped.
+      return InstallerKeyRevocationPolicy.Uninstalls(installerKey)
+        ? HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.Forbidden, "Key has been revoked and its agents are being uninstalled")
+        : HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.Forbidden, "Key has been revoked");
     }
 
     var now = _timeProvider.GetUtcNow();
@@ -637,6 +640,12 @@ public class AgentInstallerKeyManager(
 
     if (!isValid)
     {
+      // A usage-based key inside its window that ran out of installs is exhausted. Everything else
+      // failed on time, including a usage-based key that never carried an expiration.
+      var usesExhausted = installerKey.KeyType == InstallerKeyType.UsageBased &&
+        installerKey.Expiration.HasValue && installerKey.Expiration.Value >= now &&
+        usageCount >= installerKey.AllowedUses;
+
       // A key that installed devices keeps its row so revocation can still reach them.
       if ((installerKey.KeyType == InstallerKeyType.TimeBased ||
           installerKey.KeyType == InstallerKeyType.UsageBased) &&
@@ -648,7 +657,10 @@ public class AgentInstallerKeyManager(
         db.AgentInstallerKeys.Remove(installerKey);
         await db.SaveChangesAsync();
       }
-      return HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.BadRequest, "Key has expired or is otherwise invalid");
+
+      return usesExhausted
+        ? HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.BadRequest, "Key has no allowed installs remaining")
+        : HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.BadRequest, "Key has expired");
     }
 
     if (consumeUsage)

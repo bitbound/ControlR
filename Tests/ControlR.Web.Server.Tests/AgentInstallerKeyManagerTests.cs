@@ -1197,6 +1197,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var result = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
+    Assert.Equal("Key has been revoked and its agents are being uninstalled", result.Reason);
   }
 
   [Fact]
@@ -1213,6 +1214,20 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.True(validateResult.IsSuccess);
+  }
+
+  [Fact]
+  public async Task ValidateKey_WhenRevokedKeyDoesNotUninstall_ReportsRevocation()
+  {
+    var dto = await CreateRevokeSubject("Retired Key");
+
+    var revoke = await _keyManager.RevokeKey(
+      dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
+    Assert.True(revoke.IsSuccess, revoke.Reason);
+
+    var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+    Assert.False(validateResult.IsSuccess);
+    Assert.Equal("Key has been revoked", validateResult.Reason);
   }
 
   [Fact]
@@ -1240,6 +1255,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     _timeProvider.Advance(TimeSpan.FromHours(1));
     validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(validateResult.IsSuccess);
+    Assert.Equal("Key has expired", validateResult.Reason);
   }
 
   [Fact]
@@ -1278,6 +1294,27 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
     Assert.True(stored.IsSuccess);
+  }
+
+  [Fact]
+  public async Task ValidateKey_WhenUsageBasedKeyRunsOutOfInstalls_ReportsExhaustedReason()
+  {
+    var dto = await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+      creatorKind: InstallerKeyCreatorKind.User,
+      keyType: InstallerKeyType.UsageBased,
+      allowedUses: 1,
+      expiration: _timeProvider.GetUtcNow().AddDays(1),
+      friendlyName: "One Install Key");
+
+    var first = await _keyManager.ValidateAndConsumeKey(
+      dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(first.IsSuccess, first.Reason);
+
+    var second = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+    Assert.False(second.IsSuccess);
+    Assert.Equal("Key has no allowed installs remaining", second.Reason);
   }
 
   [Fact]

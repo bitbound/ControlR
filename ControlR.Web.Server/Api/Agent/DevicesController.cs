@@ -54,7 +54,7 @@ public class DevicesController : ControllerBase
     if (!keyResult.IsSuccess)
     {
       logger.LogWarning("Invalid installer key.");
-      return BadRequest();
+      return keyResult.ToHttpResult().ToActionResult();
     }
 
     var installerKey = keyResult.Value;
@@ -187,7 +187,7 @@ public class DevicesController : ControllerBase
     if (!consumeResult.IsSuccess)
     {
       logger.LogWarning("Failed to consume installer key usage.");
-      return BadRequest();
+      return consumeResult.ToHttpResult().ToActionResult();
     }
 
     var connectionContext = new DeviceConnectionContext(
