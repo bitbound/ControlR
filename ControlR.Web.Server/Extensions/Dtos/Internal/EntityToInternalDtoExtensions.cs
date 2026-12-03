@@ -15,9 +15,9 @@ public static class EntityToInternalDtoExtensions
       key.AllowedUses,
       key.Expiration,
       key.FriendlyName,
-      key.RevokeBlocksAuth,
-      key.RevokeAutoUninstalls,
-      key.AutoDelete);
+      RevokeBlocksAuth: key.RevokeBlocksAuth,
+      RevokeAutoUninstalls: key.RevokeAutoUninstalls,
+      AutoDelete: key.AutoDelete);
   }
 
   public static InternalDtos.DeviceResponseDto ToInternalResponseDto(this Device device, bool isOutdated)

@@ -57,17 +57,17 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Policy Key",
         revokeBlocksAuth: true,
-        revokeAutoUninstalls: true,
+        revokeAutoUninstalls: false,
         autoDelete: true);
 
     Assert.True(created.RevokeBlocksAuth);
-    Assert.True(created.RevokeAutoUninstalls);
+    Assert.False(created.RevokeAutoUninstalls);
     Assert.True(created.AutoDelete);
 
     var keys = await GetAllKeysAsync(_creator);
     var key = Assert.Single(keys);
     Assert.True(key.RevokeBlocksAuth);
-    Assert.True(key.RevokeAutoUninstalls);
+    Assert.False(key.RevokeAutoUninstalls);
     Assert.True(key.AutoDelete);
     Assert.Null(key.RevokedAt);
     Assert.Null(key.RevokedReason);

@@ -206,9 +206,9 @@ public class AgentInstallerKeyManager(
         x.UsageCount,
         x.RevokedAt,
         x.RevokedReason,
-        x.RevokeBlocksAuth,
-        x.RevokeAutoUninstalls,
-        x.AutoDelete))]);
+        RevokeBlocksAuth: x.RevokeBlocksAuth,
+        RevokeAutoUninstalls: x.RevokeAutoUninstalls,
+        AutoDelete: x.AutoDelete))]);
   }
 
   public async Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken)

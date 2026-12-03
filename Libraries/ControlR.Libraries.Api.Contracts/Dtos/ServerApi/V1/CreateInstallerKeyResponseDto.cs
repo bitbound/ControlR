@@ -24,8 +24,8 @@ public record CreateInstallerKeyResponseDto(
       internalDto.AllowedUses,
       internalDto.Expiration,
       internalDto.FriendlyName,
-      internalDto.RevokeBlocksAuth,
-      internalDto.RevokeAutoUninstalls,
-      internalDto.AutoDelete);
+      RevokeBlocksAuth: internalDto.RevokeBlocksAuth,
+      RevokeAutoUninstalls: internalDto.RevokeAutoUninstalls,
+      AutoDelete: internalDto.AutoDelete);
   }
 }

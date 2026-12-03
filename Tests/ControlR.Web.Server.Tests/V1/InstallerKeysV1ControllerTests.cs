@@ -20,6 +20,38 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Fact]
+  public async Task Create_WithRevokePolicy_ReturnsTheFlagsOnTheResponse()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Policy Tenant",
+      "policyowner@test.local");
+
+    // Three booleans cannot be pairwise distinct, so one pattern cannot expose every transposition.
+    var first = await CreateKeyWithPolicyAsync(controller, tenant.Id, revokeBlocksAuth: true, revokeAutoUninstalls: false, autoDelete: true);
+    var second = await CreateKeyWithPolicyAsync(controller, tenant.Id, revokeBlocksAuth: false, revokeAutoUninstalls: true, autoDelete: true);
+
+    AssertPolicy((first.RevokeBlocksAuth, first.RevokeAutoUninstalls, first.AutoDelete), blocksAuth: true, autoUninstalls: false, autoDelete: true);
+    AssertPolicy((second.RevokeBlocksAuth, second.RevokeAutoUninstalls, second.AutoDelete), blocksAuth: false, autoUninstalls: true, autoDelete: true);
+
+    var listResult = await controller.GetAll(tenant.Id, TestContext.Current.CancellationToken);
+    var items = Assert.IsType<InstallerKeysResponseDto>(Assert.IsType<OkObjectResult>(listResult.Result!).Value).Items;
+    var listedFirst = Assert.Single(items, x => x.Id == first.Id);
+    var listedSecond = Assert.Single(items, x => x.Id == second.Id);
+    AssertPolicy((listedFirst.RevokeBlocksAuth, listedFirst.RevokeAutoUninstalls, listedFirst.AutoDelete), blocksAuth: true, autoUninstalls: false, autoDelete: true);
+    AssertPolicy((listedSecond.RevokeBlocksAuth, listedSecond.RevokeAutoUninstalls, listedSecond.AutoDelete), blocksAuth: false, autoUninstalls: true, autoDelete: true);
+
+    static void AssertPolicy((bool RevokeBlocksAuth, bool RevokeAutoUninstalls, bool AutoDelete) actual, bool blocksAuth, bool autoUninstalls, bool autoDelete)
+    {
+      Assert.Equal(blocksAuth, actual.RevokeBlocksAuth);
+      Assert.Equal(autoUninstalls, actual.RevokeAutoUninstalls);
+      Assert.Equal(autoDelete, actual.AutoDelete);
+    }
+  }
+
+  [Fact]
   public async Task Delete_WhenCallerHasOthersReadWithoutOthersWrite_ReturnsNotFound()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -243,6 +275,23 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
 
     return Assert.IsType<V1Dtos.CreateInstallerKeyResponseDto>(
       Assert.IsType<OkObjectResult>(result.Result!).Value).Id;
+  }
+
+  private static async Task<V1Dtos.CreateInstallerKeyResponseDto> CreateKeyWithPolicyAsync(
+    InstallerKeysController controller,
+    Guid tenantId,
+    bool revokeBlocksAuth,
+    bool revokeAutoUninstalls,
+    bool autoDelete)
+  {
+    var result = await controller.Create(new CreateInstallerKeyRequestDto(tenantId, InstallerKeyType.Persistent)
+    {
+      RevokeBlocksAuth = revokeBlocksAuth,
+      RevokeAutoUninstalls = revokeAutoUninstalls,
+      AutoDelete = autoDelete
+    });
+
+    return Assert.IsType<V1Dtos.CreateInstallerKeyResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
   }
 
   private static async Task GrantTenantPermissions(

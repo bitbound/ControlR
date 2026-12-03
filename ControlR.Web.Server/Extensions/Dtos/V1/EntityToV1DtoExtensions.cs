@@ -4,22 +4,6 @@ namespace ControlR.Web.Server.Extensions.Dtos.V1;
 
 public static class EntityToV1DtoExtensions
 {
-  public static V1Dtos.CreateInstallerKeyResponseDto ToV1ResponseDto(this AgentInstallerKey key, string plaintextKey)
-  {
-    return new V1Dtos.CreateInstallerKeyResponseDto(
-      key.Id,
-      key.CreatorId,
-      key.KeyType,
-      plaintextKey,
-      key.CreatedAt,
-      key.AllowedUses,
-      key.Expiration,
-      key.FriendlyName,
-      key.RevokeBlocksAuth,
-      key.RevokeAutoUninstalls,
-      key.AutoDelete);
-  }
-
   public static V1Dtos.DeviceResponseDto ToV1ResponseDto(this Device device, bool isOutdated)
   {
     return new V1Dtos.DeviceResponseDto(
