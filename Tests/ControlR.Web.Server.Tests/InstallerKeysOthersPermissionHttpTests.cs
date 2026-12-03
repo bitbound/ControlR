@@ -396,10 +396,10 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
 
     var manager = testServer.Services.GetRequiredService<IAgentInstallerKeyManager>();
     var keyOfA = await manager.CreateKey(
-      tenant.Id, ownerA.Id, InstallerKeyCreatorKind.User, InstallerKeyType.Persistent,
+      tenant.Id, ownerA.Id, InstallerKeyCreatorKind.User,
       allowedUses: null, expiration: null, friendlyName: "key of A");
     var keyOfB = await manager.CreateKey(
-      tenant.Id, ownerB.Id, InstallerKeyCreatorKind.User, InstallerKeyType.Persistent,
+      tenant.Id, ownerB.Id, InstallerKeyCreatorKind.User,
       allowedUses: null, expiration: null, friendlyName: "key of B");
 
     return new SeedResult(tenant, ownerA, ownerB, keyOfA.Id, keyOfB.Id);

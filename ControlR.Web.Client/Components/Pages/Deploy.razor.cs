@@ -278,7 +278,6 @@ public partial class Deploy
 
     var dto = new CreateInstallerKeyRequestDto(
       TenantId: tenantId,
-      KeyType: InstallerKeyType.Persistent,
       FriendlyName: _friendlyName);
 
     var createResult = await ControlrApi.V1.InstallerKeys.CreateInstallerKey(dto);
@@ -318,7 +317,6 @@ public partial class Deploy
 
     var dto = new CreateInstallerKeyRequestDto(
       TenantId: tenantId,
-      KeyType: InstallerKeyType.TimeBased,
       Expiration: expirationDate,
       FriendlyName: _friendlyName);
 
@@ -350,8 +348,8 @@ public partial class Deploy
 
     var dto = new CreateInstallerKeyRequestDto(
       TenantId: tenantId,
-      KeyType: InstallerKeyType.UsageBased,
       AllowedUses: _totalUsesAllowed,
+      Expiration: TimeProvider.GetUtcNow() + TimeSpan.FromHours(24),
       FriendlyName: _friendlyName);
 
     var createResult = await ControlrApi.V1.InstallerKeys.CreateInstallerKey(dto);
@@ -577,7 +575,12 @@ public partial class Deploy
 
     _installerKeyId = _selectedExistingKey.Id;
     _installerKeySecret = _existingKeySecretInput;
-    _installerKeyType = _selectedExistingKey.KeyType;
+    // A stored key reports Limited or Persistent, which the radios and script alerts do not handle.
+    _installerKeyType = _selectedExistingKey.AllowedUses.HasValue
+      ? InstallerKeyType.UsageBased
+      : _selectedExistingKey.Expiration.HasValue
+        ? InstallerKeyType.TimeBased
+        : InstallerKeyType.Persistent;
 
     if (_selectedExistingKey.Expiration.HasValue)
     {

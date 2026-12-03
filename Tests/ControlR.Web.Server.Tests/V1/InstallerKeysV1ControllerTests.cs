@@ -19,6 +19,47 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
 {
   private readonly ITestOutputHelper _testOutput = testOutput;
 
+  [Theory]
+  [InlineData(InstallerKeyType.UsageBased)]
+  [InlineData(InstallerKeyType.TimeBased)]
+  public async Task Create_WhenRetiredTypeNameGiven_SucceedsAndReportsLimited(InstallerKeyType declaredType)
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Key Tenant",
+      "limits@test.local");
+
+    var result = await controller.Create(new CreateInstallerKeyRequestDto(
+      tenant.Id,
+      declaredType,
+      AllowedUses: 3));
+
+    var response = Assert.IsType<V1Dtos.CreateInstallerKeyResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+    Assert.Equal(InstallerKeyType.Limited, response.KeyType);
+  }
+
+  [Theory]
+  [InlineData(InstallerKeyType.Persistent)]
+  [InlineData(InstallerKeyType.Unknown)]
+  public async Task Create_WhenTypeIsPersistentOrOmitted_CreatesAKeyWithNoLimits(InstallerKeyType declaredType)
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Key Tenant",
+      "limits@test.local");
+
+    var result = await controller.Create(new CreateInstallerKeyRequestDto(tenant.Id, declaredType));
+
+    var response = Assert.IsType<V1Dtos.CreateInstallerKeyResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+    Assert.Equal(InstallerKeyType.Persistent, response.KeyType);
+    Assert.Null(response.AllowedUses);
+    Assert.Null(response.Expiration);
+  }
+
   [Fact]
   public async Task Create_WithRevokePolicy_ReturnsTheFlagsOnTheResponse()
   {

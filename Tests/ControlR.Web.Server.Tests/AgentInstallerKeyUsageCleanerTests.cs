@@ -29,7 +29,6 @@ public class AgentInstallerKeyUsageCleanerTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
         creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -73,7 +72,6 @@ public class AgentInstallerKeyUsageCleanerTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
         creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");

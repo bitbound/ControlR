@@ -15,7 +15,6 @@ public interface IAgentInstallerKeyManager
       Guid tenantId,
       Guid creatorId,
       InstallerKeyCreatorKind creatorKind,
-      InstallerKeyType keyType,
       uint? allowedUses,
       DateTimeOffset? expiration,
       string? friendlyName,
@@ -72,7 +71,6 @@ public class AgentInstallerKeyManager(
       Guid tenantId,
       Guid creatorId,
       InstallerKeyCreatorKind creatorKind,
-      InstallerKeyType keyType,
       uint? allowedUses,
       DateTimeOffset? expiration,
       string? friendlyName,
@@ -83,19 +81,14 @@ public class AgentInstallerKeyManager(
     var plaintextKey = RandomGenerator.CreateAccessToken();
     var hashedKey = _passwordHasher.HashPassword(string.Empty, plaintextKey);
 
-    var effectiveExpiration = keyType == InstallerKeyType.UsageBased
-      ? _timeProvider.GetUtcNow() + TimeSpan.FromHours(24)
-      : expiration;
-
     var installerKey = new AgentInstallerKey
     {
       TenantId = tenantId,
       CreatorId = creatorId,
       CreatorKind = creatorKind,
       HashedKey = hashedKey,
-      KeyType = keyType,
       AllowedUses = allowedUses,
-      Expiration = effectiveExpiration,
+      Expiration = expiration,
       FriendlyName = friendlyName,
       RevokeBlocksAuth = revokeBlocksAuth,
       RevokeAutoUninstalls = revokeAutoUninstalls,
@@ -186,7 +179,6 @@ public class AgentInstallerKeyManager(
             .Where(u => u.Id == x.CreatorId)
             .Select(u => u.UserName)
             .FirstOrDefault(),
-            x.KeyType,
             x.CreatedAt,
             x.AllowedUses,
             x.Expiration,
@@ -207,7 +199,7 @@ public class AgentInstallerKeyManager(
         x.Id,
         x.CreatorId,
         x.CreatorName,
-        x.KeyType,
+        x.AllowedUses.HasValue || x.Expiration.HasValue ? InstallerKeyType.Limited : InstallerKeyType.Persistent,
         x.CreatedAt,
         x.AllowedUses,
         x.Expiration,
@@ -501,20 +493,15 @@ public class AgentInstallerKeyManager(
   private static async Task<int> CountDeviceReferences(AppDb db, AgentInstallerKey key) =>
     await db.Devices.CountAsync(x => x.AgentInstallerKeyId == key.Id && x.TenantId == key.TenantId);
 
-  private static bool IsExpired(
-    InstallerKeyType keyType,
-    DateTimeOffset? expiration,
-    uint? allowedUses,
-    int usageCount,
-    DateTimeOffset now)
-  {
-    return keyType switch
-    {
-      InstallerKeyType.TimeBased => !expiration.HasValue || expiration.Value < now,
-      InstallerKeyType.UsageBased => !expiration.HasValue || expiration.Value < now || usageCount >= allowedUses,
-      _ => false
-    };
-  }
+  // A key that ran out of installs is exhausted whether or not its window has also closed.
+  private static string GetInvalidityReason(AgentInstallerKey key, int usageCount) =>
+    key.AllowedUses.HasValue && usageCount >= key.AllowedUses.Value
+      ? "Key has no allowed installs remaining"
+      : "Key has expired";
+
+  private static bool IsValid(AgentInstallerKey key, int usageCount, DateTimeOffset now) =>
+    (!key.Expiration.HasValue || key.Expiration.Value >= now) &&
+    (!key.AllowedUses.HasValue || usageCount < key.AllowedUses.Value);
 
   // Enrollment never removes the key. The device row that will reference it is written after this
   // save, so any reference count taken here misses it.
@@ -622,34 +609,16 @@ public class AgentInstallerKeyManager(
     var now = _timeProvider.GetUtcNow();
 
     var usageCount = 0;
-    if (installerKey.KeyType == InstallerKeyType.UsageBased)
+    if (installerKey.AllowedUses.HasValue)
     {
       usageCount = await db.AgentInstallerKeyUsages
           .CountAsync(u => u.AgentInstallerKeyId == keyId);
     }
 
-    var isValid = installerKey.KeyType switch
+    if (!IsValid(installerKey, usageCount, now))
     {
-      InstallerKeyType.Persistent => true,
-      InstallerKeyType.UsageBased =>
-        !IsExpired(installerKey.KeyType, installerKey.Expiration, installerKey.AllowedUses, usageCount, now) &&
-        installerKey.Expiration.HasValue && installerKey.Expiration.Value >= now,
-      InstallerKeyType.TimeBased => installerKey.Expiration.HasValue && installerKey.Expiration.Value >= now,
-      _ => false
-    };
-
-    if (!isValid)
-    {
-      // A usage-based key inside its window that ran out of installs is exhausted. Everything else
-      // failed on time, including a usage-based key that never carried an expiration.
-      var usesExhausted = installerKey.KeyType == InstallerKeyType.UsageBased &&
-        installerKey.Expiration.HasValue && installerKey.Expiration.Value >= now &&
-        usageCount >= installerKey.AllowedUses;
-
-      // A key that installed devices keeps its row so revocation can still reach them.
-      if ((installerKey.KeyType == InstallerKeyType.TimeBased ||
-          installerKey.KeyType == InstallerKeyType.UsageBased) &&
-          installerKey.AutoDelete &&
+      // A row that installed devices keeps itself so revocation can still reach those devices.
+      if (installerKey.AutoDelete &&
           await CountDeviceReferences(db, installerKey) == 0 &&
           !await db.AgentInstallerKeyUsages.AnyAsync(
             u => u.AgentInstallerKeyId == keyId && u.CreatedAt > now - _enrollmentGracePeriod))
@@ -658,9 +627,9 @@ public class AgentInstallerKeyManager(
         await db.SaveChangesAsync();
       }
 
-      return usesExhausted
-        ? HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.BadRequest, "Key has no allowed installs remaining")
-        : HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.BadRequest, "Key has expired");
+      return HttpResult.Fail<AgentInstallerKey>(
+        HttpResultErrorCode.BadRequest,
+        GetInvalidityReason(installerKey, usageCount));
     }
 
     if (consumeUsage)

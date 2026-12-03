@@ -34,7 +34,6 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
         tenantId,
         creatorId,
         User.GetCreatorKind(),
-        request.KeyType,
         request.AllowedUses,
         request.Expiration,
         request.FriendlyName,

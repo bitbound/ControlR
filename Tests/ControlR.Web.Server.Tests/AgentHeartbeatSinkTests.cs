@@ -449,7 +449,6 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
         CreatorId = deviceId,
         CreatorKind = InstallerKeyCreatorKind.User,
         HashedKey = "test-key",
-        KeyType = InstallerKeyType.Persistent,
         RevokedAt = DateTimeOffset.UtcNow,
         RevokedReason = InstallerKeyRevokedReason.Compromised
       };

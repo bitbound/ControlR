@@ -57,9 +57,6 @@ namespace ControlR.Web.Server.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<int>("KeyType")
-                        .HasColumnType("integer");
-
                     b.Property<bool>("RevokeAutoUninstalls")
                         .HasColumnType("boolean");
 

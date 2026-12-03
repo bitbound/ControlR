@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using ControlR.Web.Server.Data.Entities.Bases;
 
 namespace ControlR.Web.Server.Data.Entities;
@@ -17,7 +18,10 @@ public class AgentInstallerKey : TenantEntityBase
     [ProtectedPersonalData]
     public required string HashedKey { get; set; }
 
-    public InstallerKeyType KeyType { get; set; }
+    [NotMapped]
+    public InstallerKeyType KeyType => AllowedUses.HasValue || Expiration.HasValue
+      ? InstallerKeyType.Limited
+      : InstallerKeyType.Persistent;
     public bool RevokeAutoUninstalls { get; set; }
     public bool RevokeBlocksAuth { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
