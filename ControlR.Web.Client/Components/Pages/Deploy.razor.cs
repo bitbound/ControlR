@@ -278,7 +278,6 @@ public partial class Deploy
 
     var dto = new CreateInstallerKeyRequestDto(
       TenantId: tenantId,
-      KeyType: InstallerKeyType.Persistent,
       FriendlyName: _friendlyName);
 
     var createResult = await ControlrApi.V1.InstallerKeys.CreateInstallerKey(dto);
@@ -318,7 +317,6 @@ public partial class Deploy
 
     var dto = new CreateInstallerKeyRequestDto(
       TenantId: tenantId,
-      KeyType: InstallerKeyType.TimeBased,
       Expiration: expirationDate,
       FriendlyName: _friendlyName);
 
@@ -350,7 +348,6 @@ public partial class Deploy
 
     var dto = new CreateInstallerKeyRequestDto(
       TenantId: tenantId,
-      KeyType: InstallerKeyType.UsageBased,
       AllowedUses: _totalUsesAllowed,
       Expiration: TimeProvider.GetUtcNow() + TimeSpan.FromHours(24),
       FriendlyName: _friendlyName);

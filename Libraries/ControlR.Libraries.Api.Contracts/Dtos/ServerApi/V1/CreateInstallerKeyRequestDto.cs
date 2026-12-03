@@ -11,7 +11,8 @@ namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1;
 public record CreateInstallerKeyRequestDto(
   [property: Required]
   Guid TenantId,
-  InstallerKeyType KeyType,
+  // TODO: Deprecated in v0.31.x. Remove in v0.32.x.
+  InstallerKeyType KeyType = InstallerKeyType.Unknown,
   string? FriendlyName = null,
   uint? AllowedUses = null,
   DateTimeOffset? Expiration = null,

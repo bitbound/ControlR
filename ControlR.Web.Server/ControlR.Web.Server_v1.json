@@ -18298,8 +18298,7 @@
       },
       "CreateInstallerKeyRequestDto": {
         "required": [
-          "tenantId",
-          "keyType"
+          "tenantId"
         ],
         "type": "object",
         "properties": {
