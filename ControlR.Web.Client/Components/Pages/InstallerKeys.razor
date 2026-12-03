@@ -10,10 +10,14 @@
 
 <PrimaryTitle>Installer Keys</PrimaryTitle>
 
-<MudText Typo="Typo.body2" Class="mb-2">
-    Policy legend: B = Block device sign-in when revoked, U = Uninstall its agents when revoked,
-    R = Remove the key once it is spent.
-</MudText>
+<MudAlert Severity="Severity.Info" Class="mb-4 policy-legend">
+    <MudText Typo="Typo.subtitle2" Class="mb-1"><strong>Policy Legend:</strong></MudText>
+    <ul class="ms-4">
+        <li>B = Block device sign-in when revoked</li>
+        <li>U = Uninstall its agents when revoked</li>
+        <li>R = Remove the key once it is spent</li>
+    </ul>
+</MudAlert>
 
 <MudDataGrid T="InstallerKeyDto"
              Items="@_keys"
@@ -60,24 +64,26 @@
                 }
                 else
                 {
-                    @if (context.Item.RevokeBlocksAuth)
-                    {
-                        <MudTooltip Text="Block device sign-in when revoked">
-                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">B</MudChip>
-                        </MudTooltip>
-                    }
-                    @if (context.Item.RevokeAutoUninstalls)
-                    {
-                        <MudTooltip Text="Uninstall its agents when revoked">
-                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">U</MudChip>
-                        </MudTooltip>
-                    }
-                    @if (context.Item.AutoDelete)
-                    {
-                        <MudTooltip Text="Remove the key once it is spent">
-                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">R</MudChip>
-                        </MudTooltip>
-                    }
+                    <span style="display:inline-flex; gap:4px; align-items:center">
+                        @if (context.Item.RevokeBlocksAuth)
+                        {
+                            <MudTooltip Text="Block device sign-in when revoked">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">B</MudChip>
+                            </MudTooltip>
+                        }
+                        @if (context.Item.RevokeAutoUninstalls)
+                        {
+                            <MudTooltip Text="Uninstall its agents when revoked">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">U</MudChip>
+                            </MudTooltip>
+                        }
+                        @if (context.Item.AutoDelete)
+                        {
+                            <MudTooltip Text="Remove the key once it is spent">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">R</MudChip>
+                            </MudTooltip>
+                        }
+                    </span>
                 }
             </CellTemplate>
         </TemplateColumn>
