@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using ControlR.Web.Server.Data;
-using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Options;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services.AgentInstaller;
@@ -1181,15 +1180,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   {
     var validateResult = await _keyManager.ValidateKey(Guid.NewGuid(), "asdf");
     Assert.False(validateResult.IsSuccess);
-    AssertCause(InstallerKeyRejectionCause.UnknownKey, validateResult);
-  }
-
-  [Fact]
-  public async Task ValidateKey_WhenKeyIdIsEmpty_ReportsUnknownKeyCause()
-  {
-    var validateResult = await _keyManager.ValidateKey(Guid.Empty, "asdf");
-    Assert.False(validateResult.IsSuccess);
-    AssertCause(InstallerKeyRejectionCause.UnknownKey, validateResult);
   }
 
   [Fact]
@@ -1207,6 +1197,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var result = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
+    Assert.Equal("Key has been revoked and its agents are being uninstalled", result.Reason);
   }
 
   [Fact]
@@ -1226,7 +1217,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task ValidateKey_WhenRevokedKeyDoesNotUninstall_ReportsRevokedAuthBlockedCause()
+  public async Task ValidateKey_WhenRevokedKeyDoesNotUninstall_ReportsRevocation()
   {
     var dto = await CreateRevokeSubject("Retired Key");
 
@@ -1236,39 +1227,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(validateResult.IsSuccess);
-    AssertCause(InstallerKeyRejectionCause.RevokedAuthBlocked, validateResult);
-  }
-
-  [Fact]
-  public async Task ValidateKey_WhenRevokedKeyUninstalls_ReportsRevokedAutoUninstallCause()
-  {
-    var dto = await _keyManager.CreateKey(
-      tenantId: _tenantId,
-      creatorId: _creatorId,
-      creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
-      allowedUses: null,
-      expiration: null,
-      friendlyName: "Uninstalling Key",
-      revokeAutoUninstalls: true);
-
-    var revoke = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
-    Assert.True(revoke.IsSuccess, revoke.Reason);
-
-    var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
-    Assert.False(validateResult.IsSuccess);
-    AssertCause(InstallerKeyRejectionCause.RevokedAutoUninstall, validateResult);
-  }
-
-  [Fact]
-  public async Task ValidateKey_WhenSecretIsWrong_ReportsInvalidSecretCause()
-  {
-    var dto = await CreateRevokeSubject("Wrong Secret Key");
-
-    var validateResult = await _keyManager.ValidateKey(dto.Id, "not-the-secret");
-    Assert.False(validateResult.IsSuccess);
-    AssertCause(InstallerKeyRejectionCause.InvalidSecret, validateResult);
+    Assert.Equal("Key has been revoked", validateResult.Reason);
   }
 
   [Fact]
@@ -1296,6 +1255,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     _timeProvider.Advance(TimeSpan.FromHours(1));
     validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(validateResult.IsSuccess);
+    Assert.Equal("Key has expired", validateResult.Reason);
   }
 
   [Fact]
@@ -1337,26 +1297,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task ValidateKey_WhenTimeBasedKeyExpired_ReportsExpiredCause()
-  {
-    var dto = await _keyManager.CreateKey(
-      tenantId: _tenantId,
-      creatorId: _creatorId,
-      creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.TimeBased,
-      allowedUses: null,
-      expiration: _timeProvider.GetUtcNow().AddHours(1),
-      friendlyName: "Expiring Key");
-
-    _timeProvider.Advance(TimeSpan.FromHours(2));
-
-    var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
-    Assert.False(validateResult.IsSuccess);
-    AssertCause(InstallerKeyRejectionCause.Expired, validateResult);
-  }
-
-  [Fact]
-  public async Task ValidateKey_WhenUsageBasedKeyRunsOutOfInstalls_ReportsUsesExhaustedCause()
+  public async Task ValidateKey_WhenUsageBasedKeyRunsOutOfInstalls_ReportsExhaustedReason()
   {
     var dto = await _keyManager.CreateKey(
       tenantId: _tenantId,
@@ -1373,7 +1314,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     var second = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(second.IsSuccess);
-    AssertCause(InstallerKeyRejectionCause.UsesExhausted, second);
+    Assert.Equal("Key has no allowed installs remaining", second.Reason);
   }
 
   [Fact]
@@ -1407,11 +1348,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.True(validateResult.IsSuccess);
   }
-
-  private static void AssertCause(InstallerKeyRejectionCause expected, HttpResult<AgentInstallerKey> result) =>
-    Assert.Equal(
-      expected,
-      Assert.IsType<InstallerKeyRejectionCause>(result.Extensions![ProblemDetailsExtensionKeys.InstallerKeyRejectionCause]));
 
   private async Task<InternalDtos.CreateInstallerKeyResponseDto> CreateRevokeSubject(string friendlyName) =>
     await _keyManager.CreateKey(

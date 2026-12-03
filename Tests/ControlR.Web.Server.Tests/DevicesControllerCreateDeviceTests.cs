@@ -561,9 +561,7 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
-    Assert.Equal(
-      "revoked-auto-uninstall",
-      problem!.Extensions![ProblemDetailsExtensionKeys.InstallerKeyRejectionCause].GetString());
+    Assert.Equal("Key has been revoked and its agents are being uninstalled", problem!.Detail);
   }
 
   [Fact]
@@ -625,9 +623,7 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     Assert.Equal(HttpStatusCode.BadRequest, response2.StatusCode);
     var problem = await response2.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
-    Assert.Equal(
-      "uses-exhausted",
-      problem!.Extensions![ProblemDetailsExtensionKeys.InstallerKeyRejectionCause].GetString());
+    Assert.Equal("Key has no allowed installs remaining", problem!.Detail);
   }
 
   [Fact]
@@ -659,9 +655,7 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
-    Assert.Equal(
-      "expired",
-      problem!.Extensions![ProblemDetailsExtensionKeys.InstallerKeyRejectionCause].GetString());
+    Assert.Equal("Key has expired", problem!.Detail);
   }
 
   [Fact]
@@ -742,9 +736,7 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
-    Assert.Equal(
-      "invalid-secret",
-      problem!.Extensions![ProblemDetailsExtensionKeys.InstallerKeyRejectionCause].GetString());
+    Assert.Equal("Invalid key secret", problem!.Detail);
   }
 
   [Fact]
@@ -763,9 +755,7 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
-    Assert.Equal(
-      "unknown-key",
-      problem!.Extensions![ProblemDetailsExtensionKeys.InstallerKeyRejectionCause].GetString());
+    Assert.Equal("Key not found", problem!.Detail);
   }
 
   [Theory]
@@ -804,46 +794,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
     Assert.Equal(deviceDto.Name, resultDevice.Name);
     Assert.Equal(platform, resultDevice.Platform);
     Assert.False(resultDevice.IsOnline);
-  }
-
-  [Fact]
-  public async Task CreateDevice_NewDevice_WithRetiredKey_Fails()
-  {
-    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
-    using var httpClient = await testServer.GetHttpClient();
-    var services = testServer.Services;
-
-    var tenant = await services.CreateTestTenant();
-    var user = await services.CreateTestUser(tenant.Id, presets: PermissionPresets.TenantAdministrator);
-
-    var keyManager = services.GetRequiredService<IAgentInstallerKeyManager>();
-    var installerKey = await keyManager.CreateKey(
-      tenantId: tenant.Id,
-      creatorId: user.Id,
-      creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
-      allowedUses: null,
-      expiration: null,
-      friendlyName: "Retired Key");
-
-    var revoke = await keyManager.RevokeKey(
-      installerKey.Id,
-      InstallerKeyRevokedReason.Retired,
-      TestActors.UserPrincipal(user.Id, tenant.Id),
-      tenant.Id,
-      TestContext.Current.CancellationToken);
-    Assert.True(revoke.IsSuccess);
-
-    var deviceDto = CreateDeviceDto(tenant.Id);
-    var requestDto = new InternalDtos.CreateDeviceRequestDto(deviceDto, installerKey.Id, installerKey.KeySecret, TagIds: null);
-
-    var response = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
-
-    Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-    var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
-    Assert.Equal(
-      "revoked-auth-blocked",
-      problem!.Extensions![ProblemDetailsExtensionKeys.InstallerKeyRejectionCause].GetString());
   }
 
   [Theory]

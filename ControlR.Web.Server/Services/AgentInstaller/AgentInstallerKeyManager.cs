@@ -501,15 +501,6 @@ public class AgentInstallerKeyManager(
   private static async Task<int> CountDeviceReferences(AppDb db, AgentInstallerKey key) =>
     await db.Devices.CountAsync(x => x.AgentInstallerKeyId == key.Id && x.TenantId == key.TenantId);
 
-  // A usage-based key inside its window that ran out of installs is exhausted; anything else that
-  // failed the validity check failed on time, including a usage-based key that never carried one.
-  private static InstallerKeyRejectionCause GetInvalidityCause(AgentInstallerKey key, int usageCount, DateTimeOffset now) =>
-    key.KeyType == InstallerKeyType.UsageBased &&
-    key.Expiration.HasValue && key.Expiration.Value >= now &&
-    usageCount >= key.AllowedUses
-      ? InstallerKeyRejectionCause.UsesExhausted
-      : InstallerKeyRejectionCause.Expired;
-
   private static bool IsExpired(
     InstallerKeyType keyType,
     DateTimeOffset? expiration,
@@ -524,15 +515,6 @@ public class AgentInstallerKeyManager(
       _ => false
     };
   }
-
-  private static HttpResult<AgentInstallerKey> Refuse(
-    HttpResultErrorCode errorCode,
-    InstallerKeyRejectionCause cause,
-    string reason) =>
-    HttpResult.Fail<AgentInstallerKey>(
-      errorCode,
-      reason,
-      new Dictionary<string, object?> { [ProblemDetailsExtensionKeys.InstallerKeyRejectionCause] = cause });
 
   // Enrollment never removes the key. The device row that will reference it is written after this
   // save, so any reference count taken here misses it.
@@ -611,7 +593,7 @@ public class AgentInstallerKeyManager(
   {
     if (keyId == Guid.Empty)
     {
-      return Refuse(HttpResultErrorCode.BadRequest, InstallerKeyRejectionCause.UnknownKey, "Key ID is empty");
+      return HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.BadRequest, "Key ID is empty");
     }
 
     await using var db = await _dbContextFactory.CreateDbContextAsync();
@@ -620,22 +602,21 @@ public class AgentInstallerKeyManager(
 
     if (installerKey is null)
     {
-      return Refuse(HttpResultErrorCode.NotFound, InstallerKeyRejectionCause.UnknownKey, "Key not found");
+      return HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.NotFound, "Key not found");
     }
 
     var hashResult = _passwordHasher.VerifyHashedPassword(string.Empty, installerKey.HashedKey, keySecret);
     if (hashResult != PasswordVerificationResult.Success)
     {
-      return Refuse(HttpResultErrorCode.Unauthorized, InstallerKeyRejectionCause.InvalidSecret, "Invalid key secret");
+      return HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.Unauthorized, "Invalid key secret");
     }
 
     if (installerKey.RevokedAt is not null)
     {
-      // The install prompt has to distinguish "your admin retired this key" from "this key is being
-      // wiped off the machines that installed it", which is the only difference the operator can act on.
+      // The operator needs to know whether the agents installed with this key are being wiped.
       return InstallerKeyRevocationPolicy.Uninstalls(installerKey)
-        ? Refuse(HttpResultErrorCode.Forbidden, InstallerKeyRejectionCause.RevokedAutoUninstall, "Key has been revoked and its agents are being uninstalled")
-        : Refuse(HttpResultErrorCode.Forbidden, InstallerKeyRejectionCause.RevokedAuthBlocked, "Key has been revoked");
+        ? HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.Forbidden, "Key has been revoked and its agents are being uninstalled")
+        : HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.Forbidden, "Key has been revoked");
     }
 
     var now = _timeProvider.GetUtcNow();
@@ -659,7 +640,11 @@ public class AgentInstallerKeyManager(
 
     if (!isValid)
     {
-      var cause = GetInvalidityCause(installerKey, usageCount, now);
+      // A usage-based key inside its window that ran out of installs is exhausted. Everything else
+      // failed on time, including a usage-based key that never carried an expiration.
+      var usesExhausted = installerKey.KeyType == InstallerKeyType.UsageBased &&
+        installerKey.Expiration.HasValue && installerKey.Expiration.Value >= now &&
+        usageCount >= installerKey.AllowedUses;
 
       // A key that installed devices keeps its row so revocation can still reach them.
       if ((installerKey.KeyType == InstallerKeyType.TimeBased ||
@@ -670,25 +655,12 @@ public class AgentInstallerKeyManager(
             u => u.AgentInstallerKeyId == keyId && u.CreatedAt > now - _enrollmentGracePeriod))
       {
         db.AgentInstallerKeys.Remove(installerKey);
-        try
-        {
-          await db.SaveChangesAsync();
-        }
-        catch (DbUpdateException ex)
-        {
-          // Either another remover deleted the row first, so the delete matched nothing, or an
-          // enrollment linked a device between the count above and this delete, so the foreign key
-          // refused it. The key is already invalid either way, so the refusal below is the answer.
-          _logger.LogWarning(
-            ex,
-            "Could not remove expired installer key {KeyId} during validation. It was likely claimed by a concurrent request.",
-            installerKey.Id);
-        }
+        await db.SaveChangesAsync();
       }
 
-      return cause == InstallerKeyRejectionCause.UsesExhausted
-        ? Refuse(HttpResultErrorCode.BadRequest, cause, "Key has no allowed installs remaining")
-        : Refuse(HttpResultErrorCode.BadRequest, cause, "Key has expired");
+      return usesExhausted
+        ? HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.BadRequest, "Key has no allowed installs remaining")
+        : HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.BadRequest, "Key has expired");
     }
 
     if (consumeUsage)

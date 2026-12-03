@@ -18,8 +18,7 @@ public class ApiResult
     bool isSuccess,
     HttpStatusCode? statusCode,
     string? reason = null,
-    HttpRequestError? httpRequestError = null,
-    IReadOnlyDictionary<string, string?>? extensions = null)
+    HttpRequestError? httpRequestError = null)
   {
     if (!isSuccess && string.IsNullOrWhiteSpace(reason))
     {
@@ -30,37 +29,22 @@ public class ApiResult
     Reason = reason;
     StatusCode = statusCode;
     HttpRequestError = httpRequestError;
-    Extensions = extensions;
   }
 
-  /// <summary>
-  /// Machine-readable tokens from the ProblemDetails extensions of the failed response, so a caller
-  /// acts on a cause instead of parsing <see cref="Reason" />. Server-supplied, so it is absent when
-  /// the server predates the field or answered without a ProblemDetails body.
-  /// </summary>
-  public IReadOnlyDictionary<string, string?>? Extensions { get; }
   public HttpRequestError? HttpRequestError { get; }
   [MemberNotNullWhen(false, nameof(Reason))]
   public bool IsSuccess { get; init; }
   public string? Reason { get; init; }
   public HttpStatusCode? StatusCode { get; }
 
-  public static ApiResult Fail(
-    string reason,
-    HttpStatusCode? statusCode = null,
-    HttpRequestError? httpRequestError = null,
-    IReadOnlyDictionary<string, string?>? extensions = null)
+  public static ApiResult Fail(string reason, HttpStatusCode? statusCode = null, HttpRequestError? httpRequestError = null)
   {
-    return new ApiResult(false, statusCode, reason, httpRequestError, extensions);
+    return new ApiResult(false, statusCode, reason, httpRequestError);
   }
 
-  public static ApiResult<T> Fail<T>(
-    string reason,
-    HttpStatusCode? statusCode = null,
-    HttpRequestError? httpRequestError = null,
-    IReadOnlyDictionary<string, string?>? extensions = null)
+  public static ApiResult<T> Fail<T>(string reason, HttpStatusCode? statusCode = null, HttpRequestError? httpRequestError = null)
   {
-    return new ApiResult<T>(value: default, false, statusCode, reason, httpRequestError, extensions);
+    return new ApiResult<T>(value: default, false, statusCode, reason, httpRequestError);
   }
 
   public static ApiResult Ok()

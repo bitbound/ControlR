@@ -86,7 +86,7 @@ public partial class ControlrApi(
     }
     catch (HttpRequestException ex)
     {
-      var apiResult = ApiResult.Fail(ex.Message, ex.StatusCode, ex.HttpRequestError, ProblemExtensionsOf(ex));
+      var apiResult = ApiResult.Fail(ex.Message, ex.StatusCode, ex.HttpRequestError);
       return LogFailure(apiResult, ex);
     }
     catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested)
@@ -148,7 +148,7 @@ public partial class ControlrApi(
     }
     catch (HttpRequestException ex)
     {
-      var apiResult = ApiResult.Fail<T>(ex.Message, ex.StatusCode, ex.HttpRequestError, ProblemExtensionsOf(ex));
+      var apiResult = ApiResult.Fail<T>(ex.Message, ex.StatusCode, ex.HttpRequestError);
       return LogFailure(apiResult, ex);
     }
     catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested)
@@ -177,9 +177,6 @@ public partial class ControlrApi(
       return LogFailure(apiResult, ex);
     }
   }
-
-  private static IReadOnlyDictionary<string, string?>? ProblemExtensionsOf(HttpRequestException ex) =>
-    (ex as ProblemDetailsHttpRequestException)?.Extensions;
 
   /// <summary>
   /// Reissues the call once when it was rejected with 401 and the bearer token it carried has since
