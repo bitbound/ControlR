@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Shared.Services.Locks;
 using ControlR.Web.Server.Authz.Permissions;
@@ -21,13 +22,13 @@ public interface IAgentInstallerKeyManager
       bool revokeBlocksAuth = false,
       bool revokeAutoUninstalls = false,
       bool autoDelete = false);
-  Task<HttpResult> DeleteKey(Guid keyId, Guid userId, Guid tenantId, bool isTenantAdmin);
-  Task<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>> GetAllKeys(Guid tenantId, Guid userId, bool isTenantAdmin);
-  Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, Guid userId, Guid tenantId, bool isTenantAdmin);
-  Task<HttpResult> RenameKey(Guid keyId, string friendlyName, Guid userId, Guid tenantId, bool isTenantAdmin);
-  Task<HttpResult> RevokeKey(Guid keyId, InstallerKeyRevokedReason? reason, PrincipalDescriptor actor, Guid tenantId, bool isTenantAdmin);
+  Task<HttpResult> DeleteKey(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default);
+  Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>>> GetAllKeys(Guid tenantId, ClaimsPrincipal user, CancellationToken cancellationToken = default);
+  Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default);
+  Task<HttpResult> RenameKey(Guid keyId, string friendlyName, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default);
+  Task<HttpResult> RevokeKey(Guid keyId, InstallerKeyRevokedReason reason, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default);
   Task<HttpResult<AgentInstallerKey>> TryGetKey(Guid keyId, Guid tenantId);
-  Task<HttpResult> UnrevokeKey(Guid keyId, PrincipalDescriptor actor, Guid tenantId, bool isTenantAdmin);
+  Task<HttpResult> UnrevokeKey(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default);
   /// <summary>
   /// Validates the key, consumes a usage if it is valid, and returns the key.
   /// Use this as the final step when creating/updating a device, not for non-consuming checks.
@@ -48,7 +49,9 @@ public class AgentInstallerKeyManager(
     IOptions<AppOptions> appOptions,
     ILogger<AgentInstallerKeyManager> logger,
     IAsyncLock asyncLock,
-    IInstallerKeyUninstaller uninstaller) : IAgentInstallerKeyManager
+    IInstallerKeyUninstaller uninstaller,
+    IPermissionEvaluator permissionEvaluator,
+    IResourceDescriptorFactory resourceFactory) : IAgentInstallerKeyManager
 {
   private readonly IOptions<AppOptions> _appOptions = appOptions;
   private readonly IAsyncLock _asyncLock = asyncLock;
@@ -56,6 +59,8 @@ public class AgentInstallerKeyManager(
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<AgentInstallerKeyManager> _logger = logger;
   private readonly IPasswordHasher<string> _passwordHasher = passwordHasher;
+  private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
+  private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
   private readonly TimeProvider _timeProvider = timeProvider;
   private readonly IInstallerKeyUninstaller _uninstaller = uninstaller;
 
@@ -100,18 +105,25 @@ public class AgentInstallerKeyManager(
     return installerKey.ToInternalResponseDto(plaintextKey);
   }
 
-  public async Task<HttpResult> DeleteKey(Guid keyId, Guid userId, Guid tenantId, bool isTenantAdmin)
+  public async Task<HttpResult> DeleteKey(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken)
   {
-    await using var db = await _dbContextFactory.CreateDbContextAsync();
+    if (user.ToPrincipalDescriptor() is not { } actor)
+    {
+      return HttpResult.Fail(HttpResultErrorCode.Unauthorized, "Caller is not authenticated");
+    }
+
+    var canManageAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersWrite, tenantId, cancellationToken);
+
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
     var key = await db.AgentInstallerKeys
-        .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId);
+        .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId, cancellationToken);
 
     if (key is null)
     {
       return HttpResult.Fail(HttpResultErrorCode.NotFound, "Key not found");
     }
 
-    if (!isTenantAdmin && key.CreatorId != userId)
+    if (!canManageAllKeys && key.CreatorId != actor.PrincipalId)
     {
       return HttpResult.Fail(HttpResultErrorCode.Forbidden, "Permission denied");
     }
@@ -125,22 +137,29 @@ public class AgentInstallerKeyManager(
     }
 
     db.AgentInstallerKeys.Remove(key);
-    await db.SaveChangesAsync();
+    await db.SaveChangesAsync(cancellationToken);
 
     return HttpResult.Ok();
   }
 
-  public async Task<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>> GetAllKeys(Guid tenantId, Guid userId, bool isTenantAdmin)
+  public async Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>>> GetAllKeys(Guid tenantId, ClaimsPrincipal user, CancellationToken cancellationToken)
   {
-    await using var db = await _dbContextFactory.CreateDbContextAsync();
+    if (user.ToPrincipalDescriptor() is not { } actor)
+    {
+      return HttpResult.Fail<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>>(HttpResultErrorCode.Unauthorized, "Caller is not authenticated");
+    }
+
+    var canReadAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersRead, tenantId, cancellationToken);
+
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
     var query = db.AgentInstallerKeys
         .AsNoTracking()
         .Where(x => x.TenantId == tenantId);
 
-    if (!isTenantAdmin)
+    if (!canReadAllKeys)
     {
-      query = query.Where(x => x.CreatorId == userId);
+      query = query.Where(x => x.CreatorId == actor.PrincipalId);
     }
 
     var cutoff = GetUsageHistoryCutoff();
@@ -169,9 +188,9 @@ public class AgentInstallerKeyManager(
                 u.TenantId == x.TenantId &&
                 (!cutoff.HasValue || u.CreatedAt >= cutoff.Value))
         })
-        .ToListAsync();
+        .ToListAsync(cancellationToken);
 
-      return [.. keyData.Select(x => new InternalDtos.AgentInstallerKeyDto(
+      return HttpResult.Ok<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>>([.. keyData.Select(x => new InternalDtos.AgentInstallerKeyDto(
         x.Id,
         x.CreatorId,
         x.CreatorName,
@@ -185,22 +204,29 @@ public class AgentInstallerKeyManager(
         x.RevokedReason,
         x.RevokeBlocksAuth,
         x.RevokeAutoUninstalls,
-        x.AutoDelete))];
+        x.AutoDelete))]);
   }
 
-  public async Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, Guid userId, Guid tenantId, bool isTenantAdmin)
+  public async Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken)
   {
-    await using var db = await _dbContextFactory.CreateDbContextAsync();
+    if (user.ToPrincipalDescriptor() is not { } actor)
+    {
+      return HttpResult.Fail<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>(HttpResultErrorCode.Unauthorized, "Caller is not authenticated");
+    }
+
+    var canReadAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersRead, tenantId, cancellationToken);
+
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
     var key = await db.AgentInstallerKeys
         .AsNoTracking()
-        .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId);
+        .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId, cancellationToken);
 
     if (key is null)
     {
       return HttpResult.Fail<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>(HttpResultErrorCode.NotFound, "Key not found");
     }
 
-    if (!isTenantAdmin && key.CreatorId != userId)
+    if (!canReadAllKeys && key.CreatorId != actor.PrincipalId)
     {
       return HttpResult.Fail<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>(HttpResultErrorCode.Forbidden, "Permission denied");
     }
@@ -212,50 +238,64 @@ public class AgentInstallerKeyManager(
         .Where(x => x.AgentInstallerKeyId == keyId && x.TenantId == tenantId)
         .Where(x => !cutoff.HasValue || x.CreatedAt >= cutoff.Value)
         .Select(x => new InternalDtos.AgentInstallerKeyUsageDto(x.Id, x.DeviceId, x.CreatedAt, x.RemoteIpAddress))
-      .ToListAsync();
+      .ToListAsync(cancellationToken);
 
     return HttpResult.Ok<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>(usages);
   }
 
-  public async Task<HttpResult> RenameKey(Guid keyId, string friendlyName, Guid userId, Guid tenantId, bool isTenantAdmin)
+  public async Task<HttpResult> RenameKey(Guid keyId, string friendlyName, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken)
   {
-    await using var db = await _dbContextFactory.CreateDbContextAsync();
+    if (user.ToPrincipalDescriptor() is not { } actor)
+    {
+      return HttpResult.Fail(HttpResultErrorCode.Unauthorized, "Caller is not authenticated");
+    }
+
+    var canManageAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersWrite, tenantId, cancellationToken);
+
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
     var key = await db.AgentInstallerKeys
-        .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId);
+        .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId, cancellationToken);
 
     if (key is null)
     {
       return HttpResult.Fail(HttpResultErrorCode.NotFound, "Key not found");
     }
 
-    if (!isTenantAdmin && key.CreatorId != userId)
+    if (!canManageAllKeys && key.CreatorId != actor.PrincipalId)
     {
       return HttpResult.Fail(HttpResultErrorCode.Forbidden, "Permission denied");
     }
 
     key.FriendlyName = friendlyName;
-    await db.SaveChangesAsync();
+    await db.SaveChangesAsync(cancellationToken);
 
     return HttpResult.Ok();
   }
 
   public async Task<HttpResult> RevokeKey(
     Guid keyId,
-    InstallerKeyRevokedReason? reason,
-    PrincipalDescriptor actor,
+    InstallerKeyRevokedReason reason,
+    ClaimsPrincipal user,
     Guid tenantId,
-    bool isTenantAdmin)
+    CancellationToken cancellationToken)
   {
-    await using var db = await _dbContextFactory.CreateDbContextAsync();
+    if (user.ToPrincipalDescriptor() is not { } actor)
+    {
+      return HttpResult.Fail(HttpResultErrorCode.Unauthorized, "Caller is not authenticated");
+    }
+
+    var canManageAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersWrite, tenantId, cancellationToken);
+
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
     var key = await db.AgentInstallerKeys
-        .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId);
+        .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId, cancellationToken);
 
     if (key is null)
     {
       return HttpResult.Fail(HttpResultErrorCode.NotFound, "Key not found");
     }
 
-    if (!isTenantAdmin && key.CreatorId != actor.PrincipalId)
+    if (!canManageAllKeys && key.CreatorId != actor.PrincipalId)
     {
       return HttpResult.Fail(HttpResultErrorCode.Forbidden, "Permission denied");
     }
@@ -277,7 +317,7 @@ public class AgentInstallerKeyManager(
       before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null),
       after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, reason)));
 
-    await db.SaveChangesAsync();
+    await db.SaveChangesAsync(cancellationToken);
 
     if (InstallerKeyRevocationPolicy.Uninstalls(key))
     {
@@ -320,20 +360,27 @@ public class AgentInstallerKeyManager(
 
   public async Task<HttpResult> UnrevokeKey(
     Guid keyId,
-    PrincipalDescriptor actor,
+    ClaimsPrincipal user,
     Guid tenantId,
-    bool isTenantAdmin)
+    CancellationToken cancellationToken)
   {
-    await using var db = await _dbContextFactory.CreateDbContextAsync();
+    if (user.ToPrincipalDescriptor() is not { } actor)
+    {
+      return HttpResult.Fail(HttpResultErrorCode.Unauthorized, "Caller is not authenticated");
+    }
+
+    var canManageAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersWrite, tenantId, cancellationToken);
+
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
     var key = await db.AgentInstallerKeys
-      .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId);
+      .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId, cancellationToken);
 
     if (key is null)
     {
       return HttpResult.Fail(HttpResultErrorCode.NotFound, "Key not found");
     }
 
-    if (!isTenantAdmin && key.CreatorId != actor.PrincipalId)
+    if (!canManageAllKeys && key.CreatorId != actor.PrincipalId)
     {
       return HttpResult.Fail(HttpResultErrorCode.Forbidden, "Permission denied");
     }
@@ -362,7 +409,7 @@ public class AgentInstallerKeyManager(
 
     key.RevokedAt = null;
     key.RevokedReason = null;
-    await db.SaveChangesAsync();
+    await db.SaveChangesAsync(cancellationToken);
 
     return HttpResult.Ok();
   }
@@ -435,6 +482,23 @@ public class AgentInstallerKeyManager(
     });
 
     await db.SaveChangesAsync();
+  }
+
+  // Server principals reach every key by definition of their cross-tenant access mode. A tenant
+  // principal needs the matching others permission, evaluated against the resolved tenant.
+  private async Task<bool> CanAccessAllKeys(
+    PrincipalDescriptor actor,
+    string permissionName,
+    Guid tenantId,
+    CancellationToken cancellationToken)
+  {
+    if (actor.PrincipalType == PrincipalType.ServerServiceAccount)
+    {
+      return true;
+    }
+
+    var result = await _permissionEvaluator.Evaluate(actor, permissionName, _resourceFactory.CreateTenant(tenantId), cancellationToken);
+    return result.Allowed;
   }
 
   private DateTimeOffset? GetUsageHistoryCutoff()

@@ -172,7 +172,9 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
       services.GetRequiredService<IOptions<AppOptions>>(),
       NullLogger<AgentInstallerKeyManager>.Instance,
       services.GetRequiredService<IAsyncLock>(),
-      Mock.Of<IInstallerKeyUninstaller>());
+      Mock.Of<IInstallerKeyUninstaller>(),
+      services.GetRequiredService<IPermissionEvaluator>(),
+      services.GetRequiredService<IResourceDescriptorFactory>());
 
     var key = await keyManager.CreateKey(
       tenantId: tenant.Id,
@@ -274,7 +276,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
 
     public async Task RevokeKey(InstallerKeyRevokedReason reason)
     {
-      var result = await keyManager.RevokeKey(keyId, reason, TestActors.User(), tenantId, isTenantAdmin: true);
+      var result = await keyManager.RevokeKey(keyId, reason, TestActors.UserPrincipal(deviceId, tenantId), tenantId, TestContext.Current.CancellationToken);
       Assert.True(result.IsSuccess, result.Reason);
     }
   }

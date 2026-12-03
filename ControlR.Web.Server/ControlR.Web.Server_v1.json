@@ -6140,45 +6140,35 @@
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
-                  }
-                ]
+                "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
               }
             },
             "text/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
-                  }
-                ]
+                "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
               }
             },
             "application/*+json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
-                  }
-                ]
+                "$ref": "#/components/schemas/RevokeInstallerKeyRequestDto"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized",
@@ -6202,16 +6192,6 @@
           },
           "404": {
             "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20790,17 +20770,13 @@
         }
       },
       "RevokeInstallerKeyRequestDto": {
+        "required": [
+          "reason"
+        ],
         "type": "object",
         "properties": {
           "reason": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/InstallerKeyRevokedReason"
-              }
-            ]
+            "$ref": "#/components/schemas/InstallerKeyRevokedReason"
           }
         },
         "description": "Body for `POST /api/v1/installer-keys/{keyId}/revoke`. The key id travels in the route."

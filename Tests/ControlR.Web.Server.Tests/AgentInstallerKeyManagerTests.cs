@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Options;
 using ControlR.Web.Server.Primitives;
@@ -13,6 +14,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 {
   private readonly ITestOutputHelper _testOutput = testOutput;
 
+  private ClaimsPrincipal _creator = null!;
   private Guid _creatorId;
   private AgentInstallerKeyManager _keyManager = null!;
   private Guid _tenantId;
@@ -62,7 +64,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.True(created.RevokeAutoUninstalls);
     Assert.True(created.AutoDelete);
 
-    var keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
+    var keys = await GetAllKeysAsync(_creator);
     var key = Assert.Single(keys);
     Assert.True(key.RevokeBlocksAuth);
     Assert.True(key.RevokeAutoUninstalls);
@@ -72,8 +74,10 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task DeleteKey_ByAdmin_Succeeds()
+  public async Task DeleteKey_ByCallerWithOthersWrite_Succeeds()
   {
+    await _testApp.Services.GrantTenantPermissions(_tenantId, _creatorId, PermissionNames.InstallerKeyOthersWrite);
+
     var otherUser = await _testApp.Services.CreateTestUser(_tenantId, email: $"other-{Guid.NewGuid():N}@test.local");
 
     var dto = await _keyManager.CreateKey(
@@ -85,7 +89,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Test Key");
 
-    var result = await _keyManager.DeleteKey(dto.Id, _creatorId, _tenantId, isTenantAdmin: true);
+    var result = await _keyManager.DeleteKey(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess);
 
     var keyResult = await _keyManager.TryGetKey(dto.Id, _tenantId);
@@ -104,7 +108,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Test Key");
 
-    var result = await _keyManager.DeleteKey(dto.Id, _creatorId, _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.DeleteKey(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess);
 
     var keyResult = await _keyManager.TryGetKey(dto.Id, _tenantId);
@@ -112,7 +116,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task DeleteKey_ByNonCreatorNonAdmin_Fails()
+  public async Task DeleteKey_ByNonCreatorWithoutOthersWrite_Fails()
   {
     var dto = await _keyManager.CreateKey(
         tenantId: _tenantId,
@@ -124,7 +128,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         friendlyName: "Test Key");
 
     var otherUserId = Guid.NewGuid();
-    var result = await _keyManager.DeleteKey(dto.Id, otherUserId, _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.DeleteKey(dto.Id, TestActors.UserPrincipal(otherUserId, _tenantId), _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
 
@@ -147,7 +151,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Other Tenant Key");
 
-    var result = await _keyManager.DeleteKey(dto.Id, _creatorId, _tenantId, isTenantAdmin: true);
+    var result = await _keyManager.DeleteKey(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.NotFound, result.ErrorCode);
   }
@@ -155,9 +159,20 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   [Fact]
   public async Task DeleteKey_KeyNotFound_Fails()
   {
-    var result = await _keyManager.DeleteKey(Guid.NewGuid(), _creatorId, _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.DeleteKey(Guid.NewGuid(), _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.NotFound, result.ErrorCode);
+  }
+
+  [Fact]
+  public async Task DeleteKey_WhenCallerIsNotAuthenticated_ReturnsUnauthorized()
+  {
+    var dto = await CreateRevokeSubject("Anonymous Key");
+
+    var result = await _keyManager.DeleteKey(dto.Id, new ClaimsPrincipal(), _tenantId, TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.Unauthorized, result.ErrorCode);
   }
 
   public async ValueTask DisposeAsync()
@@ -166,8 +181,10 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task GetAllKeys_Admin_ReturnsAllTenantKeys()
+  public async Task GetAllKeys_ByCallerWithOthersRead_ReturnsAllTenantKeys()
   {
+    await _testApp.Services.GrantTenantPermissions(_tenantId, _creatorId, PermissionNames.InstallerKeyOthersRead);
+
     var otherUser = await _testApp.Services.CreateTestUser(_tenantId, email: $"other-{Guid.NewGuid():N}@test.local");
 
     await _keyManager.CreateKey(
@@ -188,7 +205,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Other Key");
 
-    var keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
+    var keys = await GetAllKeysAsync(_creator);
     Assert.Equal(2, keys.Count);
   }
 
@@ -223,8 +240,9 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
 
-    var keys = await keyManager.GetAllKeys(tenant.Id, user.Id, isTenantAdmin: true);
-    var key = Assert.Single(keys);
+    var result = await keyManager.GetAllKeys(tenant.Id, TestActors.UserPrincipal(user.Id, tenant.Id), TestContext.Current.CancellationToken);
+    Assert.True(result.IsSuccess, result.Reason);
+    var key = Assert.Single(result.Value);
     Assert.Equal(1, key.UsageCount);
     Assert.NotNull(key.CreatorName);
   }
@@ -250,19 +268,38 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: _timeProvider.GetLocalNow().AddHours(1),
         friendlyName: "Expiring Key");
 
-    var keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
+    var keys = await GetAllKeysAsync(_creator);
     Assert.Equal(2, keys.Count);
 
     _timeProvider.Advance(TimeSpan.FromHours(2));
 
-    keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
+    keys = await GetAllKeysAsync(_creator);
     Assert.Equal(2, keys.Count);
     Assert.Contains("Valid Key", keys.Select(x => x.FriendlyName));
     Assert.Contains("Expiring Key", keys.Select(x => x.FriendlyName));
   }
 
   [Fact]
-  public async Task GetAllKeys_NonAdmin_ReturnsOnlyOwnKeys()
+  public async Task GetAllKeys_ReturnsExpiredTimeBasedKey()
+  {
+    await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        keyType: InstallerKeyType.TimeBased,
+        allowedUses: null,
+        expiration: _timeProvider.GetLocalNow().AddHours(1),
+        friendlyName: "Expiring");
+
+    _timeProvider.Advance(TimeSpan.FromHours(2));
+
+    var keys = await GetAllKeysAsync(_creator);
+    Assert.Single(keys);
+    Assert.Equal("Expiring", keys[0].FriendlyName);
+  }
+
+  [Fact]
+  public async Task GetAllKeys_WithoutOthersRead_ReturnsOnlyOwnKeys()
   {
     var otherUser = await _testApp.Services.CreateTestUser(_tenantId, email: $"other-{Guid.NewGuid():N}@test.local");
 
@@ -284,32 +321,13 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Other Key");
 
-    var keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: false);
+    var keys = await GetAllKeysAsync(_creator);
     Assert.Single(keys);
     Assert.Equal(_creatorId, keys[0].CreatorId);
   }
 
   [Fact]
-  public async Task GetAllKeys_ReturnsExpiredTimeBasedKey()
-  {
-    await _keyManager.CreateKey(
-        tenantId: _tenantId,
-        creatorId: _creatorId,
-        creatorKind: InstallerKeyCreatorKind.User,
-        keyType: InstallerKeyType.TimeBased,
-        allowedUses: null,
-        expiration: _timeProvider.GetLocalNow().AddHours(1),
-        friendlyName: "Expiring");
-
-    _timeProvider.Advance(TimeSpan.FromHours(2));
-
-    var keys = await _keyManager.GetAllKeys(_tenantId, _creatorId, isTenantAdmin: true);
-    Assert.Single(keys);
-    Assert.Equal("Expiring", keys[0].FriendlyName);
-  }
-
-  [Fact]
-  public async Task GetKeyUsages_ByNonCreatorNonAdmin_Fails()
+  public async Task GetKeyUsages_ByNonCreatorWithoutOthersRead_Fails()
   {
     var dto = await _keyManager.CreateKey(
         tenantId: _tenantId,
@@ -322,7 +340,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
 
-    var result = await _keyManager.GetKeyUsages(dto.Id, Guid.NewGuid(), _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.GetKeyUsages(dto.Id, TestActors.UserPrincipal(Guid.NewGuid(), _tenantId), _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
   }
@@ -356,7 +374,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     timeProvider.Advance(TimeSpan.FromDays(2));
 
-    var result = await keyManager.GetKeyUsages(dto.Id, user.Id, tenant.Id, isTenantAdmin: true);
+    var result = await keyManager.GetKeyUsages(dto.Id, TestActors.UserPrincipal(user.Id, tenant.Id), tenant.Id, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess);
     Assert.Empty(result.Value);
   }
@@ -364,7 +382,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   [Fact]
   public async Task GetKeyUsages_KeyNotFound_Fails()
   {
-    var result = await _keyManager.GetKeyUsages(Guid.NewGuid(), _creatorId, _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.GetKeyUsages(Guid.NewGuid(), _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.NotFound, result.ErrorCode);
   }
@@ -384,7 +402,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var deviceId = Guid.NewGuid();
     await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, deviceId, "1.2.3.4", cancellationToken: TestContext.Current.CancellationToken);
 
-    var result = await _keyManager.GetKeyUsages(dto.Id, _creatorId, _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.GetKeyUsages(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess);
     Assert.Single(result.Value);
     Assert.Equal(deviceId, result.Value[0].DeviceId);
@@ -401,6 +419,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var user = await _testApp.Services.CreateTestUser(tenant.Id, email: $"installer-{Guid.NewGuid():N}@test.local");
     _tenantId = tenant.Id;
     _creatorId = user.Id;
+    _creator = TestActors.UserPrincipal(_creatorId, _tenantId);
   }
 
   [Fact]
@@ -415,7 +434,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Original");
 
-    var result = await _keyManager.RenameKey(dto.Id, "Renamed", _creatorId, _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.RenameKey(dto.Id, "Renamed", _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess);
 
     var keyResult = await _keyManager.TryGetKey(dto.Id, _tenantId);
@@ -424,7 +443,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task RenameKey_ByNonCreatorNonAdmin_Fails()
+  public async Task RenameKey_ByNonCreatorWithoutOthersWrite_Fails()
   {
     var dto = await _keyManager.CreateKey(
         tenantId: _tenantId,
@@ -435,7 +454,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Original");
 
-    var result = await _keyManager.RenameKey(dto.Id, "Hacked", Guid.NewGuid(), _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.RenameKey(dto.Id, "Hacked", TestActors.UserPrincipal(Guid.NewGuid(), _tenantId), _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
 
@@ -459,7 +478,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Other Tenant Key");
 
-    var result = await _keyManager.RenameKey(dto.Id, "Hacked", _creatorId, _tenantId, isTenantAdmin: true);
+    var result = await _keyManager.RenameKey(dto.Id, "Hacked", _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.NotFound, result.ErrorCode);
   }
@@ -469,7 +488,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   {
     var dto = await CreateRevokeSubject("Double Revoke Key");
     var firstResult = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Retired, TestActors.User(_creatorId), _tenantId, isTenantAdmin: false);
+      dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(firstResult.IsSuccess, firstResult.Reason);
 
     var first = await _keyManager.TryGetKey(dto.Id, _tenantId);
@@ -478,7 +497,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     _timeProvider.Advance(TimeSpan.FromDays(3));
     var secondResult = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Compromised, TestActors.User(_creatorId), _tenantId, isTenantAdmin: false);
+      dto.Id, InstallerKeyRevokedReason.Compromised, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(secondResult.IsSuccess, secondResult.Reason);
 
     var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
@@ -491,14 +510,14 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   public async Task RevokeKey_AlreadyRevoked_WritesNoSecondAuditRow()
   {
     var dto = await CreateRevokeSubject("Twice Audited Key");
-    var actor = TestActors.User(_creatorId);
+    var actor = _creator;
 
     var firstResult = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, isTenantAdmin: false);
+      dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(firstResult.IsSuccess, firstResult.Reason);
 
     var secondResult = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, isTenantAdmin: false);
+      dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(secondResult.IsSuccess, secondResult.Reason);
 
     using var scope = _testApp.Services.CreateScope();
@@ -519,7 +538,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var before = _timeProvider.GetUtcNow();
 
     var result = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Compromised, TestActors.User(_creatorId), _tenantId, isTenantAdmin: false);
+      dto.Id, InstallerKeyRevokedReason.Compromised, _creator, _tenantId, TestContext.Current.CancellationToken);
 
     Assert.True(result.IsSuccess, result.Reason);
     var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
@@ -530,12 +549,12 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task RevokeKey_ByNonCreatorNonAdmin_Fails()
+  public async Task RevokeKey_ByNonCreatorWithoutOthersWrite_Fails()
   {
     var dto = await CreateRevokeSubject("Not My Key");
 
     var result = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Retired, TestActors.User(), _tenantId, isTenantAdmin: false);
+      dto.Id, InstallerKeyRevokedReason.Retired, TestActors.UserPrincipal(Guid.NewGuid(), _tenantId), _tenantId, TestContext.Current.CancellationToken);
 
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
@@ -556,7 +575,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         friendlyName: "Other Tenant Key");
 
     var result = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Retired, TestActors.User(_creatorId), _tenantId, isTenantAdmin: true);
+      dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
 
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.NotFound, result.ErrorCode);
@@ -582,7 +601,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         friendlyName: "Postgres Revoke Key");
 
     var result = await keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Compromised, TestActors.User(user.Id), tenant.Id, isTenantAdmin: false);
+      dto.Id, InstallerKeyRevokedReason.Compromised, TestActors.UserPrincipal(user.Id, tenant.Id), tenant.Id, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess, result.Reason);
 
     using var scope = testApp.CreateScope();
@@ -594,26 +613,12 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task RevokeKey_WithoutReason_RevokesWithNullReason()
-  {
-    var dto = await CreateRevokeSubject("No Reason Key");
-
-    var result = await _keyManager.RevokeKey(dto.Id, null, TestActors.User(_creatorId), _tenantId, isTenantAdmin: false);
-
-    Assert.True(result.IsSuccess, result.Reason);
-    var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
-    Assert.True(stored.IsSuccess);
-    Assert.NotNull(stored.Value.RevokedAt);
-    Assert.Null(stored.Value.RevokedReason);
-  }
-
-  [Fact]
   public async Task RevokeKey_WritesAuditLogNamingTheActor()
   {
     var dto = await CreateRevokeSubject("Audited Key");
-    var actor = TestActors.User(_creatorId);
+    var actor = _creator;
 
-    var result = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess, result.Reason);
 
     using var scope = _testApp.Services.CreateScope();
@@ -634,11 +639,11 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   public async Task UnrevokeKey_ByCreator_ClearsRevocationAndWritesAudit()
   {
     var dto = await CreateRevokeSubject("Unrevoke Target");
-    var actor = TestActors.User(_creatorId);
-    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, isTenantAdmin: false);
+    var actor = _creator;
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess, revoke.Reason);
 
-    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess, result.Reason);
 
     var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
@@ -660,13 +665,13 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task UnrevokeKey_ByNonCreatorNonAdmin_Fails()
+  public async Task UnrevokeKey_ByNonCreatorWithoutOthersWrite_Fails()
   {
     var dto = await CreateRevokeSubject("Not My Key");
-    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, TestActors.User(_creatorId), _tenantId, isTenantAdmin: false);
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess, revoke.Reason);
 
-    var result = await _keyManager.UnrevokeKey(dto.Id, TestActors.User(), _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.UnrevokeKey(dto.Id, TestActors.UserPrincipal(Guid.NewGuid(), _tenantId), _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
   }
@@ -684,10 +689,10 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
       allowedUses: null,
       expiration: null,
       friendlyName: "Other Tenant Key");
-    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, TestActors.User(otherUser.Id), otherTenant.Id, isTenantAdmin: false);
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, TestActors.UserPrincipal(otherUser.Id, otherTenant.Id), otherTenant.Id, TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess, revoke.Reason);
 
-    var result = await _keyManager.UnrevokeKey(dto.Id, TestActors.User(_creatorId), _tenantId, isTenantAdmin: true);
+    var result = await _keyManager.UnrevokeKey(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.NotFound, result.ErrorCode);
   }
@@ -696,14 +701,14 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   public async Task UnrevokeKey_ThenRevokeWithNewReason_Succeeds()
   {
     var dto = await CreateRevokeSubject("Reason Fix Key");
-    var actor = TestActors.User(_creatorId);
-    var first = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, isTenantAdmin: false);
+    var actor = _creator;
+    var first = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(first.IsSuccess, first.Reason);
 
-    var unrevoke = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, isTenantAdmin: false);
+    var unrevoke = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(unrevoke.IsSuccess, unrevoke.Reason);
 
-    var second = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, isTenantAdmin: false);
+    var second = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(second.IsSuccess, second.Reason);
 
     var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
@@ -723,11 +728,11 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
       expiration: null,
       friendlyName: "Auto Uninstall Key",
       revokeAutoUninstalls: true);
-    var actor = TestActors.User(_creatorId);
-    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, isTenantAdmin: false);
+    var actor = _creator;
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess, revoke.Reason);
 
-    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Conflict, result.ErrorCode);
   }
@@ -736,9 +741,9 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   public async Task UnrevokeKey_WhenNotRevoked_WritesNoAuditRow()
   {
     var dto = await CreateRevokeSubject("Untouched Key");
-    var actor = TestActors.User(_creatorId);
+    var actor = _creator;
 
-    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess, result.Reason);
 
     using var scope = _testApp.Services.CreateScope();
@@ -753,11 +758,11 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   public async Task UnrevokeKey_WhenRevokedAsCompromised_ReturnsConflict()
   {
     var dto = await CreateRevokeSubject("Compromised Key");
-    var actor = TestActors.User(_creatorId);
-    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, isTenantAdmin: false);
+    var actor = _creator;
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Compromised, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess, revoke.Reason);
 
-    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, isTenantAdmin: false);
+    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Conflict, result.ErrorCode);
 
@@ -819,7 +824,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
 
-    var result = await keyManager.GetKeyUsages(dto.Id, user.Id, tenant.Id, isTenantAdmin: true);
+    var result = await keyManager.GetKeyUsages(dto.Id, TestActors.UserPrincipal(user.Id, tenant.Id), tenant.Id, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess);
     Assert.Single(result.Value);
   }
@@ -872,7 +877,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         friendlyName: "Revoked Consume Key");
 
     var revoke = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Retired, TestActors.User(_creatorId), _tenantId, isTenantAdmin: false);
+      dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess, revoke.Reason);
 
     var result = await _keyManager.ValidateAndConsumeKey(
@@ -880,7 +885,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
 
-    var usages = await _keyManager.GetKeyUsages(dto.Id, _creatorId, _tenantId, isTenantAdmin: false);
+    var usages = await _keyManager.GetKeyUsages(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(usages.IsSuccess);
     Assert.Empty(usages.Value);
   }
@@ -926,7 +931,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
       _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: cts.Token));
 
-    var usages = await _keyManager.GetKeyUsages(dto.Id, _creatorId, _tenantId, isTenantAdmin: false);
+    var usages = await _keyManager.GetKeyUsages(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(usages.IsSuccess);
     Assert.Empty(usages.Value);
   }
@@ -1030,7 +1035,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.True(before.IsSuccess);
 
     var revoke = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Compromised, TestActors.User(_creatorId), _tenantId, isTenantAdmin: false);
+      dto.Id, InstallerKeyRevokedReason.Compromised, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess, revoke.Reason);
 
     var result = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
@@ -1160,4 +1165,11 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         allowedUses: null,
         expiration: null,
         friendlyName: friendlyName);
+
+  private async Task<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>> GetAllKeysAsync(ClaimsPrincipal caller)
+  {
+    var result = await _keyManager.GetAllKeys(_tenantId, caller, TestContext.Current.CancellationToken);
+    Assert.True(result.IsSuccess, result.Reason);
+    return result.Value;
+  }
 }

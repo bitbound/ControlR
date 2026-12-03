@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using ControlR.Libraries.Shared.Services.Locks;
 using ControlR.Web.Server.Data;
@@ -100,7 +101,8 @@ public class InstallerKeyRevocationBroadcastTests(ITestOutputHelper testOutput)
     List<string> viewerGroupNames,
     Guid keyId,
     Guid onlineDeviceId,
-    Guid tenantId) : IAsyncDisposable
+    Guid tenantId,
+    ClaimsPrincipal caller) : IAsyncDisposable
   {
     public Mock<IAgentHubClient> AgentClient { get; } = agentClient;
     public Guid OnlineDeviceId { get; } = onlineDeviceId;
@@ -171,7 +173,9 @@ public class InstallerKeyRevocationBroadcastTests(ITestOutputHelper testOutput)
         services.GetRequiredService<IOptions<AppOptions>>(),
         NullLogger<AgentInstallerKeyManager>.Instance,
         services.GetRequiredService<IAsyncLock>(),
-        uninstaller);
+        uninstaller,
+        services.GetRequiredService<IPermissionEvaluator>(),
+        services.GetRequiredService<IResourceDescriptorFactory>());
 
       var key = await keyManager.CreateKey(
         tenantId: tenant.Id,
@@ -208,7 +212,8 @@ public class InstallerKeyRevocationBroadcastTests(ITestOutputHelper testOutput)
         viewerGroupNames,
         key.Id,
         onlineDeviceId,
-        tenant.Id);
+        tenant.Id,
+        TestActors.UserPrincipal(user.Id, tenant.Id));
     }
 
     public async Task BringOnlineDeviceBackOnline()
@@ -236,7 +241,7 @@ public class InstallerKeyRevocationBroadcastTests(ITestOutputHelper testOutput)
 
     public async Task RevokeKey(InstallerKeyRevokedReason reason)
     {
-      var result = await keyManager.RevokeKey(keyId, reason, TestActors.User(), tenantId, isTenantAdmin: true);
+      var result = await keyManager.RevokeKey(keyId, reason, caller, tenantId, TestContext.Current.CancellationToken);
       Assert.True(result.IsSuccess, result.Reason);
     }
   }
