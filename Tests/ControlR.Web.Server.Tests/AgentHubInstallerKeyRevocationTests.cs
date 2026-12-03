@@ -198,7 +198,6 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: device.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: expireKey ? InstallerKeyType.TimeBased : InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: expireKey ? timeProvider.GetLocalNow().AddHours(1) : null,
       friendlyName: "Revocation Key",

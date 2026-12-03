@@ -19,8 +19,10 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
 {
   private readonly ITestOutputHelper _testOutput = testOutput;
 
-  [Fact]
-  public async Task Create_WhenDeclaredPersistentKeyCarriesUses_ReturnsBadRequest()
+  [Theory]
+  [InlineData(InstallerKeyType.UsageBased)]
+  [InlineData(InstallerKeyType.TimeBased)]
+  public async Task Create_WhenRetiredTypeNameGiven_SucceedsAndReportsLimited(InstallerKeyType declaredType)
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
@@ -31,15 +33,17 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
 
     var result = await controller.Create(new CreateInstallerKeyRequestDto(
       tenant.Id,
-      InstallerKeyType.Persistent,
+      declaredType,
       AllowedUses: 3));
 
-    var problem = Assert.IsType<ProblemDetails>(Assert.IsType<ObjectResult>(result.Result!).Value);
-    Assert.Equal(400, problem.Status);
+    var response = Assert.IsType<V1Dtos.CreateInstallerKeyResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+    Assert.Equal(InstallerKeyType.Limited, response.KeyType);
   }
 
-  [Fact]
-  public async Task Create_WhenDeclaredTimeBasedKeyOmitsExpiration_ReturnsBadRequest()
+  [Theory]
+  [InlineData(InstallerKeyType.Persistent)]
+  [InlineData(InstallerKeyType.Unknown)]
+  public async Task Create_WhenTypeIsPersistentOrOmitted_CreatesAKeyWithNoLimits(InstallerKeyType declaredType)
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
@@ -48,12 +52,12 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
       "Key Tenant",
       "limits@test.local");
 
-    var result = await controller.Create(new CreateInstallerKeyRequestDto(
-      tenant.Id,
-      InstallerKeyType.TimeBased));
+    var result = await controller.Create(new CreateInstallerKeyRequestDto(tenant.Id, declaredType));
 
-    var problem = Assert.IsType<ProblemDetails>(Assert.IsType<ObjectResult>(result.Result!).Value);
-    Assert.Equal(400, problem.Status);
+    var response = Assert.IsType<V1Dtos.CreateInstallerKeyResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+    Assert.Equal(InstallerKeyType.Persistent, response.KeyType);
+    Assert.Null(response.AllowedUses);
+    Assert.Null(response.Expiration);
   }
 
   [Fact]

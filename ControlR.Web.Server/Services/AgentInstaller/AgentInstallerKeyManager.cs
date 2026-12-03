@@ -15,7 +15,6 @@ public interface IAgentInstallerKeyManager
       Guid tenantId,
       Guid creatorId,
       InstallerKeyCreatorKind creatorKind,
-      InstallerKeyType keyType,
       uint? allowedUses,
       DateTimeOffset? expiration,
       string? friendlyName,
@@ -72,7 +71,6 @@ public class AgentInstallerKeyManager(
       Guid tenantId,
       Guid creatorId,
       InstallerKeyCreatorKind creatorKind,
-      InstallerKeyType keyType,
       uint? allowedUses,
       DateTimeOffset? expiration,
       string? friendlyName,
@@ -83,23 +81,14 @@ public class AgentInstallerKeyManager(
     var plaintextKey = RandomGenerator.CreateAccessToken();
     var hashedKey = _passwordHasher.HashPassword(string.Empty, plaintextKey);
 
-    // A declared usage type with no expiration still buys the 24 hours it always has, so an install
-    // script written against the old form behaves the same. An expiration the caller named is kept:
-    // nothing else reads the declared type, because the key is its limits and the stored type is
-    // computed from them rather than from what the caller called it.
-    var effectiveExpiration = keyType == InstallerKeyType.UsageBased && expiration is null
-      ? _timeProvider.GetUtcNow() + TimeSpan.FromHours(24)
-      : expiration;
-
     var installerKey = new AgentInstallerKey
     {
       TenantId = tenantId,
       CreatorId = creatorId,
       CreatorKind = creatorKind,
       HashedKey = hashedKey,
-      KeyType = GetKeyType(allowedUses, effectiveExpiration),
       AllowedUses = allowedUses,
-      Expiration = effectiveExpiration,
+      Expiration = expiration,
       FriendlyName = friendlyName,
       RevokeBlocksAuth = revokeBlocksAuth,
       RevokeAutoUninstalls = revokeAutoUninstalls,
@@ -190,7 +179,6 @@ public class AgentInstallerKeyManager(
             .Where(u => u.Id == x.CreatorId)
             .Select(u => u.UserName)
             .FirstOrDefault(),
-            x.KeyType,
             x.CreatedAt,
             x.AllowedUses,
             x.Expiration,
@@ -211,7 +199,7 @@ public class AgentInstallerKeyManager(
         x.Id,
         x.CreatorId,
         x.CreatorName,
-        x.KeyType,
+        x.AllowedUses.HasValue || x.Expiration.HasValue ? InstallerKeyType.Limited : InstallerKeyType.Persistent,
         x.CreatedAt,
         x.AllowedUses,
         x.Expiration,
@@ -505,31 +493,15 @@ public class AgentInstallerKeyManager(
   private static async Task<int> CountDeviceReferences(AppDb db, AgentInstallerKey key) =>
     await db.Devices.CountAsync(x => x.AgentInstallerKeyId == key.Id && x.TenantId == key.TenantId);
 
-  private static InstallerKeyType GetKeyType(uint? allowedUses, DateTimeOffset? expiration) =>
-    allowedUses.HasValue
-      ? InstallerKeyType.UsageBased
-      : expiration.HasValue ? InstallerKeyType.TimeBased : InstallerKeyType.Persistent;
-
-  // A row written before the stored type became computed can declare a limit it never carries, and
-  // such a row was already un-installable. Validity reads only the limits, so the stored type still
-  // has to get this one say or those rows would turn into permanently valid keys.
-  private static bool IsLegacyUninstallable(AgentInstallerKey key) =>
-    key.KeyType == InstallerKeyType.Unknown ||
-    (key.KeyType == InstallerKeyType.TimeBased && key.Expiration is null);
+  // A key that ran out of installs is exhausted whether or not its window has also closed.
+  private static string GetInvalidityReason(AgentInstallerKey key, int usageCount) =>
+    key.AllowedUses.HasValue && usageCount >= key.AllowedUses.Value
+      ? "Key has no allowed installs remaining"
+      : "Key has expired";
 
   private static bool IsValid(AgentInstallerKey key, int usageCount, DateTimeOffset now) =>
-    !IsLegacyUninstallable(key) &&
     (!key.Expiration.HasValue || key.Expiration.Value >= now) &&
     (!key.AllowedUses.HasValue || usageCount < key.AllowedUses.Value);
-
-  // A key that ran out of installs is exhausted whether or not its window has also closed, and a
-  // row declaring a limit it never carried is incomplete rather than expired.
-  private static string GetInvalidityReason(AgentInstallerKey key, int usageCount) =>
-    IsLegacyUninstallable(key)
-      ? "Key is missing a limit that its type requires"
-      : key.AllowedUses.HasValue && usageCount >= key.AllowedUses.Value
-        ? "Key has no allowed installs remaining"
-        : "Key has expired";
 
   // Enrollment never removes the key. The device row that will reference it is written after this
   // save, so any reference count taken here misses it.

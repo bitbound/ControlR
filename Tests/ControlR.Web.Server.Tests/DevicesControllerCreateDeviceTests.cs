@@ -36,7 +36,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 1,
       expiration: null,
       friendlyName: "Single Use Key");
@@ -79,7 +78,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenantB.Id,
       creatorId: userB.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Cross-Tenant Key");
@@ -124,7 +122,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: saResult.Value.Id,
       creatorKind: InstallerKeyCreatorKind.ServerServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Server SA Key");
@@ -171,7 +168,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: saResult.Value.Id,
       creatorKind: InstallerKeyCreatorKind.ServerServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Server SA Key");
@@ -206,7 +202,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -249,7 +244,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -282,7 +276,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -327,7 +320,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: serviceAccount.Id,
       creatorKind: InstallerKeyCreatorKind.TenantServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Service Account Key");
@@ -356,7 +348,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: serviceAccount.Id,
       creatorKind: InstallerKeyCreatorKind.TenantServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Service Account Key");
@@ -402,7 +393,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: serviceAccount.Id,
       creatorKind: InstallerKeyCreatorKind.TenantServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Service Account Key");
@@ -436,7 +426,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: unauthorizedUser.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Unauthorized Key");
@@ -464,7 +453,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 5,
       expiration: null,
       friendlyName: "Multi-Use Key");
@@ -503,7 +491,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -541,7 +528,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Compromised Key");
@@ -579,7 +565,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -607,7 +592,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 1,
       expiration: null,
       friendlyName: "Single Use Key");
@@ -641,7 +625,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.TimeBased,
       allowedUses: null,
       expiration: testServer.TimeProvider.GetUtcNow().AddHours(1),
       friendlyName: "Time Based Key");
@@ -684,7 +667,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -724,7 +706,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -776,7 +757,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Persistent Key");
@@ -814,7 +794,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 1,
       expiration: null,
       friendlyName: "Single Use Key");
@@ -859,7 +838,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -901,7 +879,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.TimeBased,
       allowedUses: null,
       expiration: testServer.TimeProvider.GetUtcNow().AddHours(1),
       friendlyName: "Time Based Key");
@@ -932,7 +909,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 3,
       expiration: null,
       friendlyName: "Test Usage Key");
@@ -970,7 +946,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Persistent Key");
@@ -1014,7 +989,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 1,
       expiration: null,
       friendlyName: "First Key");
@@ -1047,7 +1021,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 1,
       expiration: null,
       friendlyName: "Second Key");
@@ -1098,7 +1071,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: saResult.Value.Id,
       creatorKind: InstallerKeyCreatorKind.ServerServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Server SA Key");
@@ -1151,7 +1123,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: saResult.Value.Id,
       creatorKind: InstallerKeyCreatorKind.ServerServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Server SA Key");
@@ -1191,7 +1162,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "No-Tags Key");
@@ -1238,7 +1208,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "With-Tags Key");
