@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using ControlR.Web.Server.Data;
+using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Options;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services.AgentInstaller;
@@ -1547,6 +1548,9 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var first = await _keyManager.ValidateAndConsumeKey(
       dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
     Assert.True(first.IsSuccess, first.Reason);
+
+    // Past the enrollment grace window, so nothing is about to write a device row for this key.
+    _timeProvider.Advance(TimeSpan.FromMinutes(10));
 
     var second = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(second.IsSuccess);
