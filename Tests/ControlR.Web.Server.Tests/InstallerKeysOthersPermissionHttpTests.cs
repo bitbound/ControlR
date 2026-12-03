@@ -220,7 +220,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   }
 
   [Fact]
-  public async Task V1Revoke_WithMissingReason_ReturnsBadRequest()
+  public async Task V1Revoke_WithMissingReason_RevokesAsRetired()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
@@ -234,10 +234,12 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
       content,
       TestContext.Current.CancellationToken);
 
-    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
     var keys = await ReadKeysAsync(testServer, tenant.Id);
-    Assert.Null(keys.Single(x => x.Id == keyOfA).RevokedAt);
+    var revoked = keys.Single(x => x.Id == keyOfA);
+    Assert.NotNull(revoked.RevokedAt);
+    Assert.Equal(InstallerKeyRevokedReason.Retired, revoked.RevokedReason);
   }
 
   [Fact]
