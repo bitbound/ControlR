@@ -444,7 +444,8 @@ public class AgentInstallerKeyManager(
 
     // A spent or expired key cannot install again, so restoring it would reactivate a dead row.
     var usageCount = key.AllowedUses.HasValue
-      ? await db.AgentInstallerKeyUsages.CountAsync(u => u.AgentInstallerKeyId == key.Id, cancellationToken)
+      ? await db.AgentInstallerKeyUsages.CountAsync(
+        u => u.AgentInstallerKeyId == key.Id && u.TenantId == key.TenantId, cancellationToken)
       : 0;
     if (!IsValid(key, usageCount, _timeProvider.GetUtcNow()))
     {
