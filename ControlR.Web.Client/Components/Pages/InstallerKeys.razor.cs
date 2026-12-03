@@ -97,6 +97,13 @@ public partial class InstallerKeys
 
   private async Task DeleteKey(InstallerKeyDto key)
   {
+    // A dimmed-but-hoverable row keeps the tooltip reachable, so the block is enforced here too.
+    if (key.DeviceCount > 0)
+    {
+      Snackbar.Add(DeleteTooltip(key), Severity.Info);
+      return;
+    }
+
     try
     {
       var confirmed = await DialogService.ShowMessageBoxAsync(

@@ -121,7 +121,7 @@
                         <MudTooltip Text="@DeleteTooltip(keyItem)" Placement="Placement.Left">
                             <MudMenuItem Icon="@Icons.Material.Filled.Delete"
                                          IconColor="Color.Error"
-                                         Disabled="@(keyItem.DeviceCount > 0)"
+                                         Class="@(keyItem.DeviceCount > 0 ? "delete-blocked" : null)"
                                          OnClick="@(() => DeleteKey(keyItem))">Delete</MudMenuItem>
                         </MudTooltip>
                     }

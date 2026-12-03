@@ -1,3 +1,9 @@
 ::deep .policy-legend .mud-alert-position {
   align-items: center !important;
 }
+
+/* Styled like a disabled menu item but still hoverable, so its tooltip can show. */
+.delete-blocked {
+  opacity: 0.5;
+  cursor: default !important;
+}
