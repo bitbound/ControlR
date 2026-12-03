@@ -58,13 +58,6 @@ public class AssistHub(
         return HubResult.Ok();
       }
 
-      // Mirrors the guard in the respond path. A cancel from an app that predates ViewerId decodes to
-      // Guid.Empty, which would otherwise match no viewer and read as a harmless no-op.
-      if (request.ViewerId == Guid.Empty)
-      {
-        return HubResult.Fail("This assist app is out of date. Update it to answer consent requests.");
-      }
-
       var viewer = session.Viewers.FirstOrDefault(x => x.ViewerId == request.ViewerId);
       if (viewer is null)
       {
@@ -434,14 +427,6 @@ public class AssistHub(
       if (Context.ConnectionId != session.AssistConnectionId)
       {
         return HubResult.Fail("Unauthorized.");
-      }
-
-      // ViewerId is server-issued at join. An assist app that predates it sends no such key, which
-      // MessagePack decodes as Guid.Empty. Reject that distinctly rather than as a stale prompt, so
-      // the version skew is diagnosable instead of looking like a consent that timed out.
-      if (request.ViewerId == Guid.Empty)
-      {
-        return HubResult.Fail("This assist app is out of date. Update it to answer consent requests.");
       }
 
       var viewer = session.Viewers.FirstOrDefault(x => x.ViewerId == request.ViewerId);
