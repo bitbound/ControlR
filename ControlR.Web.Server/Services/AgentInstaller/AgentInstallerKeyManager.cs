@@ -348,7 +348,7 @@ public class AgentInstallerKeyManager(
       // refuses the agent's next connect either way.
       try
       {
-        await _uninstaller.UninstallOnlineDevices(keyId, tenantId);
+        await _uninstaller.UninstallOnlineDevices(keyId, tenantId, cancellationToken);
       }
       catch (Exception ex)
       {

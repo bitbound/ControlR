@@ -122,6 +122,24 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
     Assert.True((await fixture.ReadDevice()).IsOnline);
   }
 
+  [Fact]
+  public async Task OnDisconnectedAsync_WhenConnectionAbortedIsAlreadyCancelled_MarksDeviceOffline()
+  {
+    var fixture = await CreateFixture();
+    var handshake = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
+    Assert.True(handshake.IsSuccess, handshake.Reason);
+    Assert.True((await fixture.ReadDevice()).IsOnline);
+
+    // SignalR aborts the connection before it raises the disconnect.
+    fixture.CallerContext.Setup(x => x.ConnectionAborted).Returns(new CancellationToken(canceled: true));
+
+    await fixture.Hub.OnDisconnectedAsync(null);
+
+    var stored = await fixture.ReadDevice();
+    Assert.False(stored.IsOnline);
+    Assert.Equal(string.Empty, stored.ConnectionId);
+  }
+
   private static DeviceUpdateRequestDto CreateDeviceDto(Guid deviceId, Guid tenantId) => new(
     Name: "Revocation Device",
     AgentVersion: "1.0.0",
@@ -236,7 +254,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
 
     var signedDto = keyProvider.Sign(CreateDeviceDto(deviceId, tenant.Id), keyPair.PrivateKey, publicKeyBase64);
 
-    return new RevocationFixture(testApp, scope, appDb, hub, caller, signedDto, deviceId, key.Id, keyManager, tenant.Id, timeProvider);
+    return new RevocationFixture(testApp, scope, appDb, hub, caller, callerContext, signedDto, deviceId, key.Id, keyManager, tenant.Id, timeProvider);
   }
 
   private sealed class RevocationFixture(
@@ -245,6 +263,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
     AppDb appDb,
     AgentHub hub,
     Mock<IAgentHubClient> caller,
+    Mock<HubCallerContext> callerContext,
     SignedDto<DeviceUpdateRequestDto> signedDto,
     Guid deviceId,
     Guid keyId,
@@ -253,6 +272,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
     Microsoft.Extensions.Time.Testing.FakeTimeProvider timeProvider) : IAsyncDisposable
   {
     public Mock<IAgentHubClient> Caller { get; } = caller;
+    public Mock<HubCallerContext> CallerContext { get; } = callerContext;
     public AgentHub Hub { get; } = hub;
     public SignedDto<DeviceUpdateRequestDto> SignedDto { get; } = signedDto;
 
