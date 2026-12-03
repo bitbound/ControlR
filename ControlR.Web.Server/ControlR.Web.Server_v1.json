@@ -20197,6 +20197,18 @@
           "autoDelete": {
             "type": "boolean",
             "default": false
+          },
+          "totalUsageCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "deviceCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": "integer",
+            "format": "int32",
+            "default": 0
           }
         }
       },

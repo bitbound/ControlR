@@ -14,6 +14,7 @@ public partial class Deploy
 
   private bool _addTags;
   private bool _appendInstanceId = true;
+  private bool _autoDelete;
   private bool _canAssignDeviceTags;
   private bool _canReadCustomers;
   private IReadOnlyList<CustomerDto> _customers = [];
@@ -25,9 +26,12 @@ public partial class Deploy
   private TimeSpan? _inputExpirationTime;
   private Guid? _installerKeyId;
   private string? _installerKeySecret;
-  private InstallerKeyType _installerKeyType;
   private string? _instanceId;
   private string? _keyExpiration;
+  private bool _limitExpiration;
+  private bool _limitUses;
+  private bool _revokeAutoUninstalls;
+  private bool _revokeBlocksAuth;
   private CustomerDto? _selectedCustomer;
   private InstallerKeyDto? _selectedExistingKey;
   private IReadOnlyCollection<TagResponseDto>? _selectedTags;
@@ -66,6 +70,42 @@ public partial class Deploy
       : "Must be a valid GUID.";
   };
 
+  private string KeyLimitsSummary
+  {
+    get
+    {
+      var limits = new List<string>();
+
+      if (_keyExpiration is { } expiration)
+      {
+        limits.Add($"expire at {expiration}");
+      }
+
+      if (_limitUses)
+      {
+        limits.Add($"install at most {_totalUsesAllowed} device{(_totalUsesAllowed == 1 ? string.Empty : "s")}");
+      }
+
+      if (_revokeAutoUninstalls)
+      {
+        limits.Add("uninstall its agents when revoked");
+      }
+
+      if (_revokeBlocksAuth)
+      {
+        limits.Add("block its devices' sign-in when revoked");
+      }
+
+      if (_autoDelete)
+      {
+        limits.Add("remove itself once it can no longer install");
+      }
+
+      return limits.Count == 0
+        ? "with no limits, so it installs devices until it is revoked"
+        : "that will " + string.Join(" and ", limits);
+    }
+  }
   private string LinuxDeployScript
   {
     get
@@ -131,6 +171,11 @@ public partial class Deploy
   {
     await base.OnInitializedAsync();
 
+    // Pre-set the pickers an hour ahead so checking the lifetime box yields a valid default.
+    var defaultExpiration = TimeProvider.GetLocalNow().AddHours(1);
+    _inputExpirationDate = defaultExpiration.Date;
+    _inputExpirationTime = defaultExpiration.TimeOfDay;
+
     var state = await AuthState.GetAuthenticationStateAsync();
     if (state.User.TryGetTenantId(out var tenantId))
     {
@@ -188,6 +233,23 @@ public partial class Deploy
     {
       Snackbar.Add("Failed to get tags", Severity.Error);
     }
+  }
+
+  private static string GetKeyLimitsText(InstallerKeyDto key)
+  {
+    var limits = new List<string>();
+
+    if (key.AllowedUses.HasValue)
+    {
+      limits.Add($"{key.AllowedUses} install{(key.AllowedUses == 1 ? string.Empty : "s")}");
+    }
+
+    if (key.Expiration.HasValue)
+    {
+      limits.Add($"expires {key.Expiration.Value.ToLocalTime():g}");
+    }
+
+    return limits.Count == 0 ? "no limits" : string.Join(", ", limits);
   }
 
   private async Task CopyInstallerKey()
@@ -251,34 +313,52 @@ public partial class Deploy
 
   private async Task GenerateKey()
   {
-    switch (_installerKeyType)
+    if (_tenantId is not { } tenantId)
     {
-      case InstallerKeyType.Unknown:
-        Snackbar.Add("Token type is required", Severity.Error);
+      Snackbar.Add(ClaimsPrincipalExtensions.NoTenantMessage, Severity.Error);
+      return;
+    }
+
+    uint? allowedUses = null;
+    if (_limitUses)
+    {
+      if (_totalUsesAllowed < 1)
+      {
+        Snackbar.Add("Total uses must be greater than 0", Severity.Error);
         return;
-      case InstallerKeyType.Persistent:
-        await GeneratePersistentKey();
-        break;
-      case InstallerKeyType.UsageBased:
-        await GenerateUsageBasedKey();
-        break;
-      case InstallerKeyType.TimeBased:
-        await GenerateTimeBasedKey();
-        break;
-    }
-  }
+      }
 
-  private async Task GeneratePersistentKey()
-  {
-    if (_tenantId is not { } tenantId)
+      allowedUses = _totalUsesAllowed;
+    }
+
+    DateTimeOffset? expiration = null;
+    if (_limitExpiration)
     {
-      Snackbar.Add(ClaimsPrincipalExtensions.NoTenantMessage, Severity.Error);
-      return;
+      if (_inputExpirationDate is null || _inputExpirationTime is null)
+      {
+        Snackbar.Add("Expiration date and time are required", Severity.Error);
+        return;
+      }
+
+      expiration = _inputExpirationDate.Value
+        .Add(_inputExpirationTime.Value)
+        .ToDateTimeOffset();
+
+      if (expiration < TimeProvider.GetLocalNow())
+      {
+        Snackbar.Add("Expiration date must be in the future", Severity.Error);
+        return;
+      }
     }
 
     var dto = new CreateInstallerKeyRequestDto(
       TenantId: tenantId,
-      FriendlyName: _friendlyName);
+      FriendlyName: _friendlyName,
+      AllowedUses: allowedUses,
+      Expiration: expiration,
+      RevokeBlocksAuth: _revokeBlocksAuth,
+      RevokeAutoUninstalls: _revokeAutoUninstalls,
+      AutoDelete: _autoDelete);
 
     var createResult = await ControlrApi.V1.InstallerKeys.CreateInstallerKey(dto);
     if (!createResult.IsSuccess)
@@ -287,84 +367,9 @@ public partial class Deploy
       return;
     }
 
+    _keyExpiration = createResult.Value.Expiration?.ToLocalTime().ToString("g");
     _installerKeySecret = createResult.Value.KeySecret;
     _installerKeyId = createResult.Value.Id;
-  }
-
-  private async Task GenerateTimeBasedKey()
-  {
-    if (_tenantId is not { } tenantId)
-    {
-      Snackbar.Add(ClaimsPrincipalExtensions.NoTenantMessage, Severity.Error);
-      return;
-    }
-
-    if (_inputExpirationDate is null || _inputExpirationTime is null)
-    {
-      Snackbar.Add("Expiration date and time are required", Severity.Error);
-      return;
-    }
-
-    var expirationDate = _inputExpirationDate.Value
-      .Add(_inputExpirationTime.Value)
-      .ToDateTimeOffset();
-
-    if (expirationDate < TimeProvider.GetLocalNow())
-    {
-      Snackbar.Add("Expiration date must be in the future", Severity.Error);
-      return;
-    }
-
-    var dto = new CreateInstallerKeyRequestDto(
-      TenantId: tenantId,
-      Expiration: expirationDate,
-      FriendlyName: _friendlyName);
-
-    var createResult = await ControlrApi.V1.InstallerKeys.CreateInstallerKey(dto);
-    if (!createResult.IsSuccess)
-    {
-      Snackbar.Add(createResult.Reason, Severity.Error);
-      return;
-    }
-
-    _keyExpiration = expirationDate.ToString("g");
-    _installerKeySecret = createResult.Value.KeySecret;
-    _installerKeyId = createResult.Value.Id;
-  }
-
-  private async Task GenerateUsageBasedKey()
-  {
-    if (_tenantId is not { } tenantId)
-    {
-      Snackbar.Add(ClaimsPrincipalExtensions.NoTenantMessage, Severity.Error);
-      return;
-    }
-
-    if (_totalUsesAllowed < 1)
-    {
-      Snackbar.Add("Total uses must be greater than 0");
-      return;
-    }
-
-    var dto = new CreateInstallerKeyRequestDto(
-      TenantId: tenantId,
-      AllowedUses: _totalUsesAllowed,
-      Expiration: TimeProvider.GetUtcNow() + TimeSpan.FromHours(24),
-      FriendlyName: _friendlyName);
-
-    var createResult = await ControlrApi.V1.InstallerKeys.CreateInstallerKey(dto);
-    if (!createResult.IsSuccess)
-    {
-      Snackbar.Add(createResult.Reason, Severity.Error);
-      return;
-    }
-
-    _installerKeySecret = createResult.Value.KeySecret;
-    _installerKeyId = createResult.Value.Id;
-    if (createResult.Value.Expiration.HasValue)
-    {
-      _keyExpiration = createResult.Value.Expiration.Value.ToLocalTime().ToString("g");
-    }
   }
 
   private string GetCommonArgs()
@@ -426,7 +431,7 @@ public partial class Deploy
     }
 
     var name = string.IsNullOrWhiteSpace(key.FriendlyName) ? "Unnamed Key" : key.FriendlyName;
-    return $"{name} ({key.KeyType}) - {key.Id}";
+    return $"{name} ({GetKeyLimitsText(key)}) - {key.Id}";
   }
 
   private Uri GetServerUri()
@@ -469,17 +474,6 @@ public partial class Deploy
   {
     _deviceId = deviceId;
     await RefreshTagCapability();
-  }
-
-  private void OnInstallerKeyTypeChanged(InstallerKeyType keyType)
-  {
-    _installerKeyType = keyType;
-    if (keyType == InstallerKeyType.TimeBased)
-    {
-      var expiration = TimeProvider.GetLocalNow().AddHours(1);
-      _inputExpirationTime = expiration.TimeOfDay;
-      _inputExpirationDate = expiration.Date;
-    }
   }
 
   private async Task RefreshTagCapability()
@@ -538,6 +532,11 @@ public partial class Deploy
     _installerKeySecret = null;
     _installerKeyId = null;
     _keyExpiration = null;
+    _limitUses = false;
+    _limitExpiration = false;
+    _revokeAutoUninstalls = false;
+    _revokeBlocksAuth = false;
+    _autoDelete = false;
     _useExistingKey = false;
     _selectedExistingKey = null;
     _existingKeySecretInput = null;
@@ -575,17 +574,11 @@ public partial class Deploy
 
     _installerKeyId = _selectedExistingKey.Id;
     _installerKeySecret = _existingKeySecretInput;
-    // A stored key reports Limited or Persistent, which the radios and script alerts do not handle.
-    _installerKeyType = _selectedExistingKey.AllowedUses.HasValue
-      ? InstallerKeyType.UsageBased
-      : _selectedExistingKey.Expiration.HasValue
-        ? InstallerKeyType.TimeBased
-        : InstallerKeyType.Persistent;
-
-    if (_selectedExistingKey.Expiration.HasValue)
-    {
-      _keyExpiration = _selectedExistingKey.Expiration.Value.ToLocalTime().ToString("g");
-    }
-    _totalUsesAllowed = _selectedExistingKey.AllowedUses ?? 0;
+    _keyExpiration = _selectedExistingKey.Expiration?.ToLocalTime().ToString("g");
+    _limitUses = _selectedExistingKey.AllowedUses.HasValue;
+    _totalUsesAllowed = _selectedExistingKey.AllowedUses ?? 1;
+    _revokeBlocksAuth = _selectedExistingKey.RevokeBlocksAuth;
+    _revokeAutoUninstalls = _selectedExistingKey.RevokeAutoUninstalls;
+    _autoDelete = _selectedExistingKey.AutoDelete;
   }
 }

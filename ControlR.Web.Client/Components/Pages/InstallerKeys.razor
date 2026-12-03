@@ -10,6 +10,15 @@
 
 <PrimaryTitle>Installer Keys</PrimaryTitle>
 
+<MudAlert Severity="Severity.Info" Class="mb-4 policy-legend">
+    <MudText Typo="Typo.subtitle2" Class="mb-1"><strong>Policy Legend:</strong></MudText>
+    <ul class="ms-4">
+        <li>B = Block device sign-in when revoked</li>
+        <li>U = Uninstall its agents when revoked</li>
+        <li>R = Remove the key once it is spent</li>
+    </ul>
+</MudAlert>
+
 <MudDataGrid T="InstallerKeyDto"
              Items="@_keys"
              Hover="true"
@@ -37,7 +46,47 @@
         <PropertyColumn Property="@(x => x.Id)" Title="Key Id" />
         <PropertyColumn Property="@(x => x.FriendlyName)" Title="Friendly Name" />
         <PropertyColumn Property="@(x => x.CreatorName)" Title="Created By" />
-        <PropertyColumn Property="@(x => x.KeyType)" Title="Key Type" />
+        <TemplateColumn Title="Status" Sortable="false">
+            <CellTemplate>
+                <MudChip T="string"
+                         Color="@StatusColor(context.Item)"
+                         Variant="Variant.Filled"
+                         Size="Size.Small">
+                    @StatusText(context.Item)
+                </MudChip>
+            </CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn Title="Policy" Sortable="false">
+            <CellTemplate>
+                @if (!context.Item.RevokeBlocksAuth && !context.Item.RevokeAutoUninstalls && !context.Item.AutoDelete)
+                {
+                    <MudText Typo="Typo.body2">None</MudText>
+                }
+                else
+                {
+                    <span style="display:inline-flex; gap:4px; align-items:center">
+                        @if (context.Item.RevokeBlocksAuth)
+                        {
+                            <MudTooltip Text="Block device sign-in when revoked">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">B</MudChip>
+                            </MudTooltip>
+                        }
+                        @if (context.Item.RevokeAutoUninstalls)
+                        {
+                            <MudTooltip Text="Uninstall its agents when revoked">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">U</MudChip>
+                            </MudTooltip>
+                        }
+                        @if (context.Item.AutoDelete)
+                        {
+                            <MudTooltip Text="Remove the key once it is spent">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">R</MudChip>
+                            </MudTooltip>
+                        }
+                    </span>
+                }
+            </CellTemplate>
+        </TemplateColumn>
         <PropertyColumn Property="@(x => x.AllowedUses)" Title="Allowed Uses" />
         <PropertyColumn Property="@(x => x.UsageCount)" Title="Times Used" />
         <PropertyColumn Property="@(x => x.Expiration)" Title="Expiration">
@@ -59,9 +108,22 @@
                         <MudMenuItem Icon="@Icons.Material.Filled.Edit" IconColor="Color.Info" OnClick="@(() => RenameKey(keyItem))">Rename</MudMenuItem>
                     }
                     <MudMenuItem Icon="@Icons.Material.Filled.Visibility" IconColor="Color.Info" OnClick="@(() => ShowUsages(keyItem))">Show Usages</MudMenuItem>
+                    @if (CanManageKey(keyItem) && keyItem.RevokedAt is null)
+                    {
+                        <MudMenuItem Icon="@Icons.Material.Filled.Block" IconColor="Color.Warning" OnClick="@(() => RevokeKey(keyItem))">Revoke</MudMenuItem>
+                    }
+                    @if (CanManageKey(keyItem) && keyItem.RevokedAt is not null && CanRestoreKey(keyItem))
+                    {
+                        <MudMenuItem Icon="@Icons.Material.Filled.Restore" IconColor="Color.Info" OnClick="@(() => RestoreKey(keyItem))">Restore</MudMenuItem>
+                    }
                     @if (CanManageKey(keyItem))
                     {
-                        <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" OnClick="@(() => DeleteKey(keyItem))">Delete</MudMenuItem>
+                        <MudTooltip Text="@DeleteTooltip(keyItem)" Placement="Placement.Left">
+                            <MudMenuItem Icon="@Icons.Material.Filled.Delete"
+                                         IconColor="Color.Error"
+                                         Class="@(keyItem.DeviceCount > 0 ? "delete-blocked" : null)"
+                                         OnClick="@(() => DeleteKey(keyItem))">Delete</MudMenuItem>
+                        </MudTooltip>
                     }
                 </MudMenu>
             </CellTemplate>

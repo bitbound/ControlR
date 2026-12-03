@@ -14,4 +14,6 @@ public record AgentInstallerKeyDto(
     InstallerKeyRevokedReason? RevokedReason = null,
     bool RevokeBlocksAuth = false,
     bool RevokeAutoUninstalls = false,
-    bool AutoDelete = false);
+    bool AutoDelete = false,
+    int TotalUsageCount = 0,
+    int DeviceCount = 0);

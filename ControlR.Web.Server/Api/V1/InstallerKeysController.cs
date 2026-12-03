@@ -229,7 +229,9 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
       source.RevokedReason,
       RevokeBlocksAuth: source.RevokeBlocksAuth,
       RevokeAutoUninstalls: source.RevokeAutoUninstalls,
-      AutoDelete: source.AutoDelete);
+      AutoDelete: source.AutoDelete,
+      TotalUsageCount: source.TotalUsageCount,
+      DeviceCount: source.DeviceCount);
   }
 
   private static InstallerKeyUsageDto ToV1Dto(InternalDtos.AgentInstallerKeyUsageDto source)

@@ -314,6 +314,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.True(result.IsSuccess, result.Reason);
     var key = Assert.Single(result.Value);
     Assert.Equal(1, key.UsageCount);
+    Assert.Equal(3, key.TotalUsageCount);
     Assert.NotNull(key.CreatorName);
   }
 
@@ -370,6 +371,21 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     Assert.Equal(InstallerKeyType.Limited, Assert.Single(keys, x => x.FriendlyName == "Expiring Key").KeyType);
     Assert.Equal(InstallerKeyType.Persistent, Assert.Single(keys, x => x.FriendlyName == "Valid Key").KeyType);
+  }
+
+  [Fact]
+  public async Task GetAllKeys_WhenADeviceWasInstalledWithTheKey_ReportsTheDeviceCount()
+  {
+    var dto = await CreateRevokeSubject("Installed With");
+    var device = await _testApp.Services.CreateTestDevice(_tenantId);
+
+    using var scope = _testApp.Services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var storedDevice = await db.Devices.SingleAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+    storedDevice.AgentInstallerKeyId = dto.Id;
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, Assert.Single(await GetAllKeysAsync(_creator)).DeviceCount);
   }
 
   [Fact]
@@ -861,6 +877,32 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task UnrevokeKey_WhenAllowedUsesAreSpent_ReturnsConflict()
+  {
+    var dto = await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "Spent Restore Key");
+    var actor = _creator;
+    var consume = await _keyManager.ValidateAndConsumeKey(
+      dto.Id,
+      dto.KeySecret,
+      Guid.NewGuid(),
+      cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(consume.IsSuccess, consume.Reason);
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, TestContext.Current.CancellationToken);
+    Assert.True(revoke.IsSuccess, revoke.Reason);
+
+    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, TestContext.Current.CancellationToken);
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.Conflict, result.ErrorCode);
+    Assert.Contains("expired or spent", result.Reason);
+  }
+
+  [Fact]
   public async Task UnrevokeKey_WhenKeyAutoUninstalls_ReturnsConflict()
   {
     var dto = await _keyManager.CreateKey(
@@ -878,6 +920,32 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Conflict, result.ErrorCode);
+  }
+
+  [Fact]
+  public async Task UnrevokeKey_WhenKeyIsExpired_ReturnsConflict()
+  {
+    var dto = await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: null,
+      expiration: _timeProvider.GetUtcNow().AddHours(1),
+      friendlyName: "Expired Restore Key");
+    var actor = _creator;
+    var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, TestContext.Current.CancellationToken);
+    Assert.True(revoke.IsSuccess, revoke.Reason);
+
+    _timeProvider.Advance(TimeSpan.FromHours(2));
+
+    var result = await _keyManager.UnrevokeKey(dto.Id, actor, _tenantId, TestContext.Current.CancellationToken);
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.Conflict, result.ErrorCode);
+    Assert.Contains("expired or spent", result.Reason);
+
+    var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
+    Assert.True(stored.IsSuccess);
+    Assert.NotNull(stored.Value.RevokedAt);
   }
 
   [Fact]
