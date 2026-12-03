@@ -37,7 +37,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task AuthenticateAgent_WhenKeyExpiredButNotRevoked_StillAuthenticates()
   {
-    var fixture = await CreateFixture(expireKey: true);
+    await using var fixture = await CreateFixture(expireKey: true);
     fixture.AdvancePastExpiration();
 
     var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
@@ -49,27 +49,27 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task AuthenticateAgent_WhenKeyRevokedAsCompromisedWithoutPolicy_CommandsUninstall()
   {
-    var fixture = await CreateFixture();
+    await using var fixture = await CreateFixture();
     await fixture.RevokeKey(InstallerKeyRevokedReason.Compromised);
 
     var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
 
     Assert.False(result.IsSuccess);
-    fixture.Caller.Verify(x => x.UninstallAgent("Installer key has been revoked."), Times.Once);
+    fixture.Caller.Verify(x => x.UninstallAgent(InstallerKeyRevocationPolicy.RevocationMessage), Times.Once);
     Assert.False((await fixture.ReadDevice()).IsOnline);
   }
 
   [Fact]
   public async Task AuthenticateAgent_WhenKeyRevokedWithAutoUninstall_CommandsUninstallAndKeepsRow()
   {
-    var fixture = await CreateFixture(revokeAutoUninstalls: true);
+    await using var fixture = await CreateFixture(revokeAutoUninstalls: true);
     await fixture.RevokeKey(InstallerKeyRevokedReason.Retired);
     var lastSeenBefore = (await fixture.ReadDevice()).LastSeen;
 
     var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
 
     Assert.False(result.IsSuccess);
-    fixture.Caller.Verify(x => x.UninstallAgent("Installer key has been revoked."), Times.Once);
+    fixture.Caller.Verify(x => x.UninstallAgent(InstallerKeyRevocationPolicy.RevocationMessage), Times.Once);
 
     var stored = await fixture.ReadDevice();
     Assert.False(stored.IsOnline);
@@ -84,7 +84,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
     bool revokeAutoUninstalls,
     InstallerKeyRevokedReason reason)
   {
-    var fixture = await CreateFixture(revokeBlocksAuth: true, revokeAutoUninstalls: revokeAutoUninstalls);
+    await using var fixture = await CreateFixture(revokeBlocksAuth: true, revokeAutoUninstalls: revokeAutoUninstalls);
     await fixture.RevokeKey(reason);
 
     var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
@@ -96,13 +96,13 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task AuthenticateAgent_WhenKeyRevokedWithBlocksAuth_RefusesWithoutUninstalling()
   {
-    var fixture = await CreateFixture(revokeBlocksAuth: true);
+    await using var fixture = await CreateFixture(revokeBlocksAuth: true);
     await fixture.RevokeKey(InstallerKeyRevokedReason.Retired);
 
     var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
 
     Assert.False(result.IsSuccess);
-    Assert.Equal("Installer key has been revoked.", result.Reason);
+    Assert.Equal(InstallerKeyRevocationPolicy.RevocationMessage, result.Reason);
     fixture.Caller.Verify(x => x.UninstallAgent(It.IsAny<string>()), Times.Never);
 
     var stored = await fixture.ReadDevice();
@@ -112,7 +112,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task AuthenticateAgent_WhenKeyRevokedWithoutBlocksAuth_StillAuthenticates()
   {
-    var fixture = await CreateFixture();
+    await using var fixture = await CreateFixture();
     await fixture.RevokeKey(InstallerKeyRevokedReason.Retired);
 
     var result = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
@@ -125,7 +125,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task OnDisconnectedAsync_WhenConnectionAbortedIsAlreadyCancelled_MarksDeviceOffline()
   {
-    var fixture = await CreateFixture();
+    await using var fixture = await CreateFixture();
     var handshake = await fixture.Hub.AuthenticateAgent(fixture.SignedDto);
     Assert.True(handshake.IsSuccess, handshake.Reason);
     Assert.True((await fixture.ReadDevice()).IsOnline);

@@ -459,10 +459,8 @@ public partial class AgentHub(
   }
 
   /// <summary>
-  ///   Applies a revoked installer key to a handshake: commands the uninstall when the key's policy or
-  ///   reason calls for it, refuses the handshake when the key was created to block auth, and otherwise
-  ///   lets the device through. A device enrolled before the key link existed carries no key id and
-  ///   stays out of reach.
+  ///   Refuses the handshake under a revoked installer key that blocks auth or calls for an uninstall, sending
+  ///   the uninstall command first. A device enrolled before the key link existed is out of reach.
   /// </summary>
   private async Task<HubResult> CheckInstallerKeyRevocation(Device? device)
   {
@@ -504,8 +502,7 @@ public partial class AgentHub(
       return HubResult.Fail(reason);
     }
 
-    // Revocation always stops new installs at the validation boundary; this flag is what also refuses
-    // an already-enrolled device.
+    // Revocation always stops new installs. This flag is what also refuses an already-enrolled device.
     return key.RevokeBlocksAuth
       ? HubResult.Fail(reason)
       : HubResult.Ok();

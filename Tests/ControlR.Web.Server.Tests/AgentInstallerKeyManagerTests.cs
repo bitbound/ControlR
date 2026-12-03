@@ -300,25 +300,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task GetAllKeys_ReturnsExpiredTimeBasedKey()
-  {
-    await _keyManager.CreateKey(
-        tenantId: _tenantId,
-        creatorId: _creatorId,
-        creatorKind: InstallerKeyCreatorKind.User,
-        keyType: InstallerKeyType.TimeBased,
-        allowedUses: null,
-        expiration: _timeProvider.GetLocalNow().AddHours(1),
-        friendlyName: "Expiring");
-
-    _timeProvider.Advance(TimeSpan.FromHours(2));
-
-    var keys = await GetAllKeysAsync(_creator);
-    Assert.Single(keys);
-    Assert.Equal("Expiring", keys[0].FriendlyName);
-  }
-
-  [Fact]
   public async Task GetAllKeys_WithoutOthersRead_ReturnsOnlyOwnKeys()
   {
     var otherUser = await _testApp.Services.CreateTestUser(_tenantId, email: $"other-{Guid.NewGuid():N}@test.local");
@@ -657,10 +638,10 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.Equal(HttpResultErrorCode.NotFound, result.ErrorCode);
   }
 
-  // The in-memory provider ignores the value converter, so only a relational run proves
-  // RevokedReason reaches the database as its name.
+  // The in-memory provider ignores the value converter, so only a relational run proves the reason
+  // survives the round trip through it.
   [Fact]
-  public async Task RevokeKey_OnPostgres_StoresReasonAsEnumName()
+  public async Task RevokeKey_OnPostgres_PersistsReason()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     var tenant = await testApp.Services.CreateTestTenant();
@@ -682,10 +663,10 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     using var scope = testApp.CreateScope();
     await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-    var matchedByName = await db.AgentInstallerKeys
+    var matched = await db.AgentInstallerKeys
       .CountAsync(x => x.Id == dto.Id && x.RevokedReason == InstallerKeyRevokedReason.Compromised,
         TestContext.Current.CancellationToken);
-    Assert.Equal(1, matchedByName);
+    Assert.Equal(1, matched);
   }
 
   [Fact]

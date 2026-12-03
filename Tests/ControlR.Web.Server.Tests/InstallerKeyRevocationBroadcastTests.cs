@@ -35,7 +35,7 @@ public class InstallerKeyRevocationBroadcastTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RevokeKey_WhenAlreadyRevoked_SendsNoSecondUninstall()
   {
-    var fixture = await BroadcastFixture.CreateAsync(_testOutput, revokeAutoUninstalls: true, revokeBlocksAuth: false);
+    await using var fixture = await BroadcastFixture.CreateAsync(_testOutput, revokeAutoUninstalls: true, revokeBlocksAuth: false);
     await fixture.RevokeKey(InstallerKeyRevokedReason.Retired);
 
     // An agent that has not yet processed the command keeps beating, and its beat puts the row back online.
@@ -50,7 +50,7 @@ public class InstallerKeyRevocationBroadcastTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RevokeKey_WhenOneAgentIsUnreachable_StillCommandsTheRest()
   {
-    var fixture = await BroadcastFixture.CreateAsync(
+    await using var fixture = await BroadcastFixture.CreateAsync(
       _testOutput, revokeAutoUninstalls: true, revokeBlocksAuth: false, unreachableConnectionId: UnreachableConnectionId);
     await fixture.BringSecondDeviceOnline(UnreachableConnectionId);
 
@@ -65,7 +65,7 @@ public class InstallerKeyRevocationBroadcastTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RevokeKey_WhenRevocationOnlyBlocksAuth_SendsNoUninstall_AndLeavesDevicesOnline()
   {
-    var fixture = await BroadcastFixture.CreateAsync(_testOutput, revokeAutoUninstalls: false, revokeBlocksAuth: true);
+    await using var fixture = await BroadcastFixture.CreateAsync(_testOutput, revokeAutoUninstalls: false, revokeBlocksAuth: true);
 
     await fixture.RevokeKey(InstallerKeyRevokedReason.Retired);
 
@@ -83,7 +83,7 @@ public class InstallerKeyRevocationBroadcastTests(ITestOutputHelper testOutput)
     bool revokeAutoUninstalls,
     InstallerKeyRevokedReason reason)
   {
-    var fixture = await BroadcastFixture.CreateAsync(_testOutput, revokeAutoUninstalls, revokeBlocksAuth: false);
+    await using var fixture = await BroadcastFixture.CreateAsync(_testOutput, revokeAutoUninstalls, revokeBlocksAuth: false);
     var lastSeenBefore = (await fixture.ReadDevice(fixture.OnlineDeviceId)).LastSeen;
 
     await fixture.RevokeKey(reason);
@@ -115,7 +115,7 @@ public class InstallerKeyRevocationBroadcastTests(ITestOutputHelper testOutput)
     throwingUninstaller
       .Setup(x => x.UninstallOnlineDevices(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new InvalidOperationException("Hub unavailable."));
-    var fixture = await BroadcastFixture.CreateAsync(
+    await using var fixture = await BroadcastFixture.CreateAsync(
       _testOutput, revokeAutoUninstalls: true, revokeBlocksAuth: false, uninstallerOverride: throwingUninstaller.Object);
 
     var result = await fixture.TryRevokeKey(InstallerKeyRevokedReason.Retired);

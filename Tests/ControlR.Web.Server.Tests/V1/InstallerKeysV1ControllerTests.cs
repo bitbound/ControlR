@@ -267,6 +267,42 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
     Assert.IsType<NotFoundResult>(result);
   }
 
+  [Fact]
+  public async Task Revoke_WhenCallerAsksForAnotherTenant_Forbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controllerA, _, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Tenant A",
+      "a@test.local");
+    var tenantB = await scope.ServiceProvider.CreateTestTenant("Tenant B");
+
+    var result = await controllerA.Revoke(
+      Guid.NewGuid(),
+      tenantB.Id,
+      new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Retired),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<ForbidResult>(result);
+  }
+
+  [Fact]
+  public async Task Unrevoke_WhenCallerAsksForAnotherTenant_Forbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controllerA, _, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Tenant A",
+      "a@test.local");
+    var tenantB = await scope.ServiceProvider.CreateTestTenant("Tenant B");
+
+    var result = await controllerA.Unrevoke(Guid.NewGuid(), tenantB.Id, TestContext.Current.CancellationToken);
+
+    Assert.IsType<ForbidResult>(result);
+  }
+
   private static async Task<Guid> CreateKeyAsync(InstallerKeysController controller, Guid tenantId)
   {
     var result = await controller.Create(new CreateInstallerKeyRequestDto(
