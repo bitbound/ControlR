@@ -301,6 +301,7 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddSingleton<AssistSessionCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<AssistSessionCleanupBackgroundService>());
     builder.Services.AddScoped<IAgentInstallerKeyManager, AgentInstallerKeyManager>();
+    builder.Services.AddScoped<IInstallerKeyUninstaller, InstallerKeyUninstaller>();
     builder.Services.AddScoped<IAgentVersionProvider, AgentVersionProvider>();
     builder.Services.AddScoped<IReleaseNotesProvider, ReleaseNotesProvider>();
     builder.Services.AddScoped<IPasswordManager, PasswordManager>();

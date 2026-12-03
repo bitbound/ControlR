@@ -196,7 +196,7 @@ public class DevicesController : ControllerBase
       LastSeen: timeProvider.GetUtcNow(),
       IsOnline: false);
 
-    var entity = await deviceManager.AddOrUpdate(deviceDto, connectionContext, requestDto.TagIds, requestDto.PublicKey, requestDto.CustomerId);
+    var entity = await deviceManager.AddOrUpdate(deviceDto, connectionContext, requestDto.TagIds, requestDto.PublicKey, requestDto.CustomerId, installerKeyId: installerKey.Id);
 
     var isOutdated = await agentVersionProvider.IsAgentOutdated(entity.AgentVersion, cancellationToken);
     return entity.ToInternalResponseDto(isOutdated);

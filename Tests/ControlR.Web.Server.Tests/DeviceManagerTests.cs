@@ -296,7 +296,7 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
     var lastSeen = DateTimeOffset.UtcNow;
 
     // A disconnect for a connection the agent already gave up must not take a live row offline.
-    var staleResult = await deviceManager.MarkDeviceOffline(deviceId, "the-replaced-connection", lastSeen);
+    var staleResult = await deviceManager.MarkDeviceOffline(deviceId, "the-replaced-connection", lastSeen, TestContext.Current.CancellationToken);
     Assert.False(staleResult.IsSuccess);
 
     var stored = await db.Devices
@@ -308,7 +308,7 @@ public class DeviceManagerTests(ITestOutputHelper testOutput)
 
     // The owner still can. Without this half, everything above also holds for a predicate that never
     // matches anything, or for a row that was never there.
-    var result = await deviceManager.MarkDeviceOffline(deviceId, "test-connection-id", lastSeen);
+    var result = await deviceManager.MarkDeviceOffline(deviceId, "test-connection-id", lastSeen, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess, result.Reason);
 
     stored = await db.Devices

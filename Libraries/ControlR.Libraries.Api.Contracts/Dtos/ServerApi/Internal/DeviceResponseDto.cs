@@ -37,6 +37,8 @@ public record DeviceResponseDto(
 {
   public ImmutableArray<Guid>? TagIds { get; set; }
 
+  public Guid? AgentInstallerKeyId { get; init; }
+
   public string? Alias { get; init; }
 
   public Guid? CustomerId { get; init; }

@@ -19,6 +19,8 @@ public static class AuthorizationChangeLogActions
   public const string DeviceGroupMembersAdded = "device-group-members-added";
   public const string DeviceGroupMembersRemoved = "device-group-members-removed";
   public const string DeviceGroupUpdated = "device-group-updated";
+  public const string InstallerKeyRevoked = "installer-key-revoked";
+  public const string InstallerKeyUnrevoked = "installer-key-unrevoked";
   public const string PermissionAssignmentCreated = "permission-assignment-created";
   public const string PermissionAssignmentDeleted = "permission-assignment-deleted";
   public const string PermissionAssignmentsSeeded = "permission-assignments-seeded";

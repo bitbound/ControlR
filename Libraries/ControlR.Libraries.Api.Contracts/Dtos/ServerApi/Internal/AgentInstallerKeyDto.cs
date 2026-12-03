@@ -9,4 +9,9 @@ public record AgentInstallerKeyDto(
     uint? AllowedUses = null,
     DateTimeOffset? Expiration = null,
     string? FriendlyName = null,
-    int UsageCount = 0);
+    int UsageCount = 0,
+    DateTimeOffset? RevokedAt = null,
+    InstallerKeyRevokedReason? RevokedReason = null,
+    bool RevokeBlocksAuth = false,
+    bool RevokeAutoUninstalls = false,
+    bool AutoDelete = false);

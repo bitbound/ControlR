@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.InstallerKeys;
 using ControlR.Web.Server.Authn;
@@ -8,6 +9,7 @@ using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Services;
 using ControlR.Web.Server.Services.AgentInstaller;
+using Microsoft.EntityFrameworkCore;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -30,7 +32,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenant, _, keyManager, _, _) = await SeedTenantWithKeysAsync(testServer);
-    await GrantTenantPermissions(testServer.Services, tenant.Id, keyManager.Id,
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
       PermissionNames.InstallerKeyOthersWrite);
 
     using var httpClient = await CreatePatClient(testServer, keyManager);
@@ -47,7 +49,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenant, _, keyManager, keyOfA, keyOfB) = await SeedTenantWithKeysAsync(testServer);
-    await GrantTenantPermissions(testServer.Services, tenant.Id, keyManager.Id,
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
       PermissionNames.InstallerKeyOthersWrite);
 
     using var httpClient = await CreatePatClient(testServer, keyManager);
@@ -57,7 +59,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
 
     Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
-    var remaining = await ListKeysViaManagerAsync(testServer, tenant.Id, keyManager.Id);
+    var remaining = await ReadKeysAsync(testServer, tenant.Id);
     Assert.DoesNotContain(remaining, x => x.Id == keyOfA);
     Assert.Contains(remaining, x => x.Id == keyOfB);
   }
@@ -67,7 +69,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenant, _, auditor, keyOfA, keyOfB) = await SeedTenantWithKeysAsync(testServer);
-    await GrantTenantPermissions(testServer.Services, tenant.Id, auditor.Id,
+    await testServer.Services.GrantTenantPermissions(tenant.Id, auditor.Id,
       PermissionNames.InstallerKeyOthersRead);
 
     using var httpClient = await CreatePatClient(testServer, auditor);
@@ -88,7 +90,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenant, _, auditor, _, _) = await SeedTenantWithKeysAsync(testServer);
-    await GrantTenantPermissions(testServer.Services, tenant.Id, auditor.Id,
+    await testServer.Services.GrantTenantPermissions(tenant.Id, auditor.Id,
       PermissionNames.InstallerKeyOthersWrite);
 
     using var httpClient = await CreatePatClient(testServer, auditor);
@@ -105,7 +107,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenant, _, keyManager, keyOfA, keyOfB) = await SeedTenantWithKeysAsync(testServer);
-    await GrantTenantPermissions(testServer.Services, tenant.Id, keyManager.Id,
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
       PermissionNames.InstallerKeyOthersWrite);
 
     using var httpClient = await CreatePatClient(testServer, keyManager);
@@ -115,7 +117,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
 
     Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
-    var remaining = await ListKeysViaManagerAsync(testServer, tenant.Id, keyManager.Id);
+    var remaining = await ReadKeysAsync(testServer, tenant.Id);
     Assert.DoesNotContain(remaining, x => x.Id == keyOfA);
     Assert.Contains(remaining, x => x.Id == keyOfB);
   }
@@ -125,7 +127,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenant, _, auditor, keyOfA, keyOfB) = await SeedTenantWithKeysAsync(testServer);
-    await GrantTenantPermissions(testServer.Services, tenant.Id, auditor.Id,
+    await testServer.Services.GrantTenantPermissions(tenant.Id, auditor.Id,
       PermissionNames.InstallerKeyOthersRead);
 
     using var httpClient = await CreatePatClient(testServer, auditor);
@@ -146,7 +148,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenant, ownerA, _, keyOfA, keyOfB) = await SeedTenantWithKeysAsync(testServer);
-    await GrantTenantPermissions(testServer.Services, tenant.Id, ownerA.Id,
+    await testServer.Services.GrantTenantPermissions(tenant.Id, ownerA.Id,
       PermissionNames.InstallerKeySelfRead);
 
     using var httpClient = await CreatePatClient(testServer, ownerA);
@@ -167,7 +169,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenant, _, auditor, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
-    await GrantTenantPermissions(testServer.Services, tenant.Id, auditor.Id,
+    await testServer.Services.GrantTenantPermissions(tenant.Id, auditor.Id,
       PermissionNames.InstallerKeyOthersRead);
 
     using var httpClient = await CreatePatClient(testServer, auditor);
@@ -183,7 +185,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
-    await GrantTenantPermissions(testServer.Services, tenant.Id, keyManager.Id,
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
       PermissionNames.InstallerKeyOthersWrite);
 
     using var httpClient = await CreatePatClient(testServer, keyManager);
@@ -193,6 +195,166 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
       TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+  }
+
+  [Fact]
+  public async Task V1Revoke_WhenCallerHasOthersWriteOnly_ReturnsNoContent()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
+      PermissionNames.InstallerKeyOthersWrite);
+
+    using var httpClient = await CreatePatClient(testServer, keyManager);
+    var response = await httpClient.PostAsJsonAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/revoke?tenantId={tenant.Id}",
+      new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Compromised),
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+    var keys = await ReadKeysAsync(testServer, tenant.Id);
+    var revoked = keys.Single(x => x.Id == keyOfA);
+    Assert.NotNull(revoked.RevokedAt);
+    Assert.Equal(InstallerKeyRevokedReason.Compromised, revoked.RevokedReason);
+  }
+
+  [Fact]
+  public async Task V1Revoke_WhenEscalatingAnExistingRevokeToCompromised_ReturnsConflict()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
+      PermissionNames.InstallerKeyOthersWrite);
+
+    using var httpClient = await CreatePatClient(testServer, keyManager);
+    var url = $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/revoke?tenantId={tenant.Id}";
+    await httpClient.PostAsJsonAsync(url, new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Retired),
+      TestContext.Current.CancellationToken);
+
+    var response = await httpClient.PostAsJsonAsync(url, new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Compromised),
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+    var keys = await ReadKeysAsync(testServer, tenant.Id);
+    Assert.Equal(InstallerKeyRevokedReason.Retired, keys.Single(x => x.Id == keyOfA).RevokedReason);
+  }
+
+  [Fact]
+  public async Task V1Revoke_WithMissingReason_RevokesAsRetired()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
+      PermissionNames.InstallerKeyOthersWrite);
+
+    using var httpClient = await CreatePatClient(testServer, keyManager);
+    using var content = new StringContent("{}", Encoding.UTF8, "application/json");
+    var response = await httpClient.PostAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/revoke?tenantId={tenant.Id}",
+      content,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+    var keys = await ReadKeysAsync(testServer, tenant.Id);
+    var revoked = keys.Single(x => x.Id == keyOfA);
+    Assert.NotNull(revoked.RevokedAt);
+    Assert.Equal(InstallerKeyRevokedReason.Retired, revoked.RevokedReason);
+  }
+
+  [Fact]
+  public async Task V1Revoke_WithNoBody_ReturnsUnsupportedMediaType()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
+      PermissionNames.InstallerKeyOthersWrite);
+
+    using var httpClient = await CreatePatClient(testServer, keyManager);
+    var response = await httpClient.PostAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/revoke?tenantId={tenant.Id}",
+      null,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+
+    var keys = await ReadKeysAsync(testServer, tenant.Id);
+    Assert.Null(keys.Single(x => x.Id == keyOfA).RevokedAt);
+  }
+
+  [Fact]
+  public async Task V1Unrevoke_WhenCallerHasOthersWriteOnly_ReturnsNoContent()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
+      PermissionNames.InstallerKeyOthersWrite);
+
+    using var httpClient = await CreatePatClient(testServer, keyManager);
+    var revoke = await httpClient.PostAsJsonAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/revoke?tenantId={tenant.Id}",
+      new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Retired),
+      TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+
+    var response = await httpClient.PostAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/unrevoke?tenantId={tenant.Id}",
+      null,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+    var keys = await ReadKeysAsync(testServer, tenant.Id);
+    var restored = keys.Single(x => x.Id == keyOfA);
+    Assert.Null(restored.RevokedAt);
+    Assert.Null(restored.RevokedReason);
+  }
+
+  [Fact]
+  public async Task V1Unrevoke_WhenKeyNotRevoked_ReturnsNoContent()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
+      PermissionNames.InstallerKeyOthersWrite);
+
+    using var httpClient = await CreatePatClient(testServer, keyManager);
+    var response = await httpClient.PostAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/unrevoke?tenantId={tenant.Id}",
+      null,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+  }
+
+  [Fact]
+  public async Task V1Unrevoke_WhenRevokeCommandedUninstalls_ReturnsConflict()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    await testServer.Services.GrantTenantPermissions(tenant.Id, keyManager.Id,
+      PermissionNames.InstallerKeyOthersWrite);
+
+    using var httpClient = await CreatePatClient(testServer, keyManager);
+    var revoke = await httpClient.PostAsJsonAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/revoke?tenantId={tenant.Id}",
+      new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Compromised),
+      TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+
+    var response = await httpClient.PostAsync(
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/unrevoke?tenantId={tenant.Id}",
+      null,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+    var keys = await ReadKeysAsync(testServer, tenant.Id);
+    var revoked = keys.Single(x => x.Id == keyOfA);
+    Assert.NotNull(revoked.RevokedAt);
+    Assert.Equal(InstallerKeyRevokedReason.Compromised, revoked.RevokedReason);
   }
 
   private static async Task<HttpClient> CreatePatClient(TestWebServer testServer, AppUser user)
@@ -214,40 +376,15 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
     return client;
   }
 
-  private static async Task GrantTenantPermissions(
-    IServiceProvider services,
-    Guid tenantId,
-    Guid userId,
-    params string[] permissionNames)
-  {
-    using var scope = services.CreateScope();
-    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    foreach (var permissionName in permissionNames)
-    {
-      db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
-        PermissionPrincipalKind.User,
-        userId,
-        permissionName,
-        PermissionScopeKind.Tenant,
-        tenantId,
-        tenantId,
-        createdBy: null));
-    }
-
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-  }
-
-  private static async Task<List<InternalDtos.AgentInstallerKeyDto>> ListKeysViaManagerAsync(
-    TestWebServer testServer,
-    Guid tenantId,
-    Guid callerId)
+  private static async Task<List<AgentInstallerKey>> ReadKeysAsync(TestWebServer testServer, Guid tenantId)
   {
     using var scope = testServer.Services.CreateScope();
-    var manager = scope.ServiceProvider.GetRequiredService<IAgentInstallerKeyManager>();
-    return [.. await manager.GetAllKeys(tenantId, callerId, isTenantAdmin: true)];
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    return await db.AgentInstallerKeys
+      .IgnoreQueryFilters()
+      .Where(x => x.TenantId == tenantId)
+      .ToListAsync(TestContext.Current.CancellationToken);
   }
-
   private async Task<SeedResult> SeedTenantWithKeysAsync(TestWebServer testServer)
   {
     var tenant = await testServer.Services.CreateTestTenant();

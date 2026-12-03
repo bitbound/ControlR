@@ -5,6 +5,7 @@ using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using Microsoft.AspNetCore.SignalR;
 using ControlR.Web.Server.Services.AgentAuthentication;
 using ControlR.Web.Server.Services.AgentHeartbeat;
+using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Services.Scripts;
 using ControlR.Libraries.Shared.Logging;
@@ -114,6 +115,12 @@ public partial class AgentHub(
         return HubResult.Fail<InternalDtos.DeviceResponseDto>("Server is decommissioned.");
       }
 
+      var revocation = await CheckInstallerKeyRevocation(device);
+      if (!revocation.IsSuccess)
+      {
+        return HubResult.Fail<InternalDtos.DeviceResponseDto>(revocation.Reason);
+      }
+
       var tenant = await _authenticationManager.ResolveTenant(agentDto, device);
       if (!tenant.IsSuccess)
       {
@@ -137,7 +144,7 @@ public partial class AgentHub(
         // which a concurrent handshake could have changed.
         if (previous is { } old && old.DeviceId != identity.DeviceId)
         {
-          await _deviceManager.MarkDeviceOffline(old.DeviceId, Context.ConnectionId, _timeProvider.GetLocalNow());
+          await _deviceManager.MarkDeviceOffline(old.DeviceId, Context.ConnectionId, _timeProvider.GetLocalNow(), Context.ConnectionAborted);
         }
 
         TriggerCatchUp(identity.DeviceId, identity.TenantId);
@@ -190,14 +197,16 @@ public partial class AgentHub(
 
         // MarkDeviceOffline conditions its write on this connection still owning the row. A read
         // before the write would let a handshake landing in between get clobbered.
+        // ConnectionAborted is already cancelled by the time a disconnect runs, so this cleanup cannot use it.
         var offlineResult = await _deviceManager.MarkDeviceOffline(
           cachedDeviceDto.Id,
           Context.ConnectionId,
-          lastSeen);
+          lastSeen,
+          CancellationToken.None);
 
         if (offlineResult.IsSuccess)
         {
-          var offlineDto = await GetOfflineDeviceDto(cachedDeviceDto.Id, lastSeen);
+          var offlineDto = await GetOfflineDeviceDto(cachedDeviceDto.Id, lastSeen, CancellationToken.None);
 
           if (offlineDto is { } offlinePayload)
           {
@@ -450,41 +459,75 @@ public partial class AgentHub(
   }
 
   /// <summary>
+  ///   Refuses the handshake under a revoked installer key that blocks auth or calls for an uninstall, sending
+  ///   the uninstall command first. A device enrolled before the key link existed is out of reach.
+  /// </summary>
+  private async Task<HubResult> CheckInstallerKeyRevocation(Device? device)
+  {
+    if (device?.AgentInstallerKeyId is not { } keyId)
+    {
+      return HubResult.Ok();
+    }
+
+    // No tenant predicate: the id comes off the device row, whose link DevicesController writes only
+    // after matching the key's tenant. Filtering here would admit the handshake on a mismatch.
+    var key = await _appDb.AgentInstallerKeys
+      .IgnoreQueryFilters()
+      .FirstOrDefaultAsync(x => x.Id == keyId);
+
+    if (key?.RevokedAt is null)
+    {
+      return HubResult.Ok();
+    }
+
+    var reason = InstallerKeyRevocationPolicy.RevocationMessage;
+
+    if (InstallerKeyRevocationPolicy.Uninstalls(key))
+    {
+      _logger.LogInformation(
+        "Commanding uninstall for device {DeviceId} because installer key {KeyId} was revoked.",
+        device.Id,
+        key.Id);
+
+      try
+      {
+        await Clients.Caller.UninstallAgent(reason);
+      }
+      catch (Exception ex) when (ex is not OperationCanceledException)
+      {
+        _logger.LogWarning(
+          ex,
+          "Could not command the uninstall for device {DeviceId} under revoked installer key {KeyId}.",
+          device.Id,
+          key.Id);
+      }
+
+      // Naming the row's own connection keeps the write conditional on that claim, and passing its
+      // stored LastSeen leaves the device's last check-in intact.
+      var offline = await _deviceManager.MarkDeviceOffline(device.Id, device.ConnectionId, device.LastSeen, Context.ConnectionAborted);
+      if (offline.IsSuccess && await GetOfflineDeviceDto(device.Id, device.LastSeen, Context.ConnectionAborted) is { } offlineDto)
+      {
+        await SendDeviceUpdate(device.Id, offlineDto);
+      }
+
+      return HubResult.Fail(reason);
+    }
+
+    // Revocation always stops new installs. This flag is what also refuses an already-enrolled device.
+    return key.RevokeBlocksAuth
+      ? HubResult.Fail(reason)
+      : HubResult.Ok();
+  }
+
+  /// <summary>
   ///   Maps the disconnect payload from the stored row. The beat path does not refresh the DTO cached
   ///   on the connection, so mapping from that cache would republish connect-time metrics as current.
-  ///   Returns null if the row is gone.
   /// </summary>
-  private async Task<InternalDtos.DeviceResponseDto?> GetOfflineDeviceDto(
+  private Task<InternalDtos.DeviceResponseDto?> GetOfflineDeviceDto(
     Guid deviceId,
-    DateTimeOffset lastSeen)
-  {
-    var deviceEntity = await _appDb.Devices
-      .IgnoreQueryFilters()
-      .AsNoTracking()
-      .Include(x => x.Tags)
-      .FirstOrDefaultAsync(x => x.Id == deviceId);
-
-    if (deviceEntity is null)
-    {
-      return null;
-    }
-
-    // A new handshake may have won the row in that window, and its own handshake already broadcast
-    // online. Pushing offline here would contradict it.
-    if (deviceEntity.IsOnline)
-    {
-      return null;
-    }
-
-    var isOutdated = await _agentVersionProvider.IsAgentOutdated(deviceEntity.AgentVersion);
-
-    return deviceEntity.ToInternalResponseDto(isOutdated) with
-    {
-      IsOnline = false,
-      ConnectionId = string.Empty,
-      LastSeen = lastSeen
-    };
-  }
+    DateTimeOffset lastSeen,
+    CancellationToken cancellationToken) =>
+    DeviceOfflineReader.Read(_appDb, _agentVersionProvider, deviceId, lastSeen, cancellationToken);
 
   private async Task HandleAgentUpdateForDecommission(
     DeviceUpdateRequestDto agentDto,

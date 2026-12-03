@@ -4,19 +4,6 @@ namespace ControlR.Web.Server.Extensions.Dtos.V1;
 
 public static class EntityToV1DtoExtensions
 {
-  public static V1Dtos.CreateInstallerKeyResponseDto ToV1ResponseDto(this AgentInstallerKey key, string plaintextKey)
-  {
-    return new V1Dtos.CreateInstallerKeyResponseDto(
-      key.Id,
-      key.CreatorId,
-      key.KeyType,
-      plaintextKey,
-      key.CreatedAt,
-      key.AllowedUses,
-      key.Expiration,
-      key.FriendlyName);
-  }
-
   public static V1Dtos.DeviceResponseDto ToV1ResponseDto(this Device device, bool isOutdated)
   {
     return new V1Dtos.DeviceResponseDto(
@@ -47,6 +34,7 @@ public static class EntityToV1DtoExtensions
       isOutdated,
       device.DnsHostName)
     {
+      AgentInstallerKeyId = device.AgentInstallerKeyId,
       Alias = device.Alias,
       TagIds = device.Tags?.Select(x => x.Id).ToImmutableArray(),
       CustomerId = device.CustomerId,
@@ -159,6 +147,7 @@ public static class EntityToV1DtoExtensions
     return new V1Dtos.DeviceSummaryDto(
       device.Id,
       device.LastSeen,
-      device.AgentVersion);
+      device.AgentVersion,
+      device.AgentInstallerKeyId);
   }
 }

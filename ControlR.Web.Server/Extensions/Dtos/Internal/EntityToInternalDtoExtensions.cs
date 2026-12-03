@@ -14,7 +14,10 @@ public static class EntityToInternalDtoExtensions
       key.CreatedAt,
       key.AllowedUses,
       key.Expiration,
-      key.FriendlyName);
+      key.FriendlyName,
+      RevokeBlocksAuth: key.RevokeBlocksAuth,
+      RevokeAutoUninstalls: key.RevokeAutoUninstalls,
+      AutoDelete: key.AutoDelete);
   }
 
   public static InternalDtos.DeviceResponseDto ToInternalResponseDto(this Device device, bool isOutdated)
@@ -47,6 +50,7 @@ public static class EntityToInternalDtoExtensions
       isOutdated,
       device.DnsHostName)
     {
+      AgentInstallerKeyId = device.AgentInstallerKeyId,
       Alias = device.Alias,
       CustomerId = device.CustomerId,
       CustomerName = device.Customer?.Name,
@@ -94,6 +98,7 @@ public static class EntityToInternalDtoExtensions
     return new InternalDtos.DeviceSummaryDto(
       device.Id,
       device.LastSeen,
-      device.AgentVersion);
+      device.AgentVersion,
+      device.AgentInstallerKeyId);
   }
 }

@@ -221,12 +221,29 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
 
   private void ConfigureAgentInstallerKeys(ModelBuilder builder)
   {
+    // Stored by name with a wide cap, so the table reads without the code and a longer member
+    // name added later cannot fail a revoke at write time.
+    builder
+      .Entity<AgentInstallerKey>()
+      .Property(x => x.RevokedReason)
+      .HasConversion<string>()
+      .HasMaxLength(64);
+
     builder
       .Entity<AgentInstallerKey>()
       .HasMany(x => x.Usages)
       .WithOne(x => x.AgentInstallerKey)
       .HasForeignKey(x => x.AgentInstallerKeyId)
       .OnDelete(DeleteBehavior.Cascade);
+
+    // NoAction instead of Restrict, so deleting a tenant cascades to devices and keys in one
+    // statement without a per-row check aborting it on deletion order.
+    builder
+      .Entity<Device>()
+      .HasOne<AgentInstallerKey>()
+      .WithMany()
+      .HasForeignKey(x => x.AgentInstallerKeyId)
+      .OnDelete(DeleteBehavior.NoAction);
 
     if (_tenantId is not null)
     {

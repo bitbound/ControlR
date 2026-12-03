@@ -32,6 +32,9 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<long?>("AllowedUses")
                         .HasColumnType("bigint");
 
+                    b.Property<bool>("AutoDelete")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -56,6 +59,19 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<int>("KeyType")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("RevokeAutoUninstalls")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RevokeBlocksAuth")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RevokedReason")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
@@ -296,6 +312,9 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<Guid?>("AgentInstallerKeyId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("AgentVersion")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -406,6 +425,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("double precision");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AgentInstallerKeyId");
 
                     b.HasIndex("CustomerId");
 
@@ -1566,6 +1587,11 @@ namespace ControlR.Web.Server.Data.Migrations
 
             modelBuilder.Entity("ControlR.Web.Server.Data.Entities.Device", b =>
                 {
+                    b.HasOne("ControlR.Web.Server.Data.Entities.AgentInstallerKey", null)
+                        .WithMany()
+                        .HasForeignKey("AgentInstallerKeyId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("ControlR.Web.Server.Data.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")

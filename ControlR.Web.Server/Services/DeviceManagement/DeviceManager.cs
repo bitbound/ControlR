@@ -16,23 +16,25 @@ public interface IDeviceManager
   /// <param name="tagIds">Tag ids to set; null = leave unchanged, empty = clear.</param>
   /// <param name="publicKeyBase64">The agent's public key to store; null = leave unchanged.</param>
   /// <param name="customerId">Customer to assign; null = leave unchanged.</param>
+  /// <param name="installerKeyId">Installer key that authorized the enrollment; null = leave unchanged.</param>
   /// <returns>The added or updated <see cref="Device"/> entity.</returns>
-  Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null);
+  Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null, Guid? installerKeyId = null);
 
   /// <summary>
-  /// Marks a specific device as offline, but only if the connection that is dropping still owns the row.
+  /// Marks a specific device as offline, but only while the given connection still owns the row.
   /// </summary>
   /// <param name="deviceId">The unique identifier of the device to mark offline.</param>
   /// <param name="expectedConnectionId">
-  ///   The connection that is dropping. Pass the dropping connection, never the value currently stored
-  ///   on the row, or a reconnect that already claimed the row loses the protection.
+  ///   The connection id the row is expected to still carry. A dropping connection passes its own; a
+  ///   caller acting on the device's behalf passes the value it just read from the row.
   /// </param>
   /// <param name="lastSeen">The timestamp indicating when the device was last seen.</param>
+  /// <param name="cancellationToken">Cancels the write.</param>
   /// <returns>
   ///   A <see cref="Result"/> reporting success when this call took the row offline. A failure is an
   ///   ordinary outcome, meaning the row is gone or another connection has claimed it since.
   /// </returns>
-  Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen);
+  Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen, CancellationToken cancellationToken = default);
 
   /// <summary>
   /// Updates an existing device with the details the agent reported.
@@ -55,7 +57,7 @@ public class DeviceManager(
   private readonly IDeviceConnectionRegistry _deviceConnectionRegistry = deviceConnectionRegistry;
   private readonly ILogger<DeviceManager> _logger = logger;
 
-  public async Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null)
+  public async Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null, Guid? installerKeyId = null)
   {
     var entity = await _appDb.Devices
       .IgnoreQueryFilters()
@@ -70,12 +72,12 @@ public class DeviceManager(
     // A device proposes its own id at enrollment, so a new row takes the reported key.
     entity ??= new Device { Id = deviceDto.Id };
 
-    await UpdateDeviceEntity(entity, deviceDto, context, entityState, tagIds, publicKeyBase64, customerId);
+    await UpdateDeviceEntity(entity, deviceDto, context, entityState, tagIds, publicKeyBase64, customerId, installerKeyId);
 
     return entity;
   }
 
-  public async Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen)
+  public async Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen, CancellationToken cancellationToken)
   {
     // Conditional in SQL. Reading the row and then writing it unconditionally is the race: a handshake
     // that lands in between is clobbered, leaving an agent that is connected stored as offline.
@@ -89,13 +91,14 @@ public class DeviceManager(
         query => query.ExecuteUpdateAsync(setters => setters
           .SetProperty(x => x.IsOnline, false)
           .SetProperty(x => x.LastSeen, lastSeen)
-          .SetProperty(x => x.ConnectionId, string.Empty)),
+          .SetProperty(x => x.ConnectionId, string.Empty), cancellationToken),
         entity =>
         {
           entity.IsOnline = false;
           entity.LastSeen = lastSeen;
           entity.ConnectionId = string.Empty;
-        });
+        },
+        cancellationToken);
 
     // ExecuteUpdate bypasses the change tracker, so a Device this scope already tracks would keep
     // IsOnline=true and the old ConnectionId, and a later SaveChanges in the same scope would write
@@ -109,7 +112,7 @@ public class DeviceManager(
 
     // Key-value removal, so a stale disconnect cannot evict the entry of an agent that has already
     // reconnected. Run it even when the row was not ours, because this connection is gone either way.
-    await _deviceConnectionRegistry.Remove(deviceId, expectedConnectionId);
+    await _deviceConnectionRegistry.Remove(deviceId, expectedConnectionId, CancellationToken.None);
 
     return rowsAffected == 1
       ? Result.Ok()
@@ -144,7 +147,8 @@ public class DeviceManager(
     EntityState entityState,
     IReadOnlyList<Guid>? tagIds = null,
     string? publicKeyBase64 = null,
-    Guid? customerId = null)
+    Guid? customerId = null,
+    Guid? installerKeyId = null)
   {
     var entry = _appDb.Entry(entity);
 
@@ -191,6 +195,13 @@ public class DeviceManager(
       }
 
       entity.CustomerId = customerId;
+    }
+
+    // A re-install under a new key re-points the row, so revocation reaches the key the agent
+    // actually runs under now.
+    if (installerKeyId is not null)
+    {
+      entity.AgentInstallerKeyId = installerKeyId;
     }
 
     entity.ConnectionId = context.ConnectionId;

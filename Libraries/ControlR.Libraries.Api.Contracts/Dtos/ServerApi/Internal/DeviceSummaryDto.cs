@@ -4,4 +4,5 @@ namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.Internal;
 public record DeviceSummaryDto(
     Guid Id,
     DateTimeOffset LastSeen,
-    string AgentVersion);
+    string AgentVersion,
+    Guid? AgentInstallerKeyId = null);
