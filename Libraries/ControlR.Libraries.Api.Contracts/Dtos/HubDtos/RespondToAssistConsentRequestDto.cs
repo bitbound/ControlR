@@ -1,15 +1,13 @@
 namespace ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 
 /// <summary>
-/// The customer's answer to one consent prompt. <c>ViewerId</c> is the server-issued key that
-/// correlates the answer to a single viewer, and it is required. An assist app that predates it sends
-/// no such key, which MessagePack decodes as <c>Guid.Empty</c>. The hub rejects that as an out-of-date
-/// app rather than letting it read as a stale prompt. <c>ConsentNonce</c> guards the row against a
-/// stale answer.
+/// The customer's answer to one consent prompt. <c>ViewerId</c> and <c>ConsentNonce</c> are both
+/// server-issued, and both must come back unchanged so the answer reaches that viewer's pending prompt
+/// and no other.
 /// </summary>
 [MessagePackObject(keyAsPropertyName: true)]
 public record RespondToAssistConsentRequestDto(
   Guid SessionId,
   Guid ViewerId,
   bool Approved,
-  Guid ConsentNonce = default);
+  Guid ConsentNonce);

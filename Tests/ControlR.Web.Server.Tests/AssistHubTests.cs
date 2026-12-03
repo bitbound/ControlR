@@ -1110,23 +1110,6 @@ public class AssistHubTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task RespondToAssistConsent_EmptyViewerId_RejectsAsAnOutOfDateApp()
-  {
-    var ct = TestContext.Current.CancellationToken;
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    var cache = GetCache(testApp);
-    var session = await cache.Create("assist-conn-1", ct);
-    var (hub, _) = await CreateHub(testApp, user: null, connectionId: "assist-conn-1");
-
-    // A pre-ViewerId assist app sends no viewer id, which MessagePack decodes as Guid.Empty. The hub
-    // names the version skew rather than reporting a stale prompt.
-    var result = await hub.RespondToAssistConsent(new(session.SessionId, Guid.Empty, true, Guid.NewGuid()));
-
-    Assert.False(result.IsSuccess);
-    Assert.Contains("out of date", result.Reason);
-  }
-
-  [Fact]
   public async Task RespondToAssistConsent_FromWrongConnection_ReturnsUnauthorized()
   {
     var ct = TestContext.Current.CancellationToken;
@@ -1179,6 +1162,21 @@ public class AssistHubTests(ITestOutputHelper testOutput)
     Assert.Equal(tenantA.Id, stored.TenantId);
     clients.Viewer.Verify(c => c.AssistConsentResponded(It.IsAny<AssistConsentRespondedDto>()), Times.Never);
     clients.Assist.Verify(c => c.AssistSessionStarted(It.IsAny<AssistSessionStartedDto>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task RespondToAssistConsent_UnknownViewerId_FailsAsNoLongerPending()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    var cache = GetCache(testApp);
+    var session = await cache.Create("assist-conn-1", ct);
+    var (hub, _) = await CreateHub(testApp, user: null, connectionId: "assist-conn-1");
+
+    var result = await hub.RespondToAssistConsent(new(session.SessionId, Guid.NewGuid(), true, Guid.NewGuid()));
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal("The consent request is no longer pending.", result.Reason);
   }
 
   /// <summary>
