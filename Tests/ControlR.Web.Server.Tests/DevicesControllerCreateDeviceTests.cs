@@ -549,9 +549,9 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
     var revoke = await keyManager.RevokeKey(
       installerKey.Id,
       InstallerKeyRevokedReason.Compromised,
-      TestActors.User(user.Id),
+      TestActors.UserPrincipal(user.Id, tenant.Id),
       tenant.Id,
-      isTenantAdmin: true);
+      TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess);
 
     var deviceDto = CreateDeviceDto(tenant.Id);
@@ -829,9 +829,9 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
     var revoke = await keyManager.RevokeKey(
       installerKey.Id,
       InstallerKeyRevokedReason.Retired,
-      TestActors.User(user.Id),
+      TestActors.UserPrincipal(user.Id, tenant.Id),
       tenant.Id,
-      isTenantAdmin: true);
+      TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess);
 
     var deviceDto = CreateDeviceDto(tenant.Id);

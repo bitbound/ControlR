@@ -1231,7 +1231,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var dto = await CreateRevokeSubject("Retired Key");
 
     var revoke = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Retired, TestActors.User(_creatorId), _tenantId, isTenantAdmin: false);
+      dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess, revoke.Reason);
 
     var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
@@ -1253,7 +1253,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
       revokeAutoUninstalls: true);
 
     var revoke = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Retired, TestActors.User(_creatorId), _tenantId, isTenantAdmin: false);
+      dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess, revoke.Reason);
 
     var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
