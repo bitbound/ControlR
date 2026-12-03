@@ -20781,9 +20781,6 @@
         }
       },
       "RevokeInstallerKeyRequestDto": {
-        "required": [
-          "reason"
-        ],
         "type": "object",
         "properties": {
           "reason": {

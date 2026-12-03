@@ -195,6 +195,29 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.True((await _keyManager.TryGetKey(dto.Id, _tenantId)).IsSuccess);
   }
 
+  [Fact]
+  public async Task DeleteKey_WhenEnrollmentIsInProgress_ReturnsConflict()
+  {
+    var dto = await CreateRevokeSubject("In-Progress Key");
+    var consume = await _keyManager.ValidateAndConsumeKey(
+      dto.Id,
+      dto.KeySecret,
+      Guid.NewGuid(),
+      cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(consume.IsSuccess, consume.Reason);
+
+    var result = await _keyManager.DeleteKey(
+      dto.Id,
+      _creator,
+      _tenantId,
+      TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.Conflict, result.ErrorCode);
+    Assert.Contains("currently being used", result.Reason);
+    Assert.True((await _keyManager.TryGetKey(dto.Id, _tenantId)).IsSuccess);
+  }
+
   public async ValueTask DisposeAsync()
   {
     await _testApp.DisposeAsync();
@@ -667,6 +690,22 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
       .CountAsync(x => x.Id == dto.Id && x.RevokedReason == InstallerKeyRevokedReason.Compromised,
         TestContext.Current.CancellationToken);
     Assert.Equal(1, matched);
+  }
+
+  [Fact]
+  public async Task RevokeKey_WhenReasonIsInvalid_ReturnsValidationFailed()
+  {
+    var dto = await CreateRevokeSubject("Invalid Reason Key");
+
+    var result = await _keyManager.RevokeKey(
+      dto.Id,
+      (InstallerKeyRevokedReason)999,
+      _creator,
+      _tenantId,
+      TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.ValidationFailed, result.ErrorCode);
   }
 
   [Fact]

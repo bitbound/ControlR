@@ -118,6 +118,8 @@ public class AgentInstallerKeyManager(
 
     var canManageAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersWrite, tenantId, cancellationToken);
 
+    await using var lockHandle = await _asyncLock.Acquire(LockKeys.GetInstallerKey(keyId), cancellationToken);
+
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
     var key = await db.AgentInstallerKeys
         .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId, cancellationToken);
@@ -138,6 +140,13 @@ public class AgentInstallerKeyManager(
       return HttpResult.Fail(
         HttpResultErrorCode.Conflict,
         $"Key is in use by {deviceCount} device{(deviceCount == 1 ? string.Empty : "s")}. Revoke it instead.");
+    }
+
+    if (await HasEnrollmentInProgress(db, key, cancellationToken))
+    {
+      return HttpResult.Fail(
+        HttpResultErrorCode.Conflict,
+        "Key is currently being used to enroll a device. Revoke it instead.");
     }
 
     db.AgentInstallerKeys.Remove(key);
@@ -256,6 +265,8 @@ public class AgentInstallerKeyManager(
 
     var canManageAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersWrite, tenantId, cancellationToken);
 
+    await using var lockHandle = await _asyncLock.Acquire(LockKeys.GetInstallerKey(keyId), cancellationToken);
+
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
     var key = await db.AgentInstallerKeys
         .FirstOrDefaultAsync(x => x.Id == keyId && x.TenantId == tenantId, cancellationToken);
@@ -283,6 +294,13 @@ public class AgentInstallerKeyManager(
     Guid tenantId,
     CancellationToken cancellationToken)
   {
+    if (!Enum.IsDefined(reason))
+    {
+      return HttpResult.Fail(
+        HttpResultErrorCode.ValidationFailed,
+        "Reason is not a valid installer key revoked reason.");
+    }
+
     if (user.ToPrincipalDescriptor() is not { } actor)
     {
       return HttpResult.Fail(HttpResultErrorCode.Unauthorized, "Caller is not authenticated");
@@ -544,6 +562,26 @@ public class AgentInstallerKeyManager(
     }
 
     return _timeProvider.GetUtcNow() - TimeSpan.FromDays(historyDays);
+  }
+
+  private async Task<bool> HasEnrollmentInProgress(
+    AppDb db,
+    AgentInstallerKey key,
+    CancellationToken cancellationToken)
+  {
+    var cutoff = _timeProvider.GetUtcNow() - _enrollmentGracePeriod;
+
+    return await db.AgentInstallerKeyUsages
+      .IgnoreQueryFilters()
+      .AnyAsync(x =>
+        x.AgentInstallerKeyId == key.Id &&
+        x.TenantId == key.TenantId &&
+        x.CreatedAt > cutoff &&
+        !db.Devices.IgnoreQueryFilters().Any(d =>
+          d.Id == x.DeviceId &&
+          d.AgentInstallerKeyId == key.Id &&
+          d.TenantId == key.TenantId),
+        cancellationToken);
   }
 
   private async Task<HttpResult<AgentInstallerKey>> ValidateKeyImpl(

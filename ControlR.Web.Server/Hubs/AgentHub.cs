@@ -489,7 +489,18 @@ public partial class AgentHub(
         device.Id,
         key.Id);
 
-      await Clients.Caller.UninstallAgent(reason);
+      try
+      {
+        await Clients.Caller.UninstallAgent(reason);
+      }
+      catch (Exception ex) when (ex is not OperationCanceledException)
+      {
+        _logger.LogWarning(
+          ex,
+          "Could not command the uninstall for device {DeviceId} under revoked installer key {KeyId}.",
+          device.Id,
+          key.Id);
+      }
 
       // Naming the row's own connection keeps the write conditional on that claim, and passing its
       // stored LastSeen leaves the device's last check-in intact.

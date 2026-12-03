@@ -175,6 +175,24 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Drain_WhenInstallerKeyRevocationRequiresUninstall_DoesNotRestoreDeviceOnline()
+  {
+    await using var fixture = await SinkFixture.Create(_testOutput);
+    var deviceId = await fixture.CreateDeviceAsync();
+    var connectionId = await fixture.ClaimConnectionAsync(deviceId);
+    await fixture.RevokeInstallerKeyForDeviceAsync(deviceId);
+    await fixture.ApplyAdminEditAsync(deviceId, isOnline: false, connectionId: string.Empty);
+
+    fixture.Queue.TryEnqueue(fixture.CreateItem(deviceId, connectionId));
+    await fixture.Sink.Flush(TestContext.Current.CancellationToken);
+
+    var device = await fixture.ReadDeviceAsync(deviceId);
+    Assert.False(device.IsOnline);
+    Assert.Empty(device.ConnectionId);
+    Assert.Empty(fixture.Broadcasts);
+  }
+
+  [Fact]
   public async Task Drain_WritesADriveChangeEvenWhenNothingElseMoved()
   {
     await using var fixture = await SinkFixture.Create(_testOutput);
@@ -241,9 +259,7 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
     ///   was correctly withheld from one that was broadcast for a device no longer online.
     /// </summary>
     public List<InternalDtos.DeviceResponseDto> Broadcasts { get; private init; } = [];
-
     public AppDb Db { get; }
-
     public AgentHeartbeatQueue Queue { get; private init; } = default!;
     public AgentHeartbeatSink Sink { get; private init; } = default!;
     public Guid TenantId { get; private init; } = default!;
@@ -420,6 +436,28 @@ public class AgentHeartbeatSinkTests(ITestOutputHelper testOutput)
         .IgnoreQueryFilters()
         .AsNoTracking()
         .FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+    }
+
+    public async Task RevokeInstallerKeyForDeviceAsync(Guid deviceId)
+    {
+      var device = await Db.Devices.IgnoreQueryFilters().FirstAsync(
+        x => x.Id == deviceId,
+        TestContext.Current.CancellationToken);
+      var key = new AgentInstallerKey
+      {
+        TenantId = TenantId,
+        CreatorId = deviceId,
+        CreatorKind = InstallerKeyCreatorKind.User,
+        HashedKey = "test-key",
+        KeyType = InstallerKeyType.Persistent,
+        RevokedAt = DateTimeOffset.UtcNow,
+        RevokedReason = InstallerKeyRevokedReason.Compromised
+      };
+
+      Db.AgentInstallerKeys.Add(key);
+      device.AgentInstallerKeyId = key.Id;
+      await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
+      Db.Entry(device).State = EntityState.Detached;
     }
 
   }
