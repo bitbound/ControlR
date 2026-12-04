@@ -117,6 +117,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       && !ShowConnectedStatus;
   public bool ShowStatusAlert => State == AssistSessionState.Disconnected && !string.IsNullOrWhiteSpace(StatusMessage);
   public bool ShowStepCard => ShowUrlEntry || ShowConnectAction || IsBusy;
+
   public bool ShowTrustNotice => State == AssistSessionState.Disconnected;
   public bool ShowUrlEntry => ShowTrustNotice && CanEditServerUrl && !UrlConfirmed;
 
@@ -136,8 +137,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   public ObservableCollection<AssistViewerRow> Viewers { get; } = [];
 
   /// <summary>
-  /// Whether a hosting stack supplied the server URL, which is what lets the app start its handshake
-  /// with nobody at the keyboard.
+  /// Whether a hosting stack supplied the server URL, which lets the app start its own handshake.
   /// </summary>
   internal bool HasConfiguredServerUrl { get; }
 

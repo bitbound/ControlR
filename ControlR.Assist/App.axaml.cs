@@ -29,8 +29,7 @@ public partial class App : Application
       desktop.MainWindow = ServiceProvider.GetRequiredService<MainWindow>();
       desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
 
-      // A stack that supplied the server URL has nobody at the keyboard to confirm one, so start the
-      // handshake the URL entry step would have started.
+      // A stack-supplied URL has nobody to confirm it, so start the handshake the entry step would have.
       var home = ServiceProvider.GetRequiredService<HomeViewModel>();
       if (home.HasConfiguredServerUrl)
       {

@@ -47,8 +47,7 @@ public sealed class AssistSettingsService(ILogger<AssistSettingsService> logger)
     Path.Combine(LogDirectoryPath, $"assist-{Environment.ProcessId}-.log");
 
   /// <summary>
-  /// The server URL a hosting stack supplies through configuration, which stands in for the URL a
-  /// person would otherwise type and confirm. Null when nothing supplied one.
+  /// Stands in for the server URL a person would otherwise type and confirm.
   /// </summary>
   public static string? GetConfiguredServerUrl()
   {
