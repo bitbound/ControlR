@@ -278,9 +278,9 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     var allowed = results.Single(x => x.DeviceId == allowedDevice.Id);
     var denied = results.Single(x => x.DeviceId == deniedDevice.Id);
 
-    // The reachable device passes authorization and is reported offline. The other is refused before
-    // dispatch, so a tag never spends device access the creator does not hold.
-    Assert.Equal(ScriptRunResultStatus.DeviceOffline, allowed.Status);
+    // The reachable device passes authorization and gets a waiting row even though it is offline. The
+    // other is refused, so a tag never spends device access the creator does not hold.
+    Assert.Equal(ScriptRunResultStatus.Created, allowed.Status);
     Assert.Equal(ScriptRunResultStatus.Unauthorized, denied.Status);
   }
 
@@ -319,7 +319,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task RunAsync_WhenDeviceIsOffline_RecordsDeviceOfflineInsteadOfThrowing()
+  public async Task RunAsync_WhenDeviceIsOffline_RecordsAWaitingRowForThePull()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
@@ -344,8 +344,8 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       .Where(x => x.RunId == run!.Id)
       .ToListAsync(TestContext.Current.CancellationToken));
 
-    Assert.Equal(ScriptRunResultStatus.DeviceOffline, result.Status);
-    Assert.NotNull(result.FinishedAt);
+    Assert.Equal(ScriptRunResultStatus.Created, result.Status);
+    Assert.Null(result.FinishedAt);
 
     // The name is the row's own copy, which is what keeps it readable after the device is unenrolled.
     var device = await db.Devices
@@ -526,8 +526,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     var script = await db.ScriptDefinitions.FirstAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken);
     script.TimeoutSeconds = 3600;
 
-    // This is the state a blocked schedule is left in, and the state catch-up dispatches from, because
-    // RunForDevice never advances the window.
+    // This is the state a blocked schedule is left in: its window is behind the clock.
     var schedule = await db.ScriptSchedules.FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
     schedule.NextRunAt = now.AddMinutes(-10);
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -581,15 +580,14 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     // window rather than left to overlap the next run.
     Assert.True(row.Deadline < now.AddSeconds(script.TimeoutSeconds));
 
-    // The push completed, so the row records that the device was reached rather than only that it was
-    // written.
+    // The push completed, so the row records that the server dispatched it.
     Assert.Equal(ScriptRunResultStatus.Dispatched, row.Status);
   }
 
   [Fact]
-  public async Task Run_WhenOneDeviceIsStillWorking_SkipsItAndDispatchesTheOther()
+  public async Task Run_WhenADeviceHasAPriorWaitingRow_StillRecordsBothDevices()
   {
-    // The only CI run of the dispatched-status update's SQL, so it needs a relational provider.
+    // Relational so the Dispatched bookkeeping's ExecuteUpdateAsync SQL is exercised.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
@@ -623,7 +621,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       Run = previous,
       DeviceId = busyDeviceId,
       StartedAt = now.AddHours(-1),
-      Status = ScriptRunResultStatus.Dispatched,
+      Status = ScriptRunResultStatus.Created,
       Deadline = now.AddHours(1),
     });
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -642,20 +640,17 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       .Where(x => x.RunId == run.Id)
       .ToListAsync(TestContext.Current.CancellationToken);
 
-    var skipped = rows.Single(x => x.DeviceId == busyDeviceId);
-    Assert.Equal(ScriptRunResultStatus.StillRunning, skipped.Status);
-    Assert.NotNull(skipped.FinishedAt);
-
-    // The push has no live connection in the test host, so the free device's row waits either way.
-    var dispatched = rows.Single(x => x.DeviceId == freeDevice.Id);
-    Assert.True(dispatched.Status is ScriptRunResultStatus.Pending or ScriptRunResultStatus.Dispatched);
-    Assert.Null(dispatched.FinishedAt);
+    // The server does not infer whether a device is still running a prior window; overlap is the agent's
+    // concern. Both authorized devices get a row.
+    Assert.Equal(2, rows.Count);
+    Assert.All(rows, r => Assert.Equal(ScriptRunResultStatus.Dispatched, r.Status));
+    Assert.All(rows, r => Assert.Null(r.FinishedAt));
   }
 
   [Fact]
-  public async Task Run_WhenThePushFails_RecordsTheRowAsNeverDelivered()
+  public async Task Run_WhenThePushFails_LeavesTheRowWaiting()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
     var (_, _, _, scheduleId, deviceId) = await CreateScheduleAsync(
@@ -691,15 +686,16 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       .IgnoreQueryFilters()
       .SingleAsync(x => x.RunId == run!.Id && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
 
-    Assert.Equal(ScriptRunResultStatus.NotDelivered, row.Status);
-    Assert.Equal("The dispatch was never delivered to the device.", row.Reason);
-    Assert.NotNull(row.FinishedAt);
+    // A failed push is best-effort: the row stays waiting for the agent's pull, with no delivery status.
+    Assert.Equal(ScriptRunResultStatus.Created, row.Status);
+    Assert.Null(row.Reason);
+    Assert.Null(row.FinishedAt);
   }
 
   [Fact]
   public async Task Sweep_ExpiresOnlyRowsPastTheirDeadline()
   {
-    // The only CI run of the two overdue-expire updates' SQL, so it needs a relational provider.
+    // The only CI run of the overdue-expire update's SQL, so it needs a relational provider.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
@@ -728,11 +724,9 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       Run = run,
       DeviceId = deviceId,
       StartedAt = now.AddHours(-2),
-      Status = ScriptRunResultStatus.Pending,
+      Status = ScriptRunResultStatus.Created,
       Deadline = now.AddMinutes(-1),
     });
-    // A row the push already handed to the device is the state most waiting rows are in, so the sweep has
-    // to end these too. Left out, they never expire and the schedule is never claimed again.
     db.ScriptRunResults.Add(new ScriptRunResult
     {
       TenantId = tenant.Id,
@@ -748,7 +742,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       Run = run,
       DeviceId = otherDevice.Id,
       StartedAt = now.AddHours(-2),
-      Status = ScriptRunResultStatus.Pending,
+      Status = ScriptRunResultStatus.Dispatched,
       Deadline = now.AddHours(1),
     });
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -762,27 +756,21 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       .Where(x => x.RunId == run.Id)
       .ToListAsync(TestContext.Current.CancellationToken);
 
-    // A row still Pending at its deadline is ambiguous: a send that landed and lost its status update
-    // looks the same as one that never went out, so the sweep ends it as a timeout, which catch-up skips.
+    // A row still Created and one already Dispatched both end as TimedOut at the deadline, with one reason.
     Assert.Equal(ScriptRunResultStatus.TimedOut, rows.Single(x => x.DeviceId == deviceId).Status);
     Assert.Equal(ScriptRunResultStatus.TimedOut, rows.Single(x => x.DeviceId == thirdDevice.Id).Status);
 
-    foreach (var row in new[] { deviceId, thirdDevice.Id })
+    foreach (var id in new[] { deviceId, thirdDevice.Id })
     {
-      Assert.NotNull(rows.Single(x => x.DeviceId == row).FinishedAt);
+      var expired = rows.Single(x => x.DeviceId == id);
+      Assert.NotNull(expired.FinishedAt);
+      Assert.Equal("The device did not report a result before the deadline.", expired.Reason);
     }
 
-    Assert.Equal(
-      "The device accepted the dispatch and never reported a result.",
-      rows.Single(x => x.DeviceId == thirdDevice.Id).Reason);
-    Assert.Equal(
-      "The dispatch was not confirmed before the deadline passed.",
-      rows.Single(x => x.DeviceId == deviceId).Reason);
-
-    var stillRunning = rows.Single(x => x.DeviceId == otherDevice.Id);
-    Assert.Equal(ScriptRunResultStatus.Pending, stillRunning.Status);
-    Assert.Null(stillRunning.FinishedAt);
-    Assert.Null(stillRunning.Reason);
+    var stillWaiting = rows.Single(x => x.DeviceId == otherDevice.Id);
+    Assert.Equal(ScriptRunResultStatus.Dispatched, stillWaiting.Status);
+    Assert.Null(stillWaiting.FinishedAt);
+    Assert.Null(stillWaiting.Reason);
   }
 
   [Fact]
@@ -826,11 +814,8 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     Assert.Contains(secondId, runner.Calls);
   }
 
-  [Theory]
-  [InlineData(ScriptRunResultStatus.Pending)]
-  [InlineData(ScriptRunResultStatus.Dispatched)]
-  public async Task Sweep_WhenADeviceIsStillWaitingOnAResult_StillClaimsTheWindow(
-    ScriptRunResultStatus waitingStatus)
+  [Fact]
+  public async Task Sweep_WhenADeviceIsStillWaitingOnAResult_StillClaimsTheWindow()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
@@ -840,7 +825,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     var (tenant, _, _, scheduleId, deviceId) = await CreateScheduleAsync(
       scope,
       "Overlap Tenant",
-      $"overlap-{waitingStatus}@test.local",
+      "overlap@test.local",
       PermissionPresets.TenantAdministrator);
 
     // Postgres keeps microseconds, so the fixture is truncated to what round-trips exactly.
@@ -865,7 +850,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       Run = run,
       DeviceId = deviceId,
       StartedAt = now.AddMinutes(-1),
-      Status = waitingStatus,
+      Status = ScriptRunResultStatus.Created,
       Deadline = now.AddHours(1),
     };
     db.ScriptRuns.Add(run);
@@ -1266,9 +1251,6 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       await _release.Task;
       return null;
     }
-
-    public Task RunForDevice(Guid scheduleId, Guid deviceId, CancellationToken cancellationToken) =>
-      Run(scheduleId, cancellationToken);
   }
 
   /// <summary>
@@ -1284,9 +1266,6 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       Calls.Add(scheduleId);
       return Task.FromResult<ScriptRun?>(null);
     }
-
-    public Task RunForDevice(Guid scheduleId, Guid deviceId, CancellationToken cancellationToken) =>
-      Run(scheduleId, cancellationToken);
   }
 
   /// <summary>
@@ -1296,8 +1275,5 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   {
     public Task<ScriptRun?> Run(Guid scheduleId, CancellationToken cancellationToken) =>
       throw new InvalidOperationException("The runner failed.");
-
-    public Task RunForDevice(Guid scheduleId, Guid deviceId, CancellationToken cancellationToken) =>
-      Run(scheduleId, cancellationToken);
   }
 }

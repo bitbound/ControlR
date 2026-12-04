@@ -323,7 +323,6 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddScoped<IScriptLibraryAccess, ScriptLibraryAccess>();
     builder.Services.AddSingleton<IScriptScheduleTargetResolver, ScriptScheduleTargetResolver>();
     builder.Services.AddSingleton<IScriptScheduleRunner, ScriptScheduleRunner>();
-    builder.Services.AddSingleton<IScriptCatchUpService, ScriptCatchUpService>();
     builder.Services.AddScoped<IEffectiveUserPreferencesResolver, EffectiveUserPreferencesResolver>();
     builder.Services.AddScoped<IUserPreferencesManager, UserPreferencesManager>();
     builder.Services.AddScoped<ITenantSettingsManager, TenantSettingsManager>();

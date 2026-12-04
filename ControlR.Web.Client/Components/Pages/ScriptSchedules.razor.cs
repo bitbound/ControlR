@@ -17,7 +17,6 @@ public partial class ScriptSchedules
   private IDisposable? _deviceChangeRegistration;
   private List<DeviceGroupDto> _deviceGroups = [];
   private bool _disposed;
-  private bool _editingCatchUpMissedRuns;
   private bool _editingIsEnabled = true;
   private string? _editingName;
   private ScriptRepeatInterval _editingRepeatInterval = ScriptRepeatInterval.Hourly;
@@ -118,7 +117,6 @@ public partial class ScriptSchedules
      EditingStartAt != schedule.StartAt ||
      _editingTimeZoneId != schedule.TimeZoneId ||
      EditingWeekDays != SavedWeekDays(schedule) ||
-     _editingCatchUpMissedRuns != schedule.CatchUpMissedRuns ||
      _editingTargetFilterMatchMode != schedule.TargetFilterMatchMode ||
      _editingIsEnabled != schedule.IsEnabled ||
      !_editingTargets.SequenceEqual(schedule.Targets));
@@ -492,7 +490,6 @@ public partial class ScriptSchedules
     _editingStartTime = schedule.StartAt.TimeOfDay;
     _editingTimeZoneId = schedule.TimeZoneId;
     _editingWeekDays = SavedWeekDays(schedule);
-    _editingCatchUpMissedRuns = schedule.CatchUpMissedRuns;
     _editingTargetFilterMatchMode = schedule.TargetFilterMatchMode;
     _editingIsEnabled = schedule.IsEnabled;
     _editingTargets = [.. schedule.Targets];
@@ -619,12 +616,6 @@ public partial class ScriptSchedules
     await LoadDeviceGroups();
     await LoadCustomers();
     RenderIfNotDisposed();
-  }
-
-  private Task OnCatchUpChanged(bool value)
-  {
-    _editingCatchUpMissedRuns = value;
-    return Task.CompletedTask;
   }
 
   private Task OnEnabledChanged(bool value)
@@ -893,9 +884,8 @@ public partial class ScriptSchedules
     return status switch
     {
       ScriptRunResultStatus.Succeeded => Color.Success,
-      ScriptRunResultStatus.Pending or ScriptRunResultStatus.Dispatched => Color.Info,
-      ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.Expired or ScriptRunResultStatus.DeviceOffline
-        or ScriptRunResultStatus.StillRunning or ScriptRunResultStatus.NotDelivered => Color.Warning,
+      ScriptRunResultStatus.Created or ScriptRunResultStatus.Dispatched => Color.Info,
+      ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.Expired => Color.Warning,
       _ => Color.Error
     };
   }
@@ -979,7 +969,6 @@ public partial class ScriptSchedules
           _editingTimeZoneId,
           IsEnabled: _editingIsEnabled,
           Targets: [.. _editingTargets],
-          CatchUpMissedRuns: _editingCatchUpMissedRuns,
           TargetFilterMatchMode: _editingTargetFilterMatchMode,
           WeekDays: EditingWeekDays));
 

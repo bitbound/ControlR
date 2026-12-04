@@ -125,7 +125,6 @@ public static class EntityToV1DtoExtensions
       schedule.CreatedAt,
       schedule.UpdatedAt,
       targets,
-      schedule.CatchUpMissedRuns,
       schedule.TargetFilterMatchMode,
       schedule.WeekDays);
   }

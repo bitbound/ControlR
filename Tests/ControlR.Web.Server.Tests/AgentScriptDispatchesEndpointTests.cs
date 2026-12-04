@@ -82,6 +82,46 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Get_WhenTheScriptIsGone_LeavesTheRowWaiting()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId, PermissionPresets.TenantAdministrator);
+
+    // Point the schedule at a script that does not exist, so the pull cannot hand the run over. Deleting
+    // the script row instead would cascade through the schedule and run and remove the row under test.
+    using (var scope = testServer.TestServer.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var row = await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Include(x => x.Run!)
+        .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+      var schedule = await db.ScriptSchedules
+        .IgnoreQueryFilters()
+        .SingleAsync(x => x.Id == row.Run!.ScheduleId, TestContext.Current.CancellationToken);
+      schedule.ScriptId = Guid.NewGuid();
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    using var request = CreateSignedGet(keyProvider, keyPair, deviceId);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    var body = await response.Content.ReadFromJsonAsync<ScriptDispatchesResponseDto>(TestContext.Current.CancellationToken);
+    Assert.NotNull(body);
+    Assert.Empty(body!.Items);
+
+    // The row is left waiting rather than closed, so a report from an earlier push can still land.
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var verified = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+    Assert.Equal(ScriptRunResultStatus.Created, verified.Status);
+  }
+
+  [Fact]
   public async Task Get_WithAWaitingRow_ReturnsTheDispatch()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
@@ -171,7 +211,7 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
       DeviceId = deviceId,
       DeviceName = "Device",
       StartedAt = startedAt,
-      Status = ScriptRunResultStatus.Pending,
+      Status = ScriptRunResultStatus.Created,
       Deadline = startedAt.Add(deadlineFromNow ?? TimeSpan.FromMinutes(5)),
     });
     await db.SaveChangesAsync(ct);

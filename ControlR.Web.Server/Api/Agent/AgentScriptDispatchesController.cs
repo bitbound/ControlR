@@ -43,7 +43,9 @@ public class AgentScriptDispatchesController(
       .IgnoreQueryFilters()
       .AsNoTracking()
       .Where(x => x.DeviceId == deviceId && x.TenantId == tenantId &&
-        x.Status == ScriptRunResultStatus.Pending && x.Deadline > now)
+        (x.Status == ScriptRunResultStatus.Created || x.Status == ScriptRunResultStatus.Dispatched) &&
+        x.Deadline > now)
+      .OrderBy(x => x.StartedAt)
       .Include(x => x.Run!)
         .ThenInclude(run => run!.Schedule!)
       .ToListAsync(cancellationToken);
@@ -85,7 +87,8 @@ public class AgentScriptDispatchesController(
 
       if (script is null)
       {
-        await CloseRows(db, scheduleRows, ScriptRunResultStatus.Failed, "The script the schedule points at no longer exists.", now, cancellationToken);
+        // Leave the row waiting rather than closing it: a push may already have handed this run to the
+        // device, and its report must still be able to land.
         continue;
       }
 
@@ -179,7 +182,8 @@ public class AgentScriptDispatchesController(
 
     await db.ScriptRunResults
       .IgnoreQueryFilters()
-      .Where(x => ids.Contains(x.Id) && x.Status == ScriptRunResultStatus.Pending)
+      .Where(x => ids.Contains(x.Id) &&
+        (x.Status == ScriptRunResultStatus.Created || x.Status == ScriptRunResultStatus.Dispatched))
       .ExecuteUpdateCompat(
         db,
         query => query.ExecuteUpdateAsync(

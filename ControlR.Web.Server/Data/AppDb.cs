@@ -578,20 +578,20 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasForeignKey(x => x.DeviceId)
       .OnDelete(DeleteBehavior.SetNull);
 
-    // Dispatch is at-least-once, so a redelivered result has to land on the row it belongs to rather
-    // than adding a second one for the same device.
+    // A result can be uploaded more than once, so it has to land on the row it belongs to rather than
+    // adding a second one for the same device.
     builder
       .Entity<ScriptRunResult>()
       .HasIndex(x => new { x.RunId, x.DeviceId })
       .IsUnique();
 
-    // Only rows still waiting on a result are indexed. The sweep and the overlap check both ask about
-    // those, and the set stays small however much history the table accumulates, so neither reads the
-    // finished rows. The values come from the enum so the filter cannot drift from it.
+    // Only rows still waiting on a result are indexed. The sweep and the pull both ask about those, and the
+    // set stays small however much history the table accumulates, so neither reads the finished rows. The
+    // values come from the enum so the filter cannot drift from it.
     builder
       .Entity<ScriptRunResult>()
       .HasIndex(x => new { x.Status, x.Deadline })
-      .HasFilter($"\"Status\" IN ({(int)ScriptRunResultStatus.Pending}, {(int)ScriptRunResultStatus.Dispatched})");
+      .HasFilter($"\"Status\" IN ({(int)ScriptRunResultStatus.Created}, {(int)ScriptRunResultStatus.Dispatched})");
 
     if (_tenantId is not null)
     {

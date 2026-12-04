@@ -21257,7 +21257,7 @@
       },
       "ScriptRunResultStatus": {
         "type": "integer",
-        "description": "How one device's run of a schedule ended. Zero is Succeeded."
+        "description": "The state of one device's run of a schedule. Zero is Succeeded. The server records its own actions\n(waiting, dispatched, gave up at the deadline, denied); only the device reports an execution outcome."
       },
       "ScriptRunSearchRequestDto": {
         "type": "object",
@@ -21362,10 +21362,6 @@
               "$ref": "#/components/schemas/ScriptScheduleTargetDto"
             }
           },
-          "catchUpMissedRuns": {
-            "type": "boolean",
-            "default": false
-          },
           "targetFilterMatchMode": {
             "$ref": "#/components/schemas/FilterMatchMode"
           },
@@ -21396,7 +21392,6 @@
           "createdAt",
           "updatedAt",
           "targets",
-          "catchUpMissedRuns",
           "targetFilterMatchMode"
         ],
         "type": "object",
@@ -21460,9 +21455,6 @@
             "items": {
               "$ref": "#/components/schemas/ScriptScheduleTargetDto"
             }
-          },
-          "catchUpMissedRuns": {
-            "type": "boolean"
           },
           "targetFilterMatchMode": {
             "$ref": "#/components/schemas/FilterMatchMode"
@@ -21581,10 +21573,6 @@
             "items": {
               "$ref": "#/components/schemas/ScriptScheduleTargetDto"
             }
-          },
-          "catchUpMissedRuns": {
-            "type": "boolean",
-            "default": false
           },
           "targetFilterMatchMode": {
             "$ref": "#/components/schemas/FilterMatchMode"

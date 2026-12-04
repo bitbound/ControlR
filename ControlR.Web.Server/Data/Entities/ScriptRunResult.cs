@@ -4,10 +4,9 @@ using System.ComponentModel.DataAnnotations;
 namespace ControlR.Web.Server.Data.Entities;
 
 /// <summary>
-/// What one device produced for one run. A device that was offline or that the schedule's identity no
-/// longer reaches still gets a row, so the gap is reported rather than left as a missing result the
-/// reader has to infer. The device name, alias, and customer name are copied here rather than read
-/// through the relationship, so unenrolling a device does not blank them on a run that reached it.
+/// One device's row for one run. Every targeted device gets a row, waiting or denied, so the outcome is
+/// recorded rather than left as a missing result. The device name, alias, and customer name are copied
+/// here so unenrolling a device does not blank them on a run that reached it.
 /// </summary>
 public class ScriptRunResult : TenantEntityBase
 {
@@ -18,8 +17,8 @@ public class ScriptRunResult : TenantEntityBase
   public string? CustomerName { get; set; }
 
   /// <summary>
-  /// When the server stops expecting a result. It is the dispatch cutoff plus room for the upload to
-  /// arrive. Null for a row that never dispatched, such as an offline or unauthorized device.
+  /// The dispatch cutoff plus room for the upload to arrive; the pull offers the row only before it. Null
+  /// only for a row closed at creation (denied, or the script is gone).
   /// </summary>
   public DateTimeOffset? Deadline { get; set; }
   public Device? Device { get; set; }

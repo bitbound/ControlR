@@ -5,8 +5,8 @@ using ControlR.Libraries.Hosting;
 namespace ControlR.Web.Server.Services.Scripts;
 
 /// <summary>
-/// Ticks over script schedules. A tick expires device rows past their deadline, then dispatches the
-/// schedules whose window has arrived. Results arrive on the API controller, not here.
+/// Ticks over script schedules: ends waiting rows past their deadline, claims the windows that have
+/// arrived, and fires each. The runner writes the rows and pushes; results arrive on the API controller.
 /// </summary>
 public class ScriptScheduleBackgroundService(
   IDbContextFactory<AppDb> dbContextFactory,
@@ -17,8 +17,7 @@ public class ScriptScheduleBackgroundService(
 {
   private const int MaxConcurrentRuns = 4;
   private const int MaxSchedulesPerTick = 20;
-  private const string UnconfirmedReason = "The dispatch was not confirmed before the deadline passed.";
-  private const string UnreportedReason = "The device accepted the dispatch and never reported a result.";
+  private const string UnreportedReason = "The device did not report a result before the deadline.";
 
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly IScriptScheduleRunner _runner = runner;
@@ -67,7 +66,7 @@ public class ScriptScheduleBackgroundService(
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
     {
       // A claim consumes the window, so a schedule claimed before shutdown and never run is gone unless it
-      // is named here. The claim loop is inside the try for the same reason.
+      // is named here.
       var skipped = claimed.Except(started).ToArray();
       if (skipped.Length > 0)
       {
@@ -90,7 +89,6 @@ public class ScriptScheduleBackgroundService(
   {
     var now = _timeProvider.GetUtcNow();
 
-    // The runner skips a device still waiting on a result, so one slow device cannot hold up the rest.
     Expression<Func<ScriptSchedule, bool>> IsDueAt(DateTimeOffset at) => x =>
       x.RunOnDemand ||
       (x.IsEnabled && x.NextRunAt != null && x.NextRunAt <= at);
@@ -112,7 +110,8 @@ public class ScriptScheduleBackgroundService(
 
         if (ScriptScheduleCadence.IsKnownTimeZone(schedule.TimeZoneId) is false)
         {
-          // Left as the author set it, because an unreadable zone table makes every id unknown and a tick must not turn off every schedule.
+          // Left as the author set it, because an unreadable zone table makes every id unknown and a tick must
+          // not turn off every schedule.
           Logger.LogWarning(
             "Script schedule {ScheduleId} named {ScheduleName} was skipped because the operating system cannot resolve the time zone {TimeZoneId}.",
             schedule.Id,
@@ -161,17 +160,18 @@ public class ScriptScheduleBackgroundService(
   }
 
   /// <summary>
-  /// Ends a device row that never reported back. The deadline is the dispatch cutoff plus upload room, so
-  /// this ends both a script that hung and a schedule that fell behind its next window.
+  /// Ends a waiting row that never reported back. This is the server giving up on expecting a report, not
+  /// a claim about what the device did; a late agent report still overwrites it.
   /// </summary>
   private async Task ExpireOverdueResults(AppDb db, CancellationToken cancellationToken)
   {
     var now = _timeProvider.GetUtcNow();
 
-    // Dispatched goes first, so a push landing mid-sweep waits for the next tick instead of reading undelivered.
     await db.ScriptRunResults
       .IgnoreQueryFilters()
-      .Where(x => x.Status == ScriptRunResultStatus.Dispatched && x.Deadline < now)
+      .Where(x =>
+        (x.Status == ScriptRunResultStatus.Created || x.Status == ScriptRunResultStatus.Dispatched) &&
+        x.Deadline < now)
       .ExecuteUpdateCompat(
         db,
         query => query.ExecuteUpdateAsync(
@@ -185,28 +185,6 @@ public class ScriptScheduleBackgroundService(
           entity.Status = ScriptRunResultStatus.TimedOut;
           entity.FinishedAt = now;
           entity.Reason = UnreportedReason;
-        },
-        cancellationToken);
-
-    // A row still Pending here is ambiguous: a send that landed whose status update was lost looks exactly
-    // like one that never went out, so this cannot claim the script never ran. NotDelivered is written by
-    // the runner, where the send failure is known.
-    await db.ScriptRunResults
-      .IgnoreQueryFilters()
-      .Where(x => x.Status == ScriptRunResultStatus.Pending && x.Deadline < now)
-      .ExecuteUpdateCompat(
-        db,
-        query => query.ExecuteUpdateAsync(
-          setters => setters
-            .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
-            .SetProperty(x => x.FinishedAt, now)
-            .SetProperty(x => x.Reason, UnconfirmedReason),
-          cancellationToken),
-        entity =>
-        {
-          entity.Status = ScriptRunResultStatus.TimedOut;
-          entity.FinishedAt = now;
-          entity.Reason = UnconfirmedReason;
         },
         cancellationToken);
   }

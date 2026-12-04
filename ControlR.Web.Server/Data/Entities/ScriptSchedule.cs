@@ -12,13 +12,6 @@ namespace ControlR.Web.Server.Data.Entities;
 public class ScriptSchedule : TenantEntityBase
 {
   /// <summary>
-  /// Opt-in to replaying the latest missed window on a device that comes back online, and only where that
-  /// device's last attempt never executed. Off by default because a script with side effects is not always
-  /// safe to run twice.
-  /// </summary>
-  public bool CatchUpMissedRuns { get; set; }
-
-  /// <summary>
   /// Whose device permissions are re-checked before every run, so revoking access stops the schedule
   /// instead of leaving it running on a grant that no longer exists. Not a stored credential.
   /// </summary>
