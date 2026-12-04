@@ -17,7 +17,7 @@ public class ScriptScheduleBackgroundService(
 {
   private const int MaxConcurrentRuns = 4;
   private const int MaxSchedulesPerTick = 20;
-  private const string UndeliveredReason = "The dispatch was not confirmed before the deadline passed.";
+  private const string UnconfirmedReason = "The dispatch was not confirmed before the deadline passed.";
   private const string UnreportedReason = "The device accepted the dispatch and never reported a result.";
 
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
@@ -200,13 +200,13 @@ public class ScriptScheduleBackgroundService(
           setters => setters
             .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
             .SetProperty(x => x.FinishedAt, now)
-            .SetProperty(x => x.Reason, UndeliveredReason),
+            .SetProperty(x => x.Reason, UnconfirmedReason),
           cancellationToken),
         entity =>
         {
           entity.Status = ScriptRunResultStatus.TimedOut;
           entity.FinishedAt = now;
-          entity.Reason = UndeliveredReason;
+          entity.Reason = UnconfirmedReason;
         },
         cancellationToken);
   }

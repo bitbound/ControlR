@@ -42,9 +42,9 @@ public partial class VncRelay
 
       var serverUri = new Uri(NavManager.BaseUri);
 
-      // serverUri stays on the browser origin: the Requester socket and the NoVNC page below are both
-      // opened by this browser, which already reached the server on its own address. Only the device
-      // half moves, through deviceServerUri.
+      // serverUri stays on the browser origin. The Requester socket and the NoVNC page below are both
+      // opened by this browser, which already reached the server on its own address. The device half is
+      // built by the server from its configured public URL.
       var viewerRelayUri = RelayUriBuilder.Build(
           baseUri: serverUri.ToWebsocketUri(),
           path: AppConstants.WebSocketRelayPath,
