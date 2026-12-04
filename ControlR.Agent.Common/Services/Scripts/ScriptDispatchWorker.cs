@@ -3,8 +3,8 @@ using Microsoft.Extensions.Hosting;
 namespace ControlR.Agent.Common.Services.Scripts;
 
 /// <summary>
-/// Runs the background scripts the server pushed. Two at a time, so a device is never asked to run an
-/// unbounded number of PowerShell runspaces at once.
+/// Runs the background scripts dispatched to this device. Two at a time, so a device is never asked to run
+/// an unbounded number of PowerShell runspaces at once.
 /// </summary>
 internal class ScriptDispatchWorker(
   IScriptDispatchQueue queue,

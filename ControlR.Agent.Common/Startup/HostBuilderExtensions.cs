@@ -135,6 +135,7 @@ internal static class HostApplicationBuilderExtensions
     services.AddSingleton<ITerminalStore, TerminalStore>();
     services.AddSingleton<IPwshCommandRunner, PwshCommandRunner>();
     services.AddSingleton<IScriptDispatchHandler, ScriptDispatchHandler>();
+    services.AddSingleton<IScriptDispatchPuller, ScriptDispatchPuller>();
     services.AddSingleton<IScriptDispatchQueue, ScriptDispatchQueue>();
     services.AddSingleton<IScriptResultSpool, ScriptResultSpool>();
     services.AddSingleton<IScriptRunLedger, ScriptRunLedger>();
