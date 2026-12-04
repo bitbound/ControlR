@@ -79,26 +79,39 @@ web
 // API that reads them internal to the AppHost, so the server's log link stays on its development
 // default. Read the live dashboard URL from the aspire start output or aspire describe.
 
-var agent = builder
-  .AddProject(
-    ServiceNames.ControlrAgent,
-    "../ControlR.Agent/ControlR.Agent.csproj",
-    launchProfileName: "Run")
-  .WithEnvironment("AppOptions__ServerUri", webEndpoint)
-  .WithArgs("run", "-i", instanceId)
-  .WaitFor(web)
-  .ExcludeFromManifest();
+// Two agents on one machine give the dashboard two real devices. Raise this for more.
+const int AgentCount = 2;
 
-// The agent's desktop client watcher skips launching in debug mode, so the AppHost starts it
-// the way the Full Stack IDE profile does. It retries the agent's pipe for 60s before exiting.
-builder
-  .AddProject(
-    ServiceNames.DesktopClient,
-    "../ControlR.DesktopClient/ControlR.DesktopClient.csproj",
-    launchProfileName: "Run")
-  .WithArgs("--instance-id", instanceId)
-  .WaitFor(agent)
-  .ExcludeFromManifest();
+// Each agent needs its own instance id and its own device id. The instance id keys the settings file,
+// logs, and IPC pipe, and the device id is the row the server tracks. The agent's development settings
+// pin one device id for every Debug agent, so the AppHost has to override it per agent.
+for (var i = 1; i <= AgentCount; i++)
+{
+  var suffix = i == 1 ? string.Empty : $"-{i}";
+  var agentInstanceId = $"{instanceId}{suffix}";
+
+  var agent = builder
+    .AddProject(
+      $"{ServiceNames.ControlrAgent}{suffix}",
+      "../ControlR.Agent/ControlR.Agent.csproj",
+      launchProfileName: "Run")
+    .WithEnvironment("AppOptions__ServerUri", webEndpoint)
+    .WithEnvironment("AppOptions__DeviceId", DeviceIdFor(agentInstanceId).ToString())
+    .WithArgs("run", "-i", agentInstanceId)
+    .WaitFor(web)
+    .ExcludeFromManifest();
+
+  // The agent's desktop client watcher skips launching in debug mode, so the AppHost starts it
+  // the way the Full Stack IDE profile does. It retries the agent's pipe for 60s before exiting.
+  builder
+    .AddProject(
+      $"{ServiceNames.DesktopClient}{suffix}",
+      "../ControlR.DesktopClient/ControlR.DesktopClient.csproj",
+      launchProfileName: "Run")
+    .WithArgs("--instance-id", agentInstanceId)
+    .WaitFor(agent)
+    .ExcludeFromManifest();
+}
 
 // Assist reads the same setting the agent does, which stands in for the server URL a person would
 // otherwise type and confirm.
@@ -112,3 +125,7 @@ builder
 
 builder.Build().Run();
 #pragma warning restore CS0618 // Type or member is obsolete
+
+// A stable device id per agent, so a rerun reuses the same row instead of creating a new one.
+static Guid DeviceIdFor(string agentInstanceId) =>
+  new(SHA256.HashData(Encoding.UTF8.GetBytes(agentInstanceId)).AsSpan(0, 16));
