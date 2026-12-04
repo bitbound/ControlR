@@ -174,6 +174,52 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Upload_WhenTheRowWasDeniedByPull_IsSupersededByTheAgentsReport()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    using (var scope = testServer.TestServer.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Where(x => x.RunId == runId && x.DeviceId == deviceId)
+        .ExecuteUpdateCompat(
+          db,
+          query => query.ExecuteUpdateAsync(
+            setters => setters
+              .SetProperty(x => x.Status, ScriptRunResultStatus.Unauthorized)
+              .SetProperty(x => x.Reason, "The schedule's creator does not have permission to run commands on this device."),
+            TestContext.Current.CancellationToken),
+          entity =>
+          {
+            entity.Status = ScriptRunResultStatus.Unauthorized;
+            entity.Reason = "The schedule's creator does not have permission to run commands on this device.";
+          },
+          TestContext.Current.CancellationToken);
+    }
+
+    // The pull denied the row after the push had already landed and the script ran. The agent's observed
+    // outcome must win over the server's denial, or a completed run is mislabeled.
+    var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "ok", false, string.Empty, false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriptRunResultStatus.Succeeded, row.Status);
+    Assert.Null(row.Reason);
+  }
+
+  [Fact]
   public async Task Upload_WhenTheRowWasMarkedNotDelivered_IsSupersededByTheAgentsReport()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
@@ -222,6 +268,53 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     Assert.Equal(0, row.ExitCode);
     Assert.Null(row.Reason);
     Assert.Equal(finishedAt, row.FinishedAt);
+  }
+
+  [Fact]
+  public async Task Upload_WhenTheRowWasRefusedAtCreation_StaysClosed()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    using (var scope = testServer.TestServer.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Where(x => x.RunId == runId && x.DeviceId == deviceId)
+        .ExecuteUpdateCompat(
+          db,
+          query => query.ExecuteUpdateAsync(
+            setters => setters
+              .SetProperty(x => x.Status, ScriptRunResultStatus.Unauthorized)
+              .SetProperty(x => x.Deadline, (DateTimeOffset?)null)
+              .SetProperty(x => x.Reason, "The schedule's creator does not have permission to run commands on this device."),
+            TestContext.Current.CancellationToken),
+          entity =>
+          {
+            entity.Status = ScriptRunResultStatus.Unauthorized;
+            entity.Deadline = null;
+            entity.Reason = "The schedule's creator does not have permission to run commands on this device.";
+          },
+          TestContext.Current.CancellationToken);
+    }
+
+    // A refusal at creation never dispatched the script (null deadline), so the agent has no observed
+    // outcome to report and the row stays closed.
+    var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "ok", false, string.Empty, false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriptRunResultStatus.Unauthorized, row.Status);
   }
 
   [Theory]

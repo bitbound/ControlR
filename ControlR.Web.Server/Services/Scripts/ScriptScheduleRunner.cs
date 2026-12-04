@@ -36,9 +36,9 @@ public sealed class ScriptScheduleRunner(
 
   /// <summary>
   /// Added to the dispatch cutoff to form the row's deadline, covering the upload and the clock skew the
-  /// signature path tolerates.
+  /// signature path tolerates. The pull subtracts it to recover the dispatch cutoff.
   /// </summary>
-  private static readonly TimeSpan _uploadGrace = TimeSpan.FromMinutes(5);
+  internal static readonly TimeSpan UploadGrace = TimeSpan.FromMinutes(5);
 
   private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub = agentHub;
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
@@ -172,7 +172,7 @@ public sealed class ScriptScheduleRunner(
       else
       {
         row.Status = ScriptRunResultStatus.Pending;
-        row.Deadline = context.CutoffAt.Add(_uploadGrace);
+        row.Deadline = context.CutoffAt.Add(UploadGrace);
       }
 
       // A device that will not be dispatched is already finished. Only a dispatched row waits.
