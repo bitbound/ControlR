@@ -173,6 +173,57 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     Assert.Equal(finishedAt, row.FinishedAt);
   }
 
+  [Fact]
+  public async Task Upload_WhenTheRowWasMarkedNotDelivered_IsSupersededByTheAgentsReport()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    using (var scope = testServer.TestServer.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Where(x => x.RunId == runId && x.DeviceId == deviceId)
+        .ExecuteUpdateCompat(
+          db,
+          query => query.ExecuteUpdateAsync(
+            setters => setters
+              .SetProperty(x => x.Status, ScriptRunResultStatus.NotDelivered)
+              .SetProperty(x => x.Reason, "The dispatch was never delivered to the device."),
+            TestContext.Current.CancellationToken),
+          entity =>
+          {
+            entity.Status = ScriptRunResultStatus.NotDelivered;
+            entity.Reason = "The dispatch was never delivered to the device.";
+          },
+          TestContext.Current.CancellationToken);
+    }
+
+    var finishedAt = testServer.TimeProvider.GetUtcNow() + TimeSpan.FromHours(1);
+    testServer.TimeProvider.SetUtcNow(finishedAt);
+
+    // A batch send can throw after some connections already took the job. The device that ran it reports
+    // the real outcome, which has to close the row so catch-up does not replay a window already executed.
+    var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "ok", false, string.Empty, false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriptRunResultStatus.Succeeded, row.Status);
+    Assert.Equal(0, row.ExitCode);
+    Assert.Null(row.Reason);
+    Assert.Equal(finishedAt, row.FinishedAt);
+  }
+
   [Theory]
   [InlineData(ScriptRunResultStatus.Pending)]
   [InlineData(ScriptRunResultStatus.Dispatched)]

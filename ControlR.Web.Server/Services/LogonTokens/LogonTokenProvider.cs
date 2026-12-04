@@ -153,6 +153,17 @@ public class LogonTokenProvider(
     var guestUser = await userManager.Users
       .FirstOrDefaultAsync(u => u.UserName == username && u.TenantId == tenantId, cancellationToken: cancellationToken);
 
+    // Accounts created before namespacing carry the bare correlation id. Reuse that row so an existing
+    // guest keeps its permissions, preferences, and history instead of being duplicated.
+    if (guestUser is null)
+    {
+      var legacyUsername = $"ext-{userCorrelationId.Trim()}";
+      guestUser = await userManager.Users
+        .FirstOrDefaultAsync(
+          u => u.UserName == legacyUsername && u.TenantId == tenantId && u.AccountType == AccountType.ExternalUser,
+          cancellationToken: cancellationToken);
+    }
+
     if (guestUser is not null && guestUser.AccountType != AccountType.ExternalUser)
     {
       return HttpResult.Fail<LogonTokenResult>(HttpResultErrorCode.BadRequest,

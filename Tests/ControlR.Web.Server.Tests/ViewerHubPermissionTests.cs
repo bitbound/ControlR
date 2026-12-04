@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -354,6 +355,37 @@ public class ViewerHubPermissionTests(ITestOutputHelper testOutput)
       .ReturnsAsync(HubResult.Ok());
 
     var result = await hub.RequestVncSession3(new StartVncSessionRequestDto(Guid.NewGuid(), "", device.Id, 5900));
+
+    Assert.False(result.IsSuccess);
+    agentClient.Verify(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task RequestVncSession3_OfflineDevice_RefusesWithoutTouchingTheAgent()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "https://lab.example" });
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+    var device = await testApp.Services.CreateTestDevice(tenant.Id);
+    await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceVncRelayConnect);
+
+    using (var scope = testApp.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var row = await db.Devices.FirstAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+      row.IsOnline = false;
+      row.ConnectionId = string.Empty;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var (hub, agentClient) = CreateHub(testApp, user, tenant.Id);
+    agentClient
+      .Setup(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()))
+      .ReturnsAsync(HubResult.Ok());
+
+    var result = await hub.RequestVncSession3(new StartVncSessionRequestDto(Guid.NewGuid(), "abc123", device.Id, 5900));
 
     Assert.False(result.IsSuccess);
     agentClient.Verify(client => client.CreateVncSession(It.IsAny<VncSessionRequestDto>()), Times.Never);

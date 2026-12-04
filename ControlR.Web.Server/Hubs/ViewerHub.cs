@@ -850,6 +850,11 @@ public partial class ViewerHub(
         return HubResult.Fail("Unauthorized.");
       }
 
+      if (!authResult.Value.IsOnline || string.IsNullOrWhiteSpace(authResult.Value.ConnectionId))
+      {
+        return HubResult.Fail("Device is not currently online.", OperationFailureCode.DeviceOffline);
+      }
+
       if (string.IsNullOrWhiteSpace(request.RelayAccessToken))
       {
         return HubResult.Fail("A relay access token is required.");
