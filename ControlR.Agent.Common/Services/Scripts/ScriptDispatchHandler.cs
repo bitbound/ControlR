@@ -12,18 +12,21 @@ public interface IScriptDispatchHandler
 }
 
 /// <summary>
-/// Runs one queued background script and uploads its result over the signed API. A job whose cutoff has
-/// passed is reported as Expired without running.
+/// Runs one queued background script and uploads its result over the signed API. The run is recorded in
+/// the durable ledger before execution, and a job whose cutoff has passed is reported as Expired without
+/// running.
 /// </summary>
 internal class ScriptDispatchHandler(
   IPwshCommandRunner pwshRunner,
   IControlrApi api,
   IScriptResultSpool spool,
+  IScriptRunLedger ledger,
   IOptionsAccessor optionsAccessor,
   TimeProvider timeProvider,
   ILogger<ScriptDispatchHandler> logger) : IScriptDispatchHandler
 {
   private readonly IControlrApi _api = api;
+  private readonly IScriptRunLedger _ledger = ledger;
   private readonly ILogger<ScriptDispatchHandler> _logger = logger;
   private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
   private readonly IPwshCommandRunner _pwshRunner = pwshRunner;
@@ -44,7 +47,7 @@ internal class ScriptDispatchHandler(
         false,
         string.Empty,
         false)
-      : await Execute(job.Request, RemainingBudget(job, now), cancellationToken);
+      : await ExecuteMarked(job, now, cancellationToken);
 
     // Persist before the first attempt. A spool failure must not skip the upload, which is the only path
     // that can still deliver the result.
@@ -139,6 +142,36 @@ internal class ScriptDispatchHandler(
       payload.StdoutTruncated,
       payload.Stderr,
       payload.StderrTruncated);
+  }
+
+  private async Task<ScriptResultRequestDto> ExecuteMarked(
+    ScriptJob job,
+    DateTimeOffset now,
+    CancellationToken cancellationToken)
+  {
+    try
+    {
+      await _ledger.MarkStarted(job.Request.RunId);
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+      // Without the durable marker a crash could run this job twice, so it is refused rather than risked.
+      _logger.LogError(ex, "Could not record script run {RunId} before executing; it will not run.", job.Request.RunId);
+      var reason = _ledger.HasStarted(job.Request.RunId)
+        ? "The agent started this run before a restart and will not run it again."
+        : "The agent could not record the run before executing, so it was not run.";
+      return new ScriptResultRequestDto(
+        _optionsAccessor.DeviceId,
+        job.Request.RunId,
+        ScriptRunResultStatus.Failed,
+        null,
+        string.Empty,
+        false,
+        reason,
+        false);
+    }
+
+    return await Execute(job.Request, RemainingBudget(job, now), cancellationToken);
   }
 
   private void TryRemoveSpooled(Guid runId)

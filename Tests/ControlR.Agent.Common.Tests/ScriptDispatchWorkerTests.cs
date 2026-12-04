@@ -1,6 +1,7 @@
 using ControlR.Agent.Common.Services.Scripts;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace ControlR.Agent.Common.Tests;
 
@@ -12,7 +13,7 @@ public class ScriptDispatchWorkerTests
   [Fact]
   public async Task Drain_NeverRunsMoreThanTwoJobsAtOnce()
   {
-    var queue = new ScriptDispatchQueue(TimeProvider.System);
+    var queue = new ScriptDispatchQueue(TimeProvider.System, Mock.Of<IScriptRunLedger>());
     var handler = new ConcurrencyHandler();
     var worker = new ScriptDispatchWorker(queue, handler, NullLogger<ScriptDispatchWorker>.Instance);
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -37,7 +38,7 @@ public class ScriptDispatchWorkerTests
   [Fact]
   public async Task Drain_WhenTheHandlerThrows_FreesTheRunIdSoTheScheduleCanRunAgain()
   {
-    var queue = new ScriptDispatchQueue(TimeProvider.System);
+    var queue = new ScriptDispatchQueue(TimeProvider.System, Mock.Of<IScriptRunLedger>());
     var handler = new ThrowingHandler();
     var worker = new ScriptDispatchWorker(queue, handler, NullLogger<ScriptDispatchWorker>.Instance);
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -59,6 +60,7 @@ public class ScriptDispatchWorkerTests
   private static ScriptDispatchRequestDto CreateRequest()
   {
     return new ScriptDispatchRequestDto(
+      Guid.NewGuid(),
       Guid.NewGuid(),
       "Write-Host 'hi'",
       TimeSpan.FromMinutes(1),

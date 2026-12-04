@@ -313,6 +313,7 @@ public sealed class ScriptScheduleRunner(
 
     return new ScriptScheduleContext(
       schedule.TenantId,
+      schedule.Id,
       script,
       creator,
       creatorUnavailableReason,
@@ -438,6 +439,7 @@ public sealed class ScriptScheduleRunner(
     // duration so the agent stamps it on its own clock when the message arrives.
     var request = new ScriptDispatchRequestDto(
       runId,
+      context.ScheduleId,
       script.Content,
       TimeSpan.FromSeconds(script.TimeoutSeconds),
       context.CutoffAt - _timeProvider.GetUtcNow());
@@ -512,6 +514,7 @@ public sealed class ScriptScheduleRunner(
 
   private sealed record ScriptScheduleContext(
     Guid TenantId,
+    Guid ScheduleId,
     ScriptScheduleScript? Script,
     AppUser? Creator,
     string? CreatorUnavailableReason,

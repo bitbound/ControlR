@@ -1,8 +1,8 @@
 namespace ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 
 /// <summary>
-/// A background script the server pushes to many agents at once without waiting for the result. One
-/// payload serves the batch, and the run id keys both the agent's local job and its later upload.
+/// A background script dispatched to an agent, pushed or pulled, without waiting for the result. The run
+/// id keys the agent's local job and its later upload, and the schedule id bounds overlap on the device.
 /// </summary>
 /// <remarks>
 /// <see cref="Timeout"/> is the author's limit on the run. <see cref="Cutoff"/> is how much longer the
@@ -12,6 +12,7 @@ namespace ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 [MessagePackObject(keyAsPropertyName: true)]
 public record ScriptDispatchRequestDto(
   Guid RunId,
+  Guid ScheduleId,
   string Command,
   TimeSpan Timeout,
   TimeSpan Cutoff);

@@ -114,7 +114,7 @@ public class AgentHubClientPermissionPreflightTests
     var dispatchQueue = new Mock<IScriptDispatchQueue>();
     var pwshRunner = new Mock<IPwshCommandRunner>();
     var sut = CreateSut(Mock.Of<IIpcServerStore>(), dispatchQueue, pwshRunner);
-    var request = new ScriptDispatchRequestDto(Guid.NewGuid(), "Write-Host 'hi'", TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    var request = new ScriptDispatchRequestDto(Guid.NewGuid(), Guid.NewGuid(), "Write-Host 'hi'", TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
 
     // The queue declines a run id it already holds, which is the agent's own duplicate-dispatch guard.
     // Declining is not an error the hub callback should surface.

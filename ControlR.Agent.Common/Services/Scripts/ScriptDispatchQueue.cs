@@ -19,14 +19,17 @@ public interface IScriptDispatchQueue
 }
 
 /// <summary>
-/// Holds the background scripts the server pushed until a worker runs them. A run id is remembered
-/// while its job is queued or running, so a redelivered dispatch does not run the same script twice.
+/// Holds the background scripts dispatched to this device until a worker runs them. A run id is
+/// remembered while its job is queued or running, and the durable ledger remembers it across restarts,
+/// so a redelivered dispatch does not run the same script twice. One run per schedule is in flight at a
+/// time, because only the device knows what it is still running.
 /// </summary>
-internal class ScriptDispatchQueue(TimeProvider timeProvider) : IScriptDispatchQueue
+internal class ScriptDispatchQueue(TimeProvider timeProvider, IScriptRunLedger ledger) : IScriptDispatchQueue
 {
   private readonly Channel<ScriptJob> _channel = Channel.CreateUnbounded<ScriptJob>();
   private readonly Lock _gate = new();
-  private readonly HashSet<Guid> _inFlight = [];
+  private readonly Dictionary<Guid, Guid> _inFlight = [];
+  private readonly IScriptRunLedger _ledger = ledger;
   private readonly TimeProvider _timeProvider = timeProvider;
 
   public void Complete(Guid runId)
@@ -46,10 +49,18 @@ internal class ScriptDispatchQueue(TimeProvider timeProvider) : IScriptDispatchQ
   {
     lock (_gate)
     {
-      if (!_inFlight.Add(request.RunId))
+      if (_inFlight.ContainsKey(request.RunId) || _ledger.HasStarted(request.RunId))
       {
         return false;
       }
+
+      // A skipped overlap window stays eligible for a later pull until its deadline passes.
+      if (_inFlight.Values.Contains(request.ScheduleId))
+      {
+        return false;
+      }
+
+      _inFlight[request.RunId] = request.ScheduleId;
     }
 
     var cutoffAt = _timeProvider.GetUtcNow().Add(request.Cutoff);

@@ -102,6 +102,11 @@ public interface IFileSystemPathProvider
   string GetScriptResultSpoolDirectory();
 
   /// <summary>
+  /// Returns the directory holding the durable markers for script runs this device has started.
+  /// </summary>
+  string GetScriptRunLedgerDirectory();
+
+  /// <summary>
   /// Returns the service file path for the agent systemd/LaunchDaemon service.
   /// </summary>
   string GetServiceFilePath();
@@ -311,6 +316,11 @@ public class FileSystemPathProvider(
   public string GetScriptResultSpoolDirectory()
   {
     return _fileSystem.JoinPaths(GetPathSeparator(), GetSettingsDirectory(), "ScriptResults");
+  }
+
+  public string GetScriptRunLedgerDirectory()
+  {
+    return _fileSystem.JoinPaths(GetPathSeparator(), GetSettingsDirectory(), "ScriptRunLedger");
   }
 
   public string GetServiceFilePath()
