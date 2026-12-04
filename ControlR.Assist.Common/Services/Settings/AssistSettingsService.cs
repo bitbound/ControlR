@@ -46,6 +46,15 @@ public sealed class AssistSettingsService(ILogger<AssistSettingsService> logger)
   public static string LogFilePath =>
     Path.Combine(LogDirectoryPath, $"assist-{Environment.ProcessId}-.log");
 
+  /// <summary>
+  /// Stands in for the server URL a person would otherwise type and confirm.
+  /// </summary>
+  public static string? GetConfiguredServerUrl()
+  {
+    var value = Environment.GetEnvironmentVariable("AppOptions__ServerUri");
+    return string.IsNullOrWhiteSpace(value) ? null : value;
+  }
+
   public static string GetLogDirectoryPath(string? instanceId) =>
     Path.Combine(_settingsDirectory, GetEffectiveInstanceId(instanceId));
 

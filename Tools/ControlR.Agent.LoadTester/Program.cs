@@ -54,7 +54,7 @@ await Parallel.ForAsync(startCount, startCount + agentCount, parallelOptions, as
       var connection = builder
         .WithUrl(
           hubUri,
-          options => ConnectionHelper.ConfigureHubConnection(i, options))
+          ConnectionHelper.ConfigureHubConnection)
         .AddMessagePackProtocol()
         .WithAutomaticReconnect(retryPolicy)
         .Build();
