@@ -23,5 +23,8 @@
     <ProjectReference Include="..\ControlR.DesktopClient\ControlR.DesktopClient.csproj"
                       ReferenceOutputAssembly="false"
                       SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\ControlR.Assist\ControlR.Assist.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
 </Project>

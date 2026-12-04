@@ -34,6 +34,16 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     _settingsService = settingsService;
     ServerUrl = BrandingConstants.ControlrServerUrl?.ToString() ?? _settingsService.GetSettings().ServerUrl;
     UrlConfirmed = BrandingConstants.ControlrServerUrl is not null;
+
+    if (BrandingConstants.ControlrServerUrl is null &&
+        AssistSessionCoordinator.TryNormalizeServerUri(AssistSettingsService.GetConfiguredServerUrl(), out var configuredUri) &&
+        configuredUri is not null)
+    {
+      ServerUrl = configuredUri.ToString();
+      UrlConfirmed = true;
+      HasConfiguredServerUrl = true;
+    }
+
     _controller.StateChanged += HandleStateChanged;
     RefreshFromController();
   }
@@ -107,7 +117,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       && !ShowConnectedStatus;
   public bool ShowStatusAlert => State == AssistSessionState.Disconnected && !string.IsNullOrWhiteSpace(StatusMessage);
   public bool ShowStepCard => ShowUrlEntry || ShowConnectAction || IsBusy;
-
   public bool ShowTrustNotice => State == AssistSessionState.Disconnected;
   public bool ShowUrlEntry => ShowTrustNotice && CanEditServerUrl && !UrlConfirmed;
 
@@ -125,6 +134,12 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   /// approved viewers appear here.
   /// </summary>
   public ObservableCollection<AssistViewerRow> Viewers { get; } = [];
+
+  /// <summary>
+  /// Whether a hosting stack supplied the server URL, which is what lets the app start its handshake
+  /// with nobody at the keyboard.
+  /// </summary>
+  internal bool HasConfiguredServerUrl { get; }
 
   public void Dispose()
   {
