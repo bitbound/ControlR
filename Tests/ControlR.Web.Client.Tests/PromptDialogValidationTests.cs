@@ -30,9 +30,10 @@ public class PromptDialogValidationTests
     var prompt = ShowFolderPrompt(dialogService);
     await SubmitValueAsync(provider, "Nightly");
 
-    // Closing the dialog is renderer work, so wait on the dispatcher rather than the task alone.
-    provider.WaitForAssertion(() => Assert.True(prompt.IsCompleted), TimeSpan.FromSeconds(3));
-    Assert.Equal("Nightly", await prompt);
+    // A render-based wait starves the dispatcher work that completes this task, so await the task.
+    Assert.Equal(
+      "Nightly",
+      await prompt.WaitAsync(TimeSpan.FromSeconds(3), Xunit.TestContext.Current.CancellationToken));
   }
 
   [Fact]
