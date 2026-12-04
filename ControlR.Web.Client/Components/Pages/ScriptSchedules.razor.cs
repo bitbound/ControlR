@@ -16,6 +16,7 @@ public partial class ScriptSchedules
   private List<CustomerDto> _customers = [];
   private IDisposable? _deviceChangeRegistration;
   private List<DeviceGroupDto> _deviceGroups = [];
+  private bool _disposed;
   private bool _editingCatchUpMissedRuns;
   private bool _editingIsEnabled = true;
   private string? _editingName;
@@ -41,6 +42,7 @@ public partial class ScriptSchedules
   private int _runsPerPage = 10;
   private int _runsTotal;
   private List<ScriptScheduleDto> _scheduleItems = [];
+  private int _scheduleListKey;
   private IDisposable? _scriptChangeRegistration;
   private bool _scrollToResults;
   private ScriptRunDto? _selectedRun;
@@ -64,7 +66,7 @@ public partial class ScriptSchedules
     set
     {
       _isBusy = value;
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
   public bool IsLoading
@@ -73,7 +75,7 @@ public partial class ScriptSchedules
     set
     {
       _isLoading = value;
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
 
@@ -88,7 +90,7 @@ public partial class ScriptSchedules
     set
     {
       _selectedSchedule = value;
-      StateHasChanged();
+      RenderIfNotDisposed();
     }
   }
 
@@ -160,6 +162,7 @@ public partial class ScriptSchedules
 
   public void Dispose()
   {
+    _disposed = true;
     _deviceChangeRegistration?.Dispose();
     _scriptChangeRegistration?.Dispose();
     _tagChangeRegistration?.Dispose();
@@ -301,7 +304,7 @@ public partial class ScriptSchedules
 
     AddTargetId(_newTargetKind, id);
     _newTargetId = null;
-    StateHasChanged();
+    RenderIfNotDisposed();
   }
 
   private void AddTargetId(ScriptScheduleTargetKind kind, Guid id)
@@ -500,7 +503,7 @@ public partial class ScriptSchedules
 
     _selectedRun = null;
     _resultSearchText = null;
-    StateHasChanged();
+    RenderIfNotDisposed();
   }
 
   private async Task<GridData<ScriptRunResultDto>> LoadResultRows(
@@ -615,7 +618,7 @@ public partial class ScriptSchedules
     // refresh that does not re-fetch them leaves a row created elsewhere permanently unselectable.
     await LoadDeviceGroups();
     await LoadCustomers();
-    StateHasChanged();
+    RenderIfNotDisposed();
   }
 
   private Task OnCatchUpChanged(bool value)
@@ -723,7 +726,7 @@ public partial class ScriptSchedules
     _scrollToResults = true;
 
     // The results grid mounts on the first selection and loads itself. After that it has to be told.
-    await InvokeAsync(StateHasChanged);
+    await InvokeAsync(RenderIfNotDisposed);
 
     if (_resultsGrid is not null)
     {
@@ -740,6 +743,9 @@ public partial class ScriptSchedules
 
     if (HasUnsavedChanges && !await ConfirmDiscard())
     {
+      // MudList moves its highlight on the click itself, so re-key it to rebuild from
+      // SelectedValue, which still points at the schedule being kept.
+      _scheduleListKey++;
       return;
     }
 
@@ -759,7 +765,7 @@ public partial class ScriptSchedules
     if (_editingScriptId == Guid.Empty)
     {
       _editingScriptId = ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty;
-      await InvokeAsync(StateHasChanged);
+      await InvokeAsync(RenderIfNotDisposed);
     }
   }
 
@@ -785,7 +791,7 @@ public partial class ScriptSchedules
   // in either store only reaches the page through a re-render marshaled onto the renderer's dispatcher.
   private async Task OnTargetNamesChanged()
   {
-    await InvokeAsync(StateHasChanged);
+    await InvokeAsync(RenderIfNotDisposed);
   }
 
   private Task OnTimeZoneChanged(string value)
@@ -820,7 +826,7 @@ public partial class ScriptSchedules
       AddTargetId(ScriptScheduleTargetKind.Device, device.Id);
     }
 
-    StateHasChanged();
+    RenderIfNotDisposed();
   }
 
   private async Task PreviewTargets()
@@ -870,8 +876,16 @@ public partial class ScriptSchedules
   private Task RemoveTarget(ScriptScheduleTargetDto target)
   {
     _editingTargets.Remove(target);
-    StateHasChanged();
+    RenderIfNotDisposed();
     return Task.CompletedTask;
+  }
+
+  private void RenderIfNotDisposed()
+  {
+    if (!_disposed)
+    {
+      StateHasChanged();
+    }
   }
 
   private Color ResultColor(ScriptRunResultStatus status)
@@ -881,7 +895,7 @@ public partial class ScriptSchedules
       ScriptRunResultStatus.Succeeded => Color.Success,
       ScriptRunResultStatus.Pending or ScriptRunResultStatus.Dispatched => Color.Info,
       ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.Expired or ScriptRunResultStatus.DeviceOffline
-        or ScriptRunResultStatus.StillRunning => Color.Warning,
+        or ScriptRunResultStatus.StillRunning or ScriptRunResultStatus.NotDelivered => Color.Warning,
       _ => Color.Error
     };
   }

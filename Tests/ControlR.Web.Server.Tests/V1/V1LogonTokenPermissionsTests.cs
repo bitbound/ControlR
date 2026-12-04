@@ -447,8 +447,14 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
     Assert.Contains(PermissionNames.DeviceRead, grantsB);
     Assert.DoesNotContain(PermissionNames.DeviceTerminalUse, grantsB);
 
-    var extUser = await db.Users.FirstAsync(
-      x => x.UserName == "ext-shared-user" && x.TenantId == tenant.Id,
+    // The guest account's name is derived from the tenant and correlation id, so reach it through the
+    // token that was just issued instead of a literal username.
+    var guestUserId = await db.LogonTokens
+      .Where(x => x.Id == tokenIdA)
+      .Select(x => x.UserId)
+      .SingleAsync(TestContext.Current.CancellationToken);
+    var extUser = await db.Users.SingleAsync(
+      x => x.Id == guestUserId,
       TestContext.Current.CancellationToken);
     var resource = new ResourceDescriptor(PermissionScopeKind.Device, device.Id, tenant.Id);
 
@@ -563,8 +569,12 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
     Assert.DoesNotContain(PermissionNames.DeviceRemoteControlInteract, grantNames);
 
     var evaluator = scope.ServiceProvider.GetRequiredService<IPermissionEvaluator>();
-    var extUser = await db.Users.FirstAsync(
-      x => x.UserName == "ext-perm-test-user" && x.TenantId == tenant.Id,
+    var guestUserId = await db.LogonTokens
+      .Where(x => x.Id == tokenId)
+      .Select(x => x.UserId)
+      .SingleAsync(TestContext.Current.CancellationToken);
+    var extUser = await db.Users.SingleAsync(
+      x => x.Id == guestUserId,
       TestContext.Current.CancellationToken);
 
     var principal = new PrincipalDescriptor(

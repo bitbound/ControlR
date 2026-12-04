@@ -264,8 +264,9 @@ public class AppOptions
   /// Used to build links that leave this server and to address the device half of a relay session.
   /// Include the scheme and, if non-standard, the port. A trailing slash is optional. Do not include
   /// a path, query, or fragment. This is the only origin used for emailed links, and it must also be
-  /// reachable from the devices that relay sessions target. Without it, those links cannot be built
-  /// and relay sessions fall back to the viewing browser's own address.
+  /// reachable from the devices that relay sessions target. Without it, those links cannot be built and
+  /// a VNC session request is refused, since the device would otherwise be aimed at an address this
+  /// server cannot vouch for.
   /// </remarks>
   public string? PublicBaseUrl { get; init; }
 

@@ -115,7 +115,7 @@ public class ServiceAccountCredentialCleanupBackgroundService(
     db.ServiceAccountCredentials.RemoveRange(batch);
     await db.SaveChangesAsync(cancellationToken);
 
-    // Mirror ServiceAccountManager.PurgeCredentialAsync: drop any cached validation
+    // Mirror ServiceAccountManager.PurgeCredential: drop any cached validation
     // result so a deleted credential's API key fails immediately instead of waiting
     // out the cache TTL.
     foreach (var credential in batch)

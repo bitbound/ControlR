@@ -32,6 +32,7 @@ public sealed class ScriptScheduleRunner(
   ILogger<ScriptScheduleRunner> logger) : IScriptScheduleRunner
 {
   private const int DispatchBatchSize = 256;
+  private const string UndeliveredReason = "The dispatch was never delivered to the device.";
 
   /// <summary>
   /// Added to the dispatch cutoff to form the row's deadline, covering the upload and the clock skew the
@@ -443,14 +444,49 @@ public sealed class ScriptScheduleRunner(
 
     foreach (var batch in targets.Chunk(DispatchBatchSize))
     {
+      var batchDeviceIds = batch.Select(x => x.Id).ToArray();
+
       try
       {
         var connectionIds = batch.Select(x => x.ConnectionId).OfType<string>().ToArray();
         await _agentHub.Clients.Clients(connectionIds).DispatchScript(request);
+      }
+      catch (Exception ex) when (ex is not OperationCanceledException)
+      {
+        // The push failed, so the device never got the job and a catch-up owes the window. A send that
+        // threw partway through its write is the residual this cannot rule out. Guarded, because losing
+        // the rest of the batch to a bookkeeping failure is worse than a row the deadline closes instead.
+        try
+        {
+          await db.ScriptRunResults
+            .IgnoreQueryFilters()
+            .Where(x =>
+              x.RunId == runId &&
+              x.Status == ScriptRunResultStatus.Pending &&
+              batchDeviceIds.Contains(x.DeviceId!.Value))
+            .ExecuteUpdateAsync(
+              setters => setters
+                .SetProperty(x => x.Status, ScriptRunResultStatus.NotDelivered)
+                .SetProperty(x => x.FinishedAt, _timeProvider.GetUtcNow())
+                .SetProperty(x => x.Reason, UndeliveredReason),
+              cancellationToken);
+        }
+        catch (Exception markEx) when (markEx is not OperationCanceledException)
+        {
+          _logger.LogWarning(
+            markEx,
+            "Failed to record an undelivered script batch of {Count} devices.",
+            batch.Length);
+        }
 
+        _logger.LogWarning(ex, "Failed to dispatch a script batch of {Count} devices.", batch.Length);
+        continue;
+      }
+
+      try
+      {
         // The send completed, so the dispatch reached those connections. This is what lets a reader tell
         // a device the push reached from one it never got to.
-        var batchDeviceIds = batch.Select(x => x.Id).ToArray();
         await db.ScriptRunResults
           .IgnoreQueryFilters()
           .Where(x =>
@@ -467,8 +503,9 @@ public sealed class ScriptScheduleRunner(
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
-        // A lost push leaves the rows pending, and their deadline ends them.
-        _logger.LogWarning(ex, "Failed to dispatch a script batch of {Count} devices.", batch.Length);
+        // The rows stay pending, and their deadline ends them as a timeout rather than as undelivered,
+        // because a send that landed cannot be told apart from one that did not.
+        _logger.LogWarning(ex, "Failed to record a dispatched script batch of {Count} devices.", batch.Length);
       }
     }
   }

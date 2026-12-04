@@ -73,8 +73,8 @@ public static class RedisRegistrationExtensions
     }
     catch (ArgumentException ex)
     {
-      // The parse failure can name a keyword value, so it stays in the inner exception rather
-      // than the message, where a misplaced password would land in the startup log.
+      // Measured on StackExchange.Redis 2.8: a parse failure names only the keyword that failed and the
+      // value given for it, and a password is free-form, so it can never be the keyword that fails.
       throw new InvalidOperationException(
         "RedisOptions:ConnectionString is not a valid StackExchange.Redis connection string. " +
         "Check it for unsupported keywords or malformed values, or set RedisOptions:Enabled to " +

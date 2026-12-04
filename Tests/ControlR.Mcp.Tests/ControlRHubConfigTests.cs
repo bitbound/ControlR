@@ -11,6 +11,11 @@ public class ControlRHubConfigTests
     Assert.True(ControlRHubConfig.TryCreate(out var config, out var error));
     Assert.Equal("http://hub.example.com/", config!.BaseUrl.ToString());
     Assert.Equal("token", config.PersonalAccessToken);
+
+    using var secureEnv = new EnvironmentScope(baseUrl: "  https://hub.example.com  ", pat: "token");
+
+    Assert.True(ControlRHubConfig.TryCreate(out var secureConfig, out _));
+    Assert.Equal("https://hub.example.com/", secureConfig!.BaseUrl.ToString());
   }
 
   [Fact]

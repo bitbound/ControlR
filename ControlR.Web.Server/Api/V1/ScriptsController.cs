@@ -268,7 +268,17 @@ public class ScriptsController(
 
     var items = await query
       .OrderBy(x => x.Name)
-      .Select(x => x.ToV1SummaryDto())
+      // Named in the projection rather than through ToV1SummaryDto, because a method call in the
+      // top-level Select is client-evaluated: it binds every column, including the script body, which is
+      // the one thing a list must not fetch.
+      .Select(x => new V1Dtos.Scripts.ScriptSummaryDto(
+        x.Id,
+        x.Name,
+        x.Description,
+        x.FolderId,
+        x.CreatedAt,
+        x.UpdatedAt,
+        x.OwnerUserId))
       .ToListAsync(cancellationToken);
 
     return Ok(new ScriptsResponseDto { Items = items });

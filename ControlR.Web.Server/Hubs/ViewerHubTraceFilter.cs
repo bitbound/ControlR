@@ -19,6 +19,7 @@ public partial class ViewerHubTraceFilter : IHubFilter
     nameof(ViewerHub.RequestRemoteControlSession3),
     nameof(ViewerHub.RequestVncSession),
     nameof(ViewerHub.RequestVncSession2),
+    nameof(ViewerHub.RequestVncSession3),
     nameof(ViewerHub.SendAgentUpdateTrigger),
     nameof(ViewerHub.SendChatMessage),
     nameof(ViewerHub.SendPowerStateChange),

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Web.Server.Data.Enums;
 using ControlR.Web.Server.Primitives;
@@ -147,7 +149,7 @@ public class LogonTokenProvider(
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
     var preferencesManager = scope.ServiceProvider.GetRequiredService<IUserPreferencesManager>();
 
-    var username = $"ext-{userCorrelationId.Trim()}";
+    var username = BuildGuestUsername(tenantId, userCorrelationId);
     var guestUser = await userManager.Users
       .FirstOrDefaultAsync(u => u.UserName == username && u.TenantId == tenantId, cancellationToken: cancellationToken);
 
@@ -169,6 +171,18 @@ public class LogonTokenProvider(
       var createResult = await userManager.CreateAsync(guestUser);
       if (!createResult.Succeeded)
       {
+        if (createResult.Errors.Any(error => error.Code is "DuplicateUserName" or "DuplicateEmail"))
+        {
+          _logger.LogWarning(
+            "External user {CorrelationId} could not be created in tenant {TenantId} because its account name is already taken.",
+            userCorrelationId,
+            tenantId);
+
+          return HttpResult.Fail<LogonTokenResult>(
+            HttpResultErrorCode.Conflict,
+            $"The external user ID '{userCorrelationId}' was claimed by a concurrent request. Retry the request.");
+        }
+
         return HttpResult.Fail<LogonTokenResult>(HttpResultErrorCode.InternalServerError, $"Failed to create external user for correlation ID '{userCorrelationId}'.");
       }
     }
@@ -218,6 +232,17 @@ public class LogonTokenProvider(
 
   public Task<LogonTokenValidationResult> ValidateToken(string token, CancellationToken cancellationToken = default) =>
     ValidateCore(token, expectedDeviceId: null, consume: false, cancellationToken);
+
+  /// <summary>
+  /// Names a guest account. Identity enforces one username across the whole installation while a
+  /// correlation id arrives from each tenant's own identity system, so the name carries this tenant's id
+  /// and the caller's value only as a digest. Nothing reads it back; the raw id lives on the token row.
+  /// </summary>
+  private static string BuildGuestUsername(Guid tenantId, string userCorrelationId)
+  {
+    var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(userCorrelationId.Trim())));
+    return $"ext-{tenantId:N}-{digest}";
+  }
 
   private static (Guid TokenId, string Secret)? TryParseToken(string token)
   {

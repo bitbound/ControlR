@@ -69,7 +69,7 @@ public class AgentScriptResultsController(
 
     var finishedAt = _timeProvider.GetUtcNow();
 
-    // A row the tick timed out on silence alone is still writable, because the agent's report says what
+    // A row closed on silence or a failed push is still writable, because the agent's report says what
     // actually happened. Succeeded and Failed stay closed, so a duplicate cannot rewrite a real outcome.
     var rows = await db.ScriptRunResults
       .IgnoreQueryFilters()
@@ -79,7 +79,8 @@ public class AgentScriptResultsController(
         x.TenantId == tenantId &&
         (x.Status == ScriptRunResultStatus.Pending ||
          x.Status == ScriptRunResultStatus.Dispatched ||
-         x.Status == ScriptRunResultStatus.TimedOut))
+         x.Status == ScriptRunResultStatus.TimedOut ||
+         x.Status == ScriptRunResultStatus.NotDelivered))
       .ExecuteUpdateCompat(
         db,
         query => query.ExecuteUpdateAsync(

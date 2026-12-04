@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using ControlR.Libraries.Hosting;
 
@@ -16,7 +17,7 @@ public class ScriptScheduleBackgroundService(
 {
   private const int MaxConcurrentRuns = 4;
   private const int MaxSchedulesPerTick = 20;
-  private const string UndeliveredReason = "The dispatch was never delivered to the device.";
+  private const string UnconfirmedReason = "The dispatch was not confirmed before the deadline passed.";
   private const string UnreportedReason = "The device accepted the dispatch and never reported a result.";
 
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
@@ -25,38 +26,59 @@ public class ScriptScheduleBackgroundService(
 
   public async Task Sweep(CancellationToken cancellationToken)
   {
-    List<Guid> claimed;
+    var claimed = new List<Guid>();
+    var started = new ConcurrentBag<Guid>();
 
-    await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
+    try
     {
-      await ExpireOverdueResults(db, cancellationToken);
-      claimed = await ClaimDueSchedules(db, cancellationToken);
-    }
+      await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
+      {
+        await ExpireOverdueResults(db, cancellationToken);
+        await ClaimDueSchedules(db, claimed, cancellationToken);
+      }
 
-    // Concurrent, so one slow schedule does not hold up the rest of the tick.
-    await Parallel.ForEachAsync(
-      claimed,
-      new ParallelOptions
+      // Concurrent, so one slow schedule does not hold up the rest of the tick.
+      await Parallel.ForEachAsync(
+        claimed,
+        new ParallelOptions
+        {
+          MaxDegreeOfParallelism = MaxConcurrentRuns,
+          CancellationToken = cancellationToken,
+        },
+        async (scheduleId, ct) =>
+        {
+          // Recorded on entry, so a schedule cut off mid-run is not reported as one that never started.
+          started.Add(scheduleId);
+          try
+          {
+            await _runner.Run(scheduleId, ct);
+          }
+          catch (OperationCanceledException) when (ct.IsCancellationRequested)
+          {
+            throw;
+          }
+          catch (Exception ex)
+          {
+            // The claim already consumed the window, so a dispatch that wrote nothing leaves nothing behind.
+            Logger.LogError(ex, "Error running script schedule {ScheduleId}.", scheduleId);
+          }
+        });
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+      // A claim consumes the window, so a schedule claimed before shutdown and never run is gone unless it
+      // is named here. The claim loop is inside the try for the same reason.
+      var skipped = claimed.Except(started).ToArray();
+      if (skipped.Length > 0)
       {
-        MaxDegreeOfParallelism = MaxConcurrentRuns,
-        CancellationToken = cancellationToken,
-      },
-      async (scheduleId, ct) =>
-      {
-        try
-        {
-          await _runner.Run(scheduleId, ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-          throw;
-        }
-        catch (Exception ex)
-        {
-          // The claim already consumed the window, so a dispatch that wrote nothing leaves nothing behind.
-          Logger.LogError(ex, "Error running script schedule {ScheduleId}.", scheduleId);
-        }
-      });
+        Logger.LogWarning(
+          "Script schedule sweep stopped during shutdown with {Count} claimed window(s) never started: {ScheduleIds}.",
+          skipped.Length,
+          string.Join(", ", skipped));
+      }
+
+      throw;
+    }
   }
 
   protected override async Task HandleElapsed(CancellationToken stoppingToken)
@@ -64,7 +86,7 @@ public class ScriptScheduleBackgroundService(
     await Sweep(stoppingToken);
   }
 
-  private async Task<List<Guid>> ClaimDueSchedules(AppDb db, CancellationToken cancellationToken)
+  private async Task ClaimDueSchedules(AppDb db, List<Guid> claimed, CancellationToken cancellationToken)
   {
     var now = _timeProvider.GetUtcNow();
 
@@ -80,8 +102,6 @@ public class ScriptScheduleBackgroundService(
       .OrderBy(x => x.NextRunAt)
       .Take(MaxSchedulesPerTick)
       .ToListAsync(cancellationToken);
-
-    var claimed = new List<Guid>();
 
     foreach (var schedule in candidates)
     {
@@ -138,8 +158,6 @@ public class ScriptScheduleBackgroundService(
         Logger.LogWarning(ex, "Script schedule {ScheduleId} was skipped for this tick.", schedule.Id);
       }
     }
-
-    return claimed;
   }
 
   /// <summary>
@@ -170,6 +188,9 @@ public class ScriptScheduleBackgroundService(
         },
         cancellationToken);
 
+    // A row still Pending here is ambiguous: a send that landed whose status update was lost looks exactly
+    // like one that never went out, so this cannot claim the script never ran. NotDelivered is written by
+    // the runner, where the send failure is known.
     await db.ScriptRunResults
       .IgnoreQueryFilters()
       .Where(x => x.Status == ScriptRunResultStatus.Pending && x.Deadline < now)
@@ -179,13 +200,13 @@ public class ScriptScheduleBackgroundService(
           setters => setters
             .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
             .SetProperty(x => x.FinishedAt, now)
-            .SetProperty(x => x.Reason, UndeliveredReason),
+            .SetProperty(x => x.Reason, UnconfirmedReason),
           cancellationToken),
         entity =>
         {
           entity.Status = ScriptRunResultStatus.TimedOut;
           entity.FinishedAt = now;
-          entity.Reason = UndeliveredReason;
+          entity.Reason = UnconfirmedReason;
         },
         cancellationToken);
   }

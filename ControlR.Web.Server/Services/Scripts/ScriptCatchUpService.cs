@@ -18,6 +18,7 @@ public sealed class ScriptCatchUpService(
   IScriptScheduleTargetResolver targetResolver,
   IScriptScheduleRunner runner,
   IAsyncLock asyncLock,
+  TimeProvider timeProvider,
   ILogger<ScriptCatchUpService> logger) : IScriptCatchUpService
 {
   private readonly IAsyncLock _asyncLock = asyncLock;
@@ -25,6 +26,7 @@ public sealed class ScriptCatchUpService(
   private readonly ILogger<ScriptCatchUpService> _logger = logger;
   private readonly IScriptScheduleRunner _runner = runner;
   private readonly IScriptScheduleTargetResolver _targetResolver = targetResolver;
+  private readonly TimeProvider _timeProvider = timeProvider;
 
   public async Task RunMissedForDevice(Guid deviceId, Guid tenantId, CancellationToken cancellationToken)
   {
@@ -49,18 +51,35 @@ public sealed class ScriptCatchUpService(
 
     foreach (var schedule in schedules.Where(x => x.IsEnabled && x.CatchUpMissedRuns && x.LastRunAt is not null))
     {
-      var latestStatus = await db.ScriptRunResults
+      var latest = await db.ScriptRunResults
         .IgnoreQueryFilters()
         .Where(x => x.DeviceId == deviceId && x.Run!.ScheduleId == schedule.Id)
         .OrderByDescending(x => x.StartedAt)
-        .Select(x => (ScriptRunResultStatus?)x.Status)
+        .Select(x => new { Status = (ScriptRunResultStatus?)x.Status, x.Deadline })
         .FirstOrDefaultAsync(cancellationToken);
 
-      // Expired means the agent reached the job after the cutoff, so the script never ran and the window
-      // is still owed. Every other answer, including a timeout, may have executed something.
-      if (latestStatus is not (null or ScriptRunResultStatus.DeviceOffline or ScriptRunResultStatus.Expired))
+      // Expired and NotDelivered both mean the script never ran, so the window is still owed, and so is
+      // a schedule this device has never had a result for. Every other answer, including a timeout, may
+      // have executed something.
+      if (latest is { } row)
       {
-        continue;
+        if (row.Status is not (
+          null or
+          ScriptRunResultStatus.DeviceOffline or
+          ScriptRunResultStatus.Expired or
+          ScriptRunResultStatus.NotDelivered))
+        {
+          continue;
+        }
+
+        // NotDelivered is the one owed status that can still be corrected. A failed push may have
+        // landed, so the agent can report the outcome later, and that report only lands when the script
+        // finishes. Until the row's deadline passes, a replay could double-execute a window the device
+        // is already running.
+        if (row.Status == ScriptRunResultStatus.NotDelivered && row.Deadline > _timeProvider.GetUtcNow())
+        {
+          continue;
+        }
       }
 
       try

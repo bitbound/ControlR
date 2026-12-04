@@ -34,5 +34,12 @@ public enum ScriptRunResultStatus
   /// <summary>
   /// The agent reached the job in its queue after the cutoff had passed, so the script never ran.
   /// </summary>
-  Expired = 9
+  Expired = 9,
+
+  /// <summary>
+  /// The push to the device failed, so the script did not run and catch-up owes its window again. A row
+  /// left Pending when its deadline passes is not this; that case cannot tell a lost send from a lost
+  /// status update, so it ends as a timeout, which is never replayed.
+  /// </summary>
+  NotDelivered = 10
 }

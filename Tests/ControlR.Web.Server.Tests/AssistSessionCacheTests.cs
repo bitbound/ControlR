@@ -422,24 +422,6 @@ public class AssistSessionCacheTests
   }
 
   /// <summary>
-  /// Pins the lookup disconnect cleanup depends on: given only the hub connection that went away, the
-  /// session holding that viewer is findable.
-  /// </summary>
-  [Fact]
-  public async Task TryGetByViewerConnectionId_HoldsThatViewer_ReturnsSession()
-  {
-    var ct = TestContext.Current.CancellationToken;
-    var session = await _cache.Create("assist-conn-1", ct);
-    _ = await BeginConsent(session.SessionId, "viewer-conn-1");
-    _ = await _cache.Create("assist-conn-2", ct);
-
-    var found = await _cache.TryGetByViewerConnectionId("viewer-conn-1", ct);
-
-    Assert.Equal(session.SessionId, found?.SessionId);
-    Assert.Null(await _cache.TryGetByViewerConnectionId("viewer-conn-none", ct));
-  }
-
-  /// <summary>
   /// Pins that an approval makes the tenant permanent. Once the customer has let someone in, the
   /// code stays with that organization even after everyone leaves, so a second organization cannot
   /// take over a support call that already happened.

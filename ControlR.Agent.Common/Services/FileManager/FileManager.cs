@@ -738,18 +738,18 @@ internal class FileManager(
 
   private async Task AddDirectoryToZip(ZipArchive archive, string directoryPath, string entryPrefix)
   {
-    try
+    var files = _fileSystem.GetFiles(directoryPath);
+    var directories = _fileSystem.GetDirectories(directoryPath);
+
+    if (files.Length == 0 && directories.Length == 0 && !string.IsNullOrWhiteSpace(entryPrefix))
     {
-      var files = _fileSystem.GetFiles(directoryPath);
-      var directories = _fileSystem.GetDirectories(directoryPath);
+      archive.CreateEntry($"{entryPrefix}/");
+      return;
+    }
 
-      if (files.Length == 0 && directories.Length == 0 && !string.IsNullOrWhiteSpace(entryPrefix))
-      {
-        archive.CreateEntry($"{entryPrefix}/");
-        return;
-      }
-
-      foreach (var filePath in files)
+    foreach (var filePath in files)
+    {
+      try
       {
         var fileInfo = _fileSystem.GetFileInfo(filePath);
         var entryName = string.IsNullOrEmpty(entryPrefix)
@@ -758,8 +758,15 @@ internal class FileManager(
 
         await AddFileToZip(archive, filePath, entryName);
       }
+      catch (Exception ex)
+      {
+        _logger.LogWarning(ex, "Error adding file to ZIP: {FilePath}", filePath);
+      }
+    }
 
-      foreach (var subDirectoryPath in directories)
+    foreach (var subDirectoryPath in directories)
+    {
+      try
       {
         var dirInfo = _fileSystem.GetDirectoryInfo(subDirectoryPath);
         var newEntryPrefix = string.IsNullOrEmpty(entryPrefix)
@@ -768,23 +775,22 @@ internal class FileManager(
 
         await AddDirectoryToZip(archive, subDirectoryPath, newEntryPrefix);
       }
-    }
-    catch (Exception ex)
-    {
-      _logger.LogWarning(ex, "Error adding directory to ZIP: {DirectoryPath}", directoryPath);
-      // Continue with other files/directories even if one fails
+      catch (Exception ex)
+      {
+        _logger.LogWarning(ex, "Error adding directory to ZIP: {DirectoryPath}", subDirectoryPath);
+      }
     }
   }
 
   private async Task AddFileToZip(ZipArchive archive, string filePath, string entryName)
   {
-    var entry = archive.CreateEntry(entryName);
-    await using var entryStream = entry.Open();
     // These are the agent's own live log files. The writer holds the file open for write, so a
     // reader that only grants read sharing is refused on Windows and the file is silently left out
     // of the archive by the per-file catch in AddDirectoryToZip.
     await using var fileStream = _fileSystem.OpenFileStream(
       filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+    var entry = archive.CreateEntry(entryName);
+    await using var entryStream = entry.Open();
     await fileStream.CopyToAsync(entryStream);
   }
 

@@ -4,7 +4,9 @@ using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.PwshCommandCompletions;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
+using ControlR.Libraries.WebSocketRelay.Client;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.WebUtilities;
 using ControlR.Web.Server.Services.Settings;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Services.Authorization;
@@ -26,11 +28,13 @@ public partial class ViewerHub(
   IEffectiveUserPreferencesResolver effectiveUserPreferencesResolver,
   IHubStreamStore hubStreamStore,
   IDesktopSessionAccessAuthorizer desktopSessionAccessAuthorizer,
+  IPublicUrlProvider publicUrlProvider,
   IOptionsMonitor<AppOptions> appOptions,
   ILogger<ViewerHub> logger)
   : HubWithItems<IViewerHubClient>, IViewerHub
 {
   private const int MaxHeartbeatSubscriptionBatch = 100;
+  private const uint VncRelayTimeoutSeconds = 30;
 
   private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub = agentHub;
   private readonly AppDb _appDb = appDb;
@@ -41,6 +45,7 @@ public partial class ViewerHub(
   private readonly IHubStreamStore _hubStreamStore = hubStreamStore;
   private readonly ILogger<ViewerHub> _logger = logger;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
+  private readonly IPublicUrlProvider _publicUrlProvider = publicUrlProvider;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
   private readonly TimeProvider _timeProvider = timeProvider;
   private readonly UserManager<AppUser> _userManager = userManager;
@@ -316,81 +321,15 @@ public partial class ViewerHub(
     }
   }
 
+  [Obsolete("Use RequestVncSession3. (deprecated 2026-11-30, v0.31.x)")]
   public async Task<HubResult> RequestVncSession2(VncSessionRequestDto sessionRequestDto)
   {
-    try
-    {
-      if (await TryAuthorizeAgainstDevice(sessionRequestDto.DeviceId, DeviceResourcePolicies.VncRelayConnect) is not { IsSuccess: true } authResult)
-      {
-        return HubResult.Fail("Unauthorized.");
-      }
+    return await RequestVncSessionCore(ToStartRequest(sessionRequestDto, sessionRequestDto.DeviceId));
+  }
 
-      if (Context.User is null)
-      {
-        return HubResult.Fail("User is null.");
-      }
-
-      if (!TryGetUserId(out var userId))
-      {
-        return HubResult.Fail("Failed to get user ID.");
-      }
-
-      var user = await _userManager.Users
-        .AsNoTracking()
-        .Include(x => x.UserPreferences)
-        .FirstOrDefaultAsync(x => x.Id == userId);
-
-      if (user is null)
-      {
-        return HubResult.Fail("User not found.");
-      }
-
-      var notifyUser = await _effectiveUserPreferencesResolver.GetNotifyUserOnSessionStart(
-        authResult.Value.TenantId,
-        userId,
-        Context.ConnectionAborted);
-
-      var displayNameResult = await GetDisplayName(userId);
-      if (!displayNameResult.IsSuccess)
-      {
-        return HubResult.Fail(displayNameResult.Reason ?? "Failed to resolve display name.");
-      }
-
-      var displayName = displayNameResult.Value;
-      
-      var remoteIp = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
-
-      _logger.LogInformation(
-        "Starting VNC session requested by user {DisplayName} ({UserId}) for device {DeviceId} from IP {RemoteIp}.",
-        displayName,
-        userId,
-        sessionRequestDto.DeviceId,
-        remoteIp);
-
-      var device = authResult.Value;
-
-      if (string.IsNullOrWhiteSpace(displayName))
-      {
-        displayName = user.UserName ?? "";
-      }
-
-      sessionRequestDto = sessionRequestDto with
-      {
-        NotifyUserOnSessionStart = notifyUser,
-        ViewerConnectionId = Context.ConnectionId,
-        ViewerName = displayName,
-      };
-
-      return await _agentHub.Clients
-        .Client(device.ConnectionId)
-        .CreateVncSession(sessionRequestDto);
-    }
-    catch (Exception ex)
-    {
-      const string reason = "An error occurred while requesting the VNC session.";
-      _logger.LogError(ex, reason);
-      return HubResult.Fail(reason);
-    }
+  public async Task<HubResult> RequestVncSession3(StartVncSessionRequestDto request)
+  {
+    return await RequestVncSessionCore(request);
   }
 
   public async Task<HubResult> SendAgentUpdateTrigger2(SendAgentUpdateTriggerRequestDto request)
@@ -813,6 +752,17 @@ public partial class ViewerHub(
     }
   }
 
+  /// <summary>
+  /// Reads the relay pair token out of a legacy request URI, whose origin is discarded. A missing URI
+  /// carries no token, so the request is refused downstream instead of dialing with a partial one.
+  /// </summary>
+  private static string ExtractAccessToken(Uri? websocketUri)
+  {
+    return websocketUri is null
+      ? string.Empty
+      : QueryHelpers.ParseQuery(websocketUri.Query)["accessToken"].ToString();
+  }
+
   private static Task<string> GetDisplayName(AppUser user, string fallbackName = "Admin")
   {
     var displayName = user.UserPreferences
@@ -825,6 +775,19 @@ public partial class ViewerHub(
     }
 
     return displayName.AsTaskResult();
+  }
+
+  /// <summary>
+  /// Maps a legacy request, which carried the whole relay URI, onto the pair identifiers. The URI's origin
+  /// is discarded, since only this server chooses where a device dials.
+  /// </summary>
+  private static StartVncSessionRequestDto ToStartRequest(VncSessionRequestDto legacy, Guid deviceId)
+  {
+    return new StartVncSessionRequestDto(
+      legacy.SessionId,
+      ExtractAccessToken(legacy.WebsocketUri),
+      deviceId,
+      legacy.Port);
   }
 
   private bool CanUseDesktopSession(Guid deviceId, int systemSessionId)
@@ -876,6 +839,109 @@ public partial class ViewerHub(
 
     Guard.IsNotNull(user);
     return user;
+  }
+
+  private async Task<HubResult> RequestVncSessionCore(StartVncSessionRequestDto request)
+  {
+    try
+    {
+      if (await TryAuthorizeAgainstDevice(request.DeviceId, DeviceResourcePolicies.VncRelayConnect) is not { IsSuccess: true } authResult)
+      {
+        return HubResult.Fail("Unauthorized.");
+      }
+
+      if (!authResult.Value.IsOnline || string.IsNullOrWhiteSpace(authResult.Value.ConnectionId))
+      {
+        return HubResult.Fail("Device is not currently online.", OperationFailureCode.DeviceOffline);
+      }
+
+      if (string.IsNullOrWhiteSpace(request.RelayAccessToken))
+      {
+        return HubResult.Fail("A relay access token is required.");
+      }
+
+      if (_publicUrlProvider.TryGetBaseUrl() is not { } baseUrl)
+      {
+        return HubResult.Fail(
+          "This server has no configured public URL, so it cannot tell the device where to connect.");
+      }
+
+      if (Context.User is null)
+      {
+        return HubResult.Fail("User is null.");
+      }
+
+      if (!TryGetUserId(out var userId))
+      {
+        return HubResult.Fail("Failed to get user ID.");
+      }
+
+      var user = await _userManager.Users
+        .AsNoTracking()
+        .Include(x => x.UserPreferences)
+        .FirstOrDefaultAsync(x => x.Id == userId);
+
+      if (user is null)
+      {
+        return HubResult.Fail("User not found.");
+      }
+
+      var notifyUser = await _effectiveUserPreferencesResolver.GetNotifyUserOnSessionStart(
+        authResult.Value.TenantId,
+        userId,
+        Context.ConnectionAborted);
+
+      var displayNameResult = await GetDisplayName(userId);
+      if (!displayNameResult.IsSuccess)
+      {
+        return HubResult.Fail(displayNameResult.Reason ?? "Failed to resolve display name.");
+      }
+
+      var displayName = displayNameResult.Value;
+      
+      var remoteIp = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
+
+      _logger.LogInformation(
+        "Starting VNC session requested by user {DisplayName} ({UserId}) for device {DeviceId} from IP {RemoteIp}.",
+        displayName,
+        userId,
+        request.DeviceId,
+        remoteIp);
+
+      var device = authResult.Value;
+
+      if (string.IsNullOrWhiteSpace(displayName))
+      {
+        displayName = user.UserName ?? "";
+      }
+
+      var agentRequest = new VncSessionRequestDto(
+        request.SessionId,
+        RelayUriBuilder.Build(
+          new Uri(baseUrl).ToWebsocketUri(),
+          AppConstants.WebSocketRelayPath,
+          request.SessionId,
+          request.RelayAccessToken,
+          RelayRole.Responder,
+          VncRelayTimeoutSeconds),
+        Context.ConnectionId,
+        request.DeviceId,
+        notifyUser,
+        request.Port)
+      {
+        ViewerName = displayName
+      };
+
+      return await _agentHub.Clients
+        .Client(device.ConnectionId)
+        .CreateVncSession(agentRequest);
+    }
+    catch (Exception ex)
+    {
+      const string reason = "An error occurred while requesting the VNC session.";
+      _logger.LogError(ex, reason);
+      return HubResult.Fail(reason);
+    }
   }
 
   private async Task<HubResult<Device>> TryAuthorizeAgainstDevice(
