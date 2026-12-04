@@ -37,6 +37,37 @@ public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
     Assert.Equal(1, handle.DisposedCount);
   }
 
+  [Fact]
+  public async Task RunMissedForDevice_WhenAnUndeliveredRowsDeadlineHasPassed_DispatchesIt()
+  {
+    await using var fixture = await CatchUpFixture.Create(_testOutput);
+    var runner = new RecordingRunner();
+
+    fixture.AddResult(ScriptRunResultStatus.NotDelivered, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(-5));
+
+    await fixture.CreateService(runner).RunMissedForDevice(
+      fixture.DeviceId, fixture.TenantId, TestContext.Current.CancellationToken);
+
+    Assert.Equal([fixture.ScheduleId], runner.ScheduleIds);
+  }
+
+  [Fact]
+  public async Task RunMissedForDevice_WhenAnUndeliveredRowStillHasUploadRoom_SkipsTheSchedule()
+  {
+    await using var fixture = await CatchUpFixture.Create(_testOutput);
+    var runner = new RecordingRunner();
+
+    // A failed push may have landed, so the deadline is the window a late agent report still has to
+    // correct the row. Replaying before it passes would double-execute a script the device may already
+    // be running.
+    fixture.AddResult(ScriptRunResultStatus.NotDelivered, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5));
+
+    await fixture.CreateService(runner).RunMissedForDevice(
+      fixture.DeviceId, fixture.TenantId, TestContext.Current.CancellationToken);
+
+    Assert.Empty(runner.ScheduleIds);
+  }
+
   [Theory]
   [InlineData(ScriptRunResultStatus.Failed)]
   [InlineData(ScriptRunResultStatus.TimedOut)]
@@ -155,7 +186,7 @@ public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
       };
     }
 
-    public void AddResult(ScriptRunResultStatus status, DateTimeOffset startedAt)
+    public void AddResult(ScriptRunResultStatus status, DateTimeOffset startedAt, DateTimeOffset? deadline = null)
     {
       Db.ScriptRuns.Add(new ScriptRun
       {
@@ -171,6 +202,7 @@ public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
             Status = status,
             StartedAt = startedAt,
             FinishedAt = startedAt,
+            Deadline = deadline,
           },
         ],
       });
@@ -184,6 +216,7 @@ public class ScriptCatchUpServiceTests(ITestOutputHelper testOutput)
         new ScriptScheduleTargetResolver(),
         runner,
         asyncLock ?? new KeyedLock(),
+        TestApp.TimeProvider,
         NullLogger<ScriptCatchUpService>.Instance);
     }
 
