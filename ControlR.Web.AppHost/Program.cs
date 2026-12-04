@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using ControlR.Web.ServiceDefaults;
 
 var builder = DistributedApplication.CreateBuilder(args);
@@ -6,6 +8,12 @@ var builder = DistributedApplication.CreateBuilder(args);
 // carries the same pair so an agent can sign in without being told them.
 const string BootstrapAdminEmail = "admin@controlr.local";
 const string BootstrapAdminPassword = "LocalAdminPass1!";
+
+// The agent's settings file, logs, and IPC pipe are all keyed by its instance id, and both launch
+// profiles hardcode that to "localhost". Deriving a stable id from this AppHost's own output directory
+// gives every checkout its own agent identity, so two checkouts can run at once, while one checkout keeps
+// the same identity across runs.
+var instanceId = $"aspire-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppContext.BaseDirectory)))[..8].ToLowerInvariant()}";
 
 var pgUser = builder.AddParameter("PgUser", true);
 var pgPassword = builder.AddParameter("PgPassword", true);
@@ -77,6 +85,7 @@ var agent = builder
     "../ControlR.Agent/ControlR.Agent.csproj",
     launchProfileName: "Run")
   .WithEnvironment("AppOptions__ServerUri", webEndpoint)
+  .WithArgs("run", "-i", instanceId)
   .WaitFor(web)
   .ExcludeFromManifest();
 
@@ -87,6 +96,7 @@ builder
     ServiceNames.DesktopClient,
     "../ControlR.DesktopClient/ControlR.DesktopClient.csproj",
     launchProfileName: "Run")
+  .WithArgs("--instance-id", instanceId)
   .WaitFor(agent)
   .ExcludeFromManifest();
 
