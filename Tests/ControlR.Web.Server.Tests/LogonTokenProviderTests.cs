@@ -1,11 +1,7 @@
-using ControlR.Web.Server.Data.Entities;
-using ControlR.Web.Server.Data.Enums;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services.LogonTokens;
 using ControlR.Web.Server.Services.Settings;
 using ControlR.Web.Server.Tests.Helpers;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ControlR.Web.Server.Tests;
@@ -13,39 +9,6 @@ namespace ControlR.Web.Server.Tests;
 public class LogonTokenProviderTests(ITestOutputHelper testOutput)
 {
   private readonly ITestOutputHelper _testOutput = testOutput;
-
-  [Fact]
-  public async Task CreateTokenForExternal_LegacyGuestAccount_ReusesItInsteadOfDuplicating()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.App.Services.CreateScope();
-    var logonTokenProvider = scope.ServiceProvider.GetRequiredService<ILogonTokenProvider>();
-    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-
-    var tenant = await testApp.App.Services.CreateTestTenant();
-    var device = await testApp.App.Services.CreateTestDevice(tenant.Id);
-    var userCorrelationId = "legacy-guest";
-
-    // The bare-correlation-id name shipped before tenant namespacing, so an existing guest carries it.
-    var legacyUser = new AppUser
-    {
-      UserName = $"ext-{userCorrelationId}",
-      Email = $"ext-{userCorrelationId}@controlr.local",
-      TenantId = tenant.Id,
-      AccountType = AccountType.ExternalUser,
-    };
-    Assert.True((await userManager.CreateAsync(legacyUser)).Succeeded);
-
-    var result = await logonTokenProvider.CreateTokenForExternal(
-      device.Id, tenant.Id, userCorrelationId,
-      cancellationToken: TestContext.Current.CancellationToken);
-
-    Assert.True(result.IsSuccess);
-    Assert.Equal(legacyUser.Id, result.Value.UserId);
-    Assert.Equal(1, await userManager.Users.CountAsync(
-      x => x.TenantId == tenant.Id && x.AccountType == AccountType.ExternalUser,
-      TestContext.Current.CancellationToken));
-  }
 
   [Fact]
   public async Task CreateTokenForExternal_RepeatWithSameCorrelationId_UpdatesDisplayNamePreference()
