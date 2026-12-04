@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using ControlR.Libraries.Shared.Helpers;
 using ControlR.Web.ServiceDefaults;
 
 var builder = DistributedApplication.CreateBuilder(args);
@@ -79,13 +80,24 @@ web
 // API that reads them internal to the AppHost, so the server's log link stays on its development
 // default. Read the live dashboard URL from the aspire start output or aspire describe.
 
-// Two agents on one machine give the dashboard two real devices. Raise this for more.
-const int AgentCount = 2;
+// Each agent is one device in the dashboard. Parameters:AgentCount sets how many, and its default lives
+// in appsettings.Development.json.
+var agentCountParameter = builder.AddParameter("AgentCount", false);
+var agentCountValue = await agentCountParameter.Resource.GetValueAsync(CancellationToken.None);
+if (!int.TryParse(agentCountValue, out var agentCount) || agentCount < 1)
+{
+  throw new InvalidOperationException(
+    $"Parameters:AgentCount must be a whole number of at least 1, and was '{agentCountValue}'.");
+}
+
+// The load tester derives its simulated device ids from 0-based agent indices, so the real agents take a
+// range above that and stay distinct from them.
+const int DeviceIdSeedBase = 1000;
 
 // Each agent needs its own instance id and its own device id. The instance id keys the settings file,
 // logs, and IPC pipe, and the device id is the row the server tracks. The agent's development settings
 // pin one device id for every Debug agent, so the AppHost has to override it per agent.
-for (var i = 1; i <= AgentCount; i++)
+for (var i = 1; i <= agentCount; i++)
 {
   var suffix = i == 1 ? string.Empty : $"-{i}";
   var agentInstanceId = $"{instanceId}{suffix}";
@@ -96,7 +108,7 @@ for (var i = 1; i <= AgentCount; i++)
       "../ControlR.Agent/ControlR.Agent.csproj",
       launchProfileName: "Run")
     .WithEnvironment("AppOptions__ServerUri", webEndpoint)
-    .WithEnvironment("AppOptions__DeviceId", DeviceIdFor(agentInstanceId).ToString())
+    .WithEnvironment("AppOptions__DeviceId", DeterministicGuid.Create(DeviceIdSeedBase + i).ToString())
     .WithArgs("run", "-i", agentInstanceId)
     .WaitFor(web)
     .ExcludeFromManifest();
@@ -125,7 +137,3 @@ builder
 
 builder.Build().Run();
 #pragma warning restore CS0618 // Type or member is obsolete
-
-// A stable device id per agent, so a rerun reuses the same row instead of creating a new one.
-static Guid DeviceIdFor(string agentInstanceId) =>
-  new(SHA256.HashData(Encoding.UTF8.GetBytes(agentInstanceId)).AsSpan(0, 16));

@@ -17,6 +17,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\ControlR.Web.ServiceDefaults\ControlR.Web.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\Libraries\ControlR.Libraries.Shared\ControlR.Libraries.Shared.csproj" />
     <!-- Legacy project references are needed for hot reload for now.  Remove when Aspire 17+ supports hot reload natively. -->
     <ProjectReference Include="..\ControlR.Web.Server\ControlR.Web.Server.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\ControlR.Agent\ControlR.Agent.csproj" ReferenceOutputAssembly="false" />
