@@ -1,0 +1,32 @@
+<MudDialog>
+  <TitleContent>
+    <MudText Typo="Typo.h6">Delete Script</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">@ScriptName</MudText>
+  </TitleContent>
+  <DialogContent>
+    <MudText>Are you sure you want to delete "@ScriptName"?</MudText>
+    @if (ScheduleNames.Count > 0)
+    {
+      <MudAlert Severity="Severity.Error" Class="mt-4">
+        <div>Deleting this script also deletes these schedules and their run history:</div>
+        <MudList T="string" Dense="true" Class="mt-2 mb-0">
+          @foreach (var name in ScheduleNames)
+          {
+            <MudListItem T="string">@name</MudListItem>
+          }
+        </MudList>
+        @if (!CanDeleteSchedules)
+        {
+          <div class="mt-2">You need permission to delete schedules before you can delete this script.</div>
+        }
+      </MudAlert>
+    }
+  </DialogContent>
+  <DialogActions>
+    <MudButton OnClick="Cancel">@(CanConfirm ? "Cancel" : "Close")</MudButton>
+    @if (CanConfirm)
+    {
+      <MudButton Color="Color.Error" Variant="Variant.Filled" OnClick="Confirm">Delete</MudButton>
+    }
+  </DialogActions>
+</MudDialog>

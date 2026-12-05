@@ -2,9 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Shared.Services.Encryption;
+using ControlR.Web.Server.Api.V1;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -12,7 +15,8 @@ namespace ControlR.Web.Server.Tests;
 
 /// <summary>
 ///   Pins the pull boundary. A signed device gets the runs still waiting on it, the creator's device
-///   permission is re-checked before a run is handed over, and a row past its deadline is not offered.
+///   permission is re-checked before a run is handed over, and a row past its deadline or stopped by a
+///   script delete is not offered.
 /// </summary>
 public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
 {
@@ -107,6 +111,56 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
     var dispatch = Assert.Single(body!.Items);
     Assert.Equal("Write-Host 'hi'", dispatch.Command);
     Assert.Equal(TimeSpan.FromSeconds(30), dispatch.Timeout);
+  }
+
+  [Fact]
+  public async Task Get_WhenTheScriptWasDeletedAfterTheScheduleMovedOn_ReturnsNothing()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId, PermissionPresets.TenantAdministrator, TimeSpan.FromMinutes(10));
+
+    // The schedule moved to another script, so deleting the first one leaves the run standing.
+    using (var scope = testServer.TestServer.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var ct = TestContext.Current.CancellationToken;
+      var schedule = await db.ScriptSchedules.IgnoreQueryFilters().SingleAsync(ct);
+      var script = await db.ScriptDefinitions.IgnoreQueryFilters().SingleAsync(x => x.Id == schedule.ScriptId, ct);
+      var creator = await db.Users.IgnoreQueryFilters().SingleAsync(x => x.Id == schedule.CreatedById, ct);
+
+      var other = new ScriptDefinition { TenantId = tenantId, Name = "Other.ps1", Content = "Write-Host 'other'", TimeoutSeconds = 30 };
+      db.ScriptDefinitions.Add(other);
+      await db.SaveChangesAsync(ct);
+      schedule.ScriptId = other.Id;
+      await db.SaveChangesAsync(ct);
+
+      var controller = await scope.CreateControllerWithUser<ScriptsController>(creator);
+      var deletion = await controller.Delete(
+        db,
+        scope.ServiceProvider.GetRequiredService<IAuthorizationService>(),
+        script.Id,
+        tenantId,
+        ct);
+      Assert.IsType<NoContentResult>(deletion);
+    }
+
+    using var request = CreateSignedGet(keyProvider, keyPair, deviceId);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    var body = await response.Content.ReadFromJsonAsync<ScriptDispatchesResponseDto>(TestContext.Current.CancellationToken);
+    Assert.NotNull(body);
+    Assert.Empty(body!.Items);
+
+    // The run and its row stay as history, closed with the reason the device never ran them.
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+    Assert.Equal(ScriptRunResultStatus.Cancelled, row.Status);
+    Assert.Equal("The script was deleted before this device ran it.", row.Reason);
   }
 
   [Fact]

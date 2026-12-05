@@ -53,7 +53,8 @@ public static class ScriptRunQueryExtensions
             orderedQuery,
             x => x.Results.Count(r =>
               r.Status == ScriptRunResultStatus.Unauthorized ||
-              r.Status == ScriptRunResultStatus.Expired),
+              r.Status == ScriptRunResultStatus.Expired ||
+              r.Status == ScriptRunResultStatus.Cancelled),
             sortDef.Descending),
         nameof(ScriptRunStatus) =>
           query.ThenSort(
@@ -65,7 +66,8 @@ public static class ScriptRunQueryExtensions
                 r.Status == ScriptRunResultStatus.Failed ||
                 r.Status == ScriptRunResultStatus.TimedOut ||
                 r.Status == ScriptRunResultStatus.Unauthorized ||
-                r.Status == ScriptRunResultStatus.Expired) ? 2 :
+                r.Status == ScriptRunResultStatus.Expired ||
+                r.Status == ScriptRunResultStatus.Cancelled) ? 2 :
               3,
             sortDef.Descending),
         _ => orderedQuery
@@ -129,7 +131,8 @@ public static class ScriptRunQueryExtensions
             filter.Value,
             x => x.Results.Count(r =>
               r.Status == ScriptRunResultStatus.Unauthorized ||
-              r.Status == ScriptRunResultStatus.Expired),
+              r.Status == ScriptRunResultStatus.Expired ||
+              r.Status == ScriptRunResultStatus.Cancelled),
             logger);
           break;
         case nameof(ScriptRunStatus):
@@ -177,7 +180,8 @@ public static class ScriptRunQueryExtensions
           r.Status == ScriptRunResultStatus.Failed ||
           r.Status == ScriptRunResultStatus.TimedOut ||
           r.Status == ScriptRunResultStatus.Unauthorized ||
-          r.Status == ScriptRunResultStatus.Expired)),
+          r.Status == ScriptRunResultStatus.Expired ||
+          r.Status == ScriptRunResultStatus.Cancelled)),
       _ => query.Where(x =>
         !x.Results.Any(r => (r.Status == ScriptRunResultStatus.Created || r.Status == ScriptRunResultStatus.Dispatched)) &&
         x.Results.Any(r => r.Status == ScriptRunResultStatus.Succeeded) &&
@@ -185,7 +189,8 @@ public static class ScriptRunQueryExtensions
           r.Status == ScriptRunResultStatus.Failed ||
           r.Status == ScriptRunResultStatus.TimedOut ||
           r.Status == ScriptRunResultStatus.Unauthorized ||
-          r.Status == ScriptRunResultStatus.Expired)),
+          r.Status == ScriptRunResultStatus.Expired ||
+          r.Status == ScriptRunResultStatus.Cancelled)),
     };
 
     if (filter.Operator is FilterOperator.Enum.Is)

@@ -311,23 +311,22 @@ public sealed class ScriptScheduleRunner(
       return;
     }
 
-    var deviceIds = rows
-      .Where(x => x.Status == ScriptRunResultStatus.Created)
-      .Select(x => x.DeviceId)
-      .OfType<Guid>()
-      .ToList();
-
-    if (deviceIds.Count == 0)
+    if (!rows.Any(x => x.Status == ScriptRunResultStatus.Created))
     {
       return;
     }
 
     // Re-read the live connection ids, so a device that reconnected since the rows were built is reached
-    // on its current one.
-    var targets = await db.Devices
+    // on its current one, and skip a row a script delete cancelled since the run was saved.
+    var targets = await db.ScriptRunResults
       .IgnoreQueryFilters()
-      .Where(x => x.TenantId == context.TenantId && deviceIds.Contains(x.Id) && x.IsOnline && x.ConnectionId != null)
-      .Select(x => new { x.Id, x.ConnectionId })
+      .Where(x =>
+        x.RunId == runId &&
+        x.TenantId == context.TenantId &&
+        x.Status == ScriptRunResultStatus.Created &&
+        x.Device!.IsOnline &&
+        x.Device.ConnectionId != null)
+      .Select(x => new { DeviceId = x.DeviceId!.Value, x.Device!.ConnectionId })
       .ToListAsync(cancellationToken);
 
     if (targets.Count == 0)
@@ -346,7 +345,7 @@ public sealed class ScriptScheduleRunner(
 
     foreach (var batch in targets.Chunk(DispatchBatchSize))
     {
-      var batchDeviceIds = batch.Select(x => x.Id).ToArray();
+      var batchDeviceIds = batch.Select(x => x.DeviceId).ToArray();
 
       try
       {

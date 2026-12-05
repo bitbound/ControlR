@@ -472,7 +472,8 @@ public class ScriptSchedulesController(
           x.Status == ScriptRunResultStatus.TimedOut),
         Skipped = g.Count(x =>
           x.Status == ScriptRunResultStatus.Unauthorized ||
-          x.Status == ScriptRunResultStatus.Expired),
+          x.Status == ScriptRunResultStatus.Expired ||
+          x.Status == ScriptRunResultStatus.Cancelled),
         Pending = g.Count(x =>
           x.Status == ScriptRunResultStatus.Created ||
           x.Status == ScriptRunResultStatus.Dispatched),

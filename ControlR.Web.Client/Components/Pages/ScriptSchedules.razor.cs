@@ -885,7 +885,7 @@ public partial class ScriptSchedules
     {
       ScriptRunResultStatus.Succeeded => Color.Success,
       ScriptRunResultStatus.Created or ScriptRunResultStatus.Dispatched => Color.Info,
-      ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.Expired => Color.Warning,
+      ScriptRunResultStatus.TimedOut or ScriptRunResultStatus.Expired or ScriptRunResultStatus.Cancelled => Color.Warning,
       _ => Color.Error
     };
   }

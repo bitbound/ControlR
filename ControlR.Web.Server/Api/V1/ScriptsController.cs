@@ -20,6 +20,7 @@ public class ScriptsController(
   TimeProvider timeProvider,
   IScriptLibraryAccess libraryAccess) : ControllerBase
 {
+  private const string ScriptDeletedReason = "The script was deleted before this device ran it.";
   private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
   private readonly TimeProvider _timeProvider = timeProvider;
 
@@ -122,9 +123,9 @@ public class ScriptsController(
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
-  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
   public async Task<IActionResult> Delete(
     [FromServices] AppDb appDb,
+    [FromServices] IAuthorizationService authorizationService,
     [FromRoute] Guid scriptId,
     [FromQuery] Guid tenantId,
     CancellationToken cancellationToken)
@@ -147,36 +148,70 @@ public class ScriptsController(
       return Forbid();
     }
 
-    // The schema would cascade a schedule away with its script, but an explicit delete asks the
-    // caller to repoint or remove the schedule first rather than silently dropping it.
-    if (await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken))
+    var hasDependentSchedules = await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken);
+
+    // Schedules go with the script they still run, so a caller with some also needs the schedule delete permission.
+    var scheduleDeletePermissionVerified = hasDependentSchedules &&
+      (await authorizationService.AuthorizeAsync(User, PolicyNames.RequireScriptSchedulesDelete)).Succeeded;
+
+    if (hasDependentSchedules && !scheduleDeletePermissionVerified)
     {
-      return Problem(
-        detail: $"Delete or repoint the schedule(s) using '{script.Name}' first.",
-        title: "Script in use",
-        statusCode: StatusCodes.Status409Conflict);
+      return Forbid();
     }
 
-    // The condition rides in the same statement as the delete, so a schedule committed after the
-    // pre-check still refuses the delete rather than being cascade-deleted behind the caller's back.
-    // The tenant predicate is explicit because a server principal registers no query filter.
-    var deleted = await appDb.ScriptDefinitions
-      .Where(x => x.Id == scriptId && x.TenantId == resolvedTenantId && !appDb.ScriptSchedules.Any(s => s.ScriptId == x.Id))
-      .ExecuteDeleteCompat(appDb, cancellationToken);
+    var now = _timeProvider.GetUtcNow();
+    var deleted = 0;
+
+    await appDb.ExecuteInTransaction(
+      async () =>
+      {
+        // The delete clears the link that finds these runs, so they are read first.
+        var runIds = await appDb.ScriptRuns
+          .IgnoreQueryFilters()
+          .Where(x => x.ScriptId == scriptId)
+          .Select(x => x.Id)
+          .ToListAsync(cancellationToken);
+
+        // Only a caller cleared to remove schedules may take one that attached after the check.
+        deleted = await appDb.ScriptDefinitions
+          .Where(x => x.Id == scriptId && x.TenantId == resolvedTenantId &&
+            (scheduleDeletePermissionVerified || !appDb.ScriptSchedules.Any(s => s.ScriptId == x.Id)))
+          .ExecuteDeleteCompat(appDb, cancellationToken);
+
+        if (deleted == 0)
+        {
+          return;
+        }
+
+        // A run outlives its schedule's move to another script, so its waiting rows stop with the script.
+        await appDb.ScriptRunResults
+          .IgnoreQueryFilters()
+          .Where(x => runIds.Contains(x.RunId) &&
+            (x.Status == ScriptRunResultStatus.Created || x.Status == ScriptRunResultStatus.Dispatched))
+          .ExecuteUpdateCompat(
+            appDb,
+            query => query.ExecuteUpdateAsync(
+              setters => setters
+                .SetProperty(x => x.Status, ScriptRunResultStatus.Cancelled)
+                .SetProperty(x => x.Reason, ScriptDeletedReason)
+                .SetProperty(x => x.FinishedAt, now),
+              cancellationToken),
+            entity =>
+            {
+              entity.Status = ScriptRunResultStatus.Cancelled;
+              entity.Reason = ScriptDeletedReason;
+              entity.FinishedAt = now;
+            },
+            cancellationToken);
+      },
+      cancellationToken);
 
     if (deleted == 0)
     {
-      // Zero rows also covers a script that vanished between the load and the delete. Confirm a
-      // schedule is actually there before calling it a conflict, and report a gone script as missing.
-      if (await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken))
-      {
-        return Problem(
-          detail: $"A schedule now uses '{script.Name}'. Delete or repoint it first.",
-          title: "Script in use",
-          statusCode: StatusCodes.Status409Conflict);
-      }
-
-      return NotFound();
+      // The script vanished underneath the call, or a schedule now uses it and the caller lacks the permission.
+      return await appDb.ScriptDefinitions.AnyAsync(x => x.Id == scriptId && x.TenantId == resolvedTenantId, cancellationToken)
+        ? Forbid()
+        : NotFound();
     }
 
     return NoContent();
@@ -282,6 +317,46 @@ public class ScriptsController(
       .ToListAsync(cancellationToken);
 
     return Ok(new ScriptsResponseDto { Items = items });
+  }
+
+  /// <summary>
+  /// The schedules that still run this script. A script delete takes them and their run history with it,
+  /// so a caller reads this first to warn the user.
+  /// </summary>
+  [HttpGet("{scriptId:guid}/schedules")]
+  [Authorize(Policy = PolicyNames.RequireScriptsAnyRead)]
+  [ProducesResponseType<DependentSchedulesResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<DependentSchedulesResponseDto>> GetDependentSchedules(
+    [FromServices] AppDb appDb,
+    [FromRoute] Guid scriptId,
+    [FromQuery] Guid tenantId,
+    CancellationToken cancellationToken)
+  {
+    if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
+    {
+      return Forbid();
+    }
+
+    var script = await appDb.ScriptDefinitions
+      .AsNoTracking()
+      .FirstOrDefaultAsync(x => x.Id == scriptId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    if (script is null || !await _libraryAccess.CanRead(User, resolvedTenantId, script.OwnerUserId, cancellationToken))
+    {
+      return NotFound();
+    }
+
+    var items = await appDb.ScriptSchedules
+      .AsNoTracking()
+      .Where(x => x.ScriptId == scriptId && x.TenantId == resolvedTenantId)
+      .OrderBy(x => x.Name)
+      .Select(x => new DependentScheduleDto(x.Id, x.Name))
+      .ToListAsync(cancellationToken);
+
+    return Ok(new DependentSchedulesResponseDto { Items = items });
   }
 
   /// <summary>

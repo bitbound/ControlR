@@ -10855,16 +10855,6 @@
               }
             }
           },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "400": {
             "description": "Bad Request",
             "content": {
@@ -11133,6 +11123,129 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ServiceAccountCredential": [ ]
+          },
+          {
+            "Cookie": [ ]
+          },
+          {
+            "PersonalAccessToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/scripts/{scriptId}/schedules": {
+      "get": {
+        "tags": [
+          "Scripts"
+        ],
+        "summary": "The schedules that still run this script. A script delete takes them and their run history with it,\nso a caller reads this first to warn the user.",
+        "parameters": [
+          {
+            "name": "scriptId",
+            "in": "path",
+            "description": "The schedules that still run this script. A script delete takes them and their run history with it,\nso a caller reads this first to warn the user.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "description": "The schedules that still run this script. A script delete takes them and their run history with it,\nso a caller reads this first to warn the user.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "api-version",
+            "in": "query",
+            "description": "The requested API version",
+            "schema": {
+              "enum": [
+                "1.0"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependentSchedulesResponseDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependentSchedulesResponseDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependentSchedulesResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19027,6 +19140,37 @@
           }
         }
       },
+      "DependentScheduleDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "description": "A schedule that runs a given script. A caller deleting the script reads these to see what goes with it."
+      },
+      "DependentSchedulesResponseDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DependentScheduleDto"
+            }
+          }
+        }
+      },
       "DeploymentOptionsDto": {
         "required": [
           "appendInstanceId",
@@ -21257,7 +21401,7 @@
       },
       "ScriptRunResultStatus": {
         "type": "integer",
-        "description": "The state of one device's run of a schedule. Zero is Succeeded. The server records its own actions\n(waiting, dispatched, gave up at the deadline, denied); only the device reports an execution outcome."
+        "description": "The state of one device's run of a schedule. Zero is Succeeded. The server records its own actions\n(waiting, dispatched, gave up at the deadline, denied, cancelled); only the device reports an\nexecution outcome."
       },
       "ScriptRunSearchRequestDto": {
         "type": "object",

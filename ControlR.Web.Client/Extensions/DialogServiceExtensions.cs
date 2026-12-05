@@ -29,6 +29,34 @@ public static class DialogServiceExtensions
     
     return result is not null && !result.Canceled && result.Data is bool confirmed && confirmed;
   }
+  /// <summary>
+  /// Returns true only when the caller confirmed a delete they are permitted to make.
+  /// </summary>
+  public static async Task<bool> ShowDeleteScriptDialog(
+    this IDialogService dialogService,
+    string scriptName,
+    IReadOnlyList<string> scheduleNames,
+    bool canDeleteSchedules)
+  {
+    var dialogOptions = new DialogOptions
+    {
+      FullWidth = true,
+      MaxWidth = MaxWidth.Small
+    };
+
+    var parameters = new DialogParameters<DeleteScriptDialog>
+    {
+      { x => x.ScriptName, scriptName },
+      { x => x.ScheduleNames, scheduleNames },
+      { x => x.CanDeleteSchedules, canDeleteSchedules }
+    };
+
+    var dialogRef = await dialogService.ShowAsync<DeleteScriptDialog>("Delete Script", parameters, dialogOptions);
+    var result = await dialogRef.Result;
+
+    return result is not null && !result.Canceled && result.Data is true;
+  }
+
   public static async Task<EditGroupDialogResult?> ShowEditGroupDialog(
     this IDialogService dialogService,
     string title,

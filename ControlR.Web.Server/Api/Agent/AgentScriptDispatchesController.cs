@@ -66,7 +66,7 @@ public class AgentScriptDispatchesController(
     var deviceAuthorization = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizationService>();
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
 
-    var dispatches = new List<ScriptDispatchRequestDto>();
+    var served = new List<(ScriptRunResult Row, Guid ScheduleId, string Content, int TimeoutSeconds)>();
 
     foreach (var (schedule, scheduleRows) in GroupBySchedule(rows))
     {
@@ -86,16 +86,43 @@ public class AgentScriptDispatchesController(
           continue;
         }
 
-        // The deadline is the dispatch cutoff plus upload grace; the agent may only start before the
-        // cutoff, so subtract the grace. A negative cutoff makes the agent report Expired without running.
-        var cutoff = (row.Deadline ?? now) - ScriptScheduleRunner.UploadGrace - now;
-        dispatches.Add(new ScriptDispatchRequestDto(
-          row.RunId,
-          schedule.Id,
-          content,
-          TimeSpan.FromSeconds(timeoutSeconds),
-          cutoff));
+        served.Add((row, schedule.Id, content, timeoutSeconds));
       }
+    }
+
+    if (served.Count == 0)
+    {
+      return Ok(new ScriptDispatchesResponseDto([]));
+    }
+
+    // A script delete may have cancelled rows while the creators were being authorized.
+    var servedIds = served.Select(x => x.Row.Id).ToArray();
+    var waitingIds = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .Where(x => servedIds.Contains(x.Id) &&
+        (x.Status == ScriptRunResultStatus.Created || x.Status == ScriptRunResultStatus.Dispatched))
+      .Select(x => x.Id)
+      .ToListAsync(cancellationToken);
+    var waiting = waitingIds.ToHashSet();
+
+    var dispatches = new List<ScriptDispatchRequestDto>(waiting.Count);
+
+    foreach (var (row, scheduleId, content, timeoutSeconds) in served)
+    {
+      if (!waiting.Contains(row.Id))
+      {
+        continue;
+      }
+
+      // The deadline is the dispatch cutoff plus upload grace; the agent may only start before the
+      // cutoff, so subtract the grace. A negative cutoff makes the agent report Expired without running.
+      var cutoff = (row.Deadline ?? now) - ScriptScheduleRunner.UploadGrace - now;
+      dispatches.Add(new ScriptDispatchRequestDto(
+        row.RunId,
+        scheduleId,
+        content,
+        TimeSpan.FromSeconds(timeoutSeconds),
+        cutoff));
     }
 
     return Ok(new ScriptDispatchesResponseDto(dispatches));

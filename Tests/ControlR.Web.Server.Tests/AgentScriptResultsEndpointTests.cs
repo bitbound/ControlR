@@ -121,8 +121,12 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     Assert.Equal("first result", row.Stdout);
   }
 
-  [Fact]
-  public async Task Upload_WhenTheRowAlreadyTimedOut_IsSupersededByTheAgentsReport()
+  [Theory]
+  [InlineData(ScriptRunResultStatus.TimedOut, "The device did not report a result before the deadline.")]
+  [InlineData(ScriptRunResultStatus.Cancelled, "The script was deleted before this device ran it.")]
+  public async Task Upload_WhenTheRowAlreadyTimedOutOrWasCancelled_IsSupersededByTheAgentsReport(
+    ScriptRunResultStatus status,
+    string reason)
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
@@ -138,13 +142,13 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
           db,
           query => query.ExecuteUpdateAsync(
             setters => setters
-              .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
-              .SetProperty(x => x.Reason, "The device did not report a result before the deadline."),
+              .SetProperty(x => x.Status, status)
+              .SetProperty(x => x.Reason, reason),
             TestContext.Current.CancellationToken),
           entity =>
           {
-            entity.Status = ScriptRunResultStatus.TimedOut;
-            entity.Reason = "The device did not report a result before the deadline.";
+            entity.Status = status;
+            entity.Reason = reason;
           },
           TestContext.Current.CancellationToken);
     }
@@ -153,7 +157,8 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     var finishedAt = testServer.TimeProvider.GetUtcNow() + TimeSpan.FromHours(1);
     testServer.TimeProvider.SetUtcNow(finishedAt);
 
-    // The sweep could only guess at a timeout from silence, and this report says what actually happened.
+    // A timeout was only inferred from silence, and a cancel cannot reach a device that already had the
+    // text, so the report of what actually happened wins.
     var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Expired, null, string.Empty, false, string.Empty, false);
     using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);

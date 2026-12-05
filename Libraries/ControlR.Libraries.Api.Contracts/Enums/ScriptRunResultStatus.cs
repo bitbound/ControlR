@@ -4,7 +4,8 @@ namespace ControlR.Libraries.Api.Contracts.Enums;
 // must be built from the same values. Renumbering after a release strands rows and misreads reports.
 /// <summary>
 /// The state of one device's run of a schedule. Zero is Succeeded. The server records its own actions
-/// (waiting, dispatched, gave up at the deadline, denied); only the device reports an execution outcome.
+/// (waiting, dispatched, gave up at the deadline, denied, cancelled); only the device reports an
+/// execution outcome.
 /// </summary>
 public enum ScriptRunResultStatus
 {
@@ -27,5 +28,12 @@ public enum ScriptRunResultStatus
   /// <summary>
   /// The agent reached the job after its cutoff had passed, so the script never ran.
   /// </summary>
-  Expired = 9
+  Expired = 9,
+
+  // 13 is the only value no earlier build wrote, so no stored row can be misread as cancelled.
+  /// <summary>
+  /// The server stopped the row before the device reported, because the script was deleted. A device that
+  /// already had the text can still report what it observed.
+  /// </summary>
+  Cancelled = 13
 }
