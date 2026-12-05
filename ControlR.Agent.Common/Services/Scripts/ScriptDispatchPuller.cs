@@ -1,8 +1,9 @@
 namespace ControlR.Agent.Common.Services.Scripts;
 
 /// <summary>
-/// Pulls the script runs still waiting on this device and queues them, called after a successful hub
-/// connect or reconnect. The queue's ledger dedupes anything already started.
+/// Pulls the script runs still waiting on this device and queues them, called after a hub
+/// connect or reconnect and after a worker finishes a job. The queue declines anything already
+/// started, in flight, or refused.
 /// </summary>
 public interface IScriptDispatchPuller
 {
@@ -32,7 +33,7 @@ internal class ScriptDispatchPuller(
 
       foreach (var dispatch in result.Value.Items)
       {
-        // A declined item is already running, remembered from a prior run, or its schedule is busy.
+        // A declined item is already running, remembered from a prior run, refused earlier, or its schedule is busy.
         _queue.TryAdd(dispatch);
       }
     }
@@ -42,7 +43,7 @@ internal class ScriptDispatchPuller(
     }
     catch (Exception ex)
     {
-      _logger.LogWarning(ex, "Script dispatch pull failed; the next reconnect will retry.");
+      _logger.LogWarning(ex, "Script dispatch pull failed; the next completion or reconnect will retry.");
     }
   }
 }

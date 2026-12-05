@@ -16,8 +16,8 @@ internal class ScriptDispatchWorker(
 
   private readonly IScriptDispatchHandler _handler = handler;
   private readonly ILogger<ScriptDispatchWorker> _logger = logger;
-  private readonly IScriptDispatchQueue _queue = queue;
   private readonly IScriptDispatchPuller _puller = puller;
+  private readonly IScriptDispatchQueue _queue = queue;
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
@@ -33,12 +33,13 @@ internal class ScriptDispatchWorker(
   {
     await foreach (var job in _queue.ReadAll(stoppingToken))
     {
+      var acted = true;
       try
       {
         // Not tied to stoppingToken. A shutdown must not be reported as a script timeout, and the upload
         // of a finished result must not be cancelled mid-flight. The spool preserves the result across a
         // restart, and the server's deadline ends a script that shutdown cut short.
-        await _handler.Handle(job, CancellationToken.None);
+        acted = await _handler.Handle(job, CancellationToken.None);
       }
       catch (Exception ex)
       {
@@ -46,11 +47,14 @@ internal class ScriptDispatchWorker(
       }
       finally
       {
+        if (!acted)
+        {
+          _queue.Refuse(job.Request.RunId);
+        }
+
         _queue.Complete(job.Request.RunId);
 
-        // Pull now that the schedule is free. A row declined because its schedule was busy stays
-        // waiting on the server, and without this its next pull would wait for a reconnect that
-        // may never come on an online device.
+        // Re-pulling here is what lets a row declined as schedule-busy land once the schedule frees.
         await _puller.Pull(stoppingToken);
       }
     }

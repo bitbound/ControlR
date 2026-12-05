@@ -75,7 +75,7 @@ public class ScriptDispatchQueueTests
     var request = CreateRequest();
     var job = new ScriptJob(request, DateTimeOffset.UtcNow.AddMinutes(5));
 
-    await handler.Handle(job, TestContext.Current.CancellationToken);
+    Assert.True(await handler.Handle(job, TestContext.Current.CancellationToken));
 
     Assert.Equal(["mark", "execute", "upload"], order);
   }
@@ -105,7 +105,7 @@ public class ScriptDispatchQueueTests
     var request = CreateRequest();
     var job = new ScriptJob(request, DateTimeOffset.UtcNow.AddSeconds(-1));
 
-    await handler.Handle(job, TestContext.Current.CancellationToken);
+    Assert.True(await handler.Handle(job, TestContext.Current.CancellationToken));
 
     Assert.NotNull(uploaded);
     Assert.Equal(ScriptRunResultStatus.Expired, uploaded!.Status);
@@ -148,7 +148,7 @@ public class ScriptDispatchQueueTests
     var request = CreateRequest();
     var job = new ScriptJob(request, DateTimeOffset.UtcNow.AddMinutes(5));
 
-    await handler.Handle(job, TestContext.Current.CancellationToken);
+    Assert.False(await handler.Handle(job, TestContext.Current.CancellationToken));
 
     // The decline is silent: nothing is spooled or uploaded and the script never runs, so a real result
     // already spooled for this run is not clobbered.
@@ -207,7 +207,7 @@ public class ScriptDispatchQueueTests
     var request = CreateRequest();
     var job = new ScriptJob(request, DateTimeOffset.UtcNow.AddMinutes(5));
 
-    await handler.Handle(job, TestContext.Current.CancellationToken);
+    Assert.True(await handler.Handle(job, TestContext.Current.CancellationToken));
 
     Assert.Equal(["save", "upload"], order);
     runner.Verify(

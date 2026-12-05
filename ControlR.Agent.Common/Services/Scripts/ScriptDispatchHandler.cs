@@ -8,7 +8,10 @@ namespace ControlR.Agent.Common.Services.Scripts;
 
 public interface IScriptDispatchHandler
 {
-  Task Handle(ScriptJob job, CancellationToken cancellationToken);
+  /// <summary>
+  /// Runs or reports the job. Returns false when the durable ledger declined the run before acting.
+  /// </summary>
+  Task<bool> Handle(ScriptJob job, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -33,7 +36,7 @@ internal class ScriptDispatchHandler(
   private readonly IScriptResultSpool _spool = spool;
   private readonly TimeProvider _timeProvider = timeProvider;
 
-  public async Task Handle(ScriptJob job, CancellationToken cancellationToken)
+  public async Task<bool> Handle(ScriptJob job, CancellationToken cancellationToken)
   {
     // Gate on the ledger before acting. A redelivery after a restart is already recorded, and a run with
     // an unreadable ledger cannot be trusted. Uploading either would clobber a real outcome still spooled
@@ -48,7 +51,7 @@ internal class ScriptDispatchHandler(
         ex,
         "Script run {RunId} was declined before acting; the ledger already has it or could not be read.",
         job.Request.RunId);
-      return;
+      return false;
     }
 
     var now = _timeProvider.GetUtcNow();
@@ -103,6 +106,8 @@ internal class ScriptDispatchHandler(
           result.RunId);
       }
     }
+
+    return true;
   }
 
   /// <summary>

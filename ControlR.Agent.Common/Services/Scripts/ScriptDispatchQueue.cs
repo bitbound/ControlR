@@ -15,14 +15,18 @@ public interface IScriptDispatchQueue
 
   IAsyncEnumerable<ScriptJob> ReadAll(CancellationToken cancellationToken);
 
+  /// <summary>
+  /// Marks a run id the handler declined as inadmissible for this process, so later pulls cannot re-admit it.
+  /// </summary>
+  void Refuse(Guid runId);
+
   bool TryAdd(ScriptDispatchRequestDto request);
 }
 
 /// <summary>
-/// Holds the background scripts dispatched to this device until a worker runs them. A run id is
-/// remembered while its job is queued or running, and the durable ledger remembers it across restarts,
-/// so a redelivered dispatch does not run the same script twice. One run per schedule is in flight at a
-/// time, because only the device knows what it is still running.
+/// Holds the background scripts dispatched to this device until a worker runs them. A run id already
+/// queued, running, remembered in the durable ledger, or refused by the handler is not admitted twice.
+/// One run per schedule is in flight at a time, because only the device knows what it is still running.
 /// </summary>
 internal class ScriptDispatchQueue(TimeProvider timeProvider, IScriptRunLedger ledger) : IScriptDispatchQueue
 {
@@ -30,6 +34,7 @@ internal class ScriptDispatchQueue(TimeProvider timeProvider, IScriptRunLedger l
   private readonly Lock _gate = new();
   private readonly Dictionary<Guid, Guid> _inFlight = [];
   private readonly IScriptRunLedger _ledger = ledger;
+  private readonly HashSet<Guid> _refused = [];
   private readonly TimeProvider _timeProvider = timeProvider;
 
   public void Complete(Guid runId)
@@ -45,11 +50,19 @@ internal class ScriptDispatchQueue(TimeProvider timeProvider, IScriptRunLedger l
     return _channel.Reader.ReadAllAsync(cancellationToken);
   }
 
+  public void Refuse(Guid runId)
+  {
+    lock (_gate)
+    {
+      _ = _refused.Add(runId);
+    }
+  }
+
   public bool TryAdd(ScriptDispatchRequestDto request)
   {
     lock (_gate)
     {
-      if (_inFlight.ContainsKey(request.RunId) || _ledger.HasStarted(request.RunId))
+      if (_inFlight.ContainsKey(request.RunId) || _refused.Contains(request.RunId) || _ledger.HasStarted(request.RunId))
       {
         return false;
       }

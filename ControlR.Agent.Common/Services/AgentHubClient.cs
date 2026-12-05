@@ -301,7 +301,7 @@ internal class AgentHubClient(
     if (!_scriptDispatchQueue.TryAdd(request))
     {
       _logger.LogWarning(
-        "Script run {RunId} was declined by the dispatch queue: it is already running, was remembered from a prior run, or its schedule is busy.",
+        "Script run {RunId} was declined by the dispatch queue: it is already running, was remembered from a prior run, was refused earlier, or its schedule is busy.",
         request.RunId);
     }
 
