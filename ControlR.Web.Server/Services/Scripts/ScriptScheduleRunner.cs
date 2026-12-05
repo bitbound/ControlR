@@ -82,6 +82,8 @@ public sealed class ScriptScheduleRunner(
       TenantId = schedule.TenantId,
       ScheduleId = schedule.Id,
       ScriptId = schedule.ScriptId,
+      ScriptContent = context.Script?.Content,
+      TimeoutSeconds = context.Script?.TimeoutSeconds,
       StartedAt = _timeProvider.GetUtcNow(),
     };
 

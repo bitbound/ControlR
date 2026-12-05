@@ -798,6 +798,9 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<Guid>("ScheduleId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ScriptContent")
+                        .HasColumnType("text");
+
                     b.Property<Guid?>("ScriptId")
                         .HasColumnType("uuid");
 
@@ -806,6 +809,9 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("TimeoutSeconds")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -861,10 +867,6 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<Guid>("RunId")
                         .HasColumnType("uuid");
 
-                    b.Property<string>("ScriptContent")
-                        .HasMaxLength(262144)
-                        .HasColumnType("character varying(262144)");
-
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -884,9 +886,6 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<bool>("StdoutTruncated")
                         .HasColumnType("boolean");
-
-                    b.Property<int?>("TimeoutSeconds")
-                        .HasColumnType("integer");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");

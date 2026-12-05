@@ -347,6 +347,10 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     Assert.Equal(ScriptRunResultStatus.Created, result.Status);
     Assert.Null(result.FinishedAt);
 
+    // The run carries the text it fired with, which is what the pull serves after a later edit.
+    Assert.Equal("Write-Host 'hi'", run.ScriptContent);
+    Assert.Equal(30, run.TimeoutSeconds);
+
     // The name is the row's own copy, which is what keeps it readable after the device is unenrolled.
     var device = await db.Devices
       .AsNoTracking()
@@ -582,6 +586,42 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     // The push completed, so the row records that the server dispatched it.
     Assert.Equal(ScriptRunResultStatus.Dispatched, row.Status);
+  }
+
+  [Fact]
+  public async Task RunAsync_WhenTheScriptIsAlreadyGone_RecordsAFailedRowWithoutText()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (_, _, _, scheduleId, _) = await CreateScheduleAsync(
+      scope,
+      "Missing Script Tenant",
+      "missing-script@test.local",
+      PermissionPresets.TenantAdministrator,
+      PermissionPresets.DeviceSuperUser);
+
+    // The in-memory provider does not enforce the foreign key, so the schedule can name a script that is gone.
+    var schedule = await db.ScriptSchedules.FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+    schedule.ScriptId = Guid.NewGuid();
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
+    var run = await runner.Run(scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(run);
+
+    var result = Assert.Single(await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .Where(x => x.RunId == run.Id)
+      .ToListAsync(TestContext.Current.CancellationToken));
+
+    Assert.Equal(ScriptRunResultStatus.Failed, result.Status);
+
+    // No waiting row may belong to a run without text, because the pull skips those runs.
+    Assert.Null(run.ScriptContent);
+    Assert.Null(run.TimeoutSeconds);
   }
 
   [Fact]

@@ -14,21 +14,21 @@ namespace ControlR.Web.Server.Data.Migrations
                 name: "CatchUpMissedRuns",
                 table: "ScriptSchedules");
 
+            migrationBuilder.AddColumn<string>(
+                name: "ScriptContent",
+                table: "ScriptRuns",
+                type: "text",
+                nullable: true);
+
             migrationBuilder.AddColumn<Guid>(
                 name: "ScriptId",
                 table: "ScriptRuns",
                 type: "uuid",
                 nullable: true);
 
-            migrationBuilder.AddColumn<string>(
-                name: "ScriptContent",
-                table: "ScriptRunResults",
-                type: "character varying(262144)",
-                nullable: true);
-
             migrationBuilder.AddColumn<int>(
                 name: "TimeoutSeconds",
-                table: "ScriptRunResults",
+                table: "ScriptRuns",
                 type: "integer",
                 nullable: true);
 
@@ -58,16 +58,16 @@ namespace ControlR.Web.Server.Data.Migrations
                 table: "ScriptRuns");
 
             migrationBuilder.DropColumn(
+                name: "ScriptContent",
+                table: "ScriptRuns");
+
+            migrationBuilder.DropColumn(
                 name: "ScriptId",
                 table: "ScriptRuns");
 
             migrationBuilder.DropColumn(
-                name: "ScriptContent",
-                table: "ScriptRunResults");
-
-            migrationBuilder.DropColumn(
                 name: "TimeoutSeconds",
-                table: "ScriptRunResults");
+                table: "ScriptRuns");
 
             migrationBuilder.AddColumn<bool>(
                 name: "CatchUpMissedRuns",

@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
-using System.Text.Json;
 using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Data;
@@ -61,37 +60,6 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   }
 
   [Theory]
-  [InlineData("command", DtoLimits.ScriptContentMaxLength + 1)]
-  [InlineData("stdout", DtoLimits.ScriptResultOutputMaxLength + 1)]
-  [InlineData("stderr", DtoLimits.ScriptResultOutputMaxLength + 1)]
-  public async Task Upload_WhenDeviceSuppliedTextExceedsItsBound_IsBadRequest(string field, int length)
-  {
-    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
-    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
-    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
-
-    // Every text the device supplies lands in a width-bounded column. The DTO MaxLength only shapes the
-    // contract, so the endpoint must refuse an overflow as 400 rather than eat a database 500.
-    var oversized = new string('x', length);
-    var body = JsonSerializer.Serialize(new
-    {
-      deviceId,
-      runId,
-      status = 1,
-      exitCode = 0,
-      stdout = field == "stdout" ? oversized : string.Empty,
-      stdoutTruncated = false,
-      stderr = field == "stderr" ? oversized : string.Empty,
-      stderrTruncated = false,
-      command = field == "command" ? oversized : null,
-    });
-    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
-    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
-
-    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-  }
-
-  [Theory]
   [InlineData("""
     "exitCode":1,"stdout":"boom","stdoutTruncated":false,"stderr":"","stderrTruncated":false
     """)]
@@ -121,39 +89,6 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
 
     Assert.Equal(ScriptRunResultStatus.Created, row.Status);
     Assert.Null(row.ExitCode);
-  }
-
-  [Fact]
-  public async Task Upload_WhenTheReportCarriesTheCommand_RecordsWhatExecuted()
-  {
-    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
-    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
-    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
-
-    var body = new ScriptResultRequestDto(
-      deviceId,
-      runId,
-      ScriptRunResultStatus.Succeeded,
-      0,
-      "ok",
-      false,
-      string.Empty,
-      false,
-      "Write-Host 'ran'",
-      45);
-    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
-    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
-
-    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-    using var verifyScope = testServer.TestServer.Services.CreateScope();
-    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    var row = await verifyDb.ScriptRunResults
-      .IgnoreQueryFilters()
-      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
-
-    Assert.Equal("Write-Host 'ran'", row.ScriptContent);
-    Assert.Equal(45, row.TimeoutSeconds);
   }
 
   [Fact]

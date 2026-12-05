@@ -33,13 +33,6 @@ public class ScriptRunResult : TenantEntityBase
   public string? Reason { get; set; }
   public ScriptRun? Run { get; set; }
   public Guid RunId { get; set; }
-
-  /// <summary>
-  /// The command the device reported running, written by the result upload so the audit records what
-  /// executed rather than what was merely offered. Null until a report arrives.
-  /// </summary>
-  [StringLength(DtoLimits.ScriptContentMaxLength)]
-  public string? ScriptContent { get; set; }
   public DateTimeOffset StartedAt { get; set; }
   public ScriptRunResultStatus Status { get; set; }
 
@@ -50,6 +43,4 @@ public class ScriptRunResult : TenantEntityBase
   [StringLength(DtoLimits.ScriptResultOutputMaxLength)]
   public string? Stdout { get; set; }
   public bool StdoutTruncated { get; set; }
-
-  public int? TimeoutSeconds { get; set; }
 }

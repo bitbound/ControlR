@@ -78,26 +78,11 @@ public class AgentScriptDispatchesController(
         continue;
       }
 
-      // The run's own script, so a schedule repoint after the fire cannot redirect the pending run.
-      var scriptIds = scheduleRows
-        .Select(x => x.Run?.ScriptId)
-        .OfType<Guid>()
-        .Distinct()
-        .ToArray();
-
-      var scripts = await db.ScriptDefinitions
-        .IgnoreQueryFilters()
-        .AsNoTracking()
-        .Where(x => scriptIds.Contains(x.Id) && x.TenantId == schedule.TenantId)
-        .Select(x => new { x.Id, x.Content, x.TimeoutSeconds })
-        .ToDictionaryAsync(x => x.Id, cancellationToken);
-
       foreach (var row in scheduleRows)
       {
-        if (row.Run?.ScriptId is not { } scriptId || !scripts.TryGetValue(scriptId, out var script))
+        // A run without text had no script when it fired, so none of its rows is waiting.
+        if (row.Run is not { ScriptContent: { } content, TimeoutSeconds: { } timeoutSeconds })
         {
-          // Leave the row waiting rather than closing it: a push may already have handed this run to the
-          // device, and its report must still be able to land.
           continue;
         }
 
@@ -107,8 +92,8 @@ public class AgentScriptDispatchesController(
         dispatches.Add(new ScriptDispatchRequestDto(
           row.RunId,
           schedule.Id,
-          script.Content,
-          TimeSpan.FromSeconds(script.TimeoutSeconds),
+          content,
+          TimeSpan.FromSeconds(timeoutSeconds),
           cutoff));
       }
     }

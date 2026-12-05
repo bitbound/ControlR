@@ -8760,21 +8760,6 @@
           },
           "stderrTruncated": {
             "type": "boolean"
-          },
-          "command": {
-            "maxLength": 262144,
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "timeoutSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer"
-            ],
-            "format": "int32"
           }
         },
         "description": "A finished background script result the agent uploads. The signature already proves the device id. The\nagent caps each output stream at the same width as the column that stores it, so the truncated flags\nsay when output was dropped."

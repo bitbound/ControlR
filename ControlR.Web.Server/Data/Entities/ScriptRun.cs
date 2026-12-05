@@ -17,6 +17,17 @@ public class ScriptRun : TenantEntityBase
   /// different script. Null only after the definition was deleted, which history outlives.
   /// </summary>
   public ScriptDefinition? Script { get; set; }
+
+  /// <summary>
+  /// The script text this run executes, saved at creation so a later edit cannot change a pending run.
+  /// Null only when the script was already gone, in which case no device row is waiting.
+  /// </summary>
+  public string? ScriptContent { get; set; }
   public Guid? ScriptId { get; set; }
   public DateTimeOffset StartedAt { get; set; }
+
+  /// <summary>
+  /// The timeout the script had when the run was created, saved for the same reason as the text.
+  /// </summary>
+  public int? TimeoutSeconds { get; set; }
 }
