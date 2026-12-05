@@ -113,11 +113,11 @@ public class ScriptDispatchQueueTests
     runner.Verify(
       x => x.Execute(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
       Times.Never);
-    ledger.Verify(x => x.MarkStarted(It.IsAny<Guid>()), Times.Never);
+    ledger.Verify(x => x.MarkStarted(It.IsAny<Guid>()), Times.Once);
   }
 
   [Fact]
-  public async Task Handle_WhenTheMarkerWriteFails_ReportsFailedWithoutExecuting()
+  public async Task Handle_WhenTheMarkerWriteFails_DeclinesSilentlyWithoutExecuting()
   {
     var runner = new Mock<IPwshCommandRunner>();
     var ledger = new Mock<IScriptRunLedger>();
@@ -134,11 +134,12 @@ public class ScriptDispatchQueueTests
 
     var options = new Mock<IOptionsAccessor>();
     options.SetupGet(x => x.DeviceId).Returns(Guid.NewGuid());
+    var spool = new Mock<IScriptResultSpool>();
 
     var handler = new ScriptDispatchHandler(
       runner.Object,
       api.Object,
-      Mock.Of<IScriptResultSpool>(),
+      spool.Object,
       ledger.Object,
       options.Object,
       TimeProvider.System,
@@ -149,8 +150,10 @@ public class ScriptDispatchQueueTests
 
     await handler.Handle(job, TestContext.Current.CancellationToken);
 
-    Assert.NotNull(uploaded);
-    Assert.Equal(ScriptRunResultStatus.Failed, uploaded!.Status);
+    // The decline is silent: nothing is spooled or uploaded and the script never runs, so a real result
+    // already spooled for this run is not clobbered.
+    Assert.Null(uploaded);
+    spool.Verify(x => x.Save(It.IsAny<ScriptResultRequestDto>()), Times.Never);
     runner.Verify(
       x => x.Execute(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>(), It.IsAny<int>()),
       Times.Never);

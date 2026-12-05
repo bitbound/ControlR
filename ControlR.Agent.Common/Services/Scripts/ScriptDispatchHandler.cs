@@ -35,6 +35,22 @@ internal class ScriptDispatchHandler(
 
   public async Task Handle(ScriptJob job, CancellationToken cancellationToken)
   {
+    // Gate on the ledger before acting. A redelivery after a restart is already recorded, and a run with
+    // an unreadable ledger cannot be trusted. Uploading either would clobber a real outcome still spooled
+    // or pending, so decline and leave the row to the spool retry or the deadline.
+    try
+    {
+      await _ledger.MarkStarted(job.Request.RunId);
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+      _logger.LogWarning(
+        ex,
+        "Script run {RunId} was declined before acting; the ledger already has it or could not be read.",
+        job.Request.RunId);
+      return;
+    }
+
     var now = _timeProvider.GetUtcNow();
 
     var result = now >= job.CutoffAt
@@ -47,7 +63,7 @@ internal class ScriptDispatchHandler(
         false,
         string.Empty,
         false)
-      : await ExecuteMarked(job, now, cancellationToken);
+      : await Execute(job.Request, RemainingBudget(job, now), cancellationToken);
 
     // Persist before the first attempt. A spool failure must not skip the upload, which is the only path
     // that can still deliver the result.
@@ -142,36 +158,6 @@ internal class ScriptDispatchHandler(
       payload.StdoutTruncated,
       payload.Stderr,
       payload.StderrTruncated);
-  }
-
-  private async Task<ScriptResultRequestDto> ExecuteMarked(
-    ScriptJob job,
-    DateTimeOffset now,
-    CancellationToken cancellationToken)
-  {
-    try
-    {
-      await _ledger.MarkStarted(job.Request.RunId);
-    }
-    catch (Exception ex) when (ex is not OperationCanceledException)
-    {
-      // Without the durable marker a crash could run this job twice, so it is refused rather than risked.
-      _logger.LogError(ex, "Could not record script run {RunId} before executing; it will not run.", job.Request.RunId);
-      var reason = _ledger.HasStarted(job.Request.RunId)
-        ? "The agent started this run before a restart and will not run it again."
-        : "The agent could not record the run before executing, so it was not run.";
-      return new ScriptResultRequestDto(
-        _optionsAccessor.DeviceId,
-        job.Request.RunId,
-        ScriptRunResultStatus.Failed,
-        null,
-        string.Empty,
-        false,
-        reason,
-        false);
-    }
-
-    return await Execute(job.Request, RemainingBudget(job, now), cancellationToken);
   }
 
   private void TryRemoveSpooled(Guid runId)
