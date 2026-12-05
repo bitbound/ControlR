@@ -6,7 +6,8 @@ using Moq;
 namespace ControlR.Agent.Common.Tests;
 
 /// <summary>
-///   The worker frees a run id even when the handler throws, and holds the device to two scripts at once.
+///   The worker frees a run id even when the handler throws, holds the device to two scripts at once,
+///   and pulls again after a job completes so rows declined as schedule-busy are not stranded.
 /// </summary>
 public class ScriptDispatchWorkerTests
 {
@@ -15,7 +16,8 @@ public class ScriptDispatchWorkerTests
   {
     var queue = new ScriptDispatchQueue(TimeProvider.System, Mock.Of<IScriptRunLedger>());
     var handler = new ConcurrencyHandler();
-    var worker = new ScriptDispatchWorker(queue, handler, NullLogger<ScriptDispatchWorker>.Instance);
+    var puller = new CountingPuller();
+    var worker = new ScriptDispatchWorker(queue, handler, puller, NullLogger<ScriptDispatchWorker>.Instance);
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
     await worker.StartAsync(cts.Token);
@@ -40,7 +42,8 @@ public class ScriptDispatchWorkerTests
   {
     var queue = new ScriptDispatchQueue(TimeProvider.System, Mock.Of<IScriptRunLedger>());
     var handler = new ThrowingHandler();
-    var worker = new ScriptDispatchWorker(queue, handler, NullLogger<ScriptDispatchWorker>.Instance);
+    var puller = new CountingPuller();
+    var worker = new ScriptDispatchWorker(queue, handler, puller, NullLogger<ScriptDispatchWorker>.Instance);
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     var request = CreateRequest();
 
@@ -57,6 +60,23 @@ public class ScriptDispatchWorkerTests
     Assert.True(queue.TryAdd(request));
   }
 
+  [Fact]
+  public async Task Drain_WhenAJobCompletes_PullsTheQueueAgainSoScheduleBusyRowsCanLand()
+  {
+    var queue = new ScriptDispatchQueue(TimeProvider.System, Mock.Of<IScriptRunLedger>());
+    var puller = new CountingPuller();
+    var worker = new ScriptDispatchWorker(queue, new NoopHandler(), puller, NullLogger<ScriptDispatchWorker>.Instance);
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+    await worker.StartAsync(cts.Token);
+
+    Assert.True(queue.TryAdd(CreateRequest()));
+    await puller.FirstPull.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
+    await worker.StopAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, puller.Count);
+  }
+
   private static ScriptDispatchRequestDto CreateRequest()
   {
     return new ScriptDispatchRequestDto(
@@ -65,6 +85,26 @@ public class ScriptDispatchWorkerTests
       "Write-Host 'hi'",
       TimeSpan.FromMinutes(1),
       TimeSpan.FromMinutes(1));
+  }
+
+  private sealed class NoopHandler : IScriptDispatchHandler
+  {
+    public Task Handle(ScriptJob job, CancellationToken cancellationToken) => Task.CompletedTask;
+  }
+
+  private sealed class CountingPuller : IScriptDispatchPuller
+  {
+    private int _count;
+
+    public TaskCompletionSource FirstPull { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public int Count => Volatile.Read(ref _count);
+
+    public Task Pull(CancellationToken cancellationToken)
+    {
+      Interlocked.Increment(ref _count);
+      FirstPull.TrySetResult();
+      return Task.CompletedTask;
+    }
   }
 
   private sealed class ConcurrencyHandler : IScriptDispatchHandler

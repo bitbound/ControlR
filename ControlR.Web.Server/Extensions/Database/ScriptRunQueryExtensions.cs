@@ -159,7 +159,7 @@ public static class ScriptRunQueryExtensions
 
     if (filter.Operator is not (FilterOperator.Enum.Is or FilterOperator.Enum.IsNot))
     {
-      logger.LogError("Unsupported run status filter operator: {FilterValue}", filter.Value);
+      logger.LogError("Unsupported run status filter operator: {Operator}", filter.Operator);
       return query;
     }
 

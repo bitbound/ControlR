@@ -9,6 +9,7 @@ namespace ControlR.Agent.Common.Services.Scripts;
 internal class ScriptDispatchWorker(
   IScriptDispatchQueue queue,
   IScriptDispatchHandler handler,
+  IScriptDispatchPuller puller,
   ILogger<ScriptDispatchWorker> logger) : BackgroundService
 {
   private const int MaxConcurrentJobs = 2;
@@ -16,6 +17,7 @@ internal class ScriptDispatchWorker(
   private readonly IScriptDispatchHandler _handler = handler;
   private readonly ILogger<ScriptDispatchWorker> _logger = logger;
   private readonly IScriptDispatchQueue _queue = queue;
+  private readonly IScriptDispatchPuller _puller = puller;
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
@@ -45,6 +47,11 @@ internal class ScriptDispatchWorker(
       finally
       {
         _queue.Complete(job.Request.RunId);
+
+        // Pull now that the schedule is free. A row declined because its schedule was busy stays
+        // waiting on the server, and without this its next pull would wait for a reconnect that
+        // may never come on an online device.
+        await _puller.Pull(stoppingToken);
       }
     }
   }
