@@ -82,25 +82,57 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Get_WhenTheScheduleWasRepointedAfterTheFire_ServesTheRunsOwnScript()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    _ = await SeedWaitingRow(testServer, tenantId, deviceId, PermissionPresets.TenantAdministrator, TimeSpan.FromMinutes(10));
+
+    // Repoint the schedule after the run fired. The pending run belongs to the script it fired for.
+    using (var scope = testServer.TestServer.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var ct = TestContext.Current.CancellationToken;
+      var schedule = await db.ScriptSchedules.IgnoreQueryFilters().SingleAsync(ct);
+      var other = new ScriptDefinition
+      {
+        TenantId = tenantId,
+        Name = "Other.ps1",
+        Content = "Write-Host 'repointed'",
+        TimeoutSeconds = 45,
+      };
+      db.ScriptDefinitions.Add(other);
+      schedule.ScriptId = other.Id;
+      await db.SaveChangesAsync(ct);
+    }
+
+    using var request = CreateSignedGet(keyProvider, keyPair, deviceId);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    var body = await response.Content.ReadFromJsonAsync<ScriptDispatchesResponseDto>(TestContext.Current.CancellationToken);
+    Assert.NotNull(body);
+    var dispatch = Assert.Single(body!.Items);
+    Assert.Equal("Write-Host 'hi'", dispatch.Command);
+    Assert.Equal(TimeSpan.FromSeconds(30), dispatch.Timeout);
+  }
+
+  [Fact]
   public async Task Get_WhenTheScriptIsGone_LeavesTheRowWaiting()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
     var runId = await SeedWaitingRow(testServer, tenantId, deviceId, PermissionPresets.TenantAdministrator);
 
-    // Point the schedule at a script that does not exist, so the pull cannot hand the run over. Deleting
-    // the script row instead would cascade through the schedule and run and remove the row under test.
+    // Nulling the run's script is what the SetNull foreign key does when the definition is deleted, so
+    // the pull cannot hand the run over.
     using (var scope = testServer.TestServer.Services.CreateScope())
     {
       var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-      var row = await db.ScriptRunResults
+      var run = await db.ScriptRuns
         .IgnoreQueryFilters()
-        .Include(x => x.Run!)
-        .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
-      var schedule = await db.ScriptSchedules
-        .IgnoreQueryFilters()
-        .SingleAsync(x => x.Id == row.Run!.ScheduleId, TestContext.Current.CancellationToken);
-      schedule.ScriptId = Guid.NewGuid();
+        .SingleAsync(x => x.Id == runId, TestContext.Current.CancellationToken);
+      run.ScriptId = null;
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
@@ -199,6 +231,7 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
     {
       TenantId = tenantId,
       ScheduleId = schedule.Id,
+      ScriptId = script.Id,
       StartedAt = startedAt,
     };
     db.ScriptRuns.Add(run);

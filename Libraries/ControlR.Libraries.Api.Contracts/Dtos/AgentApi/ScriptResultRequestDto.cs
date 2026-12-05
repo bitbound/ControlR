@@ -24,4 +24,7 @@ public record ScriptResultRequestDto(
   bool StdoutTruncated,
   [property: MaxLength(DtoLimits.ScriptResultOutputMaxLength)]
   string Stderr,
-  bool StderrTruncated);
+  bool StderrTruncated,
+  [property: MaxLength(DtoLimits.ScriptContentMaxLength)]
+  string? Command = null,
+  int? TimeoutSeconds = null);

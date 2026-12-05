@@ -78,22 +78,29 @@ public class AgentScriptDispatchesController(
         continue;
       }
 
-      var script = await db.ScriptDefinitions
+      // The run's own script, so a schedule repoint after the fire cannot redirect the pending run.
+      var scriptIds = scheduleRows
+        .Select(x => x.Run?.ScriptId)
+        .OfType<Guid>()
+        .Distinct()
+        .ToArray();
+
+      var scripts = await db.ScriptDefinitions
         .IgnoreQueryFilters()
         .AsNoTracking()
-        .Where(x => x.Id == schedule.ScriptId && x.TenantId == schedule.TenantId)
-        .Select(x => new { x.Content, x.TimeoutSeconds })
-        .FirstOrDefaultAsync(cancellationToken);
-
-      if (script is null)
-      {
-        // Leave the row waiting rather than closing it: a push may already have handed this run to the
-        // device, and its report must still be able to land.
-        continue;
-      }
+        .Where(x => scriptIds.Contains(x.Id) && x.TenantId == schedule.TenantId)
+        .Select(x => new { x.Id, x.Content, x.TimeoutSeconds })
+        .ToDictionaryAsync(x => x.Id, cancellationToken);
 
       foreach (var row in scheduleRows)
       {
+        if (row.Run?.ScriptId is not { } scriptId || !scripts.TryGetValue(scriptId, out var script))
+        {
+          // Leave the row waiting rather than closing it: a push may already have handed this run to the
+          // device, and its report must still be able to land.
+          continue;
+        }
+
         // The deadline is the dispatch cutoff plus upload grace; the agent may only start before the
         // cutoff, so subtract the grace. A negative cutoff makes the agent report Expired without running.
         var cutoff = (row.Deadline ?? now) - ScriptScheduleRunner.UploadGrace - now;

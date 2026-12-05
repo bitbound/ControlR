@@ -57,6 +57,14 @@ public class AgentScriptResultsController(
       return BadRequest();
     }
 
+    // Oversized device text would be rejected by the bounded columns as a 500; these return the contract's 400.
+    if (request.Command?.Length > DtoLimits.ScriptContentMaxLength ||
+      request.Stdout.Length > DtoLimits.ScriptResultOutputMaxLength ||
+      request.Stderr.Length > DtoLimits.ScriptResultOutputMaxLength)
+    {
+      return BadRequest();
+    }
+
     // Only an outcome the device itself observed. Anything else would reopen a row, store a status no
     // query matches, or claim a server-assigned outcome.
     if (request.Status is not (ScriptRunResultStatus.Succeeded or ScriptRunResultStatus.Failed
@@ -93,7 +101,9 @@ public class AgentScriptResultsController(
             .SetProperty(x => x.Stderr, request.Stderr)
             .SetProperty(x => x.StderrTruncated, request.StderrTruncated)
             .SetProperty(x => x.FinishedAt, finishedAt)
-            .SetProperty(x => x.Reason, (string?)null),
+            .SetProperty(x => x.Reason, (string?)null)
+            .SetProperty(x => x.ScriptContent, request.Command)
+            .SetProperty(x => x.TimeoutSeconds, request.TimeoutSeconds),
           cancellationToken),
         entity =>
         {
@@ -105,6 +115,8 @@ public class AgentScriptResultsController(
           entity.StderrTruncated = request.StderrTruncated;
           entity.FinishedAt = finishedAt;
           entity.Reason = null;
+          entity.ScriptContent = request.Command;
+          entity.TimeoutSeconds = request.TimeoutSeconds;
         },
         cancellationToken);
 

@@ -592,7 +592,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
-    var (tenant, creator, _, scheduleId, busyDeviceId) = await CreateScheduleAsync(
+    var (tenant, creator, scriptId, scheduleId, busyDeviceId) = await CreateScheduleAsync(
       scope,
       "Busy Device Tenant",
       "busy@test.local",
@@ -645,6 +645,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     Assert.Equal(2, rows.Count);
     Assert.All(rows, r => Assert.Equal(ScriptRunResultStatus.Dispatched, r.Status));
     Assert.All(rows, r => Assert.Null(r.FinishedAt));
+    Assert.Equal(scriptId, run.ScriptId);
   }
 
   [Fact]

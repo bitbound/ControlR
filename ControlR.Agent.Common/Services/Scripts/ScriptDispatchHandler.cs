@@ -65,7 +65,9 @@ internal class ScriptDispatchHandler(
         string.Empty,
         false,
         string.Empty,
-        false)
+        false,
+        job.Request.Command,
+        (int)job.Request.Timeout.TotalSeconds)
       : await Execute(job.Request, RemainingBudget(job, now), cancellationToken);
 
     // Persist before the first attempt. A spool failure must not skip the upload, which is the only path
@@ -162,7 +164,9 @@ internal class ScriptDispatchHandler(
       payload.Stdout,
       payload.StdoutTruncated,
       payload.Stderr,
-      payload.StderrTruncated);
+      payload.StderrTruncated,
+      request.Command,
+      (int)request.Timeout.TotalSeconds);
   }
 
   private void TryRemoveSpooled(Guid runId)

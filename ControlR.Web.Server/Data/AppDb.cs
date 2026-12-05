@@ -562,6 +562,14 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .Entity<ScriptRun>()
       .HasIndex(x => new { x.ScheduleId, x.StartedAt });
 
+    // A run pins the script it fired for, and SetNull lets the history outlive the deleted definition.
+    builder
+      .Entity<ScriptRun>()
+      .HasOne(x => x.Script)
+      .WithMany()
+      .HasForeignKey(x => x.ScriptId)
+      .OnDelete(DeleteBehavior.SetNull);
+
     builder
       .Entity<ScriptRunResult>()
       .HasOne(x => x.Run)

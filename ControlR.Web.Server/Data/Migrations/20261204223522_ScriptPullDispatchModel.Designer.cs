@@ -801,6 +801,9 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<Guid>("ScheduleId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ScriptId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -810,6 +813,8 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("ScriptId");
 
                     b.HasIndex("ScheduleId", "StartedAt");
 
@@ -859,6 +864,10 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<Guid>("RunId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ScriptContent")
+                        .HasMaxLength(262144)
+                        .HasColumnType("character varying(262144)");
+
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -878,6 +887,9 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<bool>("StdoutTruncated")
                         .HasColumnType("boolean");
+
+                    b.Property<int?>("TimeoutSeconds")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
@@ -1770,6 +1782,11 @@ namespace ControlR.Web.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ControlR.Web.Server.Data.Entities.ScriptDefinition", "Script")
+                        .WithMany()
+                        .HasForeignKey("ScriptId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ControlR.Web.Server.Data.Entities.Tenant", "Tenant")
                         .WithMany()
                         .HasForeignKey("TenantId")
@@ -1777,6 +1794,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Schedule");
+
+                    b.Navigation("Script");
 
                     b.Navigation("Tenant");
                 });

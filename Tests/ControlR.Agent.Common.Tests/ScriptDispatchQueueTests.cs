@@ -52,10 +52,12 @@ public class ScriptDispatchQueueTests
       });
 
     var api = new Mock<IControlrApi> { DefaultValue = DefaultValue.Mock };
+    ScriptResultRequestDto? executedUpload = null;
     api
       .Setup(x => x.Agent.ScriptResults.UploadScriptResult(It.IsAny<ScriptResultRequestDto>(), It.IsAny<CancellationToken>()))
-      .Returns((ScriptResultRequestDto _, CancellationToken _) =>
+      .Returns((ScriptResultRequestDto dto, CancellationToken _) =>
       {
+        executedUpload = dto;
         order.Add("upload");
         return Task.FromResult(new ApiResult(true, HttpStatusCode.OK));
       });
@@ -78,6 +80,8 @@ public class ScriptDispatchQueueTests
     Assert.True(await handler.Handle(job, TestContext.Current.CancellationToken));
 
     Assert.Equal(["mark", "execute", "upload"], order);
+    Assert.Equal("Write-Host 'hi'", executedUpload!.Command);
+    Assert.Equal(300, executedUpload.TimeoutSeconds);
   }
 
   [Fact]
@@ -110,6 +114,8 @@ public class ScriptDispatchQueueTests
     Assert.NotNull(uploaded);
     Assert.Equal(ScriptRunResultStatus.Expired, uploaded!.Status);
     Assert.Null(uploaded.ExitCode);
+    Assert.Equal("Write-Host 'hi'", uploaded.Command);
+    Assert.Equal(300, uploaded.TimeoutSeconds);
     runner.Verify(
       x => x.Execute(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
       Times.Never);
