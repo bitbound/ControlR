@@ -6,7 +6,7 @@ namespace ControlR.Web.Server.Services.Scripts;
 
 /// <summary>
 /// Ticks over script schedules: ends waiting rows past their deadline, claims the windows that have
-/// arrived, and fires each. The runner writes the rows and pushes; results arrive on the API controller.
+/// arrived, and fires each. The runner writes the rows and pushes. Results arrive on the API controller.
 /// </summary>
 public class ScriptScheduleBackgroundService(
   IDbContextFactory<AppDb> dbContextFactory,
@@ -161,7 +161,7 @@ public class ScriptScheduleBackgroundService(
 
   /// <summary>
   /// Ends a waiting row that never reported back. This is the server giving up on expecting a report, not
-  /// a claim about what the device did; a late agent report still overwrites it.
+  /// a claim about what the device did. A late agent report still overwrites it.
   /// </summary>
   private async Task ExpireOverdueResults(AppDb db, CancellationToken cancellationToken)
   {

@@ -11,6 +11,11 @@ public record ScriptJob(ScriptDispatchRequestDto Request, DateTimeOffset CutoffA
 
 public interface IScriptDispatchQueue
 {
+  /// <summary>
+  /// True when a job is queued but not yet read by a worker.
+  /// </summary>
+  bool HasPending { get; }
+
   void Complete(Guid runId);
 
   IAsyncEnumerable<ScriptJob> ReadAll(CancellationToken cancellationToken);
@@ -36,6 +41,8 @@ internal class ScriptDispatchQueue(TimeProvider timeProvider, IScriptRunLedger l
   private readonly IScriptRunLedger _ledger = ledger;
   private readonly HashSet<Guid> _refused = [];
   private readonly TimeProvider _timeProvider = timeProvider;
+
+  public bool HasPending => _channel.Reader.Count > 0;
 
   public void Complete(Guid runId)
   {

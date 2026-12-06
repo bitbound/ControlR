@@ -151,7 +151,7 @@ public class ScriptsController(
     var hasDependentSchedules = await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken);
 
     // Schedules go with the script they still run, so a caller with some also needs the schedule delete permission.
-    var scheduleDeletePermissionVerified = hasDependentSchedules &&
+    var scheduleDeletePermissionVerified =
       (await authorizationService.AuthorizeAsync(User, PolicyNames.RequireScriptSchedulesDelete)).Succeeded;
 
     if (hasDependentSchedules && !scheduleDeletePermissionVerified)
@@ -165,10 +165,13 @@ public class ScriptsController(
     await appDb.ExecuteInTransaction(
       async () =>
       {
-        // The delete clears the link that finds these runs, so they are read first.
+        // The delete clears the link that finds these runs, so they are read first, and only runs
+        // still holding waiting rows matter.
         var runIds = await appDb.ScriptRuns
           .IgnoreQueryFilters()
-          .Where(x => x.ScriptId == scriptId)
+          .Where(x => x.ScriptId == scriptId &&
+            appDb.ScriptRunResults.IgnoreQueryFilters().Any(r => r.RunId == x.Id &&
+              (r.Status == ScriptRunResultStatus.Created || r.Status == ScriptRunResultStatus.Dispatched)))
           .Select(x => x.Id)
           .ToListAsync(cancellationToken);
 

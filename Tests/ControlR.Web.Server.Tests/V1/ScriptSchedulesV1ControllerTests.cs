@@ -1240,7 +1240,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
 
     var item = Assert.Single(Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(unfiltered.Result!).Value).Items);
 
-    // A cancelled row never ran, so it is a skip: the run is not complete, and it is not a clean success.
+    // A cancelled row never ran, so it is a skip. The run is neither complete nor a clean success.
     Assert.Equal(ScriptRunStatus.PartiallyCompleted, item.Status);
     Assert.Equal(1, item.SkippedCount);
 

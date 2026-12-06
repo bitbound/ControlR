@@ -354,7 +354,6 @@ public sealed class ScriptScheduleRunner(
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
-        // A failed push leaves the rows Created; the agent's pull on reconnect repairs them.
         _logger.LogWarning(ex, "Failed to dispatch a script batch of {Count} devices.", batch.Length);
         continue;
       }

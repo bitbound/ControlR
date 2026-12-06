@@ -482,8 +482,8 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .OnDelete(DeleteBehavior.Cascade);
 
     // A schedule cannot outlive its script. A user delete cascades to their personal scripts, and
-    // a schedule bound to one goes with it instead of blocking the delete. The API still refuses
-    // an explicit script delete while schedules point at it. Targets and runs are worthless
+    // a schedule bound to one goes with it. An explicit script delete also takes its schedules,
+    // guarded by the schedule delete permission. Targets and runs are worthless
     // without their schedule, so those follow it.
     builder
       .Entity<ScriptSchedule>()

@@ -43,6 +43,62 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Get_NeverServesAnotherDevicesRows()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, _) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId, PermissionPresets.TenantAdministrator);
+
+    var otherKeyPair = keyProvider.GenerateKeyPair();
+    var otherDevice = await testServer.TestServer.Services.CreateTestDevice(
+      tenantId,
+      publicKeyBase64: Convert.ToBase64String(otherKeyPair.PublicKey));
+
+    using var request = CreateSignedGet(keyProvider, otherKeyPair, otherDevice.Id);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    var body = await response.Content.ReadFromJsonAsync<ScriptDispatchesResponseDto>(TestContext.Current.CancellationToken);
+    Assert.NotNull(body);
+    Assert.Empty(body!.Items);
+
+    using var scope = testServer.TestServer.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await db.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+    Assert.Equal(ScriptRunResultStatus.Created, row.Status);
+  }
+
+  [Fact]
+  public async Task Get_WhenOneCreatorOwnsTwoSchedules_ServesBothDispatches()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+
+    using var scope = testServer.TestServer.Services.CreateScope();
+    var creator = await scope.ServiceProvider.CreateTestUser(
+      tenantId,
+      $"shared-{Guid.NewGuid():N}@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var firstRunId = await SeedWaitingRow(testServer, tenantId, deviceId, creator.Id);
+    var secondRunId = await SeedWaitingRow(testServer, tenantId, deviceId, creator.Id);
+
+    using var request = CreateSignedGet(keyProvider, keyPair, deviceId);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    var body = await response.Content.ReadFromJsonAsync<ScriptDispatchesResponseDto>(TestContext.Current.CancellationToken);
+    Assert.NotNull(body);
+
+    // One creator check serves both schedules, so a memoization bug that denied the second would show here.
+    Assert.Equal(2, body!.Items.Count);
+    Assert.Contains(body.Items, x => x.RunId == firstRunId);
+    Assert.Contains(body.Items, x => x.RunId == secondRunId);
+  }
+
+  [Fact]
   public async Task Get_WhenTheCreatorCannotExecuteOnTheDevice_ClosesTheRowUnauthorized()
   {
     // The only CI run of the pull's denial update SQL, so it needs a relational provider.
@@ -163,12 +219,15 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
     Assert.Equal("The script was deleted before this device ran it.", row.Reason);
   }
 
-  [Fact]
-  public async Task Get_WithAWaitingRow_ReturnsTheDispatch()
+  [Theory]
+  [InlineData(ScriptRunResultStatus.Created)]
+  [InlineData(ScriptRunResultStatus.Dispatched)]
+  public async Task Get_WithAWaitingRow_ReturnsTheDispatch(ScriptRunResultStatus status)
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
-    var runId = await SeedWaitingRow(testServer, tenantId, deviceId, PermissionPresets.TenantAdministrator, TimeSpan.FromMinutes(10));
+    // Both waiting statuses are served, so a push that marked the row Dispatched is still repaired by a pull.
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId, PermissionPresets.TenantAdministrator, TimeSpan.FromMinutes(10), status);
 
     using var request = CreateSignedGet(keyProvider, keyPair, deviceId);
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
@@ -211,23 +270,37 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
     Guid tenantId,
     Guid deviceId,
     string creatorPreset,
-    TimeSpan? deadlineFromNow = null)
+    TimeSpan? deadlineFromNow = null,
+    ScriptRunResultStatus status = ScriptRunResultStatus.Created)
+  {
+    using var scope = testServer.TestServer.Services.CreateScope();
+    var creator = await scope.ServiceProvider.CreateTestUser(tenantId, $"creator-{Guid.NewGuid():N}@test.local", creatorPreset);
+
+    return await SeedWaitingRow(testServer, tenantId, deviceId, creator.Id, deadlineFromNow, status);
+  }
+
+  private static async Task<Guid> SeedWaitingRow(
+    TestWebServer testServer,
+    Guid tenantId,
+    Guid deviceId,
+    Guid creatorId,
+    TimeSpan? deadlineFromNow = null,
+    ScriptRunResultStatus status = ScriptRunResultStatus.Created)
   {
     using var scope = testServer.TestServer.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
     var ct = TestContext.Current.CancellationToken;
 
-    var creator = await scope.ServiceProvider.CreateTestUser(tenantId, $"creator-{Guid.NewGuid():N}@test.local", creatorPreset);
-    var script = new ScriptDefinition { TenantId = tenantId, Name = "Run.ps1", Content = "Write-Host 'hi'", TimeoutSeconds = 30 };
+    var script = new ScriptDefinition { TenantId = tenantId, Name = $"Run-{Guid.NewGuid():N}.ps1", Content = "Write-Host 'hi'", TimeoutSeconds = 30 };
     db.ScriptDefinitions.Add(script);
     await db.SaveChangesAsync(ct);
 
     var schedule = new ScriptSchedule
     {
       TenantId = tenantId,
-      CreatedById = creator.Id,
+      CreatedById = creatorId,
       ScriptId = script.Id,
-      Name = "Pull schedule",
+      Name = $"Pull schedule {Guid.NewGuid():N}",
       RepeatInterval = ScriptRepeatInterval.Hourly,
       StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
       TimeZoneId = "UTC",
@@ -256,7 +329,7 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
       DeviceId = deviceId,
       DeviceName = "Device",
       StartedAt = startedAt,
-      Status = ScriptRunResultStatus.Created,
+      Status = status,
       Deadline = startedAt.Add(deadlineFromNow ?? TimeSpan.FromMinutes(5)),
     });
     await db.SaveChangesAsync(ct);

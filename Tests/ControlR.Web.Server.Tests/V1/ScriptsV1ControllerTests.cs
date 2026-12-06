@@ -309,7 +309,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task DeleteScript_WhenNoScheduleReferencesIt_RemovesScriptWithoutTheScheduleDeletePermission()
   {
-    // Relational so the stop of waiting rows and the delete run as real set-based statements in one transaction.
+    // Relational so the conditional delete's schedule-absence guard translates to real SQL.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();

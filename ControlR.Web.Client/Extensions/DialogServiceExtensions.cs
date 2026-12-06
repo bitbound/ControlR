@@ -29,6 +29,7 @@ public static class DialogServiceExtensions
     
     return result is not null && !result.Canceled && result.Data is bool confirmed && confirmed;
   }
+
   /// <summary>
   /// Returns true only when the caller confirmed a delete they are permitted to make.
   /// </summary>
@@ -85,6 +86,7 @@ public static class DialogServiceExtensions
 
     return editResult;
   }
+
   /// <summary>
   /// Returns the destination folder, or null when the move was canceled. A null FolderId inside the
   /// result means the tree root, which is a choice rather than a cancel.

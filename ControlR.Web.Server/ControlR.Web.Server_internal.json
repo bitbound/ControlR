@@ -5698,6 +5698,16 @@
               }
             }
           },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal Server Error",
             "content": {
@@ -8766,7 +8776,7 @@
       },
       "ScriptRunResultStatus": {
         "type": "integer",
-        "description": "The state of one device's run of a schedule. Zero is Succeeded. The server records its own actions\n(waiting, dispatched, gave up at the deadline, denied, cancelled); only the device reports an\nexecution outcome."
+        "description": "The state of one device's run of a schedule. Zero is Succeeded. The server records its own actions\n(waiting, dispatched, gave up at the deadline, denied, cancelled). Only the device reports an\nexecution outcome."
       },
       "ServerAlertRequestDto": {
         "required": [

@@ -29,6 +29,7 @@ public class AgentScriptDispatchesController(
 
   [HttpGet]
   [ProducesResponseType<ScriptDispatchesResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   public async Task<ActionResult<ScriptDispatchesResponseDto>> Get(CancellationToken cancellationToken)
   {
     if (!User.TryGetTenantId(out var tenantId) || !User.TryGetPrincipalId(out var deviceId))
@@ -50,6 +51,11 @@ public class AgentScriptDispatchesController(
         .ThenInclude(run => run!.Schedule!)
       .ToListAsync(cancellationToken);
 
+    if (rows.Count == 0)
+    {
+      return Ok(new ScriptDispatchesResponseDto([]));
+    }
+
     var device = await db.Devices
       .IgnoreQueryFilters()
       .AsNoTracking()
@@ -57,7 +63,7 @@ public class AgentScriptDispatchesController(
       .Include(x => x.Customer)
       .FirstOrDefaultAsync(x => x.Id == deviceId && x.TenantId == tenantId, cancellationToken);
 
-    if (rows.Count == 0 || device is null)
+    if (device is null)
     {
       return Ok(new ScriptDispatchesResponseDto([]));
     }
@@ -67,14 +73,26 @@ public class AgentScriptDispatchesController(
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
 
     var served = new List<(ScriptRunResult Row, Guid ScheduleId, string Content, int TimeoutSeconds)>();
+    var creatorDenials = new Dictionary<Guid, CreatorDenial?>();
 
     foreach (var (schedule, scheduleRows) in GroupBySchedule(rows))
     {
-      var denial = await AuthorizeCreator(db, schedule, device, deviceAuthorization, userManager, cancellationToken);
+      // Each creator check reads the database and Identity, and a device's schedules share few creators.
+      if (!creatorDenials.TryGetValue(schedule.CreatedById, out var denial))
+      {
+        denial = await AuthorizeCreator(db, schedule, device, deviceAuthorization, userManager, cancellationToken);
+        creatorDenials[schedule.CreatedById] = denial;
+      }
+
       if (denial is not null)
       {
-        _logger.LogInformation("Pull on device {DeviceId} denied schedule {ScheduleId}: {Reason}", deviceId, schedule.Id, denial);
-        await CloseRows(db, scheduleRows, ScriptRunResultStatus.Unauthorized, denial, now, cancellationToken);
+        _logger.LogInformation(
+          "Pull on device {DeviceId} denied schedule {ScheduleId}: {Reason} {Diagnostic}",
+          deviceId,
+          schedule.Id,
+          denial.Reason,
+          denial.Diagnostic);
+        await CloseRows(db, scheduleRows, ScriptRunResultStatus.Unauthorized, denial.Reason, now, cancellationToken);
         continue;
       }
 
@@ -114,7 +132,7 @@ public class AgentScriptDispatchesController(
         continue;
       }
 
-      // The deadline is the dispatch cutoff plus upload grace; the agent may only start before the
+      // The deadline is the dispatch cutoff plus upload grace. The agent may only start before the
       // cutoff, so subtract the grace. A negative cutoff makes the agent report Expired without running.
       var cutoff = (row.Deadline ?? now) - ScriptScheduleRunner.UploadGrace - now;
       dispatches.Add(new ScriptDispatchRequestDto(
@@ -155,7 +173,7 @@ public class AgentScriptDispatchesController(
     return groups.Select(pair => (schedules[pair.Key], pair.Value));
   }
 
-  private async Task<string?> AuthorizeCreator(
+  private async Task<CreatorDenial?> AuthorizeCreator(
     AppDb db,
     ScriptSchedule schedule,
     Device device,
@@ -168,25 +186,27 @@ public class AgentScriptDispatchesController(
       .AsNoTracking()
       .FirstOrDefaultAsync(x => x.Id == schedule.CreatedById, cancellationToken);
 
-    if (creator is null)
+    return creator switch
     {
-      return "The schedule's creator no longer exists.";
-    }
+      null => new CreatorDenial("The schedule's creator no longer exists.", null),
+      _ when creator.TenantId != schedule.TenantId => new CreatorDenial("The schedule's creator no longer reaches this tenant.", null),
+      _ when await userManager.IsLockedOutAsync(creator) => new CreatorDenial("The schedule's creator is locked out.", null),
+      _ => await EvaluateDevicePermission(creator),
+    };
 
-    if (creator.TenantId != schedule.TenantId)
+    async Task<CreatorDenial?> EvaluateDevicePermission(AppUser creator)
     {
-      return "The schedule's creator no longer reaches this tenant.";
-    }
+      var decision = (await deviceAuthorization.EvaluateScriptExecuteBatch(creator, [device], cancellationToken))[device.Id];
+      if (decision.Allowed)
+      {
+        return null;
+      }
 
-    if (await userManager.IsLockedOutAsync(creator))
-    {
-      return "The schedule's creator is locked out.";
+      // The row carries the user-facing sentence only. The evaluator's reason is the log diagnostic.
+      return new CreatorDenial(
+        "The schedule's creator does not have permission to run commands on this device.",
+        decision.DenialReason);
     }
-
-    var decisions = await deviceAuthorization.EvaluateScriptExecuteBatch(creator, [device], cancellationToken);
-    return decisions[device.Id].Allowed
-      ? null
-      : "The schedule's creator does not have permission to run commands on this device.";
   }
 
   private async Task CloseRows(
@@ -219,4 +239,6 @@ public class AgentScriptDispatchesController(
         },
         cancellationToken);
   }
+
+  private sealed record CreatorDenial(string Reason, string? Diagnostic);
 }

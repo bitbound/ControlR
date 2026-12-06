@@ -221,6 +221,10 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
 
     Assert.Equal(ScriptRunResultStatus.Succeeded, row.Status);
     Assert.Null(row.Reason);
+
+    // The supersede must persist the observed fields, not just the status.
+    Assert.Equal(0, row.ExitCode);
+    Assert.NotNull(row.FinishedAt);
   }
 
   [Fact]
@@ -274,6 +278,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   [InlineData(ScriptRunResultStatus.Created)]
   [InlineData(ScriptRunResultStatus.Dispatched)]
   [InlineData(ScriptRunResultStatus.Unauthorized)]
+  [InlineData(ScriptRunResultStatus.Cancelled)]
   [InlineData(999)]
   public async Task Upload_WithAStatusTheAgentMayNotReport_IsBadRequest(ScriptRunResultStatus status)
   {

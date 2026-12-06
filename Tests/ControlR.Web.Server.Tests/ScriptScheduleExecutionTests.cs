@@ -530,7 +530,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     var script = await db.ScriptDefinitions.FirstAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken);
     script.TimeoutSeconds = 3600;
 
-    // This is the state a blocked schedule is left in: its window is behind the clock.
+    // This is the state a blocked schedule is left in. Its window is behind the clock.
     var schedule = await db.ScriptSchedules.FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
     schedule.NextRunAt = now.AddMinutes(-10);
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -680,7 +680,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       .Where(x => x.RunId == run.Id)
       .ToListAsync(TestContext.Current.CancellationToken);
 
-    // The server does not infer whether a device is still running a prior window; overlap is the agent's
+    // The server does not infer whether a device is still running a prior window. Overlap is the agent's
     // concern. Both authorized devices get a row.
     Assert.Equal(2, rows.Count);
     Assert.All(rows, r => Assert.Equal(ScriptRunResultStatus.Dispatched, r.Status));
@@ -727,7 +727,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       .IgnoreQueryFilters()
       .SingleAsync(x => x.RunId == run!.Id && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
 
-    // A failed push is best-effort: the row stays waiting for the agent's pull, with no delivery status.
+    // A failed push is best-effort. The row stays waiting for the agent's pull, with no delivery status.
     Assert.Equal(ScriptRunResultStatus.Created, row.Status);
     Assert.Null(row.Reason);
     Assert.Null(row.FinishedAt);
