@@ -165,6 +165,11 @@ public class AgentScriptDispatchesController(
 
     var dispatches = new List<ScriptDispatchRequestDto>(waiting.Count);
 
+    // A fresh clock reading: the agent stamps the cutoff duration on its own clock at receive time,
+    // so a reading taken before the reads and creator authorizations would pad the agent's start
+    // deadline by everything this request cost.
+    var servedAt = _timeProvider.GetUtcNow();
+
     foreach (var (row, scheduleId, content, timeoutSeconds) in served)
     {
       if (!waiting.Contains(row.Id))
@@ -174,7 +179,7 @@ public class AgentScriptDispatchesController(
 
       // The deadline is the dispatch cutoff plus upload grace. The agent may only start before the
       // cutoff, so subtract the grace. A negative cutoff makes the agent report Expired without running.
-      var cutoff = (row.Deadline ?? now) - ScriptScheduleRunner.UploadGrace - now;
+      var cutoff = (row.Deadline ?? servedAt) - ScriptScheduleRunner.UploadGrace - servedAt;
       dispatches.Add(new ScriptDispatchRequestDto(
         row.RunId,
         scheduleId,
