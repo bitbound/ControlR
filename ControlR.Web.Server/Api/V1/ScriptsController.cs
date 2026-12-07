@@ -20,7 +20,7 @@ public class ScriptsController(
   TimeProvider timeProvider,
   IScriptLibraryAccess libraryAccess) : ControllerBase
 {
-  private const string ScriptDeletedReason = "The script was deleted before this device ran it.";
+  internal const string ScriptDeletedReason = "The script was deleted before this device ran it.";
   private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
   private readonly TimeProvider _timeProvider = timeProvider;
 

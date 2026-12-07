@@ -317,13 +317,14 @@ public sealed class ScriptScheduleRunner(
     }
 
     // Re-read the live connection ids, so a device that reconnected since the rows were built is reached
-    // on its current one, and skip a row a script delete cancelled since the run was saved.
+    // on its current one, and skip a row a script delete cancelled or orphaned since the run was saved.
     var targets = await db.ScriptRunResults
       .IgnoreQueryFilters()
       .Where(x =>
         x.RunId == runId &&
         x.TenantId == context.TenantId &&
         x.Status == ScriptRunResultStatus.Created &&
+        x.Run!.ScriptId != null &&
         x.Device!.IsOnline &&
         x.Device.ConnectionId != null)
       .Select(x => new { DeviceId = x.DeviceId!.Value, x.Device!.ConnectionId })

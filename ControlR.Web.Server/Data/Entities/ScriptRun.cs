@@ -14,7 +14,8 @@ public class ScriptRun : TenantEntityBase
 
   /// <summary>
   /// The script this run fired for. A schedule repointed later cannot redirect a pending run to a
-  /// different script. Null only after the definition was deleted, which history outlives.
+  /// different script. Null only after the definition was deleted, which history outlives; its
+  /// waiting rows stop with it rather than being served.
   /// </summary>
   public ScriptDefinition? Script { get; set; }
 

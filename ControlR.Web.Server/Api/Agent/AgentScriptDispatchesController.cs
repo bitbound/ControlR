@@ -1,6 +1,7 @@
 using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 using ControlR.Web.Server.Authn;
+using ControlR.Web.Server.Api.V1;
 using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Services.Authorization.Capabilities;
 using ControlR.Web.Server.Services.Scripts;
@@ -123,9 +124,21 @@ public class AgentScriptDispatchesController(
 
       foreach (var row in scheduleRows)
       {
-        // A run without text had no script when it fired, so none of its rows is waiting.
-        if (row.Run is not { ScriptContent: { } content, TimeoutSeconds: { } timeoutSeconds })
+        // A run without text had no script when it fired, so none of its rows is waiting. A run whose
+        // ScriptId was nulled had its script deleted after it fired, and its rows stop like any delete.
+        if (row.Run is not { ScriptId: not null, ScriptContent: { } content, TimeoutSeconds: { } timeoutSeconds })
         {
+          if (row.Run is { ScriptId: null })
+          {
+            await CloseRows(
+              db,
+              [row],
+              ScriptRunResultStatus.Cancelled,
+              ScriptsController.ScriptDeletedReason,
+              now,
+              cancellationToken);
+          }
+
           continue;
         }
 
@@ -138,11 +151,13 @@ public class AgentScriptDispatchesController(
       return Ok(new ScriptDispatchesResponseDto([]));
     }
 
-    // A script delete may have cancelled rows while the creators were being authorized.
+    // A script delete may have cancelled rows or nulled the run's ScriptId while the creators were
+    // being authorized, and either stops the handover.
     var servedIds = served.Select(x => x.Row.Id).ToArray();
     var waitingIds = await db.ScriptRunResults
       .IgnoreQueryFilters()
       .Where(x => servedIds.Contains(x.Id) &&
+        x.Run!.ScriptId != null &&
         (x.Status == ScriptRunResultStatus.Created || x.Status == ScriptRunResultStatus.Dispatched))
       .Select(x => x.Id)
       .ToListAsync(cancellationToken);

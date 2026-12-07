@@ -218,6 +218,41 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Get_WhenTheRunsScriptWasDeletedAfterCreation_ServesNothing()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId, PermissionPresets.TenantAdministrator, TimeSpan.FromMinutes(10));
+
+    // Nulling ScriptId is the state a script delete leaves behind when the run was saved inside the
+    // delete's read-to-delete window: the row survives as history, but it is not waiting work.
+    using (var scope = testServer.TestServer.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var run = await db.ScriptRuns.IgnoreQueryFilters().SingleAsync(x => x.Id == runId, TestContext.Current.CancellationToken);
+      run.ScriptId = null;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    using var request = CreateSignedGet(keyProvider, keyPair, deviceId);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    var body = await response.Content.ReadFromJsonAsync<ScriptDispatchesResponseDto>(TestContext.Current.CancellationToken);
+    Assert.NotNull(body);
+    Assert.Empty(body!.Items);
+
+    // The skipped run's row stops the way a script delete stops it, not as a device silence.
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+    Assert.Equal(ScriptRunResultStatus.Cancelled, row.Status);
+    Assert.Equal(ScriptsController.ScriptDeletedReason, row.Reason);
+  }
+
+  [Fact]
   public async Task Get_WhenTheScriptIsEditedAfterTheFire_ServesTheTextSavedWithTheRun()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
