@@ -5,6 +5,7 @@ using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Api.V1;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
+using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -123,6 +124,81 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
       .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
 
     Assert.Equal(ScriptRunResultStatus.Unauthorized, row.Status);
+  }
+
+  [Theory]
+  [InlineData(false, false, InstallerKeyRevokedReason.Retired)]
+  [InlineData(false, true, InstallerKeyRevokedReason.Retired)]
+  public async Task Get_WhenTheDeviceInstallerKeyIsNotBlocked_ServesTheDispatch(
+    bool revoked,
+    bool revokeAutoUninstalls,
+    InstallerKeyRevokedReason revokedReason)
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    _ = await SeedWaitingRow(testServer, tenantId, deviceId, PermissionPresets.TenantAdministrator, TimeSpan.FromMinutes(10));
+
+    // A key revoked with no blocking rule still authenticates, and flags set at creation do not block
+    // a key that was never revoked, so both devices are served.
+    await CreateAndLinkInstallerKey(
+      testServer,
+      tenantId,
+      deviceId,
+      revokeBlocksAuth: false,
+      revokeAutoUninstalls,
+      revokedReason,
+      revoked);
+
+    using var request = CreateSignedGet(keyProvider, keyPair, deviceId);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    var body = await response.Content.ReadFromJsonAsync<ScriptDispatchesResponseDto>(TestContext.Current.CancellationToken);
+    Assert.NotNull(body);
+    Assert.Single(body!.Items);
+  }
+
+  [Theory]
+  [InlineData(false, true, false)]
+  [InlineData(true, false, false)]
+  [InlineData(false, false, true)]
+  public async Task Get_WhenTheDeviceInstallerKeyIsRevokedUnderABlockingRule_ReturnsNothing(
+    bool revokeBlocksAuth,
+    bool revokeAutoUninstalls,
+    bool useCompromisedReason)
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId, PermissionPresets.TenantAdministrator, TimeSpan.FromMinutes(10));
+
+    // Each case is one member of the hub handshake's refusal set: RevokeBlocksAuth, RevokeAutoUninstalls,
+    // or the Compromised reason.
+    await CreateAndLinkInstallerKey(
+      testServer,
+      tenantId,
+      deviceId,
+      revokeBlocksAuth,
+      revokeAutoUninstalls,
+      useCompromisedReason ? InstallerKeyRevokedReason.Compromised : InstallerKeyRevokedReason.Retired,
+      revoked: true);
+
+    using var request = CreateSignedGet(keyProvider, keyPair, deviceId);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    var body = await response.Content.ReadFromJsonAsync<ScriptDispatchesResponseDto>(TestContext.Current.CancellationToken);
+    Assert.NotNull(body);
+    Assert.Empty(body!.Items);
+
+    // The refusal closes the device's waiting rows with the operator-facing sentence, the way the
+    // creator denial does, instead of leaving them to expire as a device silence.
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+    Assert.Equal(ScriptRunResultStatus.Unauthorized, row.Status);
+    Assert.Equal(InstallerKeyRevocationPolicy.RevocationMessage, row.Reason);
   }
 
   [Fact]
@@ -250,6 +326,38 @@ public class AgentScriptDispatchesEndpointTests(ITestOutputHelper testOutput)
     var response = await client.GetAsync(HttpConstants.Agent.ScriptDispatchesEndpoint, TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+  }
+
+  private static async Task CreateAndLinkInstallerKey(
+    TestWebServer testServer,
+    Guid tenantId,
+    Guid deviceId,
+    bool revokeBlocksAuth,
+    bool revokeAutoUninstalls,
+    InstallerKeyRevokedReason revokedReason,
+    bool revoked)
+  {
+    using var scope = testServer.TestServer.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var ct = TestContext.Current.CancellationToken;
+
+    var key = new AgentInstallerKey
+    {
+      TenantId = tenantId,
+      CreatorId = deviceId,
+      CreatorKind = InstallerKeyCreatorKind.User,
+      HashedKey = "test-hash",
+      RevokeBlocksAuth = revokeBlocksAuth,
+      RevokeAutoUninstalls = revokeAutoUninstalls,
+      RevokedAt = revoked ? testServer.TimeProvider.GetUtcNow() : null,
+      RevokedReason = revoked ? revokedReason : null,
+    };
+    db.AgentInstallerKeys.Add(key);
+    await db.SaveChangesAsync(ct);
+
+    var device = await db.Devices.IgnoreQueryFilters().SingleAsync(x => x.Id == deviceId, ct);
+    device.AgentInstallerKeyId = key.Id;
+    await db.SaveChangesAsync(ct);
   }
 
   private static HttpRequestMessage CreateSignedGet(
