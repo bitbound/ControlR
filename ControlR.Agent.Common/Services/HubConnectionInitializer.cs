@@ -90,10 +90,11 @@ internal class HubConnectionInitializer(
 
     // The handshake reports the full device state as well as proving who we are, so a newly connected
     // agent is registered and visible without a separate beat.
-    await _authenticator.Authenticate(cancellationToken);
-
-    // Queue any script runs still waiting on this device. The ledger dedupes what already ran.
-    await _scriptDispatchPuller.Pull(cancellationToken);
+    if (await _authenticator.Authenticate(cancellationToken))
+    {
+      // Queue any script runs still waiting on this device. The ledger dedupes what already ran.
+      await _scriptDispatchPuller.Pull(cancellationToken);
+    }
 
     _logger.LogInformation("Connected to hub.");
     return true;
@@ -119,8 +120,10 @@ internal class HubConnectionInitializer(
       // A reconnect is a new connection on the server, which starts with no stored identity, so the
       // handshake has to run again before any beat will be accepted. Bound it by the same shutdown and
       // timeout token as the update check so a stuck handshake cannot outlive the host.
-      await _authenticator.Authenticate(linkedCts.Token);
-      await _scriptDispatchPuller.Pull(linkedCts.Token);
+      if (await _authenticator.Authenticate(linkedCts.Token))
+      {
+        await _scriptDispatchPuller.Pull(linkedCts.Token);
+      }
       await _agentUpdater.CheckForUpdate(cancellationToken: linkedCts.Token);
     }
     catch (Exception ex)
