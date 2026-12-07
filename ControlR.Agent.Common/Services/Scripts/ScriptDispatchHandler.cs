@@ -8,30 +8,52 @@ namespace ControlR.Agent.Common.Services.Scripts;
 
 public interface IScriptDispatchHandler
 {
-  Task Handle(ScriptJob job, CancellationToken cancellationToken);
+  /// <summary>
+  /// Runs or reports the job. Returns false when the durable ledger declined the run before acting.
+  /// </summary>
+  Task<bool> Handle(ScriptJob job, CancellationToken cancellationToken);
 }
 
 /// <summary>
-/// Runs one queued background script and uploads its result over the signed API. A job whose cutoff has
-/// passed is reported as Expired without running.
+/// Runs one queued background script and uploads its result over the signed API. The run is recorded in
+/// the durable ledger before execution, and a job whose cutoff has passed is reported as Expired without
+/// running.
 /// </summary>
 internal class ScriptDispatchHandler(
   IPwshCommandRunner pwshRunner,
   IControlrApi api,
   IScriptResultSpool spool,
+  IScriptRunLedger ledger,
   IOptionsAccessor optionsAccessor,
   TimeProvider timeProvider,
   ILogger<ScriptDispatchHandler> logger) : IScriptDispatchHandler
 {
   private readonly IControlrApi _api = api;
+  private readonly IScriptRunLedger _ledger = ledger;
   private readonly ILogger<ScriptDispatchHandler> _logger = logger;
   private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
   private readonly IPwshCommandRunner _pwshRunner = pwshRunner;
   private readonly IScriptResultSpool _spool = spool;
   private readonly TimeProvider _timeProvider = timeProvider;
 
-  public async Task Handle(ScriptJob job, CancellationToken cancellationToken)
+  public async Task<bool> Handle(ScriptJob job, CancellationToken cancellationToken)
   {
+    // Gate on the ledger before acting. A redelivery after a restart is already recorded, and a run with
+    // an unreadable ledger cannot be trusted. Uploading either would clobber a real outcome still spooled
+    // or pending, so decline and leave the row to the spool retry or the deadline.
+    try
+    {
+      await _ledger.MarkStarted(job.Request.RunId);
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+      _logger.LogWarning(
+        ex,
+        "Script run {RunId} was declined before acting; the ledger already has it or could not be read.",
+        job.Request.RunId);
+      return false;
+    }
+
     var now = _timeProvider.GetUtcNow();
 
     var result = now >= job.CutoffAt
@@ -84,6 +106,8 @@ internal class ScriptDispatchHandler(
           result.RunId);
       }
     }
+
+    return true;
   }
 
   /// <summary>

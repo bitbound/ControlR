@@ -69,18 +69,20 @@ public class AgentScriptResultsController(
 
     var finishedAt = _timeProvider.GetUtcNow();
 
-    // A row closed on silence or a failed push is still writable, because the agent's report says what
-    // actually happened. Succeeded and Failed stay closed, so a duplicate cannot rewrite a real outcome.
+    // A waiting row, a row the server timed out or cancelled, or a pull-time denial of a row that had a
+    // deadline is still writable, because the agent's report says what actually happened. An observed
+    // success or failure and a creation-time denial (no deadline, never dispatched) stay closed.
     var rows = await db.ScriptRunResults
       .IgnoreQueryFilters()
       .Where(x =>
         x.RunId == request.RunId &&
         x.DeviceId == request.DeviceId &&
         x.TenantId == tenantId &&
-        (x.Status == ScriptRunResultStatus.Pending ||
+        (x.Status == ScriptRunResultStatus.Created ||
          x.Status == ScriptRunResultStatus.Dispatched ||
          x.Status == ScriptRunResultStatus.TimedOut ||
-         x.Status == ScriptRunResultStatus.NotDelivered))
+         x.Status == ScriptRunResultStatus.Cancelled ||
+         (x.Status == ScriptRunResultStatus.Unauthorized && x.Deadline != null)))
       .ExecuteUpdateCompat(
         db,
         query => query.ExecuteUpdateAsync(

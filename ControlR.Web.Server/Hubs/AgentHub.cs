@@ -7,7 +7,6 @@ using ControlR.Web.Server.Services.AgentAuthentication;
 using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Services.DeviceManagement;
-using ControlR.Web.Server.Services.Scripts;
 using ControlR.Libraries.Shared.Logging;
 using ControlR.Web.Server.Extensions.Dtos.Internal;
 
@@ -24,7 +23,6 @@ public partial class AgentHub(
   IOptions<DeveloperOptions> developerOptions,
   IOptions<ServerLifecycleOptions> serverOptions,
   IAgentHeartbeatQueue heartbeatQueue,
-  IScriptCatchUpService scriptCatchUp,
   ILogger<AgentHub> logger) : HubWithItems<IAgentHubClient>, IAgentHub
 {
   private readonly IAgentVersionProvider _agentVersionProvider = agentVersionProvider;
@@ -35,7 +33,6 @@ public partial class AgentHub(
   private readonly IAgentHeartbeatQueue _heartbeatQueue = heartbeatQueue;
   private readonly IHubStreamStore _hubStreamStore = hubStreamStore;
   private readonly ILogger<AgentHub> _logger = logger;
-  private readonly IScriptCatchUpService _scriptCatchUp = scriptCatchUp;
   private readonly IOptions<ServerLifecycleOptions> _serverOptions = serverOptions;
   private readonly TimeProvider _timeProvider = timeProvider;
   private readonly IHubContext<ViewerHub, IViewerHubClient> _viewerHub = viewerHub;
@@ -146,8 +143,6 @@ public partial class AgentHub(
         {
           await _deviceManager.MarkDeviceOffline(old.DeviceId, Context.ConnectionId, _timeProvider.GetLocalNow(), Context.ConnectionAborted);
         }
-
-        TriggerCatchUp(identity.DeviceId, identity.TenantId);
       }
 
       return updateResult;
@@ -587,20 +582,5 @@ public partial class AgentHub(
     await _viewerHub.Clients
       .Group(HubGroupNames.DeviceHeartbeat(deviceId))
       .ReceiveDeviceUpdate(dto);
-  }
-
-  private void TriggerCatchUp(Guid deviceId, Guid tenantId)
-  {
-    _ = Task.Run(async () =>
-    {
-      try
-      {
-        await _scriptCatchUp.RunMissedForDevice(deviceId, tenantId, Context.ConnectionAborted);
-      }
-      catch (Exception ex)
-      {
-        _logger.LogWarning(ex, "Script catch-up failed for device {DeviceId}.", deviceId);
-      }
-    });
   }
 }

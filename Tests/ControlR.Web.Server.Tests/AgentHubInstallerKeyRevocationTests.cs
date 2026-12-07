@@ -13,7 +13,6 @@ using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.DeviceManagement;
-using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.SignalR;
@@ -244,7 +243,6 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
       Microsoft.Extensions.Options.Options.Create(new DeveloperOptions()),
       Microsoft.Extensions.Options.Options.Create(new ServerLifecycleOptions { DecommissionServer = false }),
       new AgentHeartbeatQueue(),
-      Mock.Of<IScriptCatchUpService>(),
       services.GetRequiredService<ILogger<AgentHub>>())
     {
       Clients = clients.Object,

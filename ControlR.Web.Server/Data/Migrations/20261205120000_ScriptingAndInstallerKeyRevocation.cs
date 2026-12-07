@@ -1,11 +1,11 @@
-﻿using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace ControlR.Web.Server.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class AddScripting : Migration
+    public partial class ScriptingAndInstallerKeyRevocation : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -85,7 +85,6 @@ namespace ControlR.Web.Server.Data.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
-                    CatchUpMissedRuns = table.Column<bool>(type: "boolean", nullable: false),
                     CreatedById = table.Column<Guid>(type: "uuid", nullable: false),
                     IsEnabled = table.Column<bool>(type: "boolean", nullable: false),
                     LastRunAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
@@ -127,11 +126,20 @@ namespace ControlR.Web.Server.Data.Migrations
                     ScheduleId = table.Column<Guid>(type: "uuid", nullable: false),
                     StartedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false, defaultValueSql: "CURRENT_TIMESTAMP"),
-                    TenantId = table.Column<Guid>(type: "uuid", nullable: false)
+                    TenantId = table.Column<Guid>(type: "uuid", nullable: false),
+                    ScriptContent = table.Column<string>(type: "text", nullable: true),
+                    ScriptId = table.Column<Guid>(type: "uuid", nullable: true),
+                    TimeoutSeconds = table.Column<int>(type: "integer", nullable: true)
                 },
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_ScriptRuns", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ScriptRuns_ScriptDefinitions_ScriptId",
+                        column: x => x.ScriptId,
+                        principalTable: "ScriptDefinitions",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.SetNull);
                     table.ForeignKey(
                         name: "FK_ScriptRuns_ScriptSchedules_ScheduleId",
                         column: x => x.ScheduleId,
@@ -309,6 +317,11 @@ namespace ControlR.Web.Server.Data.Migrations
                 columns: new[] { "ScheduleId", "StartedAt" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_ScriptRuns_ScriptId",
+                table: "ScriptRuns",
+                column: "ScriptId");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ScriptRuns_TenantId",
                 table: "ScriptRuns",
                 column: "TenantId");
@@ -358,11 +371,106 @@ namespace ControlR.Web.Server.Data.Migrations
                 name: "IX_ScriptScheduleTargets_TenantId",
                 table: "ScriptScheduleTargets",
                 column: "TenantId");
+
+            migrationBuilder.AddColumn<Guid>(
+                name: "AgentInstallerKeyId",
+                table: "Devices",
+                type: "uuid",
+                nullable: true);
+
+            migrationBuilder.AddColumn<bool>(
+                name: "AutoDelete",
+                table: "AgentInstallerKeys",
+                type: "boolean",
+                nullable: false,
+                defaultValue: false);
+
+            migrationBuilder.AddColumn<bool>(
+                name: "RevokeAutoUninstalls",
+                table: "AgentInstallerKeys",
+                type: "boolean",
+                nullable: false,
+                defaultValue: false);
+
+            migrationBuilder.AddColumn<bool>(
+                name: "RevokeBlocksAuth",
+                table: "AgentInstallerKeys",
+                type: "boolean",
+                nullable: false,
+                defaultValue: false);
+
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "RevokedAt",
+                table: "AgentInstallerKeys",
+                type: "timestamp with time zone",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "RevokedReason",
+                table: "AgentInstallerKeys",
+                type: "character varying(64)",
+                maxLength: 64,
+                nullable: true);
+
+            migrationBuilder.DropColumn(
+                name: "KeyType",
+                table: "AgentInstallerKeys");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Devices_AgentInstallerKeyId",
+                table: "Devices",
+                column: "AgentInstallerKeyId");
+
+            migrationBuilder.AddForeignKey(
+                name: "FK_Devices_AgentInstallerKeys_AgentInstallerKeyId",
+                table: "Devices",
+                column: "AgentInstallerKeyId",
+                principalTable: "AgentInstallerKeys",
+                principalColumn: "Id");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropForeignKey(
+                name: "FK_Devices_AgentInstallerKeys_AgentInstallerKeyId",
+                table: "Devices");
+
+            migrationBuilder.DropIndex(
+                name: "IX_Devices_AgentInstallerKeyId",
+                table: "Devices");
+
+            migrationBuilder.DropColumn(
+                name: "AgentInstallerKeyId",
+                table: "Devices");
+
+            migrationBuilder.AddColumn<int>(
+                name: "KeyType",
+                table: "AgentInstallerKeys",
+                type: "integer",
+                nullable: false,
+                defaultValue: 0);
+
+            migrationBuilder.DropColumn(
+                name: "AutoDelete",
+                table: "AgentInstallerKeys");
+
+            migrationBuilder.DropColumn(
+                name: "RevokeAutoUninstalls",
+                table: "AgentInstallerKeys");
+
+            migrationBuilder.DropColumn(
+                name: "RevokeBlocksAuth",
+                table: "AgentInstallerKeys");
+
+            migrationBuilder.DropColumn(
+                name: "RevokedAt",
+                table: "AgentInstallerKeys");
+
+            migrationBuilder.DropColumn(
+                name: "RevokedReason",
+                table: "AgentInstallerKeys");
+
             migrationBuilder.DropTable(
                 name: "ScriptRunResults");
 

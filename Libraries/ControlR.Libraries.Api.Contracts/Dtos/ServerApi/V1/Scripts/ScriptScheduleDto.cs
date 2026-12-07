@@ -16,7 +16,6 @@ public record ScriptScheduleDto(
   DateTimeOffset CreatedAt,
   DateTimeOffset? UpdatedAt,
   IReadOnlyList<ScriptScheduleTargetDto> Targets,
-  bool CatchUpMissedRuns,
   FilterMatchMode TargetFilterMatchMode,
   ScriptWeekDays? WeekDays = null)
 {

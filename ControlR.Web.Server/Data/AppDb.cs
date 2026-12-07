@@ -482,8 +482,8 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .OnDelete(DeleteBehavior.Cascade);
 
     // A schedule cannot outlive its script. A user delete cascades to their personal scripts, and
-    // a schedule bound to one goes with it instead of blocking the delete. The API still refuses
-    // an explicit script delete while schedules point at it. Targets and runs are worthless
+    // a schedule bound to one goes with it. An explicit script delete also takes its schedules,
+    // guarded by the schedule delete permission. Targets and runs are worthless
     // without their schedule, so those follow it.
     builder
       .Entity<ScriptSchedule>()
@@ -562,6 +562,14 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .Entity<ScriptRun>()
       .HasIndex(x => new { x.ScheduleId, x.StartedAt });
 
+    // A run pins the script it fired for, and SetNull lets the history outlive the deleted definition.
+    builder
+      .Entity<ScriptRun>()
+      .HasOne(x => x.Script)
+      .WithMany()
+      .HasForeignKey(x => x.ScriptId)
+      .OnDelete(DeleteBehavior.SetNull);
+
     builder
       .Entity<ScriptRunResult>()
       .HasOne(x => x.Run)
@@ -578,20 +586,20 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasForeignKey(x => x.DeviceId)
       .OnDelete(DeleteBehavior.SetNull);
 
-    // Dispatch is at-least-once, so a redelivered result has to land on the row it belongs to rather
-    // than adding a second one for the same device.
+    // A result can be uploaded more than once, so it has to land on the row it belongs to rather than
+    // adding a second one for the same device.
     builder
       .Entity<ScriptRunResult>()
       .HasIndex(x => new { x.RunId, x.DeviceId })
       .IsUnique();
 
-    // Only rows still waiting on a result are indexed. The sweep and the overlap check both ask about
-    // those, and the set stays small however much history the table accumulates, so neither reads the
-    // finished rows. The values come from the enum so the filter cannot drift from it.
+    // Only rows still waiting on a result are indexed. The sweep and the pull both ask about those, and the
+    // set stays small however much history the table accumulates, so neither reads the finished rows. The
+    // values come from the enum so the filter cannot drift from it.
     builder
       .Entity<ScriptRunResult>()
       .HasIndex(x => new { x.Status, x.Deadline })
-      .HasFilter($"\"Status\" IN ({(int)ScriptRunResultStatus.Pending}, {(int)ScriptRunResultStatus.Dispatched})");
+      .HasFilter($"\"Status\" IN ({(int)ScriptRunResultStatus.Created}, {(int)ScriptRunResultStatus.Dispatched})");
 
     if (_tenantId is not null)
     {

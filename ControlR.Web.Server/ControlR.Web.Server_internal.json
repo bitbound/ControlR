@@ -5659,6 +5659,73 @@
         ]
       }
     },
+    "/api/agent/script-dispatches": {
+      "get": {
+        "tags": [
+          "AgentScriptDispatches"
+        ],
+        "parameters": [
+          {
+            "name": "api-version",
+            "in": "query",
+            "description": "The requested API version",
+            "schema": {
+              "enum": [
+                "1.0"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptDispatchesResponseDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptDispatchesResponseDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptDispatchesResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AgentSignature": [ ]
+          }
+        ]
+      }
+    },
     "/api/agent/script-results": {
       "post": {
         "tags": [
@@ -8611,6 +8678,53 @@
           "linux-x64"
         ]
       },
+      "ScriptDispatchesResponseDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScriptDispatchRequestDto"
+            }
+          }
+        },
+        "description": "The script runs still waiting on the calling device, handed over on pull so a reconnect repairs missed\ndispatches. Each item is the same payload the server pushes, so the agent queues it unchanged."
+      },
+      "ScriptDispatchRequestDto": {
+        "required": [
+          "runId",
+          "scheduleId",
+          "command",
+          "timeout",
+          "cutoff"
+        ],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scheduleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "command": {
+            "type": "string"
+          },
+          "timeout": {
+            "pattern": "^-?(\\d+\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$",
+            "type": "string"
+          },
+          "cutoff": {
+            "pattern": "^-?(\\d+\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$",
+            "type": "string"
+          }
+        },
+        "description": "A background script dispatched to an agent, pushed or pulled, without waiting for the result. The run\nid keys the agent's local job and its later upload, and the schedule id bounds overlap on the device."
+      },
       "ScriptResultRequestDto": {
         "required": [
           "deviceId",
@@ -8662,7 +8776,7 @@
       },
       "ScriptRunResultStatus": {
         "type": "integer",
-        "description": "How one device's run of a schedule ended. Zero is Succeeded."
+        "description": "The state of one device's run of a schedule. Zero is Succeeded. The server records its own actions\n(waiting, dispatched, gave up at the deadline, denied, cancelled). Only the device reports an\nexecution outcome."
       },
       "ServerAlertRequestDto": {
         "required": [
@@ -9359,6 +9473,9 @@
     },
     {
       "name": "AgentDeployment"
+    },
+    {
+      "name": "AgentScriptDispatches"
     },
     {
       "name": "AgentScriptResults"

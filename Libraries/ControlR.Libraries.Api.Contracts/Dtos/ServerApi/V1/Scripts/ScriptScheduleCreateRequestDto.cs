@@ -17,6 +17,5 @@ public record ScriptScheduleCreateRequestDto(
   string TimeZoneId,
   bool IsEnabled,
   IReadOnlyList<ScriptScheduleTargetDto> Targets,
-  bool CatchUpMissedRuns = false,
   FilterMatchMode TargetFilterMatchMode = FilterMatchMode.All,
   ScriptWeekDays? WeekDays = null);

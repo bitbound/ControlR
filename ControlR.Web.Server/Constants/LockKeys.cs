@@ -11,6 +11,4 @@ public static class LockKeys
   public static string GetPermissionPrincipalReplace(
     PermissionPrincipalKind principalKind,
     Guid principalId) => $"permission-replace:{principalKind}:{principalId}";
-
-  public static string GetScriptCatchUpDevice(Guid deviceId) => $"script-catchup:{deviceId}";
 }

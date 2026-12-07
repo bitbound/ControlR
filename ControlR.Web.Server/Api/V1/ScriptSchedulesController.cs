@@ -109,7 +109,6 @@ public class ScriptSchedulesController(
       RepeatInterval = request.RepeatInterval,
       StartAt = request.StartAt,
       TimeZoneId = request.TimeZoneId,
-      CatchUpMissedRuns = request.CatchUpMissedRuns,
       TargetFilterMatchMode = request.TargetFilterMatchMode,
       WeekDays = request.WeekDays,
       IsEnabled = request.IsEnabled,
@@ -472,14 +471,11 @@ public class ScriptSchedulesController(
           x.Status == ScriptRunResultStatus.Failed ||
           x.Status == ScriptRunResultStatus.TimedOut),
         Skipped = g.Count(x =>
-          x.Status == ScriptRunResultStatus.DeviceOffline ||
-          x.Status == ScriptRunResultStatus.DeviceNotFound ||
           x.Status == ScriptRunResultStatus.Unauthorized ||
           x.Status == ScriptRunResultStatus.Expired ||
-          x.Status == ScriptRunResultStatus.StillRunning ||
-          x.Status == ScriptRunResultStatus.NotDelivered),
+          x.Status == ScriptRunResultStatus.Cancelled),
         Pending = g.Count(x =>
-          x.Status == ScriptRunResultStatus.Pending ||
+          x.Status == ScriptRunResultStatus.Created ||
           x.Status == ScriptRunResultStatus.Dispatched),
         FinishedAt = g.Max(x => x.FinishedAt),
       })
@@ -592,7 +588,6 @@ public class ScriptSchedulesController(
     schedule.RepeatInterval = request.RepeatInterval;
     schedule.StartAt = request.StartAt;
     schedule.TimeZoneId = request.TimeZoneId;
-    schedule.CatchUpMissedRuns = request.CatchUpMissedRuns;
     schedule.TargetFilterMatchMode = request.TargetFilterMatchMode;
     schedule.WeekDays = request.WeekDays;
     schedule.UpdatedAt = _timeProvider.GetUtcNow();

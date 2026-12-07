@@ -28,55 +28,6 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Fact]
-  public async Task CreateAndUpdate_CarryCatchUpMissedRunsIntoTheRowAndBackOut()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
-      "Catch Up Flag Tenant",
-      "catchup-flag@test.local",
-      PermissionPresets.TenantAdministrator);
-    var scriptId = await CreateScriptAsync(db, tenant.Id, "Nightly.ps1");
-    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
-    IReadOnlyList<ScriptScheduleTargetDto> targets =
-      [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)];
-
-    var created = await controller.Create(
-      db,
-      tenant.Id,
-      new ScriptScheduleCreateRequestDto(
-        "Nightly", scriptId, ScriptRepeatInterval.Hourly, _anchor, "UTC", true, targets, CatchUpMissedRuns: true),
-      TestContext.Current.CancellationToken);
-
-    var accepted = Assert.IsType<CreatedAtActionResult>(created.Result);
-    var createdDto = Assert.IsType<ScriptScheduleDto>(accepted.Value);
-    Assert.True(createdDto.CatchUpMissedRuns);
-
-    var stored = await db.ScriptSchedules.AsNoTracking().FirstAsync(
-      x => x.Id == createdDto.Id,
-      TestContext.Current.CancellationToken);
-    Assert.True(stored.CatchUpMissedRuns);
-
-    var updated = await controller.Update(
-      db,
-      createdDto.Id,
-      tenant.Id,
-      new ScriptScheduleUpdateRequestDto(
-        "Nightly", scriptId, ScriptRepeatInterval.Hourly, _anchor, "UTC", true, targets, CatchUpMissedRuns: false),
-      TestContext.Current.CancellationToken);
-
-    var updatedDto = Assert.IsType<ScriptScheduleDto>(Assert.IsType<OkObjectResult>(updated.Result).Value);
-    Assert.False(updatedDto.CatchUpMissedRuns);
-
-    var afterUpdate = await db.ScriptSchedules.AsNoTracking().FirstAsync(
-      x => x.Id == createdDto.Id,
-      TestContext.Current.CancellationToken);
-    Assert.False(afterUpdate.CatchUpMissedRuns);
-  }
-
-  [Fact]
   public async Task CreateAndUpdate_CarryWeekDaysIntoTheRowAndReStampTheWindow()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -1236,6 +1187,129 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task SearchRuns_WhenARunHasASuccessAndACancelledRow_CountsItAsPartiallyCompleted()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenant = await scope.ServiceProvider.CreateTestTenant("Cancelled Tenant");
+    var user = await scope.ServiceProvider.CreateTestUser(tenant.Id, "cancelled@test.local");
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Count.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Count schedule");
+    var succeededDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var cancelledDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var run = new ScriptRun
+    {
+      TenantId = tenant.Id,
+      ScheduleId = scheduleId,
+      StartedAt = DateTimeOffset.UtcNow,
+    };
+    db.ScriptRuns.Add(run);
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      Run = run,
+      DeviceId = succeededDevice.Id,
+      DeviceName = succeededDevice.Name,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Succeeded,
+    });
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      Run = run,
+      DeviceId = cancelledDevice.Id,
+      DeviceName = cancelledDevice.Name,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Cancelled,
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var controller = await scope.CreateControllerWithServerPrincipal<ScriptSchedulesController>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<ScriptSchedulesController>>();
+
+    var unfiltered = await controller.SearchRuns(
+      db,
+      logger,
+      scheduleId,
+      tenant.Id,
+      new ScriptRunSearchRequestDto(),
+      TestContext.Current.CancellationToken);
+
+    var item = Assert.Single(Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(unfiltered.Result!).Value).Items);
+
+    // A cancelled row never ran, so it is a skip. The run is neither complete nor a clean success.
+    Assert.Equal(ScriptRunStatus.PartiallyCompleted, item.Status);
+    Assert.Equal(1, item.SkippedCount);
+
+    // The status filter and the counter filter are separate predicates, so each one is checked on its own.
+    var byStatus = await controller.SearchRuns(
+      db,
+      logger,
+      scheduleId,
+      tenant.Id,
+      new ScriptRunSearchRequestDto
+      {
+        FilterDefinitions =
+        [
+          new ColumnFilter
+          {
+            PropertyName = nameof(ScriptRunStatus),
+            Operator = FilterOperator.Enum.Is,
+            Value = nameof(ScriptRunStatus.PartiallyCompleted),
+          }
+        ],
+      },
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(byStatus.Result!).Value).TotalItems);
+
+    var asCompleted = await controller.SearchRuns(
+      db,
+      logger,
+      scheduleId,
+      tenant.Id,
+      new ScriptRunSearchRequestDto
+      {
+        FilterDefinitions =
+        [
+          new ColumnFilter
+          {
+            PropertyName = nameof(ScriptRunStatus),
+            Operator = FilterOperator.Enum.Is,
+            Value = nameof(ScriptRunStatus.Completed),
+          }
+        ],
+      },
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(0, Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(asCompleted.Result!).Value).TotalItems);
+
+    var bySkippedCount = await controller.SearchRuns(
+      db,
+      logger,
+      scheduleId,
+      tenant.Id,
+      new ScriptRunSearchRequestDto
+      {
+        FilterDefinitions =
+        [
+          new ColumnFilter
+          {
+            PropertyName = nameof(ScriptRunDto.SkippedCount),
+            Operator = FilterOperator.Number.GreaterThanOrEqual,
+            Value = "1",
+          }
+        ],
+      },
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, Assert.IsType<ScriptRunsResponseDto>(Assert.IsType<OkObjectResult>(bySkippedCount.Result!).Value).TotalItems);
+  }
+
+  [Fact]
   public async Task SearchRuns_WhenPaged_ReturnsThePageAndTheFullCount()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -1273,7 +1347,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task SearchRuns_WhenRowsAreDispatchedAndExpired_ReportsInProgressAndSkipped()
+  public async Task SearchRuns_WhenRowsAreWaitingExpiredAndCancelled_ReportsInProgressAndSkipped()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
@@ -1285,6 +1359,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Count schedule");
     var waitingDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
     var skippedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var cancelledDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
 
     var run = new ScriptRun
     {
@@ -1300,7 +1375,7 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       DeviceId = waitingDevice.Id,
       DeviceName = waitingDevice.Name,
       StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunResultStatus.Dispatched,
+      Status = ScriptRunResultStatus.Created,
     });
     db.ScriptRunResults.Add(new ScriptRunResult
     {
@@ -1311,15 +1386,24 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
       StartedAt = DateTimeOffset.UtcNow,
       Status = ScriptRunResultStatus.Expired,
     });
-    var undeliveredDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    var deniedDevice = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
     db.ScriptRunResults.Add(new ScriptRunResult
     {
       TenantId = tenant.Id,
       Run = run,
-      DeviceId = undeliveredDevice.Id,
-      DeviceName = undeliveredDevice.Name,
+      DeviceId = deniedDevice.Id,
+      DeviceName = deniedDevice.Name,
       StartedAt = DateTimeOffset.UtcNow,
-      Status = ScriptRunResultStatus.NotDelivered,
+      Status = ScriptRunResultStatus.Unauthorized,
+    });
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      Run = run,
+      DeviceId = cancelledDevice.Id,
+      DeviceName = cancelledDevice.Name,
+      StartedAt = DateTimeOffset.UtcNow,
+      Status = ScriptRunResultStatus.Cancelled,
     });
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
@@ -1336,12 +1420,11 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     var item = Assert.Single(dto.Items);
     Assert.Equal(1, dto.TotalItems);
 
-    // A device the push reached is still waiting, so the run is in progress and carries no finish time.
-    // An expired job was reached but never ran, and an undelivered push never arrived at all, so both are
-    // skips rather than failures.
+    // A waiting row keeps the run in progress with no finish time. An expired job never ran, a denied
+    // device was never reached, and a cancelled row was stopped, so all three are skips rather than failures.
     Assert.Equal(ScriptRunStatus.InProgress, item.Status);
-    Assert.Equal(3, item.TotalTargets);
-    Assert.Equal(2, item.SkippedCount);
+    Assert.Equal(4, item.TotalTargets);
+    Assert.Equal(3, item.SkippedCount);
     Assert.Null(item.FinishedAt);
   }
 

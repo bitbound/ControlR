@@ -7,19 +7,13 @@ using Microsoft.AspNetCore.SignalR;
 namespace ControlR.Web.Server.Services.Scripts;
 
 /// <summary>
-/// Dispatches one schedule: resolves its targets, re-checks that the identity stored on the schedule
-/// still reaches each device, writes a row per device, and pushes the script. It does not wait for a
-/// result. The API controller writes those, and the tick expires whatever never arrives.
+/// Fires one claimed schedule: writes a waiting row per target device and pushes the script best-effort.
+/// It never re-delivers or infers whether a device ran; the agent pulls on reconnect and reports the
+/// outcome.
 /// </summary>
 public interface IScriptScheduleRunner
 {
   Task<ScriptRun?> Run(Guid scheduleId, CancellationToken cancellationToken);
-
-  /// <summary>
-  /// Dispatches one schedule to a single device that just came online. Shares the whole path with
-  /// <see cref="Run"/>, so a catch-up run is recorded and authorized the same way as a scheduled one.
-  /// </summary>
-  Task RunForDevice(Guid scheduleId, Guid deviceId, CancellationToken cancellationToken);
 }
 
 /// <inheritdoc cref="IScriptScheduleRunner"/>
@@ -32,13 +26,12 @@ public sealed class ScriptScheduleRunner(
   ILogger<ScriptScheduleRunner> logger) : IScriptScheduleRunner
 {
   private const int DispatchBatchSize = 256;
-  private const string UndeliveredReason = "The dispatch was never delivered to the device.";
 
   /// <summary>
   /// Added to the dispatch cutoff to form the row's deadline, covering the upload and the clock skew the
-  /// signature path tolerates.
+  /// signature path tolerates. The pull subtracts it to recover the dispatch cutoff.
   /// </summary>
-  private static readonly TimeSpan _uploadGrace = TimeSpan.FromMinutes(5);
+  internal static readonly TimeSpan UploadGrace = TimeSpan.FromMinutes(5);
 
   private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub = agentHub;
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
@@ -70,45 +63,42 @@ public sealed class ScriptScheduleRunner(
 
     if (deviceIds.Count == 0)
     {
-      // Every target was lost since the schedule was saved. The run is still recorded, and with no
-      // device rows it reads as failed rather than as a green run that reached nothing.
       _logger.LogWarning("Schedule {ScheduleId} resolved to no devices.", scheduleId);
     }
 
-    return await Dispatch(db, schedule, deviceIds, cancellationToken);
-  }
+    var context = await LoadContext(db, schedule, deviceIds, cancellationToken);
+    var rows = await BuildResultRows(context, cancellationToken);
 
-  public async Task RunForDevice(Guid scheduleId, Guid deviceId, CancellationToken cancellationToken)
-  {
-    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-
-    var schedule = await db.ScriptSchedules
-      .IgnoreQueryFilters()
-      .FirstOrDefaultAsync(x => x.Id == scheduleId, cancellationToken);
-
-    if (schedule is null)
+    // Devices were named but none loaded, so there is no run to record.
+    if (rows.Count == 0 && deviceIds.Count > 0)
     {
-      return;
+      _logger.LogWarning(
+        "Schedule {ScheduleId} named {Count} devices, none of which loaded.", schedule.Id, deviceIds.Count);
+      return null;
     }
 
-    // Catch-up read this device's last result before it got here, and the scheduled tick can claim the
-    // same window in between, so the waiting rows are read again here. Closing the remaining gap needs a
-    // filtered unique index on the schedule and device pair for non-terminal statuses.
-    var alreadyWaiting = await db.ScriptRunResults
-      .IgnoreQueryFilters()
-      .AnyAsync(
-        x => x.Run!.ScheduleId == scheduleId &&
-          x.TenantId == schedule.TenantId &&
-          x.DeviceId == deviceId &&
-          (x.Status == ScriptRunResultStatus.Pending || x.Status == ScriptRunResultStatus.Dispatched),
-        cancellationToken);
-
-    if (alreadyWaiting)
+    var run = new ScriptRun
     {
-      return;
+      TenantId = schedule.TenantId,
+      ScheduleId = schedule.Id,
+      ScriptId = schedule.ScriptId,
+      ScriptContent = context.Script?.Content,
+      TimeoutSeconds = context.Script?.TimeoutSeconds,
+      StartedAt = _timeProvider.GetUtcNow(),
+    };
+
+    foreach (var row in rows)
+    {
+      row.Run = run;
     }
 
-    await Dispatch(db, schedule, [deviceId], cancellationToken);
+    db.ScriptRuns.Add(run);
+    db.ScriptRunResults.AddRange(rows);
+    await db.SaveChangesAsync(cancellationToken);
+
+    await PushDispatches(db, run.Id, context, rows, cancellationToken);
+
+    return run;
   }
 
   private async Task<List<ScriptRunResult>> BuildResultRows(
@@ -125,8 +115,7 @@ public sealed class ScriptScheduleRunner(
     // per-device call reloaded its assignments and groups once per device.
     IReadOnlyDictionary<Guid, PermissionEvaluationResult> decisions =
       context.Creator is not null && context.Script is not null
-        ? await deviceAuthorization.EvaluateScriptExecuteBatch(
-            context.Creator, context.Devices, cancellationToken)
+        ? await deviceAuthorization.EvaluateScriptExecuteBatch(context.Creator, context.Devices, cancellationToken)
         : new Dictionary<Guid, PermissionEvaluationResult>();
 
     foreach (var device in context.Devices)
@@ -160,23 +149,15 @@ public sealed class ScriptScheduleRunner(
         row.Status = ScriptRunResultStatus.Unauthorized;
         row.Reason = "The schedule's creator does not have permission to run commands on this device.";
       }
-      else if (context.StillRunningDeviceIds.Contains(device.Id))
-      {
-        row.Status = ScriptRunResultStatus.StillRunning;
-        row.Reason = "The device is still running this schedule's previous window.";
-      }
-      else if (!device.IsOnline || string.IsNullOrWhiteSpace(device.ConnectionId))
-      {
-        row.Status = ScriptRunResultStatus.DeviceOffline;
-      }
       else
       {
-        row.Status = ScriptRunResultStatus.Pending;
-        row.Deadline = context.CutoffAt.Add(_uploadGrace);
+        // Every authorized device gets a waiting row, online or not. An offline device pulls it on reconnect.
+        row.Status = ScriptRunResultStatus.Created;
+        row.Deadline = context.CutoffAt.Add(UploadGrace);
       }
 
-      // A device that will not be dispatched is already finished. Only a dispatched row waits.
-      if (row.Status != ScriptRunResultStatus.Pending)
+      // A device that will not be dispatched is already finished. Only a waiting row stays open.
+      if (row.Status != ScriptRunResultStatus.Created)
       {
         row.FinishedAt = now;
       }
@@ -214,51 +195,9 @@ public sealed class ScriptScheduleRunner(
         cancellationToken);
   }
 
-  private async Task<ScriptRun?> Dispatch(
-    AppDb db,
-    ScriptSchedule schedule,
-    List<Guid> deviceIds,
-    CancellationToken cancellationToken)
-  {
-    var context = await LoadContext(db, schedule, deviceIds, cancellationToken);
-    var rows = await BuildResultRows(context, cancellationToken);
-
-    // Devices were named but none loaded, so there is no run to record. A schedule that resolved to no
-    // devices at all still gets its empty run, which reads as failed rather than as a green run.
-    if (rows.Count == 0 && deviceIds.Count > 0)
-    {
-      _logger.LogWarning(
-        "Schedule {ScheduleId} named {Count} devices, none of which loaded.", schedule.Id, deviceIds.Count);
-      return null;
-    }
-
-    var run = new ScriptRun
-    {
-      TenantId = schedule.TenantId,
-      ScheduleId = schedule.Id,
-      StartedAt = _timeProvider.GetUtcNow(),
-    };
-
-    foreach (var row in rows)
-    {
-      row.Run = run;
-    }
-
-    // The run and its device rows land in one save, so a run always has its rows.
-    db.ScriptRuns.Add(run);
-    db.ScriptRunResults.AddRange(rows);
-    await db.SaveChangesAsync(cancellationToken);
-
-    await PushDispatches(db, run.Id, context, rows, cancellationToken);
-
-    return run;
-  }
-
   /// <summary>
-  /// The instant a dispatch stops being worth running. The next scheduled window bounds it when that
-  /// window is still ahead, so a script that outlives its interval is cut off rather than overlapping the
-  /// next run. Only the author's timeout bounds it otherwise, because a blocked schedule keeps its window
-  /// in the past and a negative duration would tell the agent the script never needed running.
+  /// The instant a dispatch stops being worth running. The next window bounds it when that window is still
+  /// ahead, so a script that outlives its interval is cut off rather than overlapping the next run.
   /// </summary>
   private DateTimeOffset GetCutoffAt(ScriptSchedule schedule, ScriptScheduleScript? script)
   {
@@ -299,25 +238,13 @@ public sealed class ScriptScheduleRunner(
       .OrderBy(x => x.Name)
       .ToListAsync(cancellationToken);
 
-    // A script may outlive its interval, so the device is what gets skipped rather than the whole schedule.
-    var stillRunning = await db.ScriptRunResults
-      .IgnoreQueryFilters()
-      .Where(x =>
-        x.TenantId == schedule.TenantId &&
-        x.Run!.ScheduleId == schedule.Id &&
-        x.DeviceId != null &&
-        deviceIds.Contains(x.DeviceId.Value) &&
-        (x.Status == ScriptRunResultStatus.Pending || x.Status == ScriptRunResultStatus.Dispatched))
-      .Select(x => x.DeviceId!.Value)
-      .ToListAsync(cancellationToken);
-
     return new ScriptScheduleContext(
       schedule.TenantId,
+      schedule.Id,
       script,
       creator,
       creatorUnavailableReason,
       devices,
-      [.. stillRunning],
       GetCutoffAt(schedule, script));
   }
 
@@ -384,114 +311,82 @@ public sealed class ScriptScheduleRunner(
       return;
     }
 
-    var deviceIds = rows
-      .Where(x => x.Status == ScriptRunResultStatus.Pending)
-      .Select(x => x.DeviceId)
-      .OfType<Guid>()
-      .ToList();
-
-    if (deviceIds.Count == 0)
+    if (!rows.Any(x => x.Status == ScriptRunResultStatus.Created))
     {
       return;
     }
 
-    // Re-read the live connection ids, so a device that reconnected since the rows were built is reached
-    // on its current one.
-    var targets = await db.Devices
+    // The first read bounds the batches; each batch is re-read immediately before its own send. The
+    // re-read reaches a device that reconnected since the rows were built on its current connection,
+    // and a script delete or a report that lands while earlier batches send still stops a later one.
+    var targetIds = await db.ScriptRunResults
       .IgnoreQueryFilters()
-      .Where(x => x.TenantId == context.TenantId && deviceIds.Contains(x.Id) && x.IsOnline && x.ConnectionId != null)
-      .Select(x => new { x.Id, x.ConnectionId })
+      .Where(x =>
+        x.RunId == runId &&
+        x.TenantId == context.TenantId &&
+        x.Status == ScriptRunResultStatus.Created &&
+        x.Run!.ScriptId != null &&
+        x.Device!.IsOnline &&
+        x.Device.ConnectionId != null)
+      .Select(x => x.DeviceId!.Value)
       .ToListAsync(cancellationToken);
 
-    // Left Pending, a dropped device's row would expire as TimedOut, the one status a catch-up deliberately skips.
-    var deliveredDeviceIds = targets.Select(x => x.Id).ToHashSet();
-    var undeliveredDeviceIds = deviceIds.Where(x => !deliveredDeviceIds.Contains(x)).ToArray();
-
-    if (undeliveredDeviceIds.Length > 0)
+    if (targetIds.Count == 0)
     {
-      // One instant for both branches. The relational setter captures it once as a SQL parameter and the
-      // fallback would otherwise stamp a fresh one per row, so the two providers would not agree.
-      var finishedAt = _timeProvider.GetUtcNow();
-
-      await db.ScriptRunResults
-        .IgnoreQueryFilters()
-        .Where(x =>
-          x.RunId == runId &&
-          x.Status == ScriptRunResultStatus.Pending &&
-          undeliveredDeviceIds.Contains(x.DeviceId!.Value))
-        .ExecuteUpdateCompat(
-          db,
-          query => query.ExecuteUpdateAsync(
-            setters => setters
-              .SetProperty(x => x.Status, ScriptRunResultStatus.DeviceOffline)
-              .SetProperty(x => x.FinishedAt, finishedAt),
-            cancellationToken),
-          entity =>
-          {
-            entity.Status = ScriptRunResultStatus.DeviceOffline;
-            entity.FinishedAt = finishedAt;
-          },
-          cancellationToken);
+      return;
     }
 
     // One payload for the whole batch. The agent knows its own device id, and the cutoff travels as a
     // duration so the agent stamps it on its own clock when the message arrives.
     var request = new ScriptDispatchRequestDto(
       runId,
+      context.ScheduleId,
       script.Content,
       TimeSpan.FromSeconds(script.TimeoutSeconds),
       context.CutoffAt - _timeProvider.GetUtcNow());
 
-    foreach (var batch in targets.Chunk(DispatchBatchSize))
+    foreach (var idBatch in targetIds.Chunk(DispatchBatchSize))
     {
-      var batchDeviceIds = batch.Select(x => x.Id).ToArray();
+      var targets = await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Where(x =>
+          x.RunId == runId &&
+          x.TenantId == context.TenantId &&
+          idBatch.Contains(x.DeviceId!.Value) &&
+          x.Status == ScriptRunResultStatus.Created &&
+          x.Run!.ScriptId != null &&
+          x.Device!.IsOnline &&
+          x.Device.ConnectionId != null)
+        .Select(x => new { DeviceId = x.DeviceId!.Value, x.Device!.ConnectionId })
+        .ToListAsync(cancellationToken);
+
+      if (targets.Count == 0)
+      {
+        continue;
+      }
+
+      var batchDeviceIds = targets.Select(x => x.DeviceId).ToArray();
 
       try
       {
-        var connectionIds = batch.Select(x => x.ConnectionId).OfType<string>().ToArray();
+        var connectionIds = targets.Select(x => x.ConnectionId).OfType<string>().ToArray();
         await _agentHub.Clients.Clients(connectionIds).DispatchScript(request);
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
-        // The push failed, so the device never got the job and a catch-up owes the window. A send that
-        // threw partway through its write is the residual this cannot rule out. Guarded, because losing
-        // the rest of the batch to a bookkeeping failure is worse than a row the deadline closes instead.
-        try
-        {
-          await db.ScriptRunResults
-            .IgnoreQueryFilters()
-            .Where(x =>
-              x.RunId == runId &&
-              x.Status == ScriptRunResultStatus.Pending &&
-              batchDeviceIds.Contains(x.DeviceId!.Value))
-            .ExecuteUpdateAsync(
-              setters => setters
-                .SetProperty(x => x.Status, ScriptRunResultStatus.NotDelivered)
-                .SetProperty(x => x.FinishedAt, _timeProvider.GetUtcNow())
-                .SetProperty(x => x.Reason, UndeliveredReason),
-              cancellationToken);
-        }
-        catch (Exception markEx) when (markEx is not OperationCanceledException)
-        {
-          _logger.LogWarning(
-            markEx,
-            "Failed to record an undelivered script batch of {Count} devices.",
-            batch.Length);
-        }
-
-        _logger.LogWarning(ex, "Failed to dispatch a script batch of {Count} devices.", batch.Length);
+        _logger.LogWarning(ex, "Failed to dispatch a script batch of {Count} devices.", targets.Count);
         continue;
       }
 
       try
       {
-        // The send completed, so the dispatch reached those connections. This is what lets a reader tell
-        // a device the push reached from one it never got to.
+        // The send completed, so record that the server dispatched these rows. Whether the device ran them
+        // is for the agent to report.
         await db.ScriptRunResults
           .IgnoreQueryFilters()
           .Where(x =>
             x.RunId == runId &&
-            x.Status == ScriptRunResultStatus.Pending &&
+            x.Status == ScriptRunResultStatus.Created &&
             batchDeviceIds.Contains(x.DeviceId!.Value))
           .ExecuteUpdateCompat(
             db,
@@ -503,20 +398,19 @@ public sealed class ScriptScheduleRunner(
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
-        // The rows stay pending, and their deadline ends them as a timeout rather than as undelivered,
-        // because a send that landed cannot be told apart from one that did not.
-        _logger.LogWarning(ex, "Failed to record a dispatched script batch of {Count} devices.", batch.Length);
+        // The rows stay Created, which the pull and the deadline both still handle.
+        _logger.LogWarning(ex, "Failed to record a dispatched script batch of {Count} devices.", targets.Count);
       }
     }
   }
 
   private sealed record ScriptScheduleContext(
     Guid TenantId,
+    Guid ScheduleId,
     ScriptScheduleScript? Script,
     AppUser? Creator,
     string? CreatorUnavailableReason,
     List<Device> Devices,
-    HashSet<Guid> StillRunningDeviceIds,
     DateTimeOffset CutoffAt);
   private sealed record ScriptScheduleScript(string Content, int TimeoutSeconds);
 }

@@ -87,7 +87,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       .IgnoreQueryFilters()
       .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
 
-    Assert.Equal(ScriptRunResultStatus.Pending, row.Status);
+    Assert.Equal(ScriptRunResultStatus.Created, row.Status);
     Assert.Null(row.ExitCode);
   }
 
@@ -121,8 +121,12 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     Assert.Equal("first result", row.Stdout);
   }
 
-  [Fact]
-  public async Task Upload_WhenTheRowAlreadyTimedOut_IsSupersededByTheAgentsReport()
+  [Theory]
+  [InlineData(ScriptRunResultStatus.TimedOut, "The device did not report a result before the deadline.")]
+  [InlineData(ScriptRunResultStatus.Cancelled, "The script was deleted before this device ran it.")]
+  public async Task Upload_WhenTheRowAlreadyTimedOutOrWasCancelled_IsSupersededByTheAgentsReport(
+    ScriptRunResultStatus status,
+    string reason)
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
@@ -138,13 +142,13 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
           db,
           query => query.ExecuteUpdateAsync(
             setters => setters
-              .SetProperty(x => x.Status, ScriptRunResultStatus.TimedOut)
-              .SetProperty(x => x.Reason, "No result by the deadline."),
+              .SetProperty(x => x.Status, status)
+              .SetProperty(x => x.Reason, reason),
             TestContext.Current.CancellationToken),
           entity =>
           {
-            entity.Status = ScriptRunResultStatus.TimedOut;
-            entity.Reason = "No result by the deadline.";
+            entity.Status = status;
+            entity.Reason = reason;
           },
           TestContext.Current.CancellationToken);
     }
@@ -153,8 +157,8 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
     var finishedAt = testServer.TimeProvider.GetUtcNow() + TimeSpan.FromHours(1);
     testServer.TimeProvider.SetUtcNow(finishedAt);
 
-    // The job sat in the agent's queue past its cutoff, so it never ran. The tick could only guess at a
-    // timeout from silence, and this report says what actually happened.
+    // A timeout was only inferred from silence, and a cancel cannot reach a device that already had the
+    // text, so the report of what actually happened wins.
     var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Expired, null, string.Empty, false, string.Empty, false);
     using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
@@ -174,7 +178,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task Upload_WhenTheRowWasMarkedNotDelivered_IsSupersededByTheAgentsReport()
+  public async Task Upload_WhenTheRowWasDeniedByPull_IsSupersededByTheAgentsReport()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
@@ -190,22 +194,19 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
           db,
           query => query.ExecuteUpdateAsync(
             setters => setters
-              .SetProperty(x => x.Status, ScriptRunResultStatus.NotDelivered)
-              .SetProperty(x => x.Reason, "The dispatch was never delivered to the device."),
+              .SetProperty(x => x.Status, ScriptRunResultStatus.Unauthorized)
+              .SetProperty(x => x.Reason, "The schedule's creator does not have permission to run commands on this device."),
             TestContext.Current.CancellationToken),
           entity =>
           {
-            entity.Status = ScriptRunResultStatus.NotDelivered;
-            entity.Reason = "The dispatch was never delivered to the device.";
+            entity.Status = ScriptRunResultStatus.Unauthorized;
+            entity.Reason = "The schedule's creator does not have permission to run commands on this device.";
           },
           TestContext.Current.CancellationToken);
     }
 
-    var finishedAt = testServer.TimeProvider.GetUtcNow() + TimeSpan.FromHours(1);
-    testServer.TimeProvider.SetUtcNow(finishedAt);
-
-    // A batch send can throw after some connections already took the job. The device that ran it reports
-    // the real outcome, which has to close the row so catch-up does not replay a window already executed.
+    // The pull denied the row after the push had already landed and the script ran. The agent's observed
+    // outcome must win over the server's denial, or a completed run is mislabeled.
     var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "ok", false, string.Empty, false);
     using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
     var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
@@ -219,16 +220,65 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
 
     Assert.Equal(ScriptRunResultStatus.Succeeded, row.Status);
-    Assert.Equal(0, row.ExitCode);
     Assert.Null(row.Reason);
-    Assert.Equal(finishedAt, row.FinishedAt);
+
+    // The supersede must persist the observed fields, not just the status.
+    Assert.Equal(0, row.ExitCode);
+    Assert.NotNull(row.FinishedAt);
+  }
+
+  [Fact]
+  public async Task Upload_WhenTheRowWasRefusedAtCreation_StaysClosed()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    using (var scope = testServer.TestServer.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Where(x => x.RunId == runId && x.DeviceId == deviceId)
+        .ExecuteUpdateCompat(
+          db,
+          query => query.ExecuteUpdateAsync(
+            setters => setters
+              .SetProperty(x => x.Status, ScriptRunResultStatus.Unauthorized)
+              .SetProperty(x => x.Deadline, (DateTimeOffset?)null)
+              .SetProperty(x => x.Reason, "The schedule's creator does not have permission to run commands on this device."),
+            TestContext.Current.CancellationToken),
+          entity =>
+          {
+            entity.Status = ScriptRunResultStatus.Unauthorized;
+            entity.Deadline = null;
+            entity.Reason = "The schedule's creator does not have permission to run commands on this device.";
+          },
+          TestContext.Current.CancellationToken);
+    }
+
+    // A refusal at creation never dispatched the script (null deadline), so the agent has no observed
+    // outcome to report and the row stays closed.
+    var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "ok", false, string.Empty, false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriptRunResultStatus.Unauthorized, row.Status);
   }
 
   [Theory]
-  [InlineData(ScriptRunResultStatus.Pending)]
+  [InlineData(ScriptRunResultStatus.Created)]
   [InlineData(ScriptRunResultStatus.Dispatched)]
-  [InlineData(ScriptRunResultStatus.DeviceOffline)]
   [InlineData(ScriptRunResultStatus.Unauthorized)]
+  [InlineData(ScriptRunResultStatus.Cancelled)]
   [InlineData(999)]
   public async Task Upload_WithAStatusTheAgentMayNotReport_IsBadRequest(ScriptRunResultStatus status)
   {
@@ -370,7 +420,7 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       DeviceId = deviceId,
       DeviceName = "Device",
       StartedAt = startedAt,
-      Status = ScriptRunResultStatus.Pending,
+      Status = ScriptRunResultStatus.Created,
       Deadline = startedAt.AddMinutes(5),
     });
     await db.SaveChangesAsync(ct);

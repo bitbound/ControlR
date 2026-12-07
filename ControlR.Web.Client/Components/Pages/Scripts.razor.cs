@@ -12,6 +12,7 @@ public partial class Scripts
   private readonly List<ScriptViewModel> _scriptItems = [];
 
   private Guid _callerId;
+  private bool _canDeleteSchedules;
   private bool _canDeleteTenant;
   private bool _canPersonal;
   private bool _canReadTenant;
@@ -258,6 +259,7 @@ public partial class Scripts
     var state = await AuthState.GetAuthenticationStateAsync();
     _canReadTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsRead);
     _canWriteTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsWrite);
+    _canDeleteSchedules = state.User.HasClientPolicy(PolicyNames.RequireScriptSchedulesDelete);
     _canDeleteTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsDelete);
     _canPersonal = state.User.HasClientPolicy(PolicyNames.RequireScriptsSelfWrite);
     _callerId = state.User.TryGetUserId(out var userId) ? userId : Guid.Empty;
@@ -526,17 +528,24 @@ public partial class Scripts
 
   private async Task DeleteScript(ScriptViewModel script)
   {
-    var confirmed = await DialogService.ShowMessageBoxAsync(
-      "Delete Script",
-      $"Are you sure you want to delete \"{script.Name}\"?",
-      "Delete", "Cancel");
-
-    if (!confirmed.GetValueOrDefault())
+    if (await AuthState.GetTenantId() is not { } tenantId)
     {
       return;
     }
 
-    if (await AuthState.GetTenantId() is not { } tenantId)
+    // A delete takes the schedules still on the script with it, so the caller sees them before confirming.
+    var schedules = await ControlrApi.V1.Scripts.GetScriptSchedules(script.Id, tenantId);
+
+    if (!schedules.IsSuccess)
+    {
+      Snackbar.Add(schedules.Reason, Severity.Error);
+      return;
+    }
+
+    var scheduleNames = schedules.Value.Items.Select(x => x.Name).ToArray();
+    var confirmed = await DialogService.ShowDeleteScriptDialog(script.Name, scheduleNames, _canDeleteSchedules);
+
+    if (!confirmed)
     {
       return;
     }

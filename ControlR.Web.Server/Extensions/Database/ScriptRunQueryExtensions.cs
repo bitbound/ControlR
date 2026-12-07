@@ -52,29 +52,22 @@ public static class ScriptRunQueryExtensions
           query.ThenSort(
             orderedQuery,
             x => x.Results.Count(r =>
-              r.Status == ScriptRunResultStatus.DeviceOffline ||
-              r.Status == ScriptRunResultStatus.DeviceNotFound ||
               r.Status == ScriptRunResultStatus.Unauthorized ||
               r.Status == ScriptRunResultStatus.Expired ||
-              r.Status == ScriptRunResultStatus.StillRunning ||
-              r.Status == ScriptRunResultStatus.NotDelivered),
+              r.Status == ScriptRunResultStatus.Cancelled),
             sortDef.Descending),
         nameof(ScriptRunStatus) =>
           query.ThenSort(
             orderedQuery,
             x =>
-              x.Results.Any(r =>
-                r.Status == ScriptRunResultStatus.Pending || r.Status == ScriptRunResultStatus.Dispatched) ? 0 :
+              x.Results.Any(r => (r.Status == ScriptRunResultStatus.Created || r.Status == ScriptRunResultStatus.Dispatched)) ? 0 :
               x.Results.Count == 0 || x.Results.Count(r => r.Status == ScriptRunResultStatus.Succeeded) == 0 ? 1 :
               x.Results.Any(r =>
                 r.Status == ScriptRunResultStatus.Failed ||
                 r.Status == ScriptRunResultStatus.TimedOut ||
-                r.Status == ScriptRunResultStatus.DeviceOffline ||
-                r.Status == ScriptRunResultStatus.DeviceNotFound ||
                 r.Status == ScriptRunResultStatus.Unauthorized ||
                 r.Status == ScriptRunResultStatus.Expired ||
-                r.Status == ScriptRunResultStatus.StillRunning ||
-                r.Status == ScriptRunResultStatus.NotDelivered) ? 2 :
+                r.Status == ScriptRunResultStatus.Cancelled) ? 2 :
               3,
             sortDef.Descending),
         _ => orderedQuery
@@ -137,12 +130,9 @@ public static class ScriptRunQueryExtensions
             filter.Operator,
             filter.Value,
             x => x.Results.Count(r =>
-              r.Status == ScriptRunResultStatus.DeviceOffline ||
-              r.Status == ScriptRunResultStatus.DeviceNotFound ||
               r.Status == ScriptRunResultStatus.Unauthorized ||
               r.Status == ScriptRunResultStatus.Expired ||
-              r.Status == ScriptRunResultStatus.StillRunning ||
-              r.Status == ScriptRunResultStatus.NotDelivered),
+              r.Status == ScriptRunResultStatus.Cancelled),
             logger);
           break;
         case nameof(ScriptRunStatus):
@@ -172,45 +162,35 @@ public static class ScriptRunQueryExtensions
 
     if (filter.Operator is not (FilterOperator.Enum.Is or FilterOperator.Enum.IsNot))
     {
-      logger.LogError("Unsupported run status filter operator: {FilterOperator}", filter.Operator);
+      logger.LogError("Unsupported run status filter operator: {Operator}", filter.Operator);
       return query;
     }
 
     IQueryable<ScriptRun> matched = status switch
     {
       ScriptRunStatus.InProgress => query.Where(x =>
-        x.Results.Any(r =>
-          r.Status == ScriptRunResultStatus.Pending || r.Status == ScriptRunResultStatus.Dispatched)),
+        x.Results.Any(r => (r.Status == ScriptRunResultStatus.Created || r.Status == ScriptRunResultStatus.Dispatched))),
       ScriptRunStatus.Failed => query.Where(x =>
-        !x.Results.Any(r =>
-          r.Status == ScriptRunResultStatus.Pending || r.Status == ScriptRunResultStatus.Dispatched) &&
+        !x.Results.Any(r => (r.Status == ScriptRunResultStatus.Created || r.Status == ScriptRunResultStatus.Dispatched)) &&
         (!x.Results.Any() || !x.Results.Any(r => r.Status == ScriptRunResultStatus.Succeeded))),
       ScriptRunStatus.PartiallyCompleted => query.Where(x =>
-        !x.Results.Any(r =>
-          r.Status == ScriptRunResultStatus.Pending || r.Status == ScriptRunResultStatus.Dispatched) &&
+        !x.Results.Any(r => (r.Status == ScriptRunResultStatus.Created || r.Status == ScriptRunResultStatus.Dispatched)) &&
         x.Results.Any(r => r.Status == ScriptRunResultStatus.Succeeded) &&
         x.Results.Any(r =>
           r.Status == ScriptRunResultStatus.Failed ||
           r.Status == ScriptRunResultStatus.TimedOut ||
-          r.Status == ScriptRunResultStatus.DeviceOffline ||
-          r.Status == ScriptRunResultStatus.DeviceNotFound ||
           r.Status == ScriptRunResultStatus.Unauthorized ||
           r.Status == ScriptRunResultStatus.Expired ||
-          r.Status == ScriptRunResultStatus.StillRunning ||
-          r.Status == ScriptRunResultStatus.NotDelivered)),
+          r.Status == ScriptRunResultStatus.Cancelled)),
       _ => query.Where(x =>
-        !x.Results.Any(r =>
-          r.Status == ScriptRunResultStatus.Pending || r.Status == ScriptRunResultStatus.Dispatched) &&
+        !x.Results.Any(r => (r.Status == ScriptRunResultStatus.Created || r.Status == ScriptRunResultStatus.Dispatched)) &&
         x.Results.Any(r => r.Status == ScriptRunResultStatus.Succeeded) &&
         !x.Results.Any(r =>
           r.Status == ScriptRunResultStatus.Failed ||
           r.Status == ScriptRunResultStatus.TimedOut ||
-          r.Status == ScriptRunResultStatus.DeviceOffline ||
-          r.Status == ScriptRunResultStatus.DeviceNotFound ||
           r.Status == ScriptRunResultStatus.Unauthorized ||
           r.Status == ScriptRunResultStatus.Expired ||
-          r.Status == ScriptRunResultStatus.StillRunning ||
-          r.Status == ScriptRunResultStatus.NotDelivered)),
+          r.Status == ScriptRunResultStatus.Cancelled)),
     };
 
     if (filter.Operator is FilterOperator.Enum.Is)

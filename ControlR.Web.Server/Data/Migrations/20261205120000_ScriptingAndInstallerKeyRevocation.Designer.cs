@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ControlR.Web.Server.Data.Migrations
 {
     [DbContext(typeof(AppDb))]
-    [Migration("20261203175715_DropInstallerKeyType")]
-    partial class DropInstallerKeyType
+    [Migration("20261205120000_ScriptingAndInstallerKeyRevocation")]
+    partial class ScriptingAndInstallerKeyRevocation
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -801,15 +801,26 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<Guid>("ScheduleId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ScriptContent")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ScriptId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("TimeoutSeconds")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("ScriptId");
 
                     b.HasIndex("ScheduleId", "StartedAt");
 
@@ -903,9 +914,6 @@ namespace ControlR.Web.Server.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
-
-                    b.Property<bool>("CatchUpMissedRuns")
-                        .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -1773,6 +1781,11 @@ namespace ControlR.Web.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ControlR.Web.Server.Data.Entities.ScriptDefinition", "Script")
+                        .WithMany()
+                        .HasForeignKey("ScriptId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ControlR.Web.Server.Data.Entities.Tenant", "Tenant")
                         .WithMany()
                         .HasForeignKey("TenantId")
@@ -1780,6 +1793,8 @@ namespace ControlR.Web.Server.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Schedule");
+
+                    b.Navigation("Script");
 
                     b.Navigation("Tenant");
                 });

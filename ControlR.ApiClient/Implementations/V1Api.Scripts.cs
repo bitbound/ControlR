@@ -55,6 +55,14 @@ internal partial class V1Api
         cancellationToken));
   }
 
+  async Task<ApiResult<DependentSchedulesResponseDto>> IScriptsApi.GetScriptSchedules(Guid scriptId, Guid tenantId, CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+      await _client.HttpClient.GetFromJsonAsync<DependentSchedulesResponseDto>(
+        $"{HttpConstants.V1.ScriptsEndpoint}/{scriptId}/schedules?tenantId={tenantId}",
+        cancellationToken));
+  }
+
   async Task<ApiResult> IScriptsApi.MoveScript(Guid scriptId, Guid tenantId, ScriptMoveRequestDto request, CancellationToken cancellationToken)
   {
     return await _client.ExecuteApiCall(async () =>

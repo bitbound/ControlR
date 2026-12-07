@@ -4,6 +4,7 @@ using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -224,9 +225,10 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task DeleteScript_WhenAScheduleReferencesIt_ReturnsConflict()
+  public async Task DeleteScript_WhenAScheduleReferencesIt_AndTheCallerCanDeleteSchedules_RemovesTheScheduleAndItsHistory()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    // Relational, because only the database cascade carries the schedule and its run away with the script.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -236,43 +238,95 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
       PermissionPresets.TenantAdministrator);
     var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Scheduled.ps1", null);
 
-    db.ScriptSchedules.Add(new ScriptSchedule
+    var schedule = NewSchedule(tenant.Id, user.Id, scriptId, "Uses the script");
+    db.ScriptSchedules.Add(schedule);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var run = new ScriptRun
     {
       TenantId = tenant.Id,
-      CreatedById = user.Id,
+      ScheduleId = schedule.Id,
       ScriptId = scriptId,
-      Name = "Uses the script",
-      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
-      TimeZoneId = "UTC",
+      ScriptContent = "Write-Host 'hi'",
+      TimeoutSeconds = 60,
+      StartedAt = testApp.TimeProvider.GetUtcNow(),
+    };
+    db.ScriptRuns.Add(run);
+    db.ScriptRunResults.Add(new ScriptRunResult
+    {
+      TenantId = tenant.Id,
+      Run = run,
+      StartedAt = run.StartedAt,
+      Status = ScriptRunResultStatus.Created,
     });
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-    var result = await controller.Delete(db, scriptId, tenant.Id, TestContext.Current.CancellationToken);
+    var result = await controller.Delete(
+      db,
+      scope.ServiceProvider.GetRequiredService<IAuthorizationService>(),
+      scriptId,
+      tenant.Id,
+      TestContext.Current.CancellationToken);
 
-    var problem = Assert.IsType<ObjectResult>(result);
-    Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
-
-    Assert.True(await db.ScriptDefinitions.AnyAsync(
-      x => x.Id == scriptId,
-      TestContext.Current.CancellationToken));
+    Assert.IsType<NoContentResult>(result);
+    Assert.False(await db.ScriptDefinitions.AnyAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken));
+    Assert.False(await db.ScriptSchedules.AnyAsync(x => x.Id == schedule.Id, TestContext.Current.CancellationToken));
+    Assert.False(await db.ScriptRuns.AnyAsync(x => x.Id == run.Id, TestContext.Current.CancellationToken));
   }
 
   [Fact]
-  public async Task DeleteScript_WhenNoScheduleReferencesIt_RemovesScript()
+  public async Task DeleteScript_WhenAScheduleReferencesIt_AndTheCallerCannotDeleteSchedules_ReturnsForbidden()
   {
-    // Relational on purpose: the in-memory provider takes the load-and-remove fallback and never
-    // translates the conditional delete's NOT EXISTS guard.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
+      userEmail: "script-in-use@test.local",
+      presets: []);
+
+    // Script write and delete alone are not enough once a schedule rides on the script.
+    await SeedTenantGrantAsync(scope, user.Id, tenant.Id, PermissionNames.TenantScriptsWrite);
+    await SeedTenantGrantAsync(scope, user.Id, tenant.Id, PermissionNames.TenantScriptsDelete);
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Scheduled.ps1", null);
+
+    var schedule = NewSchedule(tenant.Id, user.Id, scriptId, "Uses the script");
+    db.ScriptSchedules.Add(schedule);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.Delete(
+      db,
+      scope.ServiceProvider.GetRequiredService<IAuthorizationService>(),
+      scriptId,
+      tenant.Id,
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<ForbidResult>(result);
+    Assert.True(await db.ScriptDefinitions.AnyAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptSchedules.AnyAsync(x => x.Id == schedule.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task DeleteScript_WhenNoScheduleReferencesIt_RemovesScriptWithoutTheScheduleDeletePermission()
+  {
+    // Relational so the conditional delete's schedule-absence guard translates to real SQL.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
-    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
-      "Script Delete Tenant",
-      "script-delete@test.local",
-      PermissionPresets.TenantAdministrator);
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
+      userEmail: "script-delete@test.local",
+      presets: []);
+    await SeedTenantGrantAsync(scope, user.Id, tenant.Id, PermissionNames.TenantScriptsWrite);
+    await SeedTenantGrantAsync(scope, user.Id, tenant.Id, PermissionNames.TenantScriptsDelete);
     var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Unscheduled.ps1", null);
 
-    var result = await controller.Delete(db, scriptId, tenant.Id, TestContext.Current.CancellationToken);
+    var result = await controller.Delete(
+      db,
+      scope.ServiceProvider.GetRequiredService<IAuthorizationService>(),
+      scriptId,
+      tenant.Id,
+      TestContext.Current.CancellationToken);
 
     Assert.IsType<NoContentResult>(result);
     Assert.False(await db.ScriptDefinitions.AnyAsync(
@@ -324,6 +378,32 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     Assert.Single(response.Items);
     Assert.Equal("Report100%.ps1", response.Items[0].Name);
+  }
+
+  [Fact]
+  public async Task GetDependentSchedules_ReturnsOnlyThatScriptsSchedules()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Dependents Tenant",
+      "dependents@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Scheduled.ps1", null);
+    var otherScriptId = await CreateScriptAsync(controller, db, tenant.Id, "Other.ps1", null);
+
+    db.ScriptSchedules.AddRange(
+      NewSchedule(tenant.Id, user.Id, scriptId, "Weekly"),
+      NewSchedule(tenant.Id, user.Id, scriptId, "Nightly"),
+      NewSchedule(tenant.Id, user.Id, otherScriptId, "Other schedule"));
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.GetDependentSchedules(db, scriptId, tenant.Id, TestContext.Current.CancellationToken);
+
+    var dto = Assert.IsType<DependentSchedulesResponseDto>(Assert.IsType<OkObjectResult>(result.Result).Value);
+    Assert.Equal(["Nightly", "Weekly"], dto.Items.Select(x => x.Name));
   }
 
   [Fact]
@@ -728,6 +808,19 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var created = Assert.IsType<CreatedAtActionResult>(result.Result);
     return ((ScriptResponseDto)created.Value!).Id;
+  }
+
+  private static ScriptSchedule NewSchedule(Guid tenantId, Guid userId, Guid scriptId, string name)
+  {
+    return new ScriptSchedule
+    {
+      TenantId = tenantId,
+      CreatedById = userId,
+      ScriptId = scriptId,
+      Name = name,
+      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+      TimeZoneId = "UTC",
+    };
   }
 
   private static async Task SeedTenantGrantAsync(
