@@ -316,9 +316,10 @@ public sealed class ScriptScheduleRunner(
       return;
     }
 
-    // Re-read the live connection ids, so a device that reconnected since the rows were built is reached
-    // on its current one, and skip a row a script delete cancelled or orphaned since the run was saved.
-    var targets = await db.ScriptRunResults
+    // The first read bounds the batches; each batch is re-read immediately before its own send. The
+    // re-read reaches a device that reconnected since the rows were built on its current connection,
+    // and a script delete or a report that lands while earlier batches send still stops a later one.
+    var targetIds = await db.ScriptRunResults
       .IgnoreQueryFilters()
       .Where(x =>
         x.RunId == runId &&
@@ -327,10 +328,10 @@ public sealed class ScriptScheduleRunner(
         x.Run!.ScriptId != null &&
         x.Device!.IsOnline &&
         x.Device.ConnectionId != null)
-      .Select(x => new { DeviceId = x.DeviceId!.Value, x.Device!.ConnectionId })
+      .Select(x => x.DeviceId!.Value)
       .ToListAsync(cancellationToken);
 
-    if (targets.Count == 0)
+    if (targetIds.Count == 0)
     {
       return;
     }
@@ -344,18 +345,36 @@ public sealed class ScriptScheduleRunner(
       TimeSpan.FromSeconds(script.TimeoutSeconds),
       context.CutoffAt - _timeProvider.GetUtcNow());
 
-    foreach (var batch in targets.Chunk(DispatchBatchSize))
+    foreach (var idBatch in targetIds.Chunk(DispatchBatchSize))
     {
-      var batchDeviceIds = batch.Select(x => x.DeviceId).ToArray();
+      var targets = await db.ScriptRunResults
+        .IgnoreQueryFilters()
+        .Where(x =>
+          x.RunId == runId &&
+          x.TenantId == context.TenantId &&
+          idBatch.Contains(x.DeviceId!.Value) &&
+          x.Status == ScriptRunResultStatus.Created &&
+          x.Run!.ScriptId != null &&
+          x.Device!.IsOnline &&
+          x.Device.ConnectionId != null)
+        .Select(x => new { DeviceId = x.DeviceId!.Value, x.Device!.ConnectionId })
+        .ToListAsync(cancellationToken);
+
+      if (targets.Count == 0)
+      {
+        continue;
+      }
+
+      var batchDeviceIds = targets.Select(x => x.DeviceId).ToArray();
 
       try
       {
-        var connectionIds = batch.Select(x => x.ConnectionId).OfType<string>().ToArray();
+        var connectionIds = targets.Select(x => x.ConnectionId).OfType<string>().ToArray();
         await _agentHub.Clients.Clients(connectionIds).DispatchScript(request);
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
-        _logger.LogWarning(ex, "Failed to dispatch a script batch of {Count} devices.", batch.Length);
+        _logger.LogWarning(ex, "Failed to dispatch a script batch of {Count} devices.", targets.Count);
         continue;
       }
 
@@ -380,7 +399,7 @@ public sealed class ScriptScheduleRunner(
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
         // The rows stay Created, which the pull and the deadline both still handle.
-        _logger.LogWarning(ex, "Failed to record a dispatched script batch of {Count} devices.", batch.Length);
+        _logger.LogWarning(ex, "Failed to record a dispatched script batch of {Count} devices.", targets.Count);
       }
     }
   }
