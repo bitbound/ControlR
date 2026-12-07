@@ -589,7 +589,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task RunAsync_WhenTheScriptIsAlreadyGone_RecordsAFailedRowWithoutText()
+  public async Task RunAsync_WhenTheScriptIsInAnotherTenant_RecordsAFailedRowWithoutText()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
@@ -602,9 +602,22 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       PermissionPresets.TenantAdministrator,
       PermissionPresets.DeviceSuperUser);
 
-    // The in-memory provider does not enforce the foreign key, so the schedule can name a script that is gone.
+    // A schedule may only reference a script that exists, and a script from another tenant satisfies
+    // the foreign key while the runner's tenant-scoped load finds nothing - the Postgres-legal way to
+    // reach the missing-script branch.
+    var otherTenant = await scope.ServiceProvider.CreateTestTenant("Missing Script Other Tenant");
+    var foreignScript = new ScriptDefinition
+    {
+      TenantId = otherTenant.Id,
+      Name = "Foreign.ps1",
+      Content = "Write-Host 'foreign'",
+      TimeoutSeconds = 30,
+    };
+    db.ScriptDefinitions.Add(foreignScript);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
     var schedule = await db.ScriptSchedules.FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
-    schedule.ScriptId = Guid.NewGuid();
+    schedule.ScriptId = foreignScript.Id;
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
