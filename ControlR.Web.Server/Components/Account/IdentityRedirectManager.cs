@@ -30,8 +30,11 @@ internal sealed class IdentityRedirectManager(NavigationManager navigationManage
     // rather than faulting the page just after someone signed in.
     if (!Uri.IsWellFormedUriString(uri, UriKind.Relative))
     {
+      // The base is stripped including its trailing slash, so a target carrying extra leading slashes
+      // comes back protocol-relative and would leave the site. The result needs the same collapse the
+      // input got.
       uri = uri.StartsWith(navigationManager.BaseUri, StringComparison.Ordinal)
-        ? navigationManager.ToBaseRelativePath(uri)
+        ? RedirectSanitizer.StripUnsafeLeadingSlashes(navigationManager.ToBaseRelativePath(uri))
         : "/";
     }
 
