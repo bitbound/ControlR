@@ -12,9 +12,8 @@ namespace ControlR.Web.Client.Tests;
 public class PublicServerSettingsProviderClientTests
 {
 
-  // This is where the old bug lived: one transient failure was cached and every later caller got the
-  // all-false answer for the lifetime of the app, which pinned single sign-on off and sent the device
-  // relay URL back to the browser origin.
+  // A failed read must not be cached. The next call retries, and only a successful read is stored, so
+  // one transient failure cannot pin single sign-on off for the life of the app.
   [Fact]
   public async Task GetPublicServerSettings_WhenFirstFetchFails_RetriesAndCachesOnlyTheSuccess()
   {

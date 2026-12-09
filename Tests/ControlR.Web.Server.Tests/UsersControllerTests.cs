@@ -164,6 +164,42 @@ public class UsersControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Delete_WhenTargetHasPendingInvite_RemovesInviteRow()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
+
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<UsersController>(
+      presets: PermissionPresets.TenantAdministrator);
+    var targetUser = await services.CreateTestUser(tenant.Id, "internal-delete-invitee@t.local");
+
+    using var seedScope = testApp.CreateScope();
+    await using var seedDb = seedScope.ServiceProvider.GetRequiredService<AppDb>();
+    seedDb.TenantInvites.Add(new TenantInvite
+    {
+      ActivationCode = "internal-delete-invite-activation",
+      InviteeEmail = "internal-delete-invitee@t.local",
+      TenantId = tenant.Id,
+    });
+    await seedDb.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.Delete(
+      targetUser.Id,
+      services.GetRequiredService<UserManager<AppUser>>(),
+      services.GetRequiredService<AppDb>());
+
+    Assert.IsType<NoContentResult>(result);
+
+    using var checkScope = testApp.CreateScope();
+    var checkDb = checkScope.ServiceProvider.GetRequiredService<AppDb>();
+    Assert.Equal(
+      0,
+      await checkDb.TenantInvites.CountAsync(
+        x => x.InviteeEmail == "internal-delete-invitee@t.local", TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task PersonalAccessTokenCrud_ManagesTokens_ForTargetUserInTenant()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
