@@ -10,7 +10,14 @@ internal class PublicServerSettingsProviderClient(
 
   public Task<InternalDtos.PublicServerSettings> GetPublicServerSettings()
   {
-    return _cachedTask ??= Fetch();
+    if (_cachedTask is { } cached)
+    {
+      return cached;
+    }
+
+    var fetchTask = Fetch();
+    _cachedTask = fetchTask;
+    return fetchTask;
   }
 
   private async Task<InternalDtos.PublicServerSettings> Fetch()
@@ -30,6 +37,9 @@ internal class PublicServerSettingsProviderClient(
       _logger.LogError(ex, "Error while getting public server settings.");
     }
 
+    // A transient failure must not pin SSO state and the public origin for the app's lifetime, so
+    // the next call retries instead of finding the failed task still cached.
+    _cachedTask = null;
     return new InternalDtos.PublicServerSettings(
       IsPublicRegistrationEnabled: false,
       IsLocalRegistrationEnabled: false,
