@@ -8,19 +8,31 @@ internal class PublicServerSettingsProviderClient(
   private readonly ILogger<PublicServerSettingsProviderClient> _logger = logger;
   private Task<InternalDtos.PublicServerSettings>? _cachedTask;
 
-  public Task<InternalDtos.PublicServerSettings> GetPublicServerSettings()
+  public async Task<InternalDtos.PublicServerSettings> GetPublicServerSettings()
   {
     if (_cachedTask is { } cached)
     {
-      return cached;
+      return await cached;
     }
 
-    var fetchTask = Fetch();
-    _cachedTask = fetchTask;
-    return fetchTask;
+    // Only a successful read is cached, so the next call retries a transient failure instead of
+    // finding a failed read cached for the app's lifetime.
+    var settings = await Fetch();
+    if (settings is not null)
+    {
+      _cachedTask = Task.FromResult(settings);
+      return settings;
+    }
+
+    return new InternalDtos.PublicServerSettings(
+      IsPublicRegistrationEnabled: false,
+      IsLocalRegistrationEnabled: false,
+      IsSsoEnabled: false,
+      DisableDesktopPreview: false,
+      PublicBaseUrl: null);
   }
 
-  private async Task<InternalDtos.PublicServerSettings> Fetch()
+  private async Task<InternalDtos.PublicServerSettings?> Fetch()
   {
     try
     {
@@ -37,14 +49,6 @@ internal class PublicServerSettingsProviderClient(
       _logger.LogError(ex, "Error while getting public server settings.");
     }
 
-    // A transient failure must not pin SSO state and the public origin for the app's lifetime, so
-    // the next call retries instead of finding the failed task still cached.
-    _cachedTask = null;
-    return new InternalDtos.PublicServerSettings(
-      IsPublicRegistrationEnabled: false,
-      IsLocalRegistrationEnabled: false,
-      IsSsoEnabled: false,
-      DisableDesktopPreview: false,
-      PublicBaseUrl: null);
+    return null;
   }
 }
