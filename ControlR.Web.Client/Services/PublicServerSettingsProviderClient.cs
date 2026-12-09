@@ -6,30 +6,37 @@ internal class PublicServerSettingsProviderClient(
 {
   private readonly IControlrApi _controlrApi = controlrApi;
   private readonly ILogger<PublicServerSettingsProviderClient> _logger = logger;
-  private Task<InternalDtos.PublicServerSettings>? _cachedTask;
+  private Task<InternalDtos.PublicServerSettings?>? _cachedTask;
 
   public async Task<InternalDtos.PublicServerSettings> GetPublicServerSettings()
   {
-    if (_cachedTask is { } cached)
+    // The in-flight read is published before it is awaited. NavMenu and the page initialize in the
+    // same render batch, so without this each issues its own request and one can fail while the
+    // other succeeds, leaving the two showing different settings.
+    _cachedTask ??= Fetch();
+
+    var inFlight = _cachedTask;
+    var settings = await inFlight;
+
+    if (settings is null)
     {
-      return await cached;
+      // Only a successful read stays cached, so the next call retries a transient failure instead of
+      // finding a failed read cached for the app's lifetime. Clearing only this task keeps a newer
+      // caller's in-flight read from being discarded by an older failure.
+      if (ReferenceEquals(_cachedTask, inFlight))
+      {
+        _cachedTask = null;
+      }
+
+      return new InternalDtos.PublicServerSettings(
+        IsPublicRegistrationEnabled: false,
+        IsLocalRegistrationEnabled: false,
+        IsSsoEnabled: false,
+        DisableDesktopPreview: false,
+        PublicBaseUrl: null);
     }
 
-    // Only a successful read is cached, so the next call retries a transient failure instead of
-    // finding a failed read cached for the app's lifetime.
-    var settings = await Fetch();
-    if (settings is not null)
-    {
-      _cachedTask = Task.FromResult(settings);
-      return settings;
-    }
-
-    return new InternalDtos.PublicServerSettings(
-      IsPublicRegistrationEnabled: false,
-      IsLocalRegistrationEnabled: false,
-      IsSsoEnabled: false,
-      DisableDesktopPreview: false,
-      PublicBaseUrl: null);
+    return settings;
   }
 
   private async Task<InternalDtos.PublicServerSettings?> Fetch()
