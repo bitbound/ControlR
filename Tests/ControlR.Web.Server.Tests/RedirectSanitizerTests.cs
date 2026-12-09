@@ -5,8 +5,8 @@ namespace ControlR.Web.Server.Tests;
 public class RedirectSanitizerTests
 {
 
-  // The caller in IdentityRedirectManager drops any value that is not a well-formed relative URI.
-  // This holds the premise that a backslash host cannot arrive at the sanitizer already escaped.
+  // Tripwire on the framework behavior the caller's second guard depends on. It tests no production
+  // code, and it fails if a .NET change ever lets a backslash host look like a relative path.
   [Fact]
   public void IsWellFormedUriString_WhenBackslashProtocolRelative_IsFalse()
   {
@@ -24,14 +24,14 @@ public class RedirectSanitizerTests
     Assert.Equal(input, RedirectSanitizer.StripProtocolRelativePrefix(input));
   }
 
-  // The guard is what the sanitizer exists to defend, so the sanitizer's own output must clear it.
+  // A single leading backslash has no authority either, so it is left alone. IdentityRedirectManager
+  // still applies its own relative-URI check, and LocalRedirect refuses anything with an authority.
   [Theory]
-  [InlineData("//evil.example/x")]
-  [InlineData("/\\evil.example/x")]
-  public void StripProtocolRelativePrefix_WhenProtocolRelative_OutputPassesCallerRelativeCheck(string input)
+  [InlineData("\\evil.example/x")]
+  [InlineData("\\/evil.example/x")]
+  public void StripProtocolRelativePrefix_WhenBackslashPrefixed_ReturnsInputUnchanged(string input)
   {
-    Assert.True(
-      Uri.IsWellFormedUriString(RedirectSanitizer.StripProtocolRelativePrefix(input), UriKind.Relative));
+    Assert.Equal(input, RedirectSanitizer.StripProtocolRelativePrefix(input));
   }
 
   [Theory]

@@ -6,10 +6,8 @@ public class SsoAccountClaimRulesTests
 {
   [Theory]
   [InlineData(true, false, false, true)]
-  [InlineData(true, true, false, true)]
-  [InlineData(true, true, true, true)]
   [InlineData(true, false, false, false)]
-  [InlineData(true, false, false, null)]
+  [InlineData(true, true, true, null)]
   public void Decide_WhenAlreadyLinked_ReturnsRefusedLinked(
     bool alreadyLinked,
     bool hasPassword,

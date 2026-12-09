@@ -506,6 +506,46 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Delete_WhenTargetHasPendingInvite_RemovesInviteRow()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<UsersController>(
+      userEmail: "v1-delete-invite@test.local",
+      presets: PermissionPresets.TenantAdministrator);
+    var targetUser = await services.CreateTestUser(tenant.Id, "v1-delete-invitee@t.local");
+
+    // The account claim path matches an invite by email alone, so the row has to be present before
+    // the delete for the phantom-invite path to be reachable at all.
+    using var seedScope = testApp.CreateScope();
+    await using var seedDb = seedScope.ServiceProvider.GetRequiredService<AppDb>();
+    seedDb.TenantInvites.Add(new TenantInvite
+    {
+      ActivationCode = "v1-delete-invite-activation",
+      InviteeEmail = "v1-delete-invitee@t.local",
+      TenantId = tenant.Id,
+    });
+    await seedDb.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.Delete(
+      services.GetRequiredService<UserManager<AppUser>>(),
+      services.GetRequiredService<AppDb>(),
+      targetUser.Id,
+      tenant.Id,
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<NoContentResult>(result);
+
+    using var checkScope = testApp.CreateScope();
+    var checkDb = checkScope.ServiceProvider.GetRequiredService<AppDb>();
+    Assert.Equal(
+      0,
+      await checkDb.TenantInvites.CountAsync(
+        x => x.InviteeEmail == "v1-delete-invitee@t.local", TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task Delete_WhenTargetInOtherTenant_ReturnsNotFound()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
