@@ -23,7 +23,7 @@ internal sealed class IdentityRedirectManager(NavigationManager navigationManage
   [DebuggerNonUserCode]
   public void RedirectTo(string? uri)
   {
-    uri = RedirectSanitizer.StripProtocolRelativePrefix(uri ?? "");
+    uri = RedirectSanitizer.StripUnsafeLeadingSlashes(uri ?? "");
 
     // Prevent open redirects.
     if (!Uri.IsWellFormedUriString(uri, UriKind.Relative))

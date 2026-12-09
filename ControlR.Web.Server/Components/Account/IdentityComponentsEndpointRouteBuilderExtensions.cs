@@ -46,7 +46,7 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         [FromForm] string returnUrl) =>
     {
       await signInManager.SignOutAsync();
-      var safeReturnUrl = RedirectSanitizer.StripProtocolRelativePrefix(returnUrl);
+      var safeReturnUrl = RedirectSanitizer.StripUnsafeLeadingSlashes(returnUrl);
       return TypedResults.LocalRedirect($"~/{safeReturnUrl}");
     });
 

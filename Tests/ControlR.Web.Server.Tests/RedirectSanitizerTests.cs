@@ -19,30 +19,22 @@ public class RedirectSanitizerTests
   [InlineData("/Account/ConfirmAccount")]
   [InlineData("/Account/Register?tenantId=1")]
   [InlineData("?returnUrl=/Account/Login")]
-  public void StripProtocolRelativePrefix_WhenAlreadySameOrigin_ReturnsInputUnchanged(string input)
+  public void StripUnsafeLeadingSlashes_WhenAlreadySameOrigin_ReturnsInputUnchanged(string input)
   {
-    Assert.Equal(input, RedirectSanitizer.StripProtocolRelativePrefix(input));
-  }
-
-  // A single leading backslash has no authority either, so it is left alone. IdentityRedirectManager
-  // still applies its own relative-URI check, and LocalRedirect refuses anything with an authority.
-  [Theory]
-  [InlineData("\\evil.example/x")]
-  [InlineData("\\/evil.example/x")]
-  public void StripProtocolRelativePrefix_WhenBackslashPrefixed_ReturnsInputUnchanged(string input)
-  {
-    Assert.Equal(input, RedirectSanitizer.StripProtocolRelativePrefix(input));
+    Assert.Equal(input, RedirectSanitizer.StripUnsafeLeadingSlashes(input));
   }
 
   [Theory]
   [InlineData("//evil.example/x", "/evil.example/x")]
   [InlineData("//evil.example", "/evil.example")]
   [InlineData("/\\evil.example/x", "/evil.example/x")]
+  [InlineData("\\evil.example/x", "/evil.example/x")]
+  [InlineData("\\/evil.example/x", "/evil.example/x")]
   [InlineData("////evil.example/x", "/evil.example/x")]
-  public void StripProtocolRelativePrefix_WhenProtocolRelative_StripsHostToSingleSlash(
+  public void StripUnsafeLeadingSlashes_WhenPrefixedWithSlashSpelling_StripsToSingleLocalSlash(
     string input,
     string expected)
   {
-    Assert.Equal(expected, RedirectSanitizer.StripProtocolRelativePrefix(input));
+    Assert.Equal(expected, RedirectSanitizer.StripUnsafeLeadingSlashes(input));
   }
 }
