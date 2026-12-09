@@ -3,6 +3,7 @@ using ControlR.Libraries.Shared.Services.Buffers;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.FileProviders;
 using MudBlazor.Services;
+using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Components.Account;
 using ControlR.Web.Server.Constants;
 using ControlR.Libraries.WebSocketRelay.Common.Extensions;
@@ -326,7 +327,8 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddScoped<IEffectiveUserPreferencesResolver, EffectiveUserPreferencesResolver>();
     builder.Services.AddScoped<IUserPreferencesManager, UserPreferencesManager>();
     builder.Services.AddScoped<ITenantSettingsManager, TenantSettingsManager>();
-    builder.Services.AddSingleton<ISsoStatusProvider, SsoStatusProvider>();
+    builder.Services.AddSingleton<ISsoStatusProvider>(
+      new SsoStatusProvider(OidcConfigurationRules.IsConfigured(oidcOptions)));
     builder.Services.AddScoped<ITenantProvisioningService, TenantProvisioningService>();
     builder.Services.AddScoped<IUserPreferencesProvider>(services => services.GetRequiredService<IUserPreferencesManager>());
     builder.Services.AddScoped<IUserStorageManager, UserStorageManager>();

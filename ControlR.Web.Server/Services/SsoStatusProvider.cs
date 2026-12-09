@@ -1,5 +1,3 @@
-using ControlR.Web.Server.Authn;
-
 namespace ControlR.Web.Server.Services;
 
 // Runtime SSO state for DI consumers. Startup code reads OidcConfigurationRules directly
@@ -9,7 +7,10 @@ public interface ISsoStatusProvider
   bool IsEnabled { get; }
 }
 
-internal class SsoStatusProvider(IOptionsMonitor<OidcOptions> oidcOptions) : ISsoStatusProvider
+// The flag is frozen at startup on purpose. The OIDC scheme itself is registered once from the same
+// configuration snapshot, so reporting a live value here would say single sign-on moved while the
+// provider still runs under the rules it started with.
+internal class SsoStatusProvider(bool isEnabled) : ISsoStatusProvider
 {
-  public bool IsEnabled => OidcConfigurationRules.IsConfigured(oidcOptions.CurrentValue);
+  public bool IsEnabled => isEnabled;
 }
