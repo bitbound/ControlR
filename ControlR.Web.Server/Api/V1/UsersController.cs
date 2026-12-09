@@ -310,6 +310,18 @@ public class UsersController : ControllerBase
       return RejectedValues(result.Errors.Select(e => e.Description));
     }
 
+    // A surviving invite row makes a later account for this email count as invited by the account
+    // claim path, so the row goes with the user.
+    var normalizedEmail = (user.Email ?? string.Empty).Trim().ToLower();
+    var invites = await appDb.TenantInvites
+      .Where(x => x.TenantId == resolvedTenantId && x.InviteeEmail == normalizedEmail)
+      .ToListAsync(cancellationToken);
+    if (invites.Count > 0)
+    {
+      appDb.TenantInvites.RemoveRange(invites);
+      await appDb.SaveChangesAsync(cancellationToken);
+    }
+
     return NoContent();
   }
 
