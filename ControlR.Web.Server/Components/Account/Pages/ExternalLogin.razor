@@ -35,7 +35,8 @@
       <DataAnnotationsValidator />
       <div class="mb-3">
         <MudStaticTextField @bind-Value="Input.Email" Required Label="Email" Placeholder="Please enter your email."
-                            Variant="Variant.Filled" />
+                            Variant="Variant.Filled"
+                            ReadOnly="@(_externalLoginInfo?.Principal.HasClaim(c => c.Type == ClaimTypes.Email) ?? false)" />
       </div>
       <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Color="Color.Primary">
         Register
