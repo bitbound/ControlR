@@ -25,10 +25,14 @@ internal sealed class IdentityRedirectManager(NavigationManager navigationManage
   {
     uri = RedirectSanitizer.StripUnsafeLeadingSlashes(uri ?? "");
 
-    // Prevent open redirects.
+    // Prevent open redirects. ToBaseRelativePath throws for anything outside the base address, so only
+    // a target that is provably this app's own is handed to it. Anything else lands on the site root
+    // rather than faulting the page just after someone signed in.
     if (!Uri.IsWellFormedUriString(uri, UriKind.Relative))
     {
-      uri = navigationManager.ToBaseRelativePath(uri);
+      uri = uri.StartsWith(navigationManager.BaseUri, StringComparison.Ordinal)
+        ? navigationManager.ToBaseRelativePath(uri)
+        : "/";
     }
 
     navigationManager.NavigateTo(uri);
