@@ -29,7 +29,7 @@ namespace ControlR.Viewer.Avalonia.Assets {
         private static global::System.Globalization.CultureInfo resourceCulture;
         
         [global::System.Diagnostics.CodeAnalysis.SuppressMessageAttribute("Microsoft.Performance", "CA1811:AvoidUncalledPrivateCode")]
-        internal Resources() {
+        public Resources() {
         }
         
         /// <summary>
@@ -70,11 +70,245 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Auto Quality Lower Threshold.
+        /// </summary>
+        public static string AutoQualityLowerThreshold {
+            get {
+                return ResourceManager.GetString("AutoQualityLowerThreshold", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Auto Quality Maximum.
+        /// </summary>
+        public static string AutoQualityMaximum {
+            get {
+                return ResourceManager.GetString("AutoQualityMaximum", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Auto Quality Minimum.
+        /// </summary>
+        public static string AutoQualityMinimum {
+            get {
+                return ResourceManager.GetString("AutoQualityMinimum", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Auto Quality Upper Threshold.
+        /// </summary>
+        public static string AutoQualityUpperThreshold {
+            get {
+                return ResourceManager.GetString("AutoQualityUpperThreshold", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Block User Input.
         /// </summary>
         public static string BlockUserInput {
             get {
                 return ResourceManager.GetString("BlockUserInput", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Capture Cursor.
+        /// </summary>
+        public static string CaptureCursor {
+            get {
+                return ResourceManager.GetString("CaptureCursor", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Chat with {0} ({1}).
+        /// </summary>
+        public static string Chat_ChatWith {
+            get {
+                return ResourceManager.GetString("Chat_ChatWith", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Close Chat.
+        /// </summary>
+        public static string Chat_CloseChat {
+            get {
+                return ResourceManager.GetString("Chat_CloseChat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to close chat session.
+        /// </summary>
+        public static string Chat_FailedToCloseSession {
+            get {
+                return ResourceManager.GetString("Chat_FailedToCloseSession", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to An error occurred while loading desktop sessions..
+        /// </summary>
+        public static string Chat_FailedToLoadSessions {
+            get {
+                return ResourceManager.GetString("Chat_FailedToLoadSessions", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to send message.
+        /// </summary>
+        public static string Chat_FailedToSend {
+            get {
+                return ResourceManager.GetString("Chat_FailedToSend", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to start chat session..
+        /// </summary>
+        public static string Chat_FailedToStartChat {
+            get {
+                return ResourceManager.GetString("Chat_FailedToStartChat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Loading.
+        /// </summary>
+        public static string Chat_Loading {
+            get {
+                return ResourceManager.GetString("Chat_Loading", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Enter a message.
+        /// </summary>
+        public static string Chat_MessagePlaceholder {
+            get {
+                return ResourceManager.GetString("Chat_MessagePlaceholder", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Multiline Input.
+        /// </summary>
+        public static string Chat_Multiline {
+            get {
+                return ResourceManager.GetString("Chat_Multiline", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Name.
+        /// </summary>
+        public static string Chat_Name {
+            get {
+                return ResourceManager.GetString("Chat_Name", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No messages yet. Send a message to start the conversation..
+        /// </summary>
+        public static string Chat_NoMessages {
+            get {
+                return ResourceManager.GetString("Chat_NoMessages", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No desktop sessions available..
+        /// </summary>
+        public static string Chat_NoSessions {
+            get {
+                return ResourceManager.GetString("Chat_NoSessions", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Process ID.
+        /// </summary>
+        public static string Chat_ProcessID {
+            get {
+                return ResourceManager.GetString("Chat_ProcessID", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Refresh Sessions.
+        /// </summary>
+        public static string Chat_RefreshSessions {
+            get {
+                return ResourceManager.GetString("Chat_RefreshSessions", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Send.
+        /// </summary>
+        public static string Chat_Send {
+            get {
+                return ResourceManager.GetString("Chat_Send", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Session.
+        /// </summary>
+        public static string Chat_Session {
+            get {
+                return ResourceManager.GetString("Chat_Session", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Start Chat.
+        /// </summary>
+        public static string Chat_StartChat {
+            get {
+                return ResourceManager.GetString("Chat_StartChat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Unexpected chat state..
+        /// </summary>
+        public static string Chat_UnexpectedState {
+            get {
+                return ResourceManager.GetString("Chat_UnexpectedState", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Chat is not supported on this operating system..
+        /// </summary>
+        public static string Chat_UnsupportedOS {
+            get {
+                return ResourceManager.GetString("Chat_UnsupportedOS", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to User.
+        /// </summary>
+        public static string Chat_User {
+            get {
+                return ResourceManager.GetString("Chat_User", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to You.
+        /// </summary>
+        public static string Chat_You {
+            get {
+                return ResourceManager.GetString("Chat_You", resourceCulture);
             }
         }
         
@@ -102,51 +336,6 @@ namespace ControlR.Viewer.Avalonia.Assets {
         public static string CloseConnection {
             get {
                 return ResourceManager.GetString("CloseConnection", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Auto Quality Lower Threshold.
-        /// </summary>
-        public static string AutoQualityLowerThreshold {
-            get {
-                return ResourceManager.GetString("AutoQualityLowerThreshold", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Auto Quality Maximum.
-        /// </summary>
-        public static string AutoQualityMaximum {
-            get {
-                return ResourceManager.GetString("AutoQualityMaximum", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Auto Quality Minimum.
-        /// </summary>
-        public static string AutoQualityMinimum {
-            get {
-                return ResourceManager.GetString("AutoQualityMinimum", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Auto Quality Upper Threshold.
-        /// </summary>
-        public static string AutoQualityUpperThreshold {
-            get {
-                return ResourceManager.GetString("AutoQualityUpperThreshold", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Capture Cursor.
-        /// </summary>
-        public static string CaptureCursor {
-            get {
-                return ResourceManager.GetString("CaptureCursor", resourceCulture);
             }
         }
         
@@ -214,6 +403,15 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Authentication is required. Set either PersonalAccessToken or BearerToken in the Options..
+        /// </summary>
+        public static string ControlrViewer_AuthRequired {
+            get {
+                return ResourceManager.GetString("ControlrViewer_AuthRequired", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to BaseUrl is required. Set the BaseUrl property in the Options..
         /// </summary>
         public static string ControlrViewer_BaseUrlRequired {
@@ -268,15 +466,6 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to PersonalAccessToken is required. Set the PersonalAccessToken property in the Options..
-        /// </summary>
-        public static string ControlrViewer_AuthRequired {
-            get {
-                return ResourceManager.GetString("ControlrViewer_AuthRequired", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to Service provider has not been initialized..
         /// </summary>
         public static string ControlrViewer_ServiceProviderNotInitialized {
@@ -304,6 +493,15 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Desktop Session(s) on {0}.
+        /// </summary>
+        public static string DesktopSessionsOnDevice {
+            get {
+                return ResourceManager.GetString("DesktopSessionsOnDevice", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Failed to retrieve device info..
         /// </summary>
         public static string DeviceInfo_RetrievalFailed {
@@ -313,13 +511,20 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Failed to retrieve device info.
-        ///
-        ///Details: {0}.
+        ///   Looks up a localized string similar to Failed to retrieve device info.  Details: {0}.
         /// </summary>
         public static string DeviceInfo_RetrievalFailedDetails {
             get {
                 return ResourceManager.GetString("DeviceInfo_RetrievalFailedDetails", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to DirectX.
+        /// </summary>
+        public static string DirectX {
+            get {
+                return ResourceManager.GetString("DirectX", resourceCulture);
             }
         }
         
@@ -329,42 +534,6 @@ namespace ControlR.Viewer.Avalonia.Assets {
         public static string Disconnect {
             get {
                 return ResourceManager.GetString("Disconnect", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Enable Auto Quality.
-        /// </summary>
-        public static string EnableAutoQuality {
-            get {
-                return ResourceManager.GetString("EnableAutoQuality", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Enable Max Mbps.
-        /// </summary>
-        public static string EnableMaxBandwidth {
-            get {
-                return ResourceManager.GetString("EnableMaxBandwidth", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Encoding Format.
-        /// </summary>
-        public static string EncodingFormat {
-            get {
-                return ResourceManager.GetString("EncodingFormat", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Select the encoding format. WebP provides better compression, while JPEG is faster to encode.
-        /// </summary>
-        public static string EncodingFormatTooltip {
-            get {
-                return ResourceManager.GetString("EncodingFormatTooltip", resourceCulture);
             }
         }
         
@@ -387,11 +556,38 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to DirectX.
+        ///   Looks up a localized string similar to Enable Auto Quality.
         /// </summary>
-        public static string DirectX {
+        public static string EnableAutoQuality {
             get {
-                return ResourceManager.GetString("DirectX", resourceCulture);
+                return ResourceManager.GetString("EnableAutoQuality", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Enable Max Mbps.
+        /// </summary>
+        public static string EnableMaxBandwidth {
+            get {
+                return ResourceManager.GetString("EnableMaxBandwidth", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Encoding Format.
+        /// </summary>
+        public static string EncodingFormat {
+            get {
+                return ResourceManager.GetString("EncodingFormat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select the encoding format for remote control streams. WebP provides higher quality for less bandwidth, while JPEG is faster to encode..
+        /// </summary>
+        public static string EncodingFormatTooltip {
+            get {
+                return ResourceManager.GetString("EncodingFormatTooltip", resourceCulture);
             }
         }
         
@@ -401,6 +597,690 @@ namespace ControlR.Viewer.Avalonia.Assets {
         public static string Extras {
             get {
                 return ResourceManager.GetString("Extras", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Path.
+        /// </summary>
+        public static string FileSystem_AddressLabel {
+            get {
+                return ResourceManager.GetString("FileSystem_AddressLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Cancel.
+        /// </summary>
+        public static string FileSystem_CancelButtonText {
+            get {
+                return ResourceManager.GetString("FileSystem_CancelButtonText", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to create the folder. Details: {0}.
+        /// </summary>
+        public static string FileSystem_CreateFolderFailureDetailsMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_CreateFolderFailureDetailsMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to create the folder..
+        /// </summary>
+        public static string FileSystem_CreateFolderFailureMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_CreateFolderFailureMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Created folder {0}..
+        /// </summary>
+        public static string FileSystem_CreateFolderSuccessMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_CreateFolderSuccessMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Delete.
+        /// </summary>
+        public static string FileSystem_DeleteButtonText {
+            get {
+                return ResourceManager.GetString("FileSystem_DeleteButtonText", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Delete Items.
+        /// </summary>
+        public static string FileSystem_DeleteDialogTitle {
+            get {
+                return ResourceManager.GetString("FileSystem_DeleteDialogTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to delete the selected item(s)..
+        /// </summary>
+        public static string FileSystem_DeleteFailureMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DeleteFailureMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Delete {0} items? {1}.
+        /// </summary>
+        public static string FileSystem_DeleteMultipleMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DeleteMultipleMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Delete {0}?.
+        /// </summary>
+        public static string FileSystem_DeleteSingleMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DeleteSingleMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Deleted {0} item(s)..
+        /// </summary>
+        public static string FileSystem_DeleteSuccessMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DeleteSuccessMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Directory not found: {0}.
+        /// </summary>
+        public static string FileSystem_DirectoryNotFoundMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DirectoryNotFoundMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to A download is already in progress..
+        /// </summary>
+        public static string FileSystem_DownloadAlreadyInProgressMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DownloadAlreadyInProgressMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Download.
+        /// </summary>
+        public static string FileSystem_DownloadButtonText {
+            get {
+                return ResourceManager.GetString("FileSystem_DownloadButtonText", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Download failed. Details: {0}.
+        /// </summary>
+        public static string FileSystem_DownloadFailureDetailsMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DownloadFailureDetailsMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to download the selected item(s)..
+        /// </summary>
+        public static string FileSystem_DownloadFailureMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DownloadFailureMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Preparing download....
+        /// </summary>
+        public static string FileSystem_DownloadPreparingMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DownloadPreparingMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} of {1} downloaded.
+        /// </summary>
+        public static string FileSystem_DownloadProgressKnownSizeMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DownloadProgressKnownSizeMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Downloading {0}.
+        /// </summary>
+        public static string FileSystem_DownloadProgressTitle {
+            get {
+                return ResourceManager.GetString("FileSystem_DownloadProgressTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} downloaded.
+        /// </summary>
+        public static string FileSystem_DownloadProgressUnknownSizeMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DownloadProgressUnknownSizeMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Saved download to {0}..
+        /// </summary>
+        public static string FileSystem_DownloadSavedMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DownloadSavedMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The selected files exceed the maximum transfer size of {0:n1} MB: {1}.
+        /// </summary>
+        public static string FileSystem_DownloadSizeExceededMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_DownloadSizeExceededMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to File.
+        /// </summary>
+        public static string FileSystem_EntryTypeFile {
+            get {
+                return ResourceManager.GetString("FileSystem_EntryTypeFile", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Folder.
+        /// </summary>
+        public static string FileSystem_EntryTypeFolder {
+            get {
+                return ResourceManager.GetString("FileSystem_EntryTypeFolder", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Folders.
+        /// </summary>
+        public static string FileSystem_FoldersHeading {
+            get {
+                return ResourceManager.GetString("FileSystem_FoldersHeading", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Go.
+        /// </summary>
+        public static string FileSystem_GoButtonText {
+            get {
+                return ResourceManager.GetString("FileSystem_GoButtonText", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to load directory contents. Details: {0}.
+        /// </summary>
+        public static string FileSystem_LoadContentsFailureDetailsMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_LoadContentsFailureDetailsMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to load directory contents..
+        /// </summary>
+        public static string FileSystem_LoadContentsFailureMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_LoadContentsFailureMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to load root drives. Details: {0}.
+        /// </summary>
+        public static string FileSystem_LoadDrivesFailureDetailsMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_LoadDrivesFailureDetailsMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to load root drives..
+        /// </summary>
+        public static string FileSystem_LoadDrivesFailureMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_LoadDrivesFailureMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Loading directory contents....
+        /// </summary>
+        public static string FileSystem_LoadingDirectoryContents {
+            get {
+                return ResourceManager.GetString("FileSystem_LoadingDirectoryContents", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Loading drives....
+        /// </summary>
+        public static string FileSystem_LoadingDrives {
+            get {
+                return ResourceManager.GetString("FileSystem_LoadingDrives", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to retrieve the maximum transfer size..
+        /// </summary>
+        public static string FileSystem_MaxTransferSizeFailureMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_MaxTransferSizeFailureMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Modified.
+        /// </summary>
+        public static string FileSystem_ModifiedColumnHeader {
+            get {
+                return ResourceManager.GetString("FileSystem_ModifiedColumnHeader", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Name.
+        /// </summary>
+        public static string FileSystem_NameColumnHeader {
+            get {
+                return ResourceManager.GetString("FileSystem_NameColumnHeader", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Unable to navigate to {0}..
+        /// </summary>
+        public static string FileSystem_NavigateErrorMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_NavigateErrorMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to New Folder.
+        /// </summary>
+        public static string FileSystem_NewFolderButtonText {
+            get {
+                return ResourceManager.GetString("FileSystem_NewFolderButtonText", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to New Folder.
+        /// </summary>
+        public static string FileSystem_NewFolderDialogTitle {
+            get {
+                return ResourceManager.GetString("FileSystem_NewFolderDialogTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Enter a folder name.
+        /// </summary>
+        public static string FileSystem_NewFolderHint {
+            get {
+                return ResourceManager.GetString("FileSystem_NewFolderHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Folder Name.
+        /// </summary>
+        public static string FileSystem_NewFolderLabel {
+            get {
+                return ResourceManager.GetString("FileSystem_NewFolderLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Create a new folder in the current directory..
+        /// </summary>
+        public static string FileSystem_NewFolderSubtitle {
+            get {
+                return ResourceManager.GetString("FileSystem_NewFolderSubtitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The folder name cannot contain &apos;{0}&apos;..
+        /// </summary>
+        public static string FileSystem_NewFolderValidationInvalidCharacter {
+            get {
+                return ResourceManager.GetString("FileSystem_NewFolderValidationInvalidCharacter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Enter a folder name..
+        /// </summary>
+        public static string FileSystem_NewFolderValidationRequired {
+            get {
+                return ResourceManager.GetString("FileSystem_NewFolderValidationRequired", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The folder name cannot end with a space or period..
+        /// </summary>
+        public static string FileSystem_NewFolderValidationTrailingCharacter {
+            get {
+                return ResourceManager.GetString("FileSystem_NewFolderValidationTrailingCharacter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No drives were returned by the remote device..
+        /// </summary>
+        public static string FileSystem_NoDrivesMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_NoDrivesMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Overwrite.
+        /// </summary>
+        public static string FileSystem_OverwriteButtonText {
+            get {
+                return ResourceManager.GetString("FileSystem_OverwriteButtonText", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} already exists. Replace it?.
+        /// </summary>
+        public static string FileSystem_OverwriteDialogMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_OverwriteDialogMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Overwrite File.
+        /// </summary>
+        public static string FileSystem_OverwriteDialogTitle {
+            get {
+                return ResourceManager.GetString("FileSystem_OverwriteDialogTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Path not found: {0}.
+        /// </summary>
+        public static string FileSystem_PathNotFoundMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_PathNotFoundMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Unable to validate path {0}. Details: {1}.
+        /// </summary>
+        public static string FileSystem_PathValidationErrorDetailsMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_PathValidationErrorDetailsMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Unable to validate path {0}..
+        /// </summary>
+        public static string FileSystem_PathValidationErrorMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_PathValidationErrorMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Save Download.
+        /// </summary>
+        public static string FileSystem_SaveDownloadDialogTitle {
+            get {
+                return ResourceManager.GetString("FileSystem_SaveDownloadDialogTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter current directory.
+        /// </summary>
+        public static string FileSystem_SearchPlaceholder {
+            get {
+                return ResourceManager.GetString("FileSystem_SearchPlaceholder", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select a destination folder first..
+        /// </summary>
+        public static string FileSystem_SelectDirectoryFirst {
+            get {
+                return ResourceManager.GetString("FileSystem_SelectDirectoryFirst", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select a directory to view its contents..
+        /// </summary>
+        public static string FileSystem_SelectDirectoryPrompt {
+            get {
+                return ResourceManager.GetString("FileSystem_SelectDirectoryPrompt", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select at least one item to delete..
+        /// </summary>
+        public static string FileSystem_SelectItemsToDelete {
+            get {
+                return ResourceManager.GetString("FileSystem_SelectItemsToDelete", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select at least one item to download..
+        /// </summary>
+        public static string FileSystem_SelectItemsToDownload {
+            get {
+                return ResourceManager.GetString("FileSystem_SelectItemsToDownload", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Size.
+        /// </summary>
+        public static string FileSystem_SizeColumnHeader {
+            get {
+                return ResourceManager.GetString("FileSystem_SizeColumnHeader", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Submit.
+        /// </summary>
+        public static string FileSystem_SubmitButtonText {
+            get {
+                return ResourceManager.GetString("FileSystem_SubmitButtonText", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to File System.
+        /// </summary>
+        public static string FileSystem_TabTitle {
+            get {
+                return ResourceManager.GetString("FileSystem_TabTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Type.
+        /// </summary>
+        public static string FileSystem_TypeColumnHeader {
+            get {
+                return ResourceManager.GetString("FileSystem_TypeColumnHeader", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Up.
+        /// </summary>
+        public static string FileSystem_UpButtonText {
+            get {
+                return ResourceManager.GetString("FileSystem_UpButtonText", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to An upload is already in progress..
+        /// </summary>
+        public static string FileSystem_UploadAlreadyInProgressMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_UploadAlreadyInProgressMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Upload.
+        /// </summary>
+        public static string FileSystem_UploadButtonText {
+            get {
+                return ResourceManager.GetString("FileSystem_UploadButtonText", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select Files to Upload.
+        /// </summary>
+        public static string FileSystem_UploadDialogTitle {
+            get {
+                return ResourceManager.GetString("FileSystem_UploadDialogTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to An error occurred while uploading {0}..
+        /// </summary>
+        public static string FileSystem_UploadErrorMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_UploadErrorMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to upload {0}. Details: {1}.
+        /// </summary>
+        public static string FileSystem_UploadFailureDetailsMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_UploadFailureDetailsMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} of {1} uploaded.
+        /// </summary>
+        public static string FileSystem_UploadProgressStatusMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_UploadProgressStatusMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} of {1} uploaded at {2}.
+        /// </summary>
+        public static string FileSystem_UploadProgressStatusWithSpeedMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_UploadProgressStatusWithSpeedMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Uploading {0}.
+        /// </summary>
+        public static string FileSystem_UploadProgressTitle {
+            get {
+                return ResourceManager.GetString("FileSystem_UploadProgressTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} exceeds the maximum transfer size of {1:n1} MB..
+        /// </summary>
+        public static string FileSystem_UploadSizeExceededMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_UploadSizeExceededMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Uploaded {0}..
+        /// </summary>
+        public static string FileSystem_UploadSuccessMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_UploadSuccessMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Unable to move to the parent directory. Details: {0}.
+        /// </summary>
+        public static string FileSystem_UpOneLevelFailureDetailsMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_UpOneLevelFailureDetailsMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to move to the parent directory..
+        /// </summary>
+        public static string FileSystem_UpOneLevelFailureMessage {
+            get {
+                return ResourceManager.GetString("FileSystem_UpOneLevelFailureMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Unable to determine the parent directory..
+        /// </summary>
+        public static string FileSystem_UpOneLevelUnavailable {
+            get {
+                return ResourceManager.GetString("FileSystem_UpOneLevelUnavailable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to ZIP Archive.
+        /// </summary>
+        public static string FileSystem_ZipArchiveFileType {
+            get {
+                return ResourceManager.GetString("FileSystem_ZipArchiveFileType", resourceCulture);
             }
         }
         
@@ -486,6 +1366,24 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Manual Quality.
+        /// </summary>
+        public static string ManualQuality {
+            get {
+                return ResourceManager.GetString("ManualQuality", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Max Mbps.
+        /// </summary>
+        public static string MaxBandwidthMbps {
+            get {
+                return ResourceManager.GetString("MaxBandwidthMbps", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Mbps In:.
         /// </summary>
         public static string MbpsIn {
@@ -520,7 +1418,7 @@ namespace ControlR.Viewer.Avalonia.Assets {
                 return ResourceManager.GetString("Metrics_CurrentQualityLabel", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to FPS:.
         /// </summary>
@@ -529,7 +1427,7 @@ namespace ControlR.Viewer.Avalonia.Assets {
                 return ResourceManager.GetString("Metrics_FpsLabel", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Latency:.
         /// </summary>
@@ -563,33 +1461,6 @@ namespace ControlR.Viewer.Avalonia.Assets {
         public static string Metrics_ModeLabel {
             get {
                 return ResourceManager.GetString("Metrics_ModeLabel", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Manual Quality.
-        /// </summary>
-        public static string ManualQuality {
-            get {
-                return ResourceManager.GetString("ManualQuality", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Max Mbps.
-        /// </summary>
-        public static string MaxBandwidthMbps {
-            get {
-                return ResourceManager.GetString("MaxBandwidthMbps", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Quality.
-        /// </summary>
-        public static string Quality {
-            get {
-                return ResourceManager.GetString("Quality", resourceCulture);
             }
         }
         
@@ -648,6 +1519,15 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Quality.
+        /// </summary>
+        public static string Quality {
+            get {
+                return ResourceManager.GetString("Quality", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Receive Clipboard.
         /// </summary>
         public static string ReceiveClipboard {
@@ -680,471 +1560,6 @@ namespace ControlR.Viewer.Avalonia.Assets {
         public static string RefreshSessions {
             get {
                 return ResourceManager.GetString("RefreshSessions", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Path.
-        /// </summary>
-        public static string FileSystem_AddressLabel {
-            get {
-                return ResourceManager.GetString("FileSystem_AddressLabel", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Cancel.
-        /// </summary>
-        public static string FileSystem_CancelButtonText {
-            get {
-                return ResourceManager.GetString("FileSystem_CancelButtonText", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Failed to create the folder.
-        /// </summary>
-        public static string FileSystem_CreateFolderFailureDetailsMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_CreateFolderFailureDetailsMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_CreateFolderFailureMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_CreateFolderFailureMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_CreateFolderSuccessMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_CreateFolderSuccessMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DeleteButtonText {
-            get {
-                return ResourceManager.GetString("FileSystem_DeleteButtonText", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DeleteDialogTitle {
-            get {
-                return ResourceManager.GetString("FileSystem_DeleteDialogTitle", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DeleteFailureMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DeleteFailureMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DeleteMultipleMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DeleteMultipleMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DeleteSingleMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DeleteSingleMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DeleteSuccessMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DeleteSuccessMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DirectoryNotFoundMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DirectoryNotFoundMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DownloadButtonText {
-            get {
-                return ResourceManager.GetString("FileSystem_DownloadButtonText", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DownloadAlreadyInProgressMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DownloadAlreadyInProgressMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DownloadFailureDetailsMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DownloadFailureDetailsMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DownloadFailureMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DownloadFailureMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DownloadPreparingMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DownloadPreparingMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DownloadProgressKnownSizeMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DownloadProgressKnownSizeMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DownloadProgressTitle {
-            get {
-                return ResourceManager.GetString("FileSystem_DownloadProgressTitle", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DownloadProgressUnknownSizeMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DownloadProgressUnknownSizeMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DownloadSavedMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DownloadSavedMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_DownloadSizeExceededMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_DownloadSizeExceededMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_EntryTypeFile {
-            get {
-                return ResourceManager.GetString("FileSystem_EntryTypeFile", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_EntryTypeFolder {
-            get {
-                return ResourceManager.GetString("FileSystem_EntryTypeFolder", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_FoldersHeading {
-            get {
-                return ResourceManager.GetString("FileSystem_FoldersHeading", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_GoButtonText {
-            get {
-                return ResourceManager.GetString("FileSystem_GoButtonText", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_LoadContentsFailureDetailsMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_LoadContentsFailureDetailsMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_LoadContentsFailureMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_LoadContentsFailureMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_LoadDrivesFailureDetailsMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_LoadDrivesFailureDetailsMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_LoadDrivesFailureMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_LoadDrivesFailureMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_LoadingDirectoryContents {
-            get {
-                return ResourceManager.GetString("FileSystem_LoadingDirectoryContents", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_LoadingDrives {
-            get {
-                return ResourceManager.GetString("FileSystem_LoadingDrives", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_MaxTransferSizeFailureMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_MaxTransferSizeFailureMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_ModifiedColumnHeader {
-            get {
-                return ResourceManager.GetString("FileSystem_ModifiedColumnHeader", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_NameColumnHeader {
-            get {
-                return ResourceManager.GetString("FileSystem_NameColumnHeader", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_NavigateErrorMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_NavigateErrorMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_NewFolderButtonText {
-            get {
-                return ResourceManager.GetString("FileSystem_NewFolderButtonText", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_NewFolderDialogTitle {
-            get {
-                return ResourceManager.GetString("FileSystem_NewFolderDialogTitle", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_NewFolderHint {
-            get {
-                return ResourceManager.GetString("FileSystem_NewFolderHint", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_NewFolderLabel {
-            get {
-                return ResourceManager.GetString("FileSystem_NewFolderLabel", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_NewFolderSubtitle {
-            get {
-                return ResourceManager.GetString("FileSystem_NewFolderSubtitle", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_NewFolderValidationInvalidCharacter {
-            get {
-                return ResourceManager.GetString("FileSystem_NewFolderValidationInvalidCharacter", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_NewFolderValidationRequired {
-            get {
-                return ResourceManager.GetString("FileSystem_NewFolderValidationRequired", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_NewFolderValidationTrailingCharacter {
-            get {
-                return ResourceManager.GetString("FileSystem_NewFolderValidationTrailingCharacter", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_NoDrivesMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_NoDrivesMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_OverwriteButtonText {
-            get {
-                return ResourceManager.GetString("FileSystem_OverwriteButtonText", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_OverwriteDialogMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_OverwriteDialogMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_OverwriteDialogTitle {
-            get {
-                return ResourceManager.GetString("FileSystem_OverwriteDialogTitle", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_PathNotFoundMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_PathNotFoundMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_PathValidationErrorDetailsMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_PathValidationErrorDetailsMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_PathValidationErrorMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_PathValidationErrorMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_SaveDownloadDialogTitle {
-            get {
-                return ResourceManager.GetString("FileSystem_SaveDownloadDialogTitle", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_SearchPlaceholder {
-            get {
-                return ResourceManager.GetString("FileSystem_SearchPlaceholder", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_SelectDirectoryFirst {
-            get {
-                return ResourceManager.GetString("FileSystem_SelectDirectoryFirst", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_SelectDirectoryPrompt {
-            get {
-                return ResourceManager.GetString("FileSystem_SelectDirectoryPrompt", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_SelectItemsToDelete {
-            get {
-                return ResourceManager.GetString("FileSystem_SelectItemsToDelete", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_SelectItemsToDownload {
-            get {
-                return ResourceManager.GetString("FileSystem_SelectItemsToDownload", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_SizeColumnHeader {
-            get {
-                return ResourceManager.GetString("FileSystem_SizeColumnHeader", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_SubmitButtonText {
-            get {
-                return ResourceManager.GetString("FileSystem_SubmitButtonText", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_TabTitle {
-            get {
-                return ResourceManager.GetString("FileSystem_TabTitle", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_TypeColumnHeader {
-            get {
-                return ResourceManager.GetString("FileSystem_TypeColumnHeader", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UploadButtonText {
-            get {
-                return ResourceManager.GetString("FileSystem_UploadButtonText", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UploadAlreadyInProgressMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_UploadAlreadyInProgressMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UploadDialogTitle {
-            get {
-                return ResourceManager.GetString("FileSystem_UploadDialogTitle", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UploadErrorMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_UploadErrorMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UploadFailureDetailsMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_UploadFailureDetailsMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UploadProgressStatusMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_UploadProgressStatusMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UploadProgressStatusWithSpeedMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_UploadProgressStatusWithSpeedMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UploadProgressTitle {
-            get {
-                return ResourceManager.GetString("FileSystem_UploadProgressTitle", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UploadSizeExceededMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_UploadSizeExceededMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UploadSuccessMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_UploadSuccessMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UpButtonText {
-            get {
-                return ResourceManager.GetString("FileSystem_UpButtonText", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UpOneLevelFailureDetailsMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_UpOneLevelFailureDetailsMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UpOneLevelFailureMessage {
-            get {
-                return ResourceManager.GetString("FileSystem_UpOneLevelFailureMessage", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_UpOneLevelUnavailable {
-            get {
-                return ResourceManager.GetString("FileSystem_UpOneLevelUnavailable", resourceCulture);
-            }
-        }
-
-        public static string FileSystem_ZipArchiveFileType {
-            get {
-                return ResourceManager.GetString("FileSystem_ZipArchiveFileType", resourceCulture);
             }
         }
         
@@ -1212,15 +1627,6 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Desktop Session(s) on {0}.
-        /// </summary>
-        public static string DesktopSessionsOnDevice {
-            get {
-                return ResourceManager.GetString("DesktopSessionsOnDevice", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to Device information is not available..
         /// </summary>
         public static string RemoteControl_DeviceInfoUnavailable {
@@ -1248,16 +1654,7 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to An error occurred while requesting the remote control session..
-        /// </summary>
-        public static string RemoteControl_ErrorRequestingSession {
-            get {
-                return ResourceManager.GetString("RemoteControl_ErrorRequestingSession", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to An error occurred while requesting remote control permissions.
+        ///   Looks up a localized string similar to An error occurred while requesting remote control permissions..
         /// </summary>
         public static string RemoteControl_ErrorRequestingPermissions {
             get {
@@ -1266,11 +1663,11 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Requesting remote control permissions.
+        ///   Looks up a localized string similar to An error occurred while requesting the remote control session..
         /// </summary>
-        public static string RemoteControl_RequestingPermissions {
+        public static string RemoteControl_ErrorRequestingSession {
             get {
-                return ResourceManager.GetString("RemoteControl_RequestingPermissions", resourceCulture);
+                return ResourceManager.GetString("RemoteControl_ErrorRequestingSession", resourceCulture);
             }
         }
         
@@ -1401,294 +1798,6 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Permission request failed: {0}.
-        /// </summary>
-        public static string RemoteControl_PermissionRequestFailed {
-            get {
-                return ResourceManager.GetString("RemoteControl_PermissionRequestFailed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Permission request granted.  Refreshing sessions.
-        /// </summary>
-        public static string RemoteControl_PermissionGranted {
-            get {
-                return ResourceManager.GetString("RemoteControl_PermissionGranted", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Permissions not granted.
-        /// </summary>
-        public static string RemoteControl_PermissionsNotGranted {
-            get {
-                return ResourceManager.GetString("RemoteControl_PermissionsNotGranted", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Request Now.
-        /// </summary>
-        public static string RemoteControl_RequestPermissionsNow {
-            get {
-                return ResourceManager.GetString("RemoteControl_RequestPermissionsNow", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Enter a command.
-        /// </summary>
-        public static string Terminal_CommandWatermark {
-            get {
-                return ResourceManager.GetString("Terminal_CommandWatermark", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Failed to get cursor index for completions.
-        /// </summary>
-        public static string Terminal_FailedToGetCursorIndexForCompletions {
-            get {
-                return ResourceManager.GetString("Terminal_FailedToGetCursorIndexForCompletions", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Failed to start terminal.
-        /// </summary>
-        public static string Terminal_FailedToStart {
-            get {
-                return ResourceManager.GetString("Terminal_FailedToStart", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to An error occurred while getting completions.
-        /// </summary>
-        public static string Terminal_GetCompletionsError {
-            get {
-                return ResourceManager.GetString("Terminal_GetCompletionsError", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Terminal initialization error.
-        /// </summary>
-        public static string Terminal_InitializationError {
-            get {
-                return ResourceManager.GetString("Terminal_InitializationError", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Keyboard Shortcuts.
-        /// </summary>
-        public static string Terminal_KeyboardShortcutsTitle {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcutsTitle", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Arrow Down.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_ArrowDownDescription {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_ArrowDownDescription", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Arrow Down.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_ArrowDownLabel {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_ArrowDownLabel", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Arrow Up.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_ArrowUpDescription {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_ArrowUpDescription", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Arrow Up.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_ArrowUpLabel {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_ArrowUpLabel", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Show all completions.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_CtrlPeriodDescription {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_CtrlPeriodDescription", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Ctrl + ..
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_CtrlPeriodLabel {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_CtrlPeriodLabel", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Show all completions.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_CtrlSpaceDescription {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_CtrlSpaceDescription", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Ctrl + Space.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_CtrlSpaceLabel {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_CtrlSpaceLabel", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Close completions.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_EscapeDescription {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_EscapeDescription", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Escape.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_EscapeLabel {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_EscapeLabel", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Execute command.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_EnterDescription {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_EnterDescription", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Enter.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_EnterLabel {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_EnterLabel", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Shift + Enter.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_ShiftEnterDescription {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_ShiftEnterDescription", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Shift + Enter.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_ShiftEnterLabel {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_ShiftEnterLabel", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Previous completion.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_ShiftTabDescription {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_ShiftTabDescription", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Shift + Tab.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_ShiftTabLabel {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_ShiftTabLabel", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Next completion.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_TabDescription {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_TabDescription", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Tab.
-        /// </summary>
-        public static string Terminal_KeyboardShortcut_TabLabel {
-            get {
-                return ResourceManager.GetString("Terminal_KeyboardShortcut_TabLabel", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Loading terminal.
-        /// </summary>
-        public static string Terminal_Loading {
-            get {
-                return ResourceManager.GetString("Terminal_Loading", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Multiline Input.
-        /// </summary>
-        public static string Terminal_MultilineInput {
-            get {
-                return ResourceManager.GetString("Terminal_MultilineInput", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to An error occurred while sending terminal input.
-        /// </summary>
-        public static string Terminal_SendInputError {
-            get {
-                return ResourceManager.GetString("Terminal_SendInputError", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Too many items to retrieve ({0}).
-        /// </summary>
-        public static string Terminal_TooManyCompletionItems {
-            get {
-                return ResourceManager.GetString("Terminal_TooManyCompletionItems", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to Loading preview....
         /// </summary>
         public static string RemoteControl_LoadingPreview {
@@ -1730,6 +1839,33 @@ namespace ControlR.Viewer.Avalonia.Assets {
         public static string RemoteControl_NoPreviewImage {
             get {
                 return ResourceManager.GetString("RemoteControl_NoPreviewImage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Permission granted. Refreshing sessions..
+        /// </summary>
+        public static string RemoteControl_PermissionGranted {
+            get {
+                return ResourceManager.GetString("RemoteControl_PermissionGranted", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Permission request failed: {0}.
+        /// </summary>
+        public static string RemoteControl_PermissionRequestFailed {
+            get {
+                return ResourceManager.GetString("RemoteControl_PermissionRequestFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Permissions not granted..
+        /// </summary>
+        public static string RemoteControl_PermissionsNotGranted {
+            get {
+                return ResourceManager.GetString("RemoteControl_PermissionsNotGranted", resourceCulture);
             }
         }
         
@@ -1784,6 +1920,24 @@ namespace ControlR.Viewer.Avalonia.Assets {
         public static string RemoteControl_RemoteUserRequestedDisconnection {
             get {
                 return ResourceManager.GetString("RemoteControl_RemoteUserRequestedDisconnection", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Requesting remote control permissions..
+        /// </summary>
+        public static string RemoteControl_RequestingPermissions {
+            get {
+                return ResourceManager.GetString("RemoteControl_RequestingPermissions", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Request Now.
+        /// </summary>
+        public static string RemoteControl_RequestPermissionsNow {
+            get {
+                return ResourceManager.GetString("RemoteControl_RequestPermissionsNow", resourceCulture);
             }
         }
         
@@ -1860,92 +2014,11 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Log Files.
+        ///   Looks up a localized string similar to An error occurred while copying to clipboard.
         /// </summary>
-        public static string RemoteLogs_LogFilesHeading {
+        public static string RemoteLogs_CopyError {
             get {
-                return ResourceManager.GetString("RemoteLogs_LogFilesHeading", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Log Contents.
-        /// </summary>
-        public static string RemoteLogs_LogContentsHeading {
-            get {
-                return ResourceManager.GetString("RemoteLogs_LogContentsHeading", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to No log files found..
-        /// </summary>
-        public static string RemoteLogs_NoLogFiles {
-            get {
-                return ResourceManager.GetString("RemoteLogs_NoLogFiles", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Select a log file to view its contents..
-        /// </summary>
-        public static string RemoteLogs_SelectLogFilePrompt {
-            get {
-                return ResourceManager.GetString("RemoteLogs_SelectLogFilePrompt", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to No content available for this log file..
-        /// </summary>
-        public static string RemoteLogs_NoContent {
-            get {
-                return ResourceManager.GetString("RemoteLogs_NoContent", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Loading....
-        /// </summary>
-        public static string RemoteLogs_Loading {
-            get {
-                return ResourceManager.GetString("RemoteLogs_Loading", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Refresh Files.
-        /// </summary>
-        public static string RemoteLogs_RefreshFiles {
-            get {
-                return ResourceManager.GetString("RemoteLogs_RefreshFiles", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Download Log File.
-        /// </summary>
-        public static string RemoteLogs_DownloadLogFile {
-            get {
-                return ResourceManager.GetString("RemoteLogs_DownloadLogFile", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Copy to Clipboard.
-        /// </summary>
-        public static string RemoteLogs_CopyToClipboard {
-            get {
-                return ResourceManager.GetString("RemoteLogs_CopyToClipboard", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Refresh Contents.
-        /// </summary>
-        public static string RemoteLogs_RefreshContents {
-            get {
-                return ResourceManager.GetString("RemoteLogs_RefreshContents", resourceCulture);
+                return ResourceManager.GetString("RemoteLogs_CopyError", resourceCulture);
             }
         }
         
@@ -1959,29 +2032,11 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to An error occurred while copying to clipboard.
+        ///   Looks up a localized string similar to Copy to Clipboard.
         /// </summary>
-        public static string RemoteLogs_CopyError {
+        public static string RemoteLogs_CopyToClipboard {
             get {
-                return ResourceManager.GetString("RemoteLogs_CopyError", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to An error occurred while downloading log contents.
-        /// </summary>
-        public static string RemoteLogs_DownloadError {
-            get {
-                return ResourceManager.GetString("RemoteLogs_DownloadError", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to No log file selected for download.
-        /// </summary>
-        public static string RemoteLogs_DownloadNoSelection {
-            get {
-                return ResourceManager.GetString("RemoteLogs_DownloadNoSelection", resourceCulture);
+                return ResourceManager.GetString("RemoteLogs_CopyToClipboard", resourceCulture);
             }
         }
         
@@ -1995,11 +2050,47 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Failed to load log files: {0}.
+        ///   Looks up a localized string similar to An error occurred while downloading log contents.
         /// </summary>
-        public static string RemoteLogs_LoadFilesFailure {
+        public static string RemoteLogs_DownloadError {
             get {
-                return ResourceManager.GetString("RemoteLogs_LoadFilesFailure", resourceCulture);
+                return ResourceManager.GetString("RemoteLogs_DownloadError", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Download Log File.
+        /// </summary>
+        public static string RemoteLogs_DownloadLogFile {
+            get {
+                return ResourceManager.GetString("RemoteLogs_DownloadLogFile", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No log file selected for download.
+        /// </summary>
+        public static string RemoteLogs_DownloadNoSelection {
+            get {
+                return ResourceManager.GetString("RemoteLogs_DownloadNoSelection", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter log contents.
+        /// </summary>
+        public static string RemoteLogs_FilterPlaceholder {
+            get {
+                return ResourceManager.GetString("RemoteLogs_FilterPlaceholder", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to An error occurred while loading the log file.
+        /// </summary>
+        public static string RemoteLogs_LoadContentsError {
+            get {
+                return ResourceManager.GetString("RemoteLogs_LoadContentsError", resourceCulture);
             }
         }
         
@@ -2022,29 +2113,92 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to An error occurred while loading the log file.
+        ///   Looks up a localized string similar to Failed to load log files: {0}.
         /// </summary>
-        public static string RemoteLogs_LoadContentsError {
+        public static string RemoteLogs_LoadFilesFailure {
             get {
-                return ResourceManager.GetString("RemoteLogs_LoadContentsError", resourceCulture);
+                return ResourceManager.GetString("RemoteLogs_LoadFilesFailure", resourceCulture);
             }
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Filter log contents.
+        ///   Looks up a localized string similar to Loading....
         /// </summary>
-        public static string RemoteLogs_FilterPlaceholder {
+        public static string RemoteLogs_Loading {
             get {
-                return ResourceManager.GetString("RemoteLogs_FilterPlaceholder", resourceCulture);
+                return ResourceManager.GetString("RemoteLogs_Loading", resourceCulture);
             }
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to No log lines match the filter.
+        ///   Looks up a localized string similar to Log Contents.
+        /// </summary>
+        public static string RemoteLogs_LogContentsHeading {
+            get {
+                return ResourceManager.GetString("RemoteLogs_LogContentsHeading", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Log Files.
+        /// </summary>
+        public static string RemoteLogs_LogFilesHeading {
+            get {
+                return ResourceManager.GetString("RemoteLogs_LogFilesHeading", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No content available for this log file..
+        /// </summary>
+        public static string RemoteLogs_NoContent {
+            get {
+                return ResourceManager.GetString("RemoteLogs_NoContent", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No log files found..
+        /// </summary>
+        public static string RemoteLogs_NoLogFiles {
+            get {
+                return ResourceManager.GetString("RemoteLogs_NoLogFiles", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No log lines match the filter..
         /// </summary>
         public static string RemoteLogs_NoMatchingLines {
             get {
                 return ResourceManager.GetString("RemoteLogs_NoMatchingLines", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Refresh Contents.
+        /// </summary>
+        public static string RemoteLogs_RefreshContents {
+            get {
+                return ResourceManager.GetString("RemoteLogs_RefreshContents", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Refresh Files.
+        /// </summary>
+        public static string RemoteLogs_RefreshFiles {
+            get {
+                return ResourceManager.GetString("RemoteLogs_RefreshFiles", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select a log file to view its contents..
+        /// </summary>
+        public static string RemoteLogs_SelectLogFilePrompt {
+            get {
+                return ResourceManager.GetString("RemoteLogs_SelectLogFilePrompt", resourceCulture);
             }
         }
         
@@ -2108,6 +2262,258 @@ namespace ControlR.Viewer.Avalonia.Assets {
         public static string StartViewOnly {
             get {
                 return ResourceManager.GetString("StartViewOnly", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Enter a command.
+        /// </summary>
+        public static string Terminal_CommandWatermark {
+            get {
+                return ResourceManager.GetString("Terminal_CommandWatermark", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to get cursor index for completions.
+        /// </summary>
+        public static string Terminal_FailedToGetCursorIndexForCompletions {
+            get {
+                return ResourceManager.GetString("Terminal_FailedToGetCursorIndexForCompletions", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to start terminal.
+        /// </summary>
+        public static string Terminal_FailedToStart {
+            get {
+                return ResourceManager.GetString("Terminal_FailedToStart", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to An error occurred while getting completions.
+        /// </summary>
+        public static string Terminal_GetCompletionsError {
+            get {
+                return ResourceManager.GetString("Terminal_GetCompletionsError", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Terminal initialization error.
+        /// </summary>
+        public static string Terminal_InitializationError {
+            get {
+                return ResourceManager.GetString("Terminal_InitializationError", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Next command.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_ArrowDownDescription {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_ArrowDownDescription", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Arrow Down.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_ArrowDownLabel {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_ArrowDownLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Previous command.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_ArrowUpDescription {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_ArrowUpDescription", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Arrow Up.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_ArrowUpLabel {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_ArrowUpLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Show all completions.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_CtrlPeriodDescription {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_CtrlPeriodDescription", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Ctrl + ..
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_CtrlPeriodLabel {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_CtrlPeriodLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Show all completions.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_CtrlSpaceDescription {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_CtrlSpaceDescription", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Ctrl + Space.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_CtrlSpaceLabel {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_CtrlSpaceLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Execute command.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_EnterDescription {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_EnterDescription", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Enter.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_EnterLabel {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_EnterLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Close completions.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_EscapeDescription {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_EscapeDescription", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Escape.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_EscapeLabel {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_EscapeLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to New line (multiline mode).
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_ShiftEnterDescription {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_ShiftEnterDescription", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Shift + Enter.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_ShiftEnterLabel {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_ShiftEnterLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Previous completion.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_ShiftTabDescription {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_ShiftTabDescription", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Shift + Tab.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_ShiftTabLabel {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_ShiftTabLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Next completion.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_TabDescription {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_TabDescription", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Tab.
+        /// </summary>
+        public static string Terminal_KeyboardShortcut_TabLabel {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcut_TabLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Keyboard Shortcuts.
+        /// </summary>
+        public static string Terminal_KeyboardShortcutsTitle {
+            get {
+                return ResourceManager.GetString("Terminal_KeyboardShortcutsTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Loading terminal.
+        /// </summary>
+        public static string Terminal_Loading {
+            get {
+                return ResourceManager.GetString("Terminal_Loading", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Multiline Input.
+        /// </summary>
+        public static string Terminal_MultilineInput {
+            get {
+                return ResourceManager.GetString("Terminal_MultilineInput", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to An error occurred while sending terminal input.
+        /// </summary>
+        public static string Terminal_SendInputError {
+            get {
+                return ResourceManager.GetString("Terminal_SendInputError", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Too many items to retrieve ({0}).
+        /// </summary>
+        public static string Terminal_TooManyCompletionItems {
+            get {
+                return ResourceManager.GetString("Terminal_TooManyCompletionItems", resourceCulture);
             }
         }
         
@@ -2306,195 +2712,6 @@ namespace ControlR.Viewer.Avalonia.Assets {
         public static string VirtualKeyboard {
             get {
                 return ResourceManager.GetString("VirtualKeyboard", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Chat with {0} ({1}).
-        /// </summary>
-        public static string Chat_ChatWith {
-            get {
-                return ResourceManager.GetString("Chat_ChatWith", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Close Chat.
-        /// </summary>
-        public static string Chat_CloseChat {
-            get {
-                return ResourceManager.GetString("Chat_CloseChat", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Failed to close chat session.
-        /// </summary>
-        public static string Chat_FailedToCloseSession {
-            get {
-                return ResourceManager.GetString("Chat_FailedToCloseSession", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to An error occurred while loading desktop sessions..
-        /// </summary>
-        public static string Chat_FailedToLoadSessions {
-            get {
-                return ResourceManager.GetString("Chat_FailedToLoadSessions", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Failed to send message.
-        /// </summary>
-        public static string Chat_FailedToSend {
-            get {
-                return ResourceManager.GetString("Chat_FailedToSend", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Failed to start chat session..
-        /// </summary>
-        public static string Chat_FailedToStartChat {
-            get {
-                return ResourceManager.GetString("Chat_FailedToStartChat", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Loading.
-        /// </summary>
-        public static string Chat_Loading {
-            get {
-                return ResourceManager.GetString("Chat_Loading", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Enter a message.
-        /// </summary>
-        public static string Chat_MessagePlaceholder {
-            get {
-                return ResourceManager.GetString("Chat_MessagePlaceholder", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Multiline Input.
-        /// </summary>
-        public static string Chat_Multiline {
-            get {
-                return ResourceManager.GetString("Chat_Multiline", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Name.
-        /// </summary>
-        public static string Chat_Name {
-            get {
-                return ResourceManager.GetString("Chat_Name", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to No messages yet. Send a message to start the conversation..
-        /// </summary>
-        public static string Chat_NoMessages {
-            get {
-                return ResourceManager.GetString("Chat_NoMessages", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to No desktop sessions available..
-        /// </summary>
-        public static string Chat_NoSessions {
-            get {
-                return ResourceManager.GetString("Chat_NoSessions", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Process ID.
-        /// </summary>
-        public static string Chat_ProcessID {
-            get {
-                return ResourceManager.GetString("Chat_ProcessID", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Refresh Sessions.
-        /// </summary>
-        public static string Chat_RefreshSessions {
-            get {
-                return ResourceManager.GetString("Chat_RefreshSessions", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Send.
-        /// </summary>
-        public static string Chat_Send {
-            get {
-                return ResourceManager.GetString("Chat_Send", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Session.
-        /// </summary>
-        public static string Chat_Session {
-            get {
-                return ResourceManager.GetString("Chat_Session", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Start Chat.
-        /// </summary>
-        public static string Chat_StartChat {
-            get {
-                return ResourceManager.GetString("Chat_StartChat", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Unexpected chat state..
-        /// </summary>
-        public static string Chat_UnexpectedState {
-            get {
-                return ResourceManager.GetString("Chat_UnexpectedState", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Chat is not supported on this operating system..
-        /// </summary>
-        public static string Chat_UnsupportedOS {
-            get {
-                return ResourceManager.GetString("Chat_UnsupportedOS", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to User.
-        /// </summary>
-        public static string Chat_User {
-            get {
-                return ResourceManager.GetString("Chat_User", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to You.
-        /// </summary>
-        public static string Chat_You {
-            get {
-                return ResourceManager.GetString("Chat_You", resourceCulture);
             }
         }
     }
