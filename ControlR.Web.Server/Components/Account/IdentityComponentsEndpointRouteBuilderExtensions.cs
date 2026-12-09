@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Components.Account.Pages;
 using ControlR.Web.Server.Components.Account.Pages.Manage;
 using Microsoft.AspNetCore.Antiforgery;
@@ -45,7 +46,8 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         [FromForm] string returnUrl) =>
     {
       await signInManager.SignOutAsync();
-      return TypedResults.LocalRedirect($"~/{returnUrl}");
+      var safeReturnUrl = RedirectSanitizer.StripProtocolRelativePrefix(returnUrl);
+      return TypedResults.LocalRedirect($"~/{safeReturnUrl}");
     });
 
     accountGroup.MapPost("/PasskeyCreationOptions", async (

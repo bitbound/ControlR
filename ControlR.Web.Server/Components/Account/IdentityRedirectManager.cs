@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ControlR.Web.Server.Authn;
 using Microsoft.AspNetCore.Components;
 
 namespace ControlR.Web.Server.Components.Account;
@@ -22,7 +23,7 @@ internal sealed class IdentityRedirectManager(NavigationManager navigationManage
   [DebuggerNonUserCode]
   public void RedirectTo(string? uri)
   {
-    uri ??= "";
+    uri = RedirectSanitizer.StripProtocolRelativePrefix(uri ?? "");
 
     // Prevent open redirects.
     if (!Uri.IsWellFormedUriString(uri, UriKind.Relative))
