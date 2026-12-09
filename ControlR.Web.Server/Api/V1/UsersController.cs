@@ -304,14 +304,9 @@ public class UsersController : ControllerBase
       return NotFound();
     }
 
-    var result = await userManager.DeleteAsync(user);
-    if (!result.Succeeded)
-    {
-      return RejectedValues(result.Errors.Select(e => e.Description));
-    }
-
-    // A surviving invite row makes a later account for this email count as invited by the account
-    // claim path, so the row goes with the user.
+    // The invite rows go first and on their own save. If this save fails the user still exists and an
+    // operator re-invites them, whereas deleting the user first and failing here would leave an
+    // invite whose email no longer has an account, which is the phantom invite the claim path trusts.
     var normalizedEmail = (user.Email ?? string.Empty).Trim().ToLower();
     var invites = await appDb.TenantInvites
       .Where(x => x.TenantId == resolvedTenantId && x.InviteeEmail == normalizedEmail)
@@ -320,6 +315,12 @@ public class UsersController : ControllerBase
     {
       appDb.TenantInvites.RemoveRange(invites);
       await appDb.SaveChangesAsync(cancellationToken);
+    }
+
+    var result = await userManager.DeleteAsync(user);
+    if (!result.Succeeded)
+    {
+      return RejectedValues(result.Errors.Select(e => e.Description));
     }
 
     return NoContent();
