@@ -4,7 +4,7 @@ namespace ControlR.Web.Server.Services.Users;
 // for that address count as invited. Every route that deletes a user clears them first.
 internal static class PendingInviteCleanup
 {
-  public static async Task RemoveForUserAsync(
+  public static async Task RemoveForUser(
     AppDb db,
     Guid tenantId,
     string? email,

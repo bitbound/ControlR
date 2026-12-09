@@ -1,9 +1,12 @@
 ﻿@page "/Account/Manage/DeletePersonalData"
 
+@using ControlR.Web.Server.Services.Users
+
 @inject UserManager<AppUser> UserManager
 @inject SignInManager<AppUser> SignInManager
 @inject IdentityRedirectManager RedirectManager
 @inject ILogger<DeletePersonalData> Logger
+@inject IDbContextFactory<AppDb> DbFactory
 
 <PageTitle>Delete Personal Data</PageTitle>
 
@@ -69,6 +72,13 @@
     {
       _message = "Error: Incorrect password.";
       return;
+    }
+
+    // An invite row that outlives this account makes the next password account for the address
+    // claimable, and cancelling that stale invite deletes whoever holds the address.
+    await using (var db = await DbFactory.CreateDbContextAsync())
+    {
+      await PendingInviteCleanup.RemoveForUser(db, _user.TenantId, _user.Email, HttpContext.RequestAborted);
     }
 
     var result = await UserManager.DeleteAsync(_user);
