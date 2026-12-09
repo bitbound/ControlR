@@ -304,9 +304,9 @@ public class UsersController : ControllerBase
       return NotFound();
     }
 
-    // The invite rows go first and on their own save. If this save fails the user still exists and an
-    // operator re-invites them, whereas deleting the user first and failing here would leave the
-    // phantom invite that the account claim path trusts.
+    // The invite rows go first and on their own save. A failure here leaves the user in place and the
+    // delete is simply retried, whereas deleting the user first would leave the phantom invite that
+    // the account claim path trusts.
     await PendingInviteCleanup.RemoveForUserAsync(appDb, resolvedTenantId, user.Email, cancellationToken);
 
     var result = await userManager.DeleteAsync(user);
