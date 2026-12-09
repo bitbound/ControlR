@@ -305,17 +305,9 @@ public class UsersController : ControllerBase
     }
 
     // The invite rows go first and on their own save. If this save fails the user still exists and an
-    // operator re-invites them, whereas deleting the user first and failing here would leave an
-    // invite whose email no longer has an account, which is the phantom invite the claim path trusts.
-    var normalizedEmail = (user.Email ?? string.Empty).Trim().ToLower();
-    var invites = await appDb.TenantInvites
-      .Where(x => x.TenantId == resolvedTenantId && x.InviteeEmail == normalizedEmail)
-      .ToListAsync(cancellationToken);
-    if (invites.Count > 0)
-    {
-      appDb.TenantInvites.RemoveRange(invites);
-      await appDb.SaveChangesAsync(cancellationToken);
-    }
+    // operator re-invites them, whereas deleting the user first and failing here would leave the
+    // phantom invite that the account claim path trusts.
+    await PendingInviteCleanup.RemoveForUserAsync(appDb, resolvedTenantId, user.Email, cancellationToken);
 
     var result = await userManager.DeleteAsync(user);
     if (!result.Succeeded)
