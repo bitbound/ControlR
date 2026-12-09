@@ -273,10 +273,10 @@
       .FirstOrDefaultAsync(x => x.InviteeEmail == normalizedEmail);
 
     var decision = SsoAccountClaimRules.Decide(
-      linkedLogins.Count > 0,
-      hasPassword,
-      pendingInvite is not null,
-      emailVerified);
+      alreadyLinked: linkedLogins.Count > 0,
+      hasPassword: hasPassword,
+      hasPendingInvite: pendingInvite is not null,
+      emailVerified: emailVerified);
 
     if (decision != SsoClaimDecision.Claim)
     {
