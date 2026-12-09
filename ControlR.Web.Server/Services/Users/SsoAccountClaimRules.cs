@@ -23,7 +23,7 @@ internal static class SsoAccountClaimRules
       return SsoClaimDecision.RefusedLinked;
     }
 
-    if (emailVerified is false)
+    if (ProviderRefutesAddressOwnership(emailVerified))
     {
       return SsoClaimDecision.RefusedUnverifiedEmail;
     }
@@ -32,4 +32,8 @@ internal static class SsoAccountClaimRules
       ? SsoClaimDecision.Claim
       : SsoClaimDecision.NotClaimable;
   }
+
+  // One provider assertion decides both the claim path and registration, so an authority that says
+  // it does not vouch for the address cannot open an account under it either.
+  public static bool ProviderRefutesAddressOwnership(bool? emailVerified) => emailVerified is false;
 }

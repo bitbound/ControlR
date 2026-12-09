@@ -182,6 +182,18 @@
     var providerEmail = _externalLoginInfo.Principal.FindFirstValue(ClaimTypes.Email);
     var email = string.IsNullOrWhiteSpace(providerEmail) ? Input.Email : providerEmail;
 
+    // Registration answers to the same assertion as the claim path. An authority that reports the
+    // address unverified must not be able to open a tenant-bearing account under it either.
+    if (SsoAccountClaimRules.ProviderRefutesAddressOwnership(ProviderEmailVerified(_externalLoginInfo.Principal)))
+    {
+      Logger.LogWarning(
+        "Refused registration for {Email} from provider {Provider}: the authority does not vouch for the address.",
+        email,
+        _externalLoginInfo.LoginProvider);
+      _message = "Error: The sign-in provider does not verify that email address, so an account cannot be created with it.";
+      return;
+    }
+
     var createUserResult = await UserCreator.CreateUser(
       email,
       _externalLoginInfo,
@@ -224,6 +236,13 @@
   // A pre-provisioned account has no password, and an invited account holds a server-generated
   // password nobody knows. Both are unclaimed, so under single sign-on the provider's voucher
   // can attach the login. A real password account is never claimed here.
+  // MapJsonKey writes a userinfo boolean as its string form, so the claim arrives in either casing
+  // and is simply absent when the authority never sends it.
+  private static bool? ProviderEmailVerified(ClaimsPrincipal principal) =>
+    bool.TryParse(principal.FindFirstValue(OidcAdmissionGate.EmailVerifiedClaimType), out var verified)
+      ? verified
+      : null;
+
   private async Task<bool> TryClaimExistingAccount()
   {
     if (!SsoStatus.IsEnabled || _externalLoginInfo is not { } info)
@@ -245,8 +264,7 @@
 
     var hasPassword = await UserManager.HasPasswordAsync(existing);
     var linkedLogins = await UserManager.GetLoginsAsync(existing);
-    var emailVerifiedRaw = info.Principal.FindFirstValue(OidcAdmissionGate.EmailVerifiedClaimType);
-    bool? emailVerified = bool.TryParse(emailVerifiedRaw, out var parsedVerified) ? parsedVerified : null;
+    var emailVerified = ProviderEmailVerified(info.Principal);
 
     var normalizedEmail = (existing.Email ?? string.Empty).Trim().ToLower();
     await using var db = await DbFactory.CreateDbContextAsync();
