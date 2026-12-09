@@ -21,6 +21,10 @@ internal static class OidcAdmissionGate
   // configured claim appears there when the authority refuses to inline the membership list.
   internal const string ClaimNamesClaimType = "_claim_names";
 
+  // Mapped from userinfo alongside the email claim. Present-and-false means the authority does not
+  // vouch for the address, which matters to the account claim path.
+  internal const string EmailVerifiedClaimType = "email_verified";
+
   // An authority that will not inline the membership list signals that instead, so an empty claim set
   // here means the check could not be made rather than that the account is unauthorized.
   internal const string GroupOverageClaimType = "hasgroups";
