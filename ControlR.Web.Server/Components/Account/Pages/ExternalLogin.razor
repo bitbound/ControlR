@@ -234,9 +234,6 @@
     RedirectManager.RedirectTo(ReturnUrl);
   }
 
-  // A pre-provisioned account has no password, and an invited account holds a server-generated
-  // password nobody knows. Both are unclaimed, so under single sign-on the provider's voucher
-  // can attach the login. A real password account is never claimed here.
   // MapJsonKey writes a userinfo boolean as its string form, so the claim arrives in either casing
   // and is simply absent when the authority never sends it.
   private static bool? ProviderEmailVerified(ClaimsPrincipal principal) =>
@@ -244,6 +241,9 @@
       ? verified
       : null;
 
+  // A pre-provisioned account has no password, and an invited account holds a server-generated
+  // password nobody knows. Both are unclaimed, so under single sign-on the provider's voucher
+  // can attach the login. A real password account is never claimed here.
   private async Task<bool> TryClaimExistingAccount()
   {
     if (!SsoStatus.IsEnabled || _externalLoginInfo is not { } info)
