@@ -25,9 +25,8 @@ internal sealed class IdentityRedirectManager(NavigationManager navigationManage
     uri ??= "";
 
     // The URI can come from a "returnUrl" query string parameter, which anyone can set in a link to
-    // the app. Resolve it to an absolute URI and only use it if it is within the app; anything else
-    // lands on the app root. Taken from the current ASP.NET Core Identity template, which replaced
-    // this file's earlier ToBaseRelativePath guard.
+    // the app. Resolve it to an absolute URI and only use it if it is within the app. Anything else
+    // lands on the app root. This is the shape from the current ASP.NET Core Identity template.
     var baseUri = new Uri(navigationManager.BaseUri);
     if (!Uri.TryCreate(baseUri, uri, out var redirectUri)
       || !(redirectUri.GetLeftPart(UriPartial.Path) + "/").StartsWith(baseUri.AbsoluteUri, StringComparison.Ordinal))

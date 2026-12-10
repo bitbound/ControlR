@@ -37,8 +37,7 @@ public class ExternalUserCleanupBackgroundService(
 
     var expiredUserIds = expired.Select(x => x.Id).ToList();
 
-    // An invite row identifies a person by email, so it is that person's data and goes with the
-    // account, in every tenant. The cleanup helper owns that rule, so this route does not restate it.
+    // The cleanup helper owns the invite rule, so this route does not restate it.
     foreach (var email in expired.Select(x => x.Email).Distinct())
     {
       await PendingInviteCleanup.RemoveForUser(db, email, cancellationToken);

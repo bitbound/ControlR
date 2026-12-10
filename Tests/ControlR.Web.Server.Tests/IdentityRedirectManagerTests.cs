@@ -10,9 +10,8 @@ namespace ControlR.Web.Server.Tests;
 public class IdentityRedirectManagerTests
 {
 
-  // The spellings that escaped or shaped the earlier ToBaseRelativePath guard, plus userinfo and
-  // embedded-tab hosts. Whatever the parser does with each, the one thing navigation may never
-  // receive is an authority other than the app's own.
+  // Protocol-relative, backslash, userinfo and embedded-tab spellings. Whatever the parser does with
+  // each, the one thing navigation may never receive is an authority other than the app's own.
   [Theory]
   [InlineData("//evil.example/x")]
   [InlineData(" //evil.example/x")]
