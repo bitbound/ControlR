@@ -185,7 +185,8 @@
 
     // Registration answers to the same assertion as the claim path. An authority that reports the
     // address unverified must not be able to open a tenant-bearing account under it either.
-    if (SsoAccountClaimRules.ProviderRefutesAddressOwnership(ProviderEmailVerified(_externalLoginInfo.Principal)))
+    var emailVerified = ProviderEmailVerified(_externalLoginInfo.Principal);
+    if (SsoAccountClaimRules.ProviderRefutesAddressOwnership(emailVerified))
     {
       Logger.LogWarning(
         "Refused registration for {Email} from provider {Provider}: the authority does not vouch for the address.",
