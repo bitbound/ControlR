@@ -514,7 +514,7 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
     var (controller, tenant, _) = await scope.CreateControllerWithTestData<UsersController>(
       userEmail: "v1-delete-invite@test.local",
       presets: PermissionPresets.TenantAdministrator);
-    var targetUser = await services.CreateTestUser(tenant.Id, "v1-delete-invitee@t.local");
+    var targetUser = await services.CreateTestUser(tenant.Id, "V1-Delete-Invitee@T.Local");
 
     // The account claim path matches an invite by email alone, so the row has to be present before
     // the delete for the phantom-invite path to be reachable at all.

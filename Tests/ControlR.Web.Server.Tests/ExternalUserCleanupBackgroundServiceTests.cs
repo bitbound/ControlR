@@ -263,7 +263,7 @@ public class ExternalUserCleanupBackgroundServiceTests(ITestOutputHelper testOut
     using var setupScope = testApp.CreateScope();
     var userManager = setupScope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
 
-    var email = $"ext-{Guid.NewGuid()}@controlr.local";
+    var email = $"Ext-{Guid.NewGuid():N}@Controlr.Local";
     var externalUser = new AppUser
     {
       UserName = $"ext-{Guid.NewGuid()}",
@@ -278,7 +278,7 @@ public class ExternalUserCleanupBackgroundServiceTests(ITestOutputHelper testOut
     db.TenantInvites.Add(new TenantInvite
     {
       ActivationCode = $"expired-invite-{Guid.NewGuid()}",
-      InviteeEmail = email,
+      InviteeEmail = email.ToLowerInvariant(),
       TenantId = tenant.Id
     });
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -296,6 +296,6 @@ public class ExternalUserCleanupBackgroundServiceTests(ITestOutputHelper testOut
     Assert.Equal(
       0,
       await verifyDb.TenantInvites.IgnoreQueryFilters().CountAsync(
-        x => x.InviteeEmail == email, TestContext.Current.CancellationToken));
+        x => x.InviteeEmail == email.ToLowerInvariant(), TestContext.Current.CancellationToken));
   }
 }

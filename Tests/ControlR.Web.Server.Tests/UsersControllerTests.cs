@@ -172,7 +172,7 @@ public class UsersControllerTests(ITestOutputHelper testOutput)
     var services = scope.ServiceProvider;
     var (controller, tenant, _) = await scope.CreateControllerWithTestData<UsersController>(
       presets: PermissionPresets.TenantAdministrator);
-    var targetUser = await services.CreateTestUser(tenant.Id, "internal-delete-invitee@t.local");
+    var targetUser = await services.CreateTestUser(tenant.Id, "Internal-Delete-Invitee@T.Local");
 
     using var seedScope = testApp.CreateScope();
     await using var seedDb = seedScope.ServiceProvider.GetRequiredService<AppDb>();
