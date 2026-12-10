@@ -36,7 +36,7 @@
       <div class="mb-3">
         <MudStaticTextField @bind-Value="Input.Email" Required Label="Email" Placeholder="Please enter your email."
                             Variant="Variant.Filled"
-                            ReadOnly="@(_externalLoginInfo?.Principal.HasClaim(c => c.Type == ClaimTypes.Email) ?? false)" />
+                            ReadOnly="@(!string.IsNullOrWhiteSpace(_externalLoginInfo?.Principal.FindFirstValue(ClaimTypes.Email)))" />
       </div>
       <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Color="Color.Primary">
         Register
@@ -281,13 +281,24 @@
 
     if (decision != SsoClaimDecision.Claim)
     {
-      // A linked refusal also locks the rightful owner out of a squatted address, so it is worth a
-      // log line the operator can act on.
-      Logger.LogWarning(
-        "Refused the account claim for {Email} from provider {Provider}: {Decision}.",
-        providerEmail,
-        info.LoginProvider,
-        decision);
+      // A returning user whose login is already attached is the normal case, not an event an
+      // operator can act on. A squatted address or an authority that disclaims the address are.
+      if (decision == SsoClaimDecision.RefusedLinked)
+      {
+        Logger.LogInformation(
+          "Account claim skipped for {Email} from provider {Provider}: the login is already attached.",
+          providerEmail,
+          info.LoginProvider);
+      }
+      else
+      {
+        Logger.LogWarning(
+          "Refused the account claim for {Email} from provider {Provider}: {Decision}.",
+          providerEmail,
+          info.LoginProvider,
+          decision);
+      }
+
       return false;
     }
 
