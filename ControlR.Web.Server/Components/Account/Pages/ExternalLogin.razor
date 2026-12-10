@@ -1,5 +1,4 @@
 ﻿@page "/Account/ExternalLogin"
-@using ControlR.Web.Server.Authn
 @using ControlR.Web.Server.Services
 @using ControlR.Web.Server.Services.Users
 
@@ -36,7 +35,7 @@
       <div class="mb-3">
         <MudStaticTextField @bind-Value="Input.Email" Required Label="Email" Placeholder="Please enter your email."
                             Variant="Variant.Filled"
-                            ReadOnly="@(!string.IsNullOrWhiteSpace(_externalLoginInfo?.Principal.FindFirstValue(ClaimTypes.Email)))" />
+                            ReadOnly="@ProviderAssertedEmail" />
       </div>
       <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Color="Color.Primary">
         Register
@@ -68,6 +67,10 @@
   private string? Action { get; set; }
 
   private string? ProviderDisplayName => _externalLoginInfo?.ProviderDisplayName;
+
+  // The provider's voucher is the only address this page trusts, so the field locks when one exists.
+  private bool ProviderAssertedEmail =>
+    !string.IsNullOrWhiteSpace(_externalLoginInfo?.Principal.FindFirstValue(ClaimTypes.Email));
 
   protected override async Task OnInitializedAsync()
   {
@@ -185,7 +188,7 @@
 
     // Registration answers to the same assertion as the claim path. An authority that reports the
     // address unverified must not be able to open a tenant-bearing account under it either.
-    var emailVerified = ProviderEmailVerified(_externalLoginInfo.Principal);
+    var emailVerified = SsoAccountClaimRules.ParseEmailVerified(_externalLoginInfo.Principal);
     if (SsoAccountClaimRules.ProviderRefutesAddressOwnership(emailVerified))
     {
       Logger.LogWarning(
@@ -235,13 +238,6 @@
     RedirectManager.RedirectTo(ReturnUrl);
   }
 
-  // MapJsonKey writes a userinfo boolean as its string form, so the claim arrives in either casing
-  // and is simply absent when the authority never sends it.
-  private static bool? ProviderEmailVerified(ClaimsPrincipal principal) =>
-    bool.TryParse(principal.FindFirstValue(OidcAdmissionGate.EmailVerifiedClaimType), out var verified)
-      ? verified
-      : null;
-
   // A pre-provisioned account has no password, and an invited account holds a server-generated
   // password nobody knows. Both are unclaimed, so under single sign-on the provider's voucher
   // can attach the login. A real password account is never claimed here.
@@ -266,7 +262,7 @@
 
     var hasPassword = await UserManager.HasPasswordAsync(existing);
     var linkedLogins = await UserManager.GetLoginsAsync(existing);
-    var emailVerified = ProviderEmailVerified(info.Principal);
+    var emailVerified = SsoAccountClaimRules.ParseEmailVerified(info.Principal);
 
     var normalizedEmail = (existing.Email ?? string.Empty).Trim().ToLower();
     await using var db = await DbFactory.CreateDbContextAsync();
