@@ -8,15 +8,6 @@ namespace ControlR.Web.Server.Tests;
 // keeps the assertion about the guard rather than about which NavigationManager the app runs under.
 public class IdentityRedirectManagerTests
 {
-  private sealed class RecordingNavigationManager : NavigationManager
-  {
-    public RecordingNavigationManager() => Initialize("https://controlr.example.com/", "https://controlr.example.com/");
-
-    public string? NavigatedTo { get; private set; }
-
-    protected override void NavigateToCore(string uri, bool forceLoad) => NavigatedTo = uri;
-  }
-
   [Theory]
   [InlineData("//evil.example/x")]
   [InlineData("/\\evil.example/x")]
@@ -59,5 +50,14 @@ public class IdentityRedirectManagerTests
     redirectManager.RedirectTo(returnUrl);
 
     Assert.Equal(expected, navigation.NavigatedTo);
+  }
+
+  private sealed class RecordingNavigationManager : NavigationManager
+  {
+    public RecordingNavigationManager() => Initialize("https://controlr.example.com/", "https://controlr.example.com/");
+
+    public string? NavigatedTo { get; private set; }
+
+    protected override void NavigateToCore(string uri, bool forceLoad) => NavigatedTo = uri;
   }
 }
