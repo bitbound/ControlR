@@ -34,7 +34,8 @@
       <DataAnnotationsValidator />
       <div class="mb-3">
         <MudStaticTextField @bind-Value="Input.Email" Required Label="Email" Placeholder="Please enter your email."
-                            Variant="Variant.Filled" />
+                            Variant="Variant.Filled"
+                            ReadOnly="@ProviderAssertedEmail" />
       </div>
       <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Color="Color.Primary">
         Register
@@ -66,6 +67,10 @@
   private string? Action { get; set; }
 
   private string? ProviderDisplayName => _externalLoginInfo?.ProviderDisplayName;
+
+  // The provider's voucher is the only address this page trusts, so the field locks when one exists.
+  private bool ProviderAssertedEmail =>
+    !string.IsNullOrWhiteSpace(_externalLoginInfo?.Principal.FindFirstValue(ClaimTypes.Email));
 
   protected override async Task OnInitializedAsync()
   {
@@ -176,8 +181,26 @@
       return;
     }
 
+    // The provider's voucher is the only trustworthy address on this page. A typed value that
+    // differs from it would let an identity register under an address it does not hold.
+    var providerEmail = _externalLoginInfo.Principal.FindFirstValue(ClaimTypes.Email);
+    var email = string.IsNullOrWhiteSpace(providerEmail) ? Input.Email : providerEmail;
+
+    // Registration answers to the same assertion as the claim path. An authority that reports the
+    // address unverified must not be able to open a tenant-bearing account under it either.
+    var emailVerified = SsoAccountClaimRules.ParseEmailVerified(_externalLoginInfo.Principal);
+    if (SsoAccountClaimRules.ProviderRefutesAddressOwnership(emailVerified))
+    {
+      Logger.LogWarning(
+        "Refused registration for {Email} from provider {Provider}: the authority does not vouch for the address.",
+        email,
+        _externalLoginInfo.LoginProvider);
+      _message = "Error: The sign-in provider does not verify that email address, so an account cannot be created with it.";
+      return;
+    }
+
     var createUserResult = await UserCreator.CreateUser(
-      Input.Email,
+      email,
       _externalLoginInfo,
       ReturnUrl,
       cancellationToken: HttpContext.RequestAborted);
@@ -192,7 +215,7 @@
     // If account confirmation is required, send the user to the confirmation page.
     if (UserManager.Options.SignIn.RequireConfirmedAccount)
     {
-      RedirectManager.RedirectTo("Account/RegisterConfirmation", new Dictionary<string, object?> { ["email"] = Input.Email });
+      RedirectManager.RedirectTo("Account/RegisterConfirmation", new Dictionary<string, object?> { ["email"] = email });
     }
 
     var user = createUserResult.User;
@@ -238,14 +261,41 @@
     }
 
     var hasPassword = await UserManager.HasPasswordAsync(existing);
+    var linkedLogins = await UserManager.GetLoginsAsync(existing);
+    var emailVerified = SsoAccountClaimRules.ParseEmailVerified(info.Principal);
+
     var normalizedEmail = (existing.Email ?? string.Empty).Trim().ToLower();
     await using var db = await DbFactory.CreateDbContextAsync();
     var pendingInvite = await db.TenantInvites
       .IgnoreQueryFilters()
       .FirstOrDefaultAsync(x => x.InviteeEmail == normalizedEmail);
 
-    if (hasPassword && pendingInvite is null)
+    var decision = SsoAccountClaimRules.Decide(
+      alreadyLinked: linkedLogins.Count > 0,
+      hasPassword: hasPassword,
+      hasPendingInvite: pendingInvite is not null,
+      emailVerified: emailVerified);
+
+    if (decision != SsoClaimDecision.Claim)
     {
+      // A returning user whose login is already attached is the normal case, not an event an
+      // operator can act on. A squatted address or an authority that disclaims the address are.
+      if (decision == SsoClaimDecision.RefusedLinked)
+      {
+        Logger.LogInformation(
+          "Account claim skipped for {Email} from provider {Provider}: the login is already attached.",
+          providerEmail,
+          info.LoginProvider);
+      }
+      else
+      {
+        Logger.LogWarning(
+          "Refused the account claim for {Email} from provider {Provider}: {Decision}.",
+          providerEmail,
+          info.LoginProvider,
+          decision);
+      }
+
       return false;
     }
 

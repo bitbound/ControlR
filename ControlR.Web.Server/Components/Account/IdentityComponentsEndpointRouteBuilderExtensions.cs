@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http.Extensions;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
 
@@ -45,7 +46,11 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         [FromForm] string returnUrl) =>
     {
       await signInManager.SignOutAsync();
-      return TypedResults.LocalRedirect($"~/{returnUrl}");
+      // LocalRedirect throws on a non-local target, and returnUrl is attacker-controlled form data,
+      // so the template's bare form would turn a poisoned post into a 500 after sign-out already
+      // committed. Anything not local falls back to the app root instead.
+      var target = $"~/{returnUrl}";
+      return TypedResults.LocalRedirect(RedirectHttpResult.IsLocalUrl(target) ? target : "~/");
     });
 
     accountGroup.MapPost("/PasskeyCreationOptions", async (

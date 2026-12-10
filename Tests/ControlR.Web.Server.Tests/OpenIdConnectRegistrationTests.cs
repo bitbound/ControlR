@@ -217,6 +217,29 @@ public sealed class OpenIdConnectRegistrationTests
   }
 
   [Fact]
+  public void Configure_WithEmailVerifiedInUserInfo_MapsTheClaim()
+  {
+    // The account claim path refuses an address the authority does not vouch for, so the boolean has
+    // to survive the userinfo read rather than be dropped as unmapped.
+    var options = ConfigureFromOptions();
+
+    var refused = BuildIdentityFromUserInfo(options, "{\"email\": \"tech@corp.local\", \"email_verified\": false}");
+    var refusedClaim = Assert.Single(refused.Claims, claim => claim.Type == "email_verified");
+    Assert.True(bool.TryParse(refusedClaim.Value, out var refusedValue));
+    Assert.False(refusedValue);
+
+    var vouched = BuildIdentityFromUserInfo(options, "{\"email\": \"tech@corp.local\", \"email_verified\": true}");
+    var vouchedClaim = Assert.Single(vouched.Claims, claim => claim.Type == "email_verified");
+    Assert.True(bool.TryParse(vouchedClaim.Value, out var vouchedValue));
+    Assert.True(vouchedValue);
+
+    // An authority that never sends the claim must leave it absent, which the claim path reads as
+    // not refuted rather than as a refusal.
+    var silent = BuildIdentityFromUserInfo(options, "{\"email\": \"tech@corp.local\"}");
+    Assert.DoesNotContain(silent.Claims, claim => claim.Type == "email_verified");
+  }
+
+  [Fact]
   public async Task Configure_WithHasgroupsInUserinfo_ReportsOverage()
   {
     // The userinfo document is read only through the mapped actions, so the mapping is pinned

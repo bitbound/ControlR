@@ -1,4 +1,4 @@
-@inject IControlrApi ServerSettingsApi
+@inject IPublicServerSettingsProvider PublicServerSettings
 
 <div class="welcome-container">
   <div class="welcome-card">
@@ -62,10 +62,6 @@
 
   protected override async Task OnInitializedAsync()
   {
-    var settingsResults = await ServerSettingsApi.V1.PublicServerSettings.GetPublicServerSettings();
-    if (settingsResults.IsSuccess)
-    {
-      _isLocalRegistrationEnabled = settingsResults.Value.IsLocalRegistrationEnabled;
-    }
+    _isLocalRegistrationEnabled = (await PublicServerSettings.GetPublicServerSettings()).IsLocalRegistrationEnabled;
   }
 }

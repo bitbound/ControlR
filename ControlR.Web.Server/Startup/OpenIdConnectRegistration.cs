@@ -58,6 +58,7 @@ internal static class OpenIdConnectRegistration
     options.TokenValidationParameters.NameClaimType = "name";
     options.TokenValidationParameters.RoleClaimType = "role";
     options.ClaimActions.MapJsonKey(ClaimTypes.Email, "email");
+    options.ClaimActions.MapJsonKey(OidcAdmissionGate.EmailVerifiedClaimType, OidcAdmissionGate.EmailVerifiedClaimType);
     options.ClaimActions.MapJsonKey(ClaimTypes.Name, "name");
     options.ClaimActions.MapJsonKey(ClaimTypes.NameIdentifier, "sub");
     // The userinfo document is read only through these actions, so the configured name has to be
