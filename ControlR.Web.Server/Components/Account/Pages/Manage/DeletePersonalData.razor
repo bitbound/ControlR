@@ -74,11 +74,12 @@
       return;
     }
 
-    // An invite row that outlives this account makes the next password account for the address
-    // claimable, and cancelling that stale invite deletes whoever holds the address.
+    // This is an erasure request, so the invite rows naming this person go with them in every tenant.
+    // A row that outlives the account also makes the next password account for the address claimable,
+    // and cancelling that stale invite deletes whoever holds the address.
     await using (var db = await DbFactory.CreateDbContextAsync())
     {
-      await PendingInviteCleanup.RemoveForUser(db, _user.TenantId, _user.Email, HttpContext.RequestAborted);
+      await PendingInviteCleanup.RemoveForUser(db, _user.Email, HttpContext.RequestAborted);
     }
 
     var result = await UserManager.DeleteAsync(_user);

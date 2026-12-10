@@ -1,18 +1,19 @@
 namespace ControlR.Web.Server.Services.Users;
 
-// An invite row is matched by email alone, so a row that outlives its user makes the next account
-// for that address count as invited. Every route that deletes a user clears them first.
+// An invite row identifies a person by email, so it is that person's data and goes with them. Every
+// route that deletes a user clears their rows in every tenant, matching how the account claim path
+// looks one up, which ignores the tenant filter and matches on email alone.
 internal static class PendingInviteCleanup
 {
   public static async Task RemoveForUser(
     AppDb db,
-    Guid tenantId,
     string? email,
     CancellationToken cancellationToken)
   {
     var normalizedEmail = (email ?? string.Empty).Trim().ToLower();
     var invites = await db.TenantInvites
-      .Where(x => x.TenantId == tenantId && x.InviteeEmail == normalizedEmail)
+      .IgnoreQueryFilters()
+      .Where(x => x.InviteeEmail == normalizedEmail)
       .ToListAsync(cancellationToken);
 
     if (invites.Count > 0)

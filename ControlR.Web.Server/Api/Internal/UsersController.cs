@@ -223,7 +223,7 @@ public class UsersController : ControllerBase
       return NotFound();
     }
 
-    await PendingInviteCleanup.RemoveForUser(appDb, tenantId, user.Email, HttpContext.RequestAborted);
+    await PendingInviteCleanup.RemoveForUser(appDb, user.Email, HttpContext.RequestAborted);
 
     var result = await userManager.DeleteAsync(user);
     if (!result.Succeeded)
