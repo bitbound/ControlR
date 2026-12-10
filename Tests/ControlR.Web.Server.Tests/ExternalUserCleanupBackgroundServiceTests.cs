@@ -245,4 +245,57 @@ public class ExternalUserCleanupBackgroundServiceTests(ITestOutputHelper testOut
     Assert.True(await verifyDb.ScriptFolders.AnyAsync(x => x.Id == tenantFolder.Id, TestContext.Current.CancellationToken));
     Assert.True(await verifyDb.ScriptDefinitions.AnyAsync(x => x.Id == tenantScript.Id, TestContext.Current.CancellationToken));
   }
+
+  [Fact]
+  public async Task CleanExpiredExternalUsers_WhenExpiredUserWasInvited_RemovesTheirInviteRows()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput,
+      testDatabaseName: $"{Guid.NewGuid()}",
+      useInMemoryDatabase: false,
+      extraConfiguration: new Dictionary<string, string?>
+      {
+        { "AppOptions:ExternalUserCleanupAfterDays", "1" }
+      });
+
+    var backgroundService = testApp.Services.GetRequiredService<ExternalUserCleanupBackgroundService>();
+    var tenant = await testApp.Services.CreateTestTenant();
+
+    using var setupScope = testApp.CreateScope();
+    var userManager = setupScope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+
+    var email = $"ext-{Guid.NewGuid()}@controlr.local";
+    var externalUser = new AppUser
+    {
+      UserName = $"ext-{Guid.NewGuid()}",
+      Email = email,
+      TenantId = tenant.Id,
+      AccountType = AccountType.ExternalUser,
+      LastLogin = DateTimeOffset.UtcNow
+    };
+    await userManager.CreateAsync(externalUser);
+
+    await using var db = setupScope.ServiceProvider.GetRequiredService<AppDb>();
+    db.TenantInvites.Add(new TenantInvite
+    {
+      ActivationCode = $"expired-invite-{Guid.NewGuid()}",
+      InviteeEmail = email,
+      TenantId = tenant.Id
+    });
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    testApp.TimeProvider.Advance(TimeSpan.FromDays(30));
+
+    var removedCount = await backgroundService.CleanExpiredExternalUsers(TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, removedCount);
+
+    // Ignoring the tenant filter, because the row is matched by email alone, the same way the
+    // account claim path looks one up.
+    using var verifyScope = testApp.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    Assert.Equal(
+      0,
+      await verifyDb.TenantInvites.IgnoreQueryFilters().CountAsync(
+        x => x.InviteeEmail == email, TestContext.Current.CancellationToken));
+  }
 }
