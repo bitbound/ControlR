@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using System.Text.Json;
-using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Components.Account.Pages;
 using ControlR.Web.Server.Components.Account.Pages.Manage;
 using Microsoft.AspNetCore.Antiforgery;
@@ -46,10 +45,7 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         [FromForm] string returnUrl) =>
     {
       await signInManager.SignOutAsync();
-      // LocalRedirect rejects `~//host`, so the leading slash the sanitizer produces has to come off
-      // before the app-relative prefix is added, or sign-out fails after it has already committed.
-      var safeReturnUrl = RedirectSanitizer.StripUnsafeLeadingSlashes(returnUrl).TrimStart('/');
-      return TypedResults.LocalRedirect($"~/{safeReturnUrl}");
+      return TypedResults.LocalRedirect($"~/{returnUrl}");
     });
 
     accountGroup.MapPost("/PasskeyCreationOptions", async (

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using ControlR.Web.Server.Authn;
 using Microsoft.AspNetCore.Components;
 
 namespace ControlR.Web.Server.Components.Account;
@@ -23,22 +22,20 @@ internal sealed class IdentityRedirectManager(NavigationManager navigationManage
   [DebuggerNonUserCode]
   public void RedirectTo(string? uri)
   {
-    uri = RedirectSanitizer.StripUnsafeLeadingSlashes(uri ?? "");
+    uri ??= "";
 
-    // Prevent open redirects. ToBaseRelativePath throws for anything outside the base address, so only
-    // a target that is provably this app's own is handed to it. Anything else lands on the site root
-    // rather than faulting the page just after someone signed in.
-    if (!Uri.IsWellFormedUriString(uri, UriKind.Relative))
+    // The URI can come from a "returnUrl" query string parameter, which anyone can set in a link to
+    // the app. Resolve it to an absolute URI and only use it if it is within the app; anything else
+    // lands on the app root. Taken from the current ASP.NET Core Identity template, which replaced
+    // this file's earlier ToBaseRelativePath guard.
+    var baseUri = new Uri(navigationManager.BaseUri);
+    if (!Uri.TryCreate(baseUri, uri, out var redirectUri)
+      || !(redirectUri.GetLeftPart(UriPartial.Path) + "/").StartsWith(baseUri.AbsoluteUri, StringComparison.Ordinal))
     {
-      // The base is stripped including its trailing slash, so a target carrying extra leading slashes
-      // comes back protocol-relative and would leave the site. The result needs the same collapse the
-      // input got.
-      uri = uri.StartsWith(navigationManager.BaseUri, StringComparison.Ordinal)
-        ? RedirectSanitizer.StripUnsafeLeadingSlashes(navigationManager.ToBaseRelativePath(uri))
-        : "/";
+      redirectUri = baseUri;
     }
 
-    navigationManager.NavigateTo(uri);
+    navigationManager.NavigateTo(redirectUri.AbsoluteUri);
   }
   // Identity framework relies on `NavigateTo` throwing in some scenarios, so we can't catch it.
   // This attribute makes it so the debugger won't break when it happens.
