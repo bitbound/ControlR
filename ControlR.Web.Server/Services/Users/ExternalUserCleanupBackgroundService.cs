@@ -38,23 +38,14 @@ public class ExternalUserCleanupBackgroundService(
     var expiredUserIds = expired.Select(x => x.Id).ToList();
 
     // An invite row identifies a person by email, so it is that person's data and goes with the
-    // account, in every tenant, matching how the account claim path looks one up.
-    var inviteeEmails = expired
-      .Select(x => (x.Email ?? string.Empty).Trim().ToLower())
-      .Where(x => x.Length > 0)
-      .Distinct()
-      .ToList();
+    // account, in every tenant. The cleanup helper owns that rule, so this route does not restate it.
+    foreach (var email in expired.Select(x => x.Email).Distinct())
+    {
+      await PendingInviteCleanup.RemoveForUser(db, email, cancellationToken);
+    }
 
     if (db.Database.IsRelational())
     {
-      if (inviteeEmails.Count > 0)
-      {
-        await db.TenantInvites
-          .IgnoreQueryFilters()
-          .Where(x => inviteeEmails.Contains(x.InviteeEmail))
-          .ExecuteDeleteAsync(cancellationToken);
-      }
-
       await db.Users
         .Where(x => expiredUserIds.Contains(x.Id))
         .ExecuteDeleteAsync(cancellationToken);
@@ -65,16 +56,6 @@ public class ExternalUserCleanupBackgroundService(
         .Where(x => expiredUserIds.Contains(x.Id))
         .ToListAsync(cancellationToken);
       db.Users.RemoveRange(expiredUsers);
-
-      if (inviteeEmails.Count > 0)
-      {
-        var invites = await db.TenantInvites
-          .IgnoreQueryFilters()
-          .Where(x => inviteeEmails.Contains(x.InviteeEmail))
-          .ToListAsync(cancellationToken);
-        db.TenantInvites.RemoveRange(invites);
-      }
-
       await db.SaveChangesAsync(cancellationToken);
     }
 

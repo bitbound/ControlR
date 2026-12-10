@@ -11,6 +11,11 @@ internal static class PendingInviteCleanup
     CancellationToken cancellationToken)
   {
     var normalizedEmail = (email ?? string.Empty).Trim().ToLower();
+    if (normalizedEmail.Length == 0)
+    {
+      return;
+    }
+
     var invites = await db.TenantInvites
       .IgnoreQueryFilters()
       .Where(x => x.InviteeEmail == normalizedEmail)
