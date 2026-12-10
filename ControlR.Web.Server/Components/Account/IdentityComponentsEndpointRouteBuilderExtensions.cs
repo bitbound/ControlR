@@ -46,7 +46,9 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         [FromForm] string returnUrl) =>
     {
       await signInManager.SignOutAsync();
-      var safeReturnUrl = RedirectSanitizer.StripUnsafeLeadingSlashes(returnUrl);
+      // LocalRedirect rejects `~//host`, so the leading slash the sanitizer produces has to come off
+      // before the app-relative prefix is added, or sign-out fails after it has already committed.
+      var safeReturnUrl = RedirectSanitizer.StripUnsafeLeadingSlashes(returnUrl).TrimStart('/');
       return TypedResults.LocalRedirect($"~/{safeReturnUrl}");
     });
 
