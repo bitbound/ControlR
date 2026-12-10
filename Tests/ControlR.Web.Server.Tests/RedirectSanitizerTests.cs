@@ -31,6 +31,11 @@ public class RedirectSanitizerTests
   [InlineData("\\evil.example/x", "/evil.example/x")]
   [InlineData("\\/evil.example/x", "/evil.example/x")]
   [InlineData("////evil.example/x", "/evil.example/x")]
+  // Browsers and Uri resolution drop these before reading the URL, so they can hide a slash spelling.
+  [InlineData(" //evil.example/x", "/evil.example/x")]
+  [InlineData("\t//evil.example/x", "/evil.example/x")]
+  [InlineData("\r\n//evil.example/x", "/evil.example/x")]
+  [InlineData(" \t//evil.example/x", "/evil.example/x")]
   public void StripUnsafeLeadingSlashes_WhenPrefixedWithSlashSpelling_StripsToSingleLocalSlash(
     string input,
     string expected)

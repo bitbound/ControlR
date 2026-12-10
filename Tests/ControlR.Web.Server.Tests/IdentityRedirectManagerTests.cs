@@ -8,6 +8,26 @@ namespace ControlR.Web.Server.Tests;
 // keeps the assertion about the guard rather than about which NavigationManager the app runs under.
 public class IdentityRedirectManagerTests
 {
+
+  // An absolute same-origin URL whose path starts with a slash spelling. ToBaseRelativePath strips
+  // the base address including its trailing slash, which can leave whitespace or a control character
+  // in front, and Uri resolution drops those before reading the URL.
+  [Theory]
+  [InlineData("https://controlr.example.com/ //evil.example/x", "/evil.example/x")]
+  [InlineData("https://controlr.example.com/\t//evil.example/x", "/evil.example/x")]
+  [InlineData("https://controlr.example.com/\tAccount/Login", "Account/Login")]
+  public void RedirectTo_WhenStrippingTheBaseLeavesAnIgnorablePrefix_HandsOverALocalPath(
+    string returnUrl,
+    string expected)
+  {
+    var navigation = new RecordingNavigationManager();
+    var redirectManager = new IdentityRedirectManager(navigation);
+
+    redirectManager.RedirectTo(returnUrl);
+
+    Assert.Equal(expected, navigation.NavigatedTo);
+  }
+
   [Theory]
   [InlineData("//evil.example/x")]
   [InlineData("/\\evil.example/x")]
