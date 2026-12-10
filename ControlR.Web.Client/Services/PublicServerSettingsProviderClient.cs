@@ -43,10 +43,16 @@ internal class PublicServerSettingsProviderClient(
   {
     try
     {
-      var result = await _controlrApi.Internal.PublicServerSettings.GetPublicServerSettings();
+      var result = await _controlrApi.V1.PublicServerSettings.GetPublicServerSettings();
       if (result.IsSuccess)
       {
-        return result.Value;
+        // The V1 contract twin of the Internal record, mapped field for field while both exist.
+        return new InternalDtos.PublicServerSettings(
+          result.Value.IsPublicRegistrationEnabled,
+          result.Value.IsLocalRegistrationEnabled,
+          result.Value.IsSsoEnabled,
+          result.Value.DisableDesktopPreview,
+          result.Value.PublicBaseUrl);
       }
 
       _logger.LogError("Failed to get public server settings: {Reason}", result.Reason);
