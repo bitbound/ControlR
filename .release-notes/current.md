@@ -3,7 +3,7 @@
 - Agent, desktop client, and Assist files now live under a publisher directory, for example `C:\Program Files\Bitbound\ControlR`. No action is needed, because an existing install moves itself during its next automatic update. Old logs stay where they are.
 - Flash Assist is now an experimental feature and is off by default. Set `ExperimentalFeatures:EnableFlashAssist` to `true` in the server configuration to keep using it.
 - VNC remote control now requires `AppOptions:PublicBaseUrl` to be set, because the server now tells the device where to connect.
-- The installer key type in the shared contracts package gained a `Limited` value, and every limited key now reports it, so a client built against an older contracts package cannot read those keys.
+- The installer key type in the shared contracts package (`ControlR.Libraries.Api.Contracts`) gained a `Limited` value, and every limited key now reports it, so a client built against an older package cannot read the key list once any key reports it.
 
 ## Enhancements
 
