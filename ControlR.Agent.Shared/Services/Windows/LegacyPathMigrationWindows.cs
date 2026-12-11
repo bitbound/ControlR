@@ -84,10 +84,12 @@ internal sealed class LegacyPathMigrationWindows(
     // The brand and instance come from the registration itself, and the vendor from what the resident
     // install reported, so this names the directory that install was written into by formula rather than
     // by guessing at whatever precedes the brand segment. A layout no identity produces is not moved.
-    var previousDirectory = _pathProvider.GetAgentInstallDirectoryFor(
-      publisherName: previousPublisher,
-      brandName: BrandingConstants.BrandName,
-      instanceId: instanceId);
+    var previousDirectory = previousPublisher is null
+      ? GetVendorlessInstallDirectory(instanceId)
+      : _pathProvider.GetAgentInstallDirectoryFor(
+          publisherName: previousPublisher,
+          brandName: BrandingConstants.BrandName,
+          instanceId: instanceId);
 
     if (!SameDirectory(previousDirectory, registeredDirectory))
     {
@@ -196,6 +198,20 @@ internal sealed class LegacyPathMigrationWindows(
   private string GetFile(string directoryPath, string fileName)
   {
     return _fileSystem.JoinPaths('\\', directoryPath, fileName);
+  }
+
+  private string GetVendorlessInstallDirectory(string? instanceId)
+  {
+    // The released layout wrote the install under the system drive's literal Program Files folder. The
+    // known folder answers Program Files (x86) to a 32-bit process on 64-bit Windows and a relocated
+    // drive elsewhere, so naming the old directory by the current formula refuses those machines.
+    var brandDirectory = InstallPathNames.Directories(publisherName: null, BrandingConstants.BrandName)[0];
+    var systemDrive = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
+    var resolvedInstanceId = string.IsNullOrWhiteSpace(instanceId)
+      ? AppConstants.DefaultInstanceId
+      : instanceId;
+
+    return Path.Combine(systemDrive, "Program Files", brandDirectory, resolvedInstanceId);
   }
 
   private void TryDeleteDirectory(string directoryPath)
