@@ -3,6 +3,7 @@
 - Agent, desktop client, and Assist files now live under a publisher directory, for example `C:\Program Files\Bitbound\ControlR`. No action is needed, because an existing install moves itself during its next automatic update. Old logs stay where they are.
 - Flash Assist is now an experimental feature and is off by default. Set `ExperimentalFeatures:EnableFlashAssist` to `true` in the server configuration to keep using it.
 - VNC remote control now requires `AppOptions:PublicBaseUrl` to be set, because the server now tells the device where to connect.
+- The installer key type in the shared contracts package gained a `Limited` value, and every limited key now reports it, so a client built against an older contracts package cannot read those keys.
 
 ## Enhancements
 
@@ -15,9 +16,11 @@
 - Scripting is new and experimental. Set `ExperimentalFeatures:EnableScripting` to `true` to get a script library with folders and an editor, schedules with run history, and runs that execute on the device and send their output back.
 - The web server can now write its log files to a directory you set with `ServerLogging:LogDirectory`, and the Docker Compose files mount a volume for them.
 - Installer keys can be revoked with a reason, which always stops new installs, and the Installer Keys page shows each key's state and offers Revoke and Restore.
-- A key can be created to also refuse its enrolled devices at their next connection when it is revoked, or to uninstall them.
+- A key can be created to also refuse its enrolled devices at their next connection when it is revoked, and revoking with the reason Compromised uninstalls the agents that key enrolled.
 - A key that has installed devices can no longer be deleted, so revoke it instead.
-- The Deploy page no longer asks for a key type. Any key can be limited to a number of installs, to an expiry date, or both, and a key limited by installs no longer expires after 24 hours.
+- Expired and used-up installer keys now stay on the Installer Keys page instead of disappearing, and a key can be set to remove itself once it can no longer install.
+- The Deploy page no longer asks for a key type, and any key can be limited to a number of installs, to an expiry date, or both.
+- A key limited by installs no longer expires after 24 hours.
 - A refused install now says why, such as a revoked key or an exhausted limit.
 
 ## Fixes
@@ -32,12 +35,12 @@
 - Deleting a user now clears their pending invitations, so a leftover invitation can no longer delete an account that later took the same address.
 - A technician can no longer join an assist code created in another tenant.
 - A viewer can no longer choose the address a device connects to for a VNC session.
-- A download archive no longer includes symlinked subfolders, which also stops a folder that links back to itself from failing the download.
+- A download archive no longer includes symlinked subfolders.
 - A device download that fails partway through no longer leaves its temporary archive behind.
 
 ## Removals
 
-None.
+- The separate Invite page is gone. Invitations are created from the Users page, which also lists them.
 
 ## Internal
 
