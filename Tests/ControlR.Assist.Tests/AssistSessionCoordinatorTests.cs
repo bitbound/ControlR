@@ -69,6 +69,39 @@ public class AssistSessionCoordinatorTests
   }
 
   [Fact]
+  public async Task EndSession_WithAPromptQueuedAndALiveResponder_EndsTheSession()
+  {
+    var hub = new FakeHubClient();
+    var controller = CreateController(hub);
+
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
+    var sessionId = hub.LastSessionId;
+    var connectedId = Guid.NewGuid();
+    var queuedId = Guid.NewGuid();
+
+    // Jane is approved and connected, then Raj queues behind her. The pending prompt moves the state
+    // to PendingConsent even though Jane's responder is still up.
+    await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, connectedId, "Jane")));
+    await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, queuedId, "Raj")));
+    await RunWithinTimeout(controller.RespondToConsent(connectedId, approved: true));
+    await RunWithinTimeout(controller.HandleSessionStarted(
+      new(sessionId, connectedId, "token", "Jane", "jane@example.com")));
+    await WaitFor(() => controller.ActiveViewers.Count == 1);
+    Assert.Equal(AssistSessionState.PendingConsent, controller.State);
+
+    // The customer's explicit End must still end a live session whose state a queued joiner moved off
+    // Active. Gating on State alone would silently do nothing here.
+    await RunWithinTimeout(controller.EndSession());
+
+    Assert.Equal(AssistSessionState.Ready, controller.State);
+    Assert.Empty(controller.ActiveViewers);
+    Assert.Equal(0, controller.PendingConsentCount);
+    Assert.True(hub.EndSessionCallCount >= 1);
+    Assert.True(hub.CreateSessionCallCount >= 2);
+    await RunWithinTimeout(controller.DisposeAsync());
+  }
+
+  [Fact]
   public async Task HandleConsentCancelled_MatchingPendingSession_ClearsConsentAndGoesReady()
   {
     var hub = new FakeHubClient();
@@ -271,7 +304,7 @@ public class AssistSessionCoordinatorTests
 
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, firstId, "Jane")));
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, secondId, "Raj")));
-    await RunWithinTimeout(controller.RespondToConsent(approved: true));
+    await RunWithinTimeout(controller.RespondToConsent(firstId, approved: true));
 
     // The approved joiner's start push arrives while the second is still queued. Dropping to Active
     // here would hide the promoted prompt and leave the second joiner invisible until it times out.
@@ -302,7 +335,7 @@ public class AssistSessionCoordinatorTests
     // A second joiner is approved, then drops before its start push is processed. The server retires
     // it as viewer-ended because it was already active, while the first viewer keeps its responder.
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, retiredId, "Raj")));
-    await RunWithinTimeout(controller.RespondToConsent(approved: true));
+    await RunWithinTimeout(controller.RespondToConsent(retiredId, approved: true));
     await RunWithinTimeout(controller.HandleViewerEnded(
       new(sessionId, retiredId, AssistSessionEndedReason.PeerDisconnected)));
 
@@ -417,7 +450,7 @@ public class AssistSessionCoordinatorTests
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, firstId, "Jane")));
     await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, secondId, "Raj")));
 
-    await RunWithinTimeout(controller.RespondToConsent(approved: false));
+    await RunWithinTimeout(controller.RespondToConsent(firstId, approved: false));
 
     Assert.Equal(1, hub.ConsentResponseCallCount);
     Assert.Equal(secondId, controller.PendingConsentViewerId);
@@ -434,13 +467,36 @@ public class AssistSessionCoordinatorTests
 
     Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
     var nonce = Guid.NewGuid();
+    var viewerId = Guid.NewGuid();
     await RunWithinTimeout(controller.HandleConsentRequested(
-      ConsentRequest(hub.LastSessionId, Guid.NewGuid(), nonce: nonce)));
+      ConsentRequest(hub.LastSessionId, viewerId, nonce: nonce)));
     await WaitForState(controller, AssistSessionState.PendingConsent);
 
-    await RunWithinTimeout(controller.RespondToConsent(true));
+    await RunWithinTimeout(controller.RespondToConsent(viewerId, true));
 
     Assert.Equal(nonce, hub.LastConsentNonce);
+    await RunWithinTimeout(controller.DisposeAsync());
+  }
+
+  [Fact]
+  public async Task RespondToConsent_RoutesToTheChosenViewer_NotTheFrontOfTheQueue()
+  {
+    var hub = new FakeHubClient();
+    var controller = CreateController(hub);
+
+    Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
+    var sessionId = hub.LastSessionId;
+    var frontId = Guid.NewGuid();
+    var secondId = Guid.NewGuid();
+    await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, frontId, "Jane")));
+    await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(sessionId, secondId, "Raj")));
+
+    // The customer answered Raj's prompt while Jane sits at the front. The answer must reach Raj, not
+    // whoever happens to be at the front when the queued item runs.
+    await RunWithinTimeout(controller.RespondToConsent(secondId, approved: true));
+
+    Assert.Equal(1, hub.ConsentResponseCallCount);
+    Assert.Equal(secondId, hub.LastConsentViewerId);
     await RunWithinTimeout(controller.DisposeAsync());
   }
 
@@ -451,14 +507,15 @@ public class AssistSessionCoordinatorTests
     var controller = CreateController(hub);
 
     Assert.True(await RunWithinTimeout(controller.Connect("server.example.com", CancellationToken.None)));
-    await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(hub.LastSessionId, Guid.NewGuid())));
+    var viewerId = Guid.NewGuid();
+    await RunWithinTimeout(controller.HandleConsentRequested(ConsentRequest(hub.LastSessionId, viewerId)));
     await WaitForState(controller, AssistSessionState.PendingConsent);
 
     // Queue accept and decline back-to-back without awaiting, as double-clicking the consent
     // modal does. Only the first response may reach the server. A queued decline that lands
     // after the server already activated the session would tear the new session down.
-    var accept = controller.RespondToConsent(true);
-    var decline = controller.RespondToConsent(false);
+    var accept = controller.RespondToConsent(viewerId, true);
+    var decline = controller.RespondToConsent(viewerId, false);
     await RunWithinTimeout(accept);
     await RunWithinTimeout(decline);
 
@@ -576,6 +633,7 @@ public class AssistSessionCoordinatorTests
     public bool IsConnected => true;
     public bool LastConsentApproved { get; private set; }
     public Guid LastConsentNonce { get; private set; }
+    public Guid LastConsentViewerId { get; private set; }
     public Uri? LastHubEndpoint { get; private set; }
     public Guid LastRemovedViewerId { get; private set; }
     public Guid LastSessionId => _lastSessionId;
@@ -644,6 +702,7 @@ public class AssistSessionCoordinatorTests
       ConsentResponseCallCount++;
       LastConsentApproved = request.Approved;
       LastConsentNonce = request.ConsentNonce;
+      LastConsentViewerId = request.ViewerId;
       return Task.FromResult(HubResult.Ok());
     }
 

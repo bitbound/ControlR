@@ -55,9 +55,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   public partial string? Code { get; set; }
 
   [ObservableProperty]
-  public partial string? ConsentEmail { get; set; }
-
-  [ObservableProperty]
   public partial Guid? ConsentViewerId { get; set; }
 
   [ObservableProperty]
@@ -153,7 +150,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       : code;
 
   [RelayCommand]
-  private Task AcceptConsentAsync() => _controller.RespondToConsent(approved: true);
+  private Task AcceptConsentAsync() => _controller.RespondToConsent(ConsentViewerId ?? Guid.Empty, approved: true);
 
   [RelayCommand]
   private void CancelConnect()
@@ -186,7 +183,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     Localization.StatusFailedToConnect);
 
   [RelayCommand]
-  private Task DeclineConsentAsync() => _controller.RespondToConsent(approved: false);
+  private Task DeclineConsentAsync() => _controller.RespondToConsent(ConsentViewerId ?? Guid.Empty, approved: false);
 
   [RelayCommand]
   private async Task DisconnectAsync()
@@ -273,7 +270,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     StatusMessage = _controller.StatusMessage;
     ConsentViewerName = _controller.PendingConsentViewerName;
     ConsentViewerId = _controller.PendingConsentViewerId;
-    ConsentEmail = _controller.PendingConsentEmail;
     SyncViewerRows();
 
     // The roster is the record of who is actually connected, so the status line reads from it rather

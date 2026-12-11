@@ -66,7 +66,6 @@ public partial class MainWindow : Window
         break;
       case nameof(HomeViewModel.ConsentViewerName):
       case nameof(HomeViewModel.ConsentViewerId):
-      case nameof(HomeViewModel.ConsentEmail):
       case nameof(HomeViewModel.PendingConsentCount):
         Dispatcher.UIThread.Post(() =>
         {
