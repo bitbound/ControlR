@@ -158,5 +158,6 @@ await app.BootstrapAdminUser();
 await app.BootstrapServerServiceAccount();
 
 await app.LogOidcConfigurationWarnings();
+app.LogRedisConfigurationWarnings();
 
 await app.RunAsync();

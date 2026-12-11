@@ -105,7 +105,10 @@ internal class AgentAuthenticator(
 
       var device = await _deviceDataGenerator.GetDeviceInfo();
 
-      var beatResult = await _hubConnection.Server.SendDeviceHeartbeat(device with { Force = force });
+      // The hub proxy takes no token, so the bound is applied to the await, as in AuthenticateCore.
+      var beatResult = await _hubConnection.Server
+        .SendDeviceHeartbeat(device with { Force = force })
+        .WaitAsync(cancellationToken);
 
       if (!beatResult.IsSuccess)
       {

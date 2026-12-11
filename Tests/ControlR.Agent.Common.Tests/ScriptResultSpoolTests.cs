@@ -120,6 +120,22 @@ public class ScriptResultSpoolTests
   }
 
   [Fact]
+  public async Task Save_WhenTheMoveFails_DeletesTheStagingFile()
+  {
+    var harness = new SpoolHarness();
+    var spool = harness.CreateSpool();
+    var result = CreateResult();
+    var stagingPath = $"{SpoolDirectory}/{result.RunId}.json.tmp";
+
+    harness.FileSystem!.Setup(x => x.MoveFile(stagingPath, It.IsAny<string>(), It.IsAny<bool>()))
+      .Throws(new InvalidOperationException("the move failed"));
+
+    await Assert.ThrowsAsync<InvalidOperationException>(() => spool.Save(result));
+
+    Assert.False(harness.Files.ContainsKey(stagingPath));
+  }
+
+  [Fact]
   public async Task Save_WritesUnderASeparateNameAndMovesItOntoTheFinalPathLast()
   {
     var harness = new SpoolHarness();

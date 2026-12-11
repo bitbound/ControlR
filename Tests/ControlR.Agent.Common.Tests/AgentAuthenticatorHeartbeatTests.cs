@@ -121,6 +121,24 @@ public class AgentAuthenticatorHeartbeatTests
     server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()), Times.Never);
   }
 
+  [Fact]
+  public async Task SendHeartbeat_WhenTheServerStalls_TheCallerTokenBoundsTheBeatAwait()
+  {
+    var stalled = new TaskCompletionSource<HubResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var server = new Mock<IAgentHub>();
+    server
+      .Setup(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()))
+      .Returns(stalled.Task);
+    var sut = CreateSut(server.Object);
+
+    using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+    var call = sut.SendHeartbeat(cts.Token, force: true);
+
+    await RunWithinTimeout(call);
+
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+  }
+
   private static DeviceUpdateRequestDto CreateDeviceDto(Guid deviceId)
   {
     return new DeviceUpdateRequestDto(
@@ -186,5 +204,13 @@ public class AgentAuthenticatorHeartbeatTests
       keyProvider.Object,
       TimeProvider.System,
       NullLogger<AgentAuthenticator>.Instance);
+  }
+
+  // The stalled server is the state under test, and a build without the WaitAsync bound never
+  // completes. The guard turns that hang into a failure instead of a test timeout.
+  private static async Task RunWithinTimeout(Task task)
+  {
+    var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(5)));
+    Assert.True(ReferenceEquals(completed, task), "The stalled beat await did not complete within the guard.");
   }
 }

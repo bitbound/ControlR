@@ -48,8 +48,20 @@ internal class PwshCommandRunner(
 
     try
     {
-      // Stopping waits on the pipeline thread, so it goes out on a callback.
-      powerShell.BeginStop(asyncResult => powerShell.EndStop(asyncResult), null);
+      // Stopping waits on the pipeline thread, so it goes out on a callback. EndStop is guarded because it can throw if the instance is disposed underneath the stop.
+      powerShell.BeginStop(
+        asyncResult =>
+        {
+          try
+          {
+            powerShell.EndStop(asyncResult);
+          }
+          catch (Exception ex)
+          {
+            _logger.LogWarning(ex, "Failed to end the stopped PowerShell invocation.");
+          }
+        },
+        null);
       return true;
     }
     catch (ObjectDisposedException)

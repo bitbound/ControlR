@@ -102,6 +102,7 @@ internal class FileManager(
 
   public async Task<FileReferenceResult> CreateDownloadArchive(string[] targetPaths, string archiveFileName)
   {
+    string? tempZipPath = null;
     try
     {
       var normalizedPaths = targetPaths
@@ -120,7 +121,7 @@ internal class FileManager(
         return FileReferenceResult.Fail("Archive file name is invalid", OperationFailureCode.InvalidInput);
       }
 
-      var tempZipPath = Path.Combine(Path.GetTempPath(), $"controlr-download-{Guid.NewGuid()}.zip");
+      tempZipPath = Path.Combine(Path.GetTempPath(), $"controlr-download-{Guid.NewGuid()}.zip");
       await using var zipStream = _fileSystem.CreateFile(tempZipPath);
       using var archive = new ZipArchive(zipStream, ZipArchiveMode.Create);
 
@@ -170,6 +171,7 @@ internal class FileManager(
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error creating download archive {ArchiveFileName}", archiveFileName);
+      TryDeleteTempZip(tempZipPath);
       return FileReferenceResult.Fail(ex.Message, OperationFailureCode.DeviceFailure);
     }
   }
@@ -571,11 +573,12 @@ internal class FileManager(
 
   public async Task<FileReferenceResult> ResolveTargetFilePath(string filePath)
   {
+    string? tempZipPath = null;
     try
     {
       if (_fileSystem.DirectoryExists(filePath))
       {
-        var tempZipPath = Path.Combine(Path.GetTempPath(), $"controlr-upload-{Guid.NewGuid()}.zip");
+        tempZipPath = Path.Combine(Path.GetTempPath(), $"controlr-upload-{Guid.NewGuid()}.zip");
 
         await using var zipStream = _fileSystem.CreateFile(tempZipPath);
         using var archive = new ZipArchive(zipStream, ZipArchiveMode.Create);
@@ -603,6 +606,7 @@ internal class FileManager(
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error resolving target file path: {FilePath}", filePath);
+      TryDeleteTempZip(tempZipPath);
       return FileReferenceResult.Fail(ex.Message, OperationFailureCode.DeviceFailure);
     }
   }
@@ -769,6 +773,15 @@ internal class FileManager(
       try
       {
         var dirInfo = _fileSystem.GetDirectoryInfo(subDirectoryPath);
+
+        // Skip link-bearing subdirectories; the attribute gate runs first because ResolveLinkTarget throws on volumes without reparse support (FAT, exFAT), and those never report the attribute.
+        if (dirInfo.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+          _fileSystem.ResolveLinkTarget(subDirectoryPath, returnFinalTarget: false) is not null)
+        {
+          _logger.LogWarning("Skipping symlinked directory while adding to ZIP: {DirectoryPath}", subDirectoryPath);
+          continue;
+        }
+
         var newEntryPrefix = string.IsNullOrEmpty(entryPrefix)
           ? dirInfo.Name
           : $"{entryPrefix}/{dirInfo.Name}";
@@ -1074,6 +1087,24 @@ internal class FileManager(
       {
         _logger.LogDebug(ex, "Skipping Windows desktop client log root for {UserDir}", userDir);
       }
+    }
+  }
+
+  private void TryDeleteTempZip(string? tempZipPath)
+  {
+    // Safe because the usings already closed the zip; a mid-archive throw would otherwise strand this partial file.
+    if (tempZipPath is null)
+    {
+      return;
+    }
+
+    try
+    {
+      _fileSystem.DeleteFile(tempZipPath);
+    }
+    catch (Exception cleanupEx)
+    {
+      _logger.LogWarning(cleanupEx, "Error cleaning up temporary ZIP file after failure: {ZipPath}", tempZipPath);
     }
   }
 }
