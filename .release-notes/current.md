@@ -10,7 +10,7 @@
 - Setting `AppOptions:DisableLocalAuth` turns off password and passkey sign-in and local registration, so only your external providers can sign in.
 - Flash Assist is experimental and off by default. Set `ExperimentalFeatures:EnableFlashAssist` to `true` in the server configuration to turn it on.
 - Flash Assist now ships a download for Windows, macOS, and Linux. The Flash Assist page shows the link for the customer's platform so a technician can send it.
-- Several technicians can join the same assist code, the customer sees each technician's display name and never their email address, and a technician who enters ten wrong assist codes has to wait 15 minutes before trying another.
+- Several technicians can join the same access code, the customer sees each technician's display name and never their email address, and a technician who enters ten wrong access codes has to wait 15 minutes before trying another.
 - Browser sign-ins now end after 12 hours by default, so an account you remove from your identity provider stops working instead of staying signed in.
 - Scripting is new and experimental. Set `ExperimentalFeatures:EnableScripting` to `true` to get a script library with folders and an editor, schedules with run history, and runs that execute on the device and send their output back.
 - A REST endpoint and a `ControlR.ApiClient` method now run one PowerShell command on a device and return its exit code and output.
