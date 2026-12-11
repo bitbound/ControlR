@@ -1,5 +1,6 @@
 using ControlR.Libraries.Api.Contracts.Dtos.AgentApi;
 using ControlR.Web.Server.Authn;
+using ControlR.Web.Server.Services.AgentInstaller;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -70,6 +71,29 @@ public class AgentScriptResultsController(
     }
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+    // The signature proves the device, not its installer key, so a device whose key was revoked under a
+    // blocking rule is refused here too; otherwise it could overwrite the rows the pull already closed.
+    var installerKeyId = await db.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Where(x => x.Id == deviceId && x.TenantId == tenantId)
+      .Select(x => x.AgentInstallerKeyId)
+      .FirstOrDefaultAsync(cancellationToken);
+
+    if (installerKeyId is { } keyId &&
+      await db.AgentInstallerKeys
+        .IgnoreQueryFilters()
+        .AsNoTracking()
+        .FirstOrDefaultAsync(x => x.Id == keyId, cancellationToken) is { } installerKey &&
+      InstallerKeyRevocationPolicy.BlocksAgents(installerKey))
+    {
+      _logger.LogInformation(
+        "Script result from device {DeviceId} refused: installer key {KeyId} is revoked.",
+        deviceId,
+        keyId);
+      return Forbid();
+    }
 
     var finishedAt = _timeProvider.GetUtcNow();
 

@@ -7,6 +7,14 @@ public static class InstallerKeyRevocationPolicy
 {
   public const string RevocationMessage = "Installer key has been revoked.";
 
+  /// <summary>
+  /// Whether a revoked key refuses the agents installed with it: one that orders an uninstall, or one
+  /// whose revocation blocks auth at the next handshake. The pull and the result upload both refuse a
+  /// device under it, so a revoked device cannot hand back a result either.
+  /// </summary>
+  public static bool BlocksAgents(AgentInstallerKey key) =>
+    key.RevokedAt is not null && (Uninstalls(key) || key.RevokeBlocksAuth);
+
   public static bool Uninstalls(AgentInstallerKey key) =>
     key.RevokeAutoUninstalls || key.RevokedReason == InstallerKeyRevokedReason.Compromised;
 }

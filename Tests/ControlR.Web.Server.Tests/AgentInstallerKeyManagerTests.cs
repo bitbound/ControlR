@@ -1,11 +1,16 @@
 using System.Security.Claims;
+using ControlR.Libraries.Shared.Services.Locks;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Options;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services.AgentInstaller;
+using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 namespace ControlR.Web.Server.Tests;
@@ -566,22 +571,46 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task RevokeKey_AlreadyRevokedWithoutUninstall_WhenEscalatingToCompromised_ReturnsConflict()
+  public async Task RevokeKey_AlreadyRevokedWithoutUninstall_WhenEscalatedToCompromised_UpdatesReasonAndCommandsTheSweep()
   {
     var dto = await CreateRevokeSubject("Escalated Key");
-    var first = await _keyManager.RevokeKey(
+    var uninstaller = new CapturingUninstaller();
+    var manager = BuildKeyManagerWith(uninstaller);
+
+    var first = await manager.RevokeKey(
       dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(first.IsSuccess, first.Reason);
+    Assert.Equal(0, uninstaller.CallCount);
 
-    var second = await _keyManager.RevokeKey(
+    var before = await _keyManager.TryGetKey(dto.Id, _tenantId);
+    Assert.True(before.IsSuccess);
+    var originalRevokedAt = before.Value.RevokedAt;
+
+    // Advance the clock so the keeps-original-time assertion below can actually fail; a frozen clock would let a re-stamp write the same instant and pass vacuously.
+    _timeProvider.Advance(TimeSpan.FromDays(3));
+
+    var second = await manager.RevokeKey(
       dto.Id, InstallerKeyRevokedReason.Compromised, _creator, _tenantId, TestContext.Current.CancellationToken);
 
-    Assert.False(second.IsSuccess);
-    Assert.Equal(HttpResultErrorCode.Conflict, second.ErrorCode);
+    // The escalation commands the uninstall the first revoke could not, keeps the original revoke time,
+    // and records the reason change as its own audit row. Before the fix this second revoke 409ed.
+    Assert.True(second.IsSuccess, second.Reason);
+    Assert.Equal(1, uninstaller.CallCount);
 
     var stored = await _keyManager.TryGetKey(dto.Id, _tenantId);
     Assert.True(stored.IsSuccess);
-    Assert.Equal(InstallerKeyRevokedReason.Retired, stored.Value.RevokedReason);
+    Assert.Equal(InstallerKeyRevokedReason.Compromised, stored.Value.RevokedReason);
+    Assert.Equal(originalRevokedAt, stored.Value.RevokedAt);
+
+    using var scope = _testApp.Services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var auditRows = await db.AuthorizationChangeLogs
+      .IgnoreQueryFilters()
+      .CountAsync(
+        x => x.ActionType == AuthorizationChangeLogActions.InstallerKeyRevoked && x.TargetId == dto.Id,
+        TestContext.Current.CancellationToken);
+
+    Assert.Equal(2, auditRows);
   }
 
   [Fact]
@@ -761,6 +790,36 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.ValidationFailed, result.ErrorCode);
+  }
+
+  [Fact]
+  public async Task RevokeKey_WhenSweeping_DetachesTheUninstallFromTheRequestToken()
+  {
+    // A key that orders an uninstall on revoke, so the sweep runs.
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "Sweep Target",
+        revokeAutoUninstalls: true);
+
+    var uninstaller = new CapturingUninstaller();
+    var manager = BuildKeyManagerWith(uninstaller);
+
+    using var requestCts = new CancellationTokenSource();
+    var result = await manager.RevokeKey(
+      dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, requestCts.Token);
+    Assert.True(result.IsSuccess, result.Reason);
+
+    // The sweep ran on a token of its own, so cancelling the request cannot reach it. Before the fix
+    // the sweep inherited the request token, and this assertion failed because the two were equal.
+    Assert.Equal(1, uninstaller.CallCount);
+    Assert.NotEqual(requestCts.Token, uninstaller.ReceivedToken);
+
+    requestCts.Cancel();
+    Assert.False(uninstaller.ReceivedToken.IsCancellationRequested);
   }
 
   [Fact]
@@ -1492,6 +1551,19 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.True(validateResult.IsSuccess);
   }
 
+  private AgentInstallerKeyManager BuildKeyManagerWith(IInstallerKeyUninstaller uninstaller) =>
+    new(
+      _testApp.Services.GetRequiredService<TimeProvider>(),
+      _testApp.Services.GetRequiredService<IDbContextFactory<AppDb>>(),
+      _testApp.Services.GetRequiredService<IPasswordHasher<string>>(),
+      _testApp.Services.GetRequiredService<IAuthorizationChangeLogFactory>(),
+      _testApp.Services.GetRequiredService<IOptions<AppOptions>>(),
+      _testApp.Services.GetRequiredService<ILogger<AgentInstallerKeyManager>>(),
+      _testApp.Services.GetRequiredService<IAsyncLock>(),
+      uninstaller,
+      _testApp.Services.GetRequiredService<IPermissionEvaluator>(),
+      _testApp.Services.GetRequiredService<IResourceDescriptorFactory>());
+
   private async Task<InternalDtos.CreateInstallerKeyResponseDto> CreateRevokeSubject(string friendlyName) =>
     await _keyManager.CreateKey(
         tenantId: _tenantId,
@@ -1516,5 +1588,19 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var result = await _keyManager.GetAllKeys(_tenantId, caller, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess, result.Reason);
     return result.Value;
+  }
+
+  private sealed class CapturingUninstaller : IInstallerKeyUninstaller
+  {
+    public int CallCount { get; private set; }
+
+    public CancellationToken ReceivedToken { get; private set; }
+
+    public Task UninstallOnlineDevices(Guid keyId, Guid tenantId, CancellationToken cancellationToken)
+    {
+      CallCount++;
+      ReceivedToken = cancellationToken;
+      return Task.CompletedTask;
+    }
   }
 }

@@ -275,7 +275,8 @@ public partial class InstallerKeys
       var parameters = new DialogParameters
       {
         { nameof(InstallerKeyRevokeDialog.KeyLabel), key.FriendlyName ?? key.Id.ToString() },
-        { nameof(InstallerKeyRevokeDialog.UninstallsAgents), key.RevokeAutoUninstalls }
+        { nameof(InstallerKeyRevokeDialog.UninstallsAgents), key.RevokeAutoUninstalls },
+        { nameof(InstallerKeyRevokeDialog.BlocksAuth), key.RevokeBlocksAuth }
       };
 
       var options = new DialogOptions
