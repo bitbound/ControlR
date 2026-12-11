@@ -79,6 +79,21 @@ public class LegacyPathMigrationWindowsTests
   }
 
   [Fact]
+  public void Plan_WhenTheVendorlessRegistrationIsNotTheReleasedShape_ReportsNothingToMove()
+  {
+    var pathProvider = CreatePathProvider();
+    var sut = CreateSut(pathProvider);
+
+    // The released formula wrote under the literal Program Files folder, so a vendorless registration
+    // anywhere else is a layout this build did not write and must not move.
+    var relocation = sut.Plan(
+      previousPublisher: null,
+      registeredDirectory: @"C:\Program Files (x86)\ControlR\default");
+
+    Assert.Null(relocation);
+  }
+
+  [Fact]
   public void RemoveRelocatedInstall_LeavesTheLogHistoryOfTheInstallThatMoved()
   {
     var fileSystem = new FakeFileSystem('\\');
