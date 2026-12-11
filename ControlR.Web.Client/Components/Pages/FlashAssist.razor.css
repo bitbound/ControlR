@@ -28,6 +28,10 @@
   text-align: center;
 }
 
+.assist-subtitle {
+  color: var(--mud-palette-text-secondary);
+}
+
 .assist-status {
   display: grid;
   gap: 1rem;
@@ -44,21 +48,57 @@
 .assist-download {
   display: grid;
   gap: 0.75rem;
-  padding: 1.25rem;
-  border: 1px solid var(--mud-palette-lines-default);
-  border-radius: 10px;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--mud-palette-lines-default);
 }
 
+.assist-download-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.assist-download-heading ::deep .mud-text {
+  margin-bottom: 0;
+  align-self: center;
+}
+
+.assist-download-heading ::deep .assist-help {
+  color: var(--mud-palette-text-secondary);
+}
+
+/* The button stretches to the select's height so the row reads as one control. The dense input
+   control's vertical margin would pad the row beyond the visible box, so it is zeroed here. */
 .assist-download-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.75rem;
-  align-items: end;
+  align-items: stretch;
+}
+
+.assist-download-row ::deep .mud-input-control {
+  margin-block: 0;
+}
+
+.assist-download-row ::deep .mud-button-root {
+  height: 100%;
 }
 
 .assist-download-url {
+  background-color: var(--mud-palette-action-default-hover);
+  border-radius: 6px;
+  padding: 0.5rem 0.625rem;
   font-size: 0.75rem;
   overflow-wrap: anywhere;
+}
+
+.assist-download-url a {
+  color: var(--mud-palette-text-secondary);
+  text-decoration: none;
+}
+
+.assist-download-url a:hover {
+  text-decoration: underline;
 }
 
 /* MudMainContent doesn't give children a resolved height, and RemoteDisplay's

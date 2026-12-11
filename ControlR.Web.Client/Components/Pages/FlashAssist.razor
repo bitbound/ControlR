@@ -14,8 +14,8 @@
           <div class="assist-header">
             <MudIcon Icon="@Icons.Material.Filled.SupportAgent" Color="Color.Primary" Size="Size.Large" />
             <MudText Typo="Typo.h5">Flash Assist</MudText>
-            <MudText Typo="Typo.body2" Color="Color.Secondary">
-              Take control of a customer's device with the code on their screen.
+            <MudText Typo="Typo.body2" Class="assist-subtitle">
+              Provide remote support for unmanaged devices.
             </MudText>
           </div>
 
@@ -25,7 +25,7 @@
               {
                 <div class="assist-status">
                   <MudProgressCircular Indeterminate Size="Size.Medium" />
-                  <MudText Typo="Typo.body1" Color="Color.Secondary">Connecting&hellip;</MudText>
+                  <MudText Typo="Typo.body1" Class="assist-subtitle">Connecting&hellip;</MudText>
                 </div>
                 break;
               }
@@ -75,15 +75,18 @@
                 </div>
 
                 <div class="assist-download">
-                  <MudText Typo="Typo.subtitle2">Customer needs the Assist app</MudText>
-                  <MudText Typo="Typo.body2" Color="Color.Secondary">
-                    They open it to get the code. Send them the link for their platform.
-                  </MudText>
+                  <div class="assist-download-heading">
+                    <MudText Typo="Typo.subtitle2">Assist app download link</MudText>
+                    <MudTooltip Text="Send the customer the link for their platform. They open the Assist app on their device, and the access code it displays is what you enter above.">
+                      <MudIconButton Icon="@Icons.Material.Filled.HelpOutline"
+                                     Size="Size.Small"
+                                     Class="assist-help" />
+                    </MudTooltip>
+                  </div>
 
                   <div class="assist-download-row">
                     <MudSelect T="RuntimeId"
                                @bind-Value="_assistRuntime"
-                               Label="Platform"
                                Variant="Variant.Outlined"
                                Margin="Margin.Dense">
                       @foreach (var target in _assistDownloadTargets)
@@ -101,11 +104,7 @@
                   </div>
 
                   <div class="assist-download-url">
-                    <MudLink Href="@GetAssistDownloadUrl(_assistRuntime)"
-                             Underline="Underline.Hover"
-                             Color="Color.Secondary">
-                      @GetAssistDownloadUrl(_assistRuntime)
-                    </MudLink>
+                    <a href="@GetAssistDownloadUrl(_assistRuntime)">@GetAssistDownloadUrl(_assistRuntime)</a>
                   </div>
                 </div>
                 break;
