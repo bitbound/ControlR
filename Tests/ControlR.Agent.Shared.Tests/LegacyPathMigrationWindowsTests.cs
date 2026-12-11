@@ -25,8 +25,7 @@ public class LegacyPathMigrationWindowsTests
       .Returns(@"C:\Program Files (x86)\ControlR\default");
 
     var sut = CreateSut(pathProvider);
-    var systemDrive = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
-    var registeredDirectory = $@"{systemDrive}Program Files\ControlR\default";
+    const string registeredDirectory = @"C:\Program Files\ControlR\default";
 
     var relocation = sut.Plan(previousPublisher: null, registeredDirectory: registeredDirectory);
 
