@@ -13,6 +13,8 @@ public partial class ScriptSchedules
     .Select(x => new TimeZoneOption(x.Id, BuildTimeZoneLabel(x)))
     .OrderBy(x => x.Label)];
 
+  private bool _canDeleteSchedules;
+  private bool _canWriteTenant;
   private List<CustomerDto> _customers = [];
   private IDisposable? _deviceChangeRegistration;
   private List<DeviceGroupDto> _deviceGroups = [];
@@ -99,7 +101,7 @@ public partial class ScriptSchedules
   [Inject]
   public required ITagStore TagStore { get; init; }
 
-  private bool CanSave => !IsBusy && SaveBlockedReason is null;
+  private bool CanSave => !IsBusy && _canWriteTenant && SaveBlockedReason is null;
   private IEnumerable<DayOfWeek> EditingDays => Enum.GetValues<DayOfWeek>()
     .Where(day => ((_editingWeekDays ?? ScriptWeekDays.None) & (ScriptWeekDays)(1 << (int)day)) != 0);
 
@@ -181,6 +183,10 @@ public partial class ScriptSchedules
 
   protected override async Task OnInitializedAsync()
   {
+    var state = await AuthState.GetAuthenticationStateAsync();
+    _canWriteTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptSchedulesWrite);
+    _canDeleteSchedules = state.User.HasClientPolicy(PolicyNames.RequireScriptSchedulesDelete);
+
     _deviceChangeRegistration = DeviceStore.RegisterChangeHandler(this, OnTargetNamesChanged);
     _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnScriptsChanged);
     _tagChangeRegistration = TagStore.RegisterChangeHandler(this, OnTargetNamesChanged);

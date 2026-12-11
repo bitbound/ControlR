@@ -54,6 +54,14 @@ public sealed class ScriptScheduleRunner(
       return null;
     }
 
+    // A cascade can delete a schedule's last target row. A run with zero results would record a failed run every interval, so the schedule stops the way an orphaned principal does.
+    if (schedule.Targets.Count == 0)
+    {
+      _logger.LogWarning("Schedule {ScheduleId} has no targets left and was disabled.", scheduleId);
+      await DisableOrphanedSchedule(db, schedule, cancellationToken);
+      return null;
+    }
+
     var deviceIds = await _targetResolver.ResolveDeviceIds(
       db,
       schedule.TenantId,
@@ -169,8 +177,8 @@ public sealed class ScriptScheduleRunner(
   }
 
   /// <summary>
-  /// Turns off a schedule whose creator is gone for good, so it stops recording one Unauthorized row per
-  /// interval. A lockout is not treated this way, since it can end.
+  /// Turns off a schedule that can no longer run, so it stops recording a failed row per interval. A
+  /// lockout is not treated this way, since it can end.
   /// </summary>
   private async Task DisableOrphanedSchedule(
     AppDb db,

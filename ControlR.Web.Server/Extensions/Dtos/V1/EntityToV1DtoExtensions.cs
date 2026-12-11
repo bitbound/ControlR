@@ -80,25 +80,6 @@ public static class EntityToV1DtoExtensions
       deviceIds);
   }
 
-  public static V1Dtos.Scripts.ScriptRunResultDto ToV1RunResultDto(
-    this ScriptRunResult result,
-    string alias,
-    string customerName)
-  {
-    return new V1Dtos.Scripts.ScriptRunResultDto(
-      result.Id,
-      result.RunId,
-      result.DeviceId,
-      result.DeviceName ?? result.Device?.Name ?? string.Empty,
-      alias,
-      customerName,
-      result.Status,
-      result.StartedAt,
-      result.FinishedAt,
-      result.ExitCode,
-      result.Reason);
-  }
-
   public static V1Dtos.Scripts.ScriptScheduleDto ToV1ScheduleDto(this ScriptSchedule schedule)
   {
     var targets = schedule

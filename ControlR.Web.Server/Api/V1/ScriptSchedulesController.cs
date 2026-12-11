@@ -401,13 +401,25 @@ public class ScriptSchedulesController(
       .ApplySorting(request.SortDefinitions)
       .Skip(page * pageSize)
       .Take(pageSize)
+      // Named in the projection rather than through ToV1RunResultDto, because a method call in the
+      // top-level Select is client-evaluated and would bind Stdout and Stderr for every page row.
+      .Select(x => new ScriptRunResultDto(
+        x.Id,
+        x.RunId,
+        x.DeviceId,
+        x.DeviceName ?? string.Empty,
+        x.Alias ?? string.Empty,
+        x.CustomerName ?? string.Empty,
+        x.Status,
+        x.StartedAt,
+        x.FinishedAt,
+        x.ExitCode,
+        x.Reason))
       .ToListAsync(cancellationToken);
 
     return Ok(new ScriptRunResultsResponseDto
     {
-      Items = items
-        .Select(x => x.ToV1RunResultDto(x.Alias ?? string.Empty, x.CustomerName ?? string.Empty))
-        .ToList(),
+      Items = items,
       TotalItems = totalItems,
     });
   }
@@ -561,12 +573,14 @@ public class ScriptSchedulesController(
 
     var targetRows = ToTargets(resolvedTenantId, request.Targets);
 
-    if (await RequireTargetExecuteReach(
-      appDb,
-      resolvedTenantId,
-      targetRows,
-      request.TargetFilterMatchMode,
-      cancellationToken) is { } reachProblem)
+    // A disabled schedule runs nothing and every save that enables it re-checks reach, so a grant revoked after the fact cannot strand the owner unable to stop or rename the schedule.
+    if (request.IsEnabled &&
+      await RequireTargetExecuteReach(
+        appDb,
+        resolvedTenantId,
+        targetRows,
+        request.TargetFilterMatchMode,
+        cancellationToken) is { } reachProblem)
     {
       return reachProblem;
     }
@@ -629,6 +643,7 @@ public class ScriptSchedulesController(
         (excludeScheduleId == null || x.Id != excludeScheduleId),
       cancellationToken);
 
+  // Only the id the kind selects is stored, because a stray id from another kind reaches the foreign keys unvalidated, the 400 that validates the matching kind never checks it, and a cross-tenant id would dangle when its tenant deletes the row.
   private static List<ScriptScheduleTarget> ToTargets(
     Guid tenantId,
     IReadOnlyList<ScriptScheduleTargetDto>? targets) =>
@@ -637,10 +652,10 @@ public class ScriptSchedulesController(
       {
         TenantId = tenantId,
         Kind = target.Kind,
-        DeviceId = target.DeviceId,
-        DeviceGroupId = target.DeviceGroupId,
-        TagId = target.TagId,
-        CustomerId = target.CustomerId,
+        DeviceId = target.Kind == ScriptScheduleTargetKind.Device ? target.DeviceId : null,
+        DeviceGroupId = target.Kind == ScriptScheduleTargetKind.DeviceGroup ? target.DeviceGroupId : null,
+        TagId = target.Kind == ScriptScheduleTargetKind.Tag ? target.TagId : null,
+        CustomerId = target.Kind == ScriptScheduleTargetKind.Customer ? target.CustomerId : null,
       }),
     ];
 

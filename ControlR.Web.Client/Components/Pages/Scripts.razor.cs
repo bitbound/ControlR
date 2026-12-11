@@ -1,6 +1,7 @@
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 using ControlR.Web.Client.Components.Shared;
 using Microsoft.AspNetCore.Components.Authorization;
+using System.Net;
 
 namespace ControlR.Web.Client.Components.Pages;
 
@@ -320,9 +321,11 @@ public partial class Scripts
       .Select(folder =>
       {
         var segments = new List<string> { folder.Name };
+        // A concurrent move can leave a cycle, and walking it without a visited set never terminates.
+        var visited = new HashSet<Guid> { folder.Id };
         var cursor = folder.ParentId;
 
-        while (cursor is { } parentId && ScriptFolderStore.TryGet(parentId, out var parent))
+        while (cursor is { } parentId && visited.Add(parentId) && ScriptFolderStore.TryGet(parentId, out var parent))
         {
           segments.Add(parent.Name);
           cursor = parent.ParentId;
@@ -347,6 +350,26 @@ public partial class Scripts
     _editingDescription = null;
     _editingContent = null;
     _editingTimeoutSeconds = null;
+  }
+
+  /// <summary>
+  /// Closes the editor when the selected script left the folder or library being viewed.
+  /// </summary>
+  private void CloseEditorIfMovedOutOfView(ScriptViewModel script)
+  {
+    if (SelectedScript != script || SelectedFolderNode is not { } node)
+    {
+      return;
+    }
+
+    var stillVisible = node.FolderId is { } viewedFolder
+      ? script.FolderId == viewedFolder
+      : script.FolderId == null && script.OwnerUserId == node.LibraryOwnerId;
+
+    if (!stillVisible)
+    {
+      ClearEditor();
+    }
   }
 
   private async Task CreateFolder()
@@ -642,25 +665,24 @@ public partial class Scripts
         return;
       }
 
-      // The move answers 204 with no body (a write-only caller must not learn the script's
-      // content), so the destination the dialog chose is the truth the page records.
+      // The move answers with the stamped version and nothing else, so the mover adopts that version
+      // and records the destination the dialog chose.
+      script.UpdatedAt = result.Value.UpdatedAt;
       script.FolderId = target.FolderId;
+
+      // A clean script drops its cached body so the next open refetches the latest content; a dirty one
+      // keeps its edits, and a save after a third party's post-move save conflicts and the dialog recovers it.
+      if (!script.HasUnsavedChanges)
+      {
+        script.Content = null;
+      }
+
       Snackbar.Add($"Moved \"{script.Name}\".", Severity.Success);
 
       // The moved script must not stay open when it left the node on screen, the same mismatch
       // folder navigation closes the editor to prevent. A library root lists its root scripts, so
       // the library is part of the check, not just the folder id.
-      if (SelectedScript == script && SelectedFolderNode is { } node)
-      {
-        var stillVisible = node.FolderId is { } viewedFolder
-          ? script.FolderId == viewedFolder
-          : script.FolderId == null && script.OwnerUserId == node.LibraryOwnerId;
-
-        if (!stillVisible)
-        {
-          ClearEditor();
-        }
-      }
+      CloseEditorIfMovedOutOfView(script);
 
       await LoadScripts();
     }
@@ -900,17 +922,56 @@ public partial class Scripts
           EditingDescription,
           EditingContent ?? string.Empty,
           script.FolderId,
-          timeoutSeconds));
+          timeoutSeconds,
+          script.UpdatedAt));
 
       if (!result.IsSuccess)
       {
-        Snackbar.Add(result.Reason, Severity.Error);
+        if (result.StatusCode == HttpStatusCode.PreconditionFailed &&
+            await DialogService.ShowConfirmation(
+              "Reload script",
+              "This script changed since you loaded it. Reload the latest version? Your unsaved edits will be discarded.",
+              "Reload",
+              "Keep editing"))
+        {
+          // Clearing the dirty flag lets the store merge run its clean path, which pulls the server's
+          // name, description, and folder into the view model; skipping it would keep the user's last
+          // known values, and the next save would silently revert a rename or move made by someone else.
+          script.Content = null;
+          script.HasUnsavedChanges = false;
+          await ScriptStore.Refresh();
+
+          if (ScriptStore.TryGet(script.Id, out _))
+          {
+            await SelectScript(script);
+            CloseEditorIfMovedOutOfView(script);
+            await LoadScripts();
+
+            if (SelectedScript == script && script.Content is not null)
+            {
+              Snackbar.Add("Script reloaded.", Severity.Info);
+            }
+          }
+          else
+          {
+            // The script was deleted elsewhere and the refresh dropped it from the list, so there is nothing to reload.
+            ClearEditor();
+            await LoadScripts();
+            Snackbar.Add("This script no longer exists.", Severity.Info);
+          }
+        }
+        else
+        {
+          Snackbar.Add(result.Reason, Severity.Error);
+        }
+
         return;
       }
 
       script.Name = result.Value.Name;
       script.Description = result.Value.Description;
       script.TimeoutSeconds = result.Value.TimeoutSeconds;
+      script.UpdatedAt = result.Value.UpdatedAt;
       script.HasUnsavedChanges = false;
       Snackbar.Add("Script saved.", Severity.Success);
     }
@@ -980,6 +1041,7 @@ public partial class Scripts
 
       script.Content = result.Value.Content;
       script.TimeoutSeconds = result.Value.TimeoutSeconds;
+      script.UpdatedAt = result.Value.UpdatedAt;
 
       // Only push the fetched body in if this script is still the one on screen.
       if (SelectedScript == script)

@@ -92,6 +92,13 @@ These are also called by the two orchestrators:
 | `test.yml` (Tests)        | Unit tests on pull requests to `main`/`dev` and pushes to `main` |
 | `ui-tests.yml` (UI Tests) | Playwright UI tests, dispatch only                             |
 
+## SDK Pin
+
+`global.json` pins the SDK and sets `rollForward: latestPatch`, so CI builds with the newest patch
+in the pinned feature band. The informational `check-dotnet-sdk-update` job that reported when the
+band's latest SDK drifted from the pin was removed deliberately; bump the pin manually when a new
+patch is wanted.
+
 ## Required Secrets and Variables
 
 The full inventory lives in the Bitwarden secure note `controlr-github-secrets`, and
@@ -101,7 +108,7 @@ The full inventory lives in the Bitwarden secure note `controlr-github-secrets`,
 | Scope | Items |
 | ----- | ----- |
 | Repo secrets | `GH_VARIABLES_PAT`, `BBB_CLIENT_ID`, `BBB_PRIVATE_KEY`, `MACOS_SIGN_*`, `APPLE_NOTARIZE_*`, `DOCKER_USERNAME`, `DOCKER_PAT` |
-| Repo variables | `CURRENT_VERSION`, `ARTIFACT_HOST`, `ARTIFACT_BASE_PATH` |
+| Repo variables | `CURRENT_VERSION`, `ARTIFACT_HOST`, `ARTIFACT_BASE_PATH`, `ALLOWED_PR_AUTHORS` |
 | `production` / `development` envs | `CODESIGN_*` secrets, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `NUGET_USER`, `CODESIGN_DESCRIPTION_URL` variable |
 | `portal-publish-dev` / `portal-publish-prod` envs | `PORTAL_PUBLISH_AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` secrets; `ACR_LOGIN_SERVER`, `SLOT_ZIP_STORAGE_ACCOUNT` variables |
 

@@ -22,7 +22,7 @@ public interface IScriptsApi
   Task<ApiResult<DependentSchedulesResponseDto>> GetScriptSchedules(Guid scriptId, Guid tenantId, CancellationToken cancellationToken = default);
 
   [ApiRoute($"{HttpConstants.V1.ScriptsEndpoint}/{{scriptId}}/folder?tenantId={{tenantId}}", "PUT")]
-  Task<ApiResult> MoveScript(Guid scriptId, Guid tenantId, ScriptMoveRequestDto request, CancellationToken cancellationToken = default);
+  Task<ApiResult<ScriptMoveResponseDto>> MoveScript(Guid scriptId, Guid tenantId, ScriptMoveRequestDto request, CancellationToken cancellationToken = default);
 
   [ApiRoute($"{HttpConstants.V1.ScriptsEndpoint}/{{scriptId}}?tenantId={{tenantId}}", "PUT")]
   Task<ApiResult<ScriptResponseDto>> UpdateScript(Guid scriptId, Guid tenantId, ScriptUpdateRequestDto request, CancellationToken cancellationToken = default);

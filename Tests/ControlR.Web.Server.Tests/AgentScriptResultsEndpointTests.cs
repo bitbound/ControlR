@@ -22,6 +22,55 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
 {
   private readonly ITestOutputHelper _testOutput = testOutput;
 
+  [Fact]
+  public async Task Upload_WhenAStreamCarriesANulByte_IsStoredOnPostgres()
+  {
+    // The relational path is the only one that reproduces the failure: Postgres rejects NUL in text with
+    // SQLSTATE 22021, and the in-memory provider stores the character without complaint.
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "out\u0000put", false, "err\u0000or", false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal("output", row.Stdout);
+    Assert.Equal("error", row.Stderr);
+  }
+
+  [Fact]
+  public async Task Upload_WhenAStreamCarriesANulByte_StoresTheStreamWithoutIt()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    // A script printing U+0000 is ordinary, for example Get-Content of a UTF-16 file with no BOM.
+    var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "out\u0000put", false, "err\u0000or", false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal("output", row.Stdout);
+    Assert.Equal("error", row.Stderr);
+  }
+
   [Theory]
   [InlineData("stdout")]
   [InlineData("stderr")]

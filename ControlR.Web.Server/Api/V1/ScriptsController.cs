@@ -3,6 +3,7 @@ using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 using ControlR.Web.Server.Extensions.Dtos.V1;
 using ControlR.Web.Server.Services.Scripts;
 using Microsoft.AspNetCore.Mvc;
+using Npgsql;
 
 namespace ControlR.Web.Server.Api.V1;
 
@@ -365,13 +366,13 @@ public class ScriptsController(
   /// <summary>
   /// Moves a script between folders without rewriting its body. The list endpoints omit script
   /// content, so a move through the full update would first fetch the body and then write it back,
-  /// overwriting any edit saved in between. The response is empty on purpose: this endpoint is
-  /// gated on scripts write alone, and returning the full script DTO would hand the body to a
-  /// caller who was never granted scripts read.
+  /// overwriting any edit saved in between. The response carries only the version the move stamped:
+  /// this endpoint is gated on scripts write alone, and returning the full script DTO would hand the
+  /// body to a caller who was never granted scripts read.
   /// </summary>
   [HttpPut("{scriptId:guid}/folder")]
   [Authorize(Policy = PolicyNames.RequireScriptsAnyWrite)]
-  [ProducesResponseType(StatusCodes.Status204NoContent)]
+  [ProducesResponseType<ScriptMoveResponseDto>(StatusCodes.Status200OK)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
@@ -420,7 +421,8 @@ public class ScriptsController(
     }
 
     script.FolderId = request.FolderId;
-    script.UpdatedAt = _timeProvider.GetUtcNow();
+    var updatedAt = _timeProvider.GetUtcNow();
+    script.UpdatedAt = updatedAt;
 
     var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
       x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == script.Name && x.Id != scriptId,
@@ -431,7 +433,9 @@ public class ScriptsController(
       return NameConflict(script.Name);
     }
 
-    return NoContent();
+    // The move stamps the version the next save must echo, and a bodyless answer would leave the mover
+    // echoing a version the move already superseded, so the stamped version travels and nothing else does.
+    return Ok(new ScriptMoveResponseDto(updatedAt));
   }
 
   [HttpPut("{scriptId:guid}")]
@@ -442,6 +446,7 @@ public class ScriptsController(
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status412PreconditionFailed, "application/problem+json")]
   public async Task<ActionResult<ScriptResponseDto>> Update(
     [FromServices] AppDb appDb,
     [FromRoute] Guid scriptId,
@@ -488,23 +493,59 @@ public class ScriptsController(
       return NameConflict(request.Name);
     }
 
-    script.Name = request.Name;
-    script.Description = request.Description;
-    script.Content = request.Content;
-    script.FolderId = request.FolderId;
-    script.TimeoutSeconds = request.TimeoutSeconds;
-    script.UpdatedAt = _timeProvider.GetUtcNow();
+    var updatedAt = _timeProvider.GetUtcNow();
 
-    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
-      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == request.Name && x.Id != scriptId,
-      cancellationToken);
-
-    if (saveResult == SaveChangesResult.ConflictDetected)
+    // The echoed version makes the write conditional, so a save on a stale read conflicts instead of silently overwriting the other editor.
+    try
     {
-      return NameConflict(request.Name);
+      var rows = await appDb.ScriptDefinitions
+        .Where(x => x.Id == scriptId && x.TenantId == resolvedTenantId && x.UpdatedAt == request.UpdatedAt)
+        .ExecuteUpdateCompat(
+          appDb,
+          query => query.ExecuteUpdateAsync(
+            setters => setters
+              .SetProperty(x => x.Name, request.Name)
+              .SetProperty(x => x.Description, request.Description)
+              .SetProperty(x => x.Content, request.Content)
+              .SetProperty(x => x.FolderId, request.FolderId)
+              .SetProperty(x => x.TimeoutSeconds, request.TimeoutSeconds)
+              .SetProperty(x => x.UpdatedAt, updatedAt),
+            cancellationToken),
+          entity =>
+          {
+            entity.Name = request.Name;
+            entity.Description = request.Description;
+            entity.Content = request.Content;
+            entity.FolderId = request.FolderId;
+            entity.TimeoutSeconds = request.TimeoutSeconds;
+            entity.UpdatedAt = updatedAt;
+          },
+          cancellationToken);
+
+      if (rows == 0)
+      {
+        return Problem(
+          detail: "This script changed since you loaded it. Reload it before saving your edits.",
+          title: "Conflict",
+          statusCode: StatusCodes.Status412PreconditionFailed);
+      }
+    }
+    catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+    {
+      // The bulk update throws the provider exception unwrapped, so a concurrent rename that hits the unique index arrives raw; confirm the name and map it to the same 409 the tracked save produced.
+      if (await IsNameTaken(appDb, resolvedTenantId, request.FolderId, script.OwnerUserId, request.Name, scriptId, cancellationToken))
+      {
+        return NameConflict(request.Name);
+      }
+
+      throw;
     }
 
-    return Ok(script.ToV1ResponseDto());
+    var updated = await appDb.ScriptDefinitions
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == scriptId && x.TenantId == resolvedTenantId, cancellationToken);
+
+    return Ok(updated.ToV1ResponseDto());
   }
 
   private static Task<bool> IsNameTaken(

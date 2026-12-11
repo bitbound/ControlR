@@ -479,7 +479,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
       db,
       script.Id,
       tenant.Id,
-      new ScriptUpdateRequestDto("Mine.ps1", null, "Write-Host 'hi'", otherFolder.Id, 120),
+      new ScriptUpdateRequestDto("Mine.ps1", null, "Write-Host 'hi'", otherFolder.Id, 120, null),
       TestContext.Current.CancellationToken);
     var updateProblem = Assert.IsType<ObjectResult>(update.Result);
     Assert.Equal(StatusCodes.Status409Conflict, updateProblem.StatusCode);
@@ -511,13 +511,52 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
       new ScriptMoveRequestDto(folderId),
       TestContext.Current.CancellationToken);
 
-    // 204 with no body: the move is gated on scripts write alone, and the script body is
-    // read-gated, so the response must not carry it.
-    Assert.IsType<NoContentResult>(result);
+    // The response carries the stamped version and nothing else: the move is gated on scripts write
+    // alone, and the script body is read-gated, so the body must not travel.
+    var ok = Assert.IsType<OkObjectResult>(result);
+    var response = Assert.IsType<ScriptMoveResponseDto>(ok.Value);
 
     var stored = await db.ScriptDefinitions.FindAsync([scriptId], TestContext.Current.CancellationToken);
-    Assert.Equal(folderId, stored?.FolderId);
-    Assert.Equal("Write-Host 'hi'", stored?.Content);
+    Assert.NotNull(stored);
+    Assert.Equal(folderId, stored.FolderId);
+    Assert.Equal("Write-Host 'hi'", stored.Content);
+    Assert.Equal(stored.UpdatedAt, response.UpdatedAt);
+  }
+
+  [Fact]
+  public async Task MoveScript_ThenSaveWithTheReturnedVersion_SucceedsOnPostgres()
+  {
+    // The stamp the move returns must survive the round trip through Postgres at the same precision
+    // the echo comparison uses, or every move-then-save would conflict on the mover's own move.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (folderController, tenant, user) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Move Save Tenant",
+      "move-save@test.local",
+      PermissionPresets.TenantAdministrator);
+    var folderId = await CreateFolderAsync(folderController, db, tenant.Id, "Ops");
+
+    var scriptController = await scope.CreateControllerWithUser<ScriptsController>(user);
+    var scriptId = await CreateScriptAsync(scriptController, db, tenant.Id, "Run.ps1", null);
+
+    var moved = await scriptController.Move(
+      db,
+      scriptId,
+      tenant.Id,
+      new ScriptMoveRequestDto(folderId),
+      TestContext.Current.CancellationToken);
+    var movedVersion = Assert.IsType<ScriptMoveResponseDto>(Assert.IsType<OkObjectResult>(moved).Value);
+
+    var saved = await scriptController.Update(
+      db,
+      scriptId,
+      tenant.Id,
+      new ScriptUpdateRequestDto("Run.ps1", null, "edited after the move", folderId, 60, movedVersion.UpdatedAt),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<OkObjectResult>(saved.Result);
   }
 
   [Fact]
@@ -543,7 +582,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
       new ScriptMoveRequestDto(null),
       TestContext.Current.CancellationToken);
 
-    Assert.IsType<NoContentResult>(result);
+    Assert.IsType<OkObjectResult>(result);
 
     var stored = await db.ScriptDefinitions.FindAsync([scriptId], TestContext.Current.CancellationToken);
     Assert.Null(stored?.FolderId);
@@ -581,7 +620,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task MoveScript_WhenAlreadyInTargetFolder_ReturnsNoContent()
+  public async Task MoveScript_WhenAlreadyInTargetFolder_ReturnsTheStampedVersion()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
@@ -605,7 +644,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
       new ScriptMoveRequestDto(folderId),
       TestContext.Current.CancellationToken);
 
-    Assert.IsType<NoContentResult>(result);
+    Assert.IsType<OkObjectResult>(result);
   }
 
   [Fact]
@@ -747,6 +786,77 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task UpdateScript_WhenTheEchoedVersionIsStale_ReturnsConflict()
+  {
+    // The relational path is the only one that proves the echo predicate's SQL, including the null
+    // match against a never-updated script and the mismatch once the first save has stamped a version.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Stale Echo Tenant",
+      "stale-echo@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Run.ps1", null);
+
+    // The first save wins and stamps the row; the second editor still holds the pre-edit version.
+    var first = await controller.Update(
+      db,
+      scriptId,
+      tenant.Id,
+      new ScriptUpdateRequestDto("Run.ps1", null, "first edit", null, 60, null),
+      TestContext.Current.CancellationToken);
+    Assert.IsType<OkObjectResult>(first.Result);
+
+    var second = await controller.Update(
+      db,
+      scriptId,
+      tenant.Id,
+      new ScriptUpdateRequestDto("Run.ps1", null, "second edit", null, 60, null),
+      TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(second.Result);
+    Assert.Equal(StatusCodes.Status412PreconditionFailed, problem.StatusCode);
+
+    var stored = await db.ScriptDefinitions
+      .AsNoTracking()
+      .SingleAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken);
+    Assert.Equal("first edit", stored.Content);
+  }
+
+  [Fact]
+  public async Task UpdateScript_WhenTheEchoedVersionMatches_StampsTheRow()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Matched Echo Tenant",
+      "matched-echo@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Run.ps1", null);
+
+    var result = await controller.Update(
+      db,
+      scriptId,
+      tenant.Id,
+      new ScriptUpdateRequestDto("Run.ps1", null, "edited", null, 60, null),
+      TestContext.Current.CancellationToken);
+
+    var ok = Assert.IsType<OkObjectResult>(result.Result);
+    var response = Assert.IsType<ScriptResponseDto>(ok.Value);
+    Assert.NotNull(response.UpdatedAt);
+
+    var stored = await db.ScriptDefinitions
+      .AsNoTracking()
+      .SingleAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken);
+    Assert.NotNull(stored.UpdatedAt);
+    Assert.Equal("edited", stored.Content);
+  }
+
+  [Fact]
   public async Task UpdateScript_WhenTimeoutChanges_StoresTheNewValue()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -763,7 +873,7 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
       db,
       scriptId,
       tenant.Id,
-      new ScriptUpdateRequestDto("Run.ps1", null, "Write-Host 'hi'", null, 4321),
+      new ScriptUpdateRequestDto("Run.ps1", null, "Write-Host 'hi'", null, 4321, null),
       TestContext.Current.CancellationToken);
 
     var ok = Assert.IsType<OkObjectResult>(result.Result);

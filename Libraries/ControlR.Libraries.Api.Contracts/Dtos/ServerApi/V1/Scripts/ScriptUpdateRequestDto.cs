@@ -16,4 +16,7 @@ public record ScriptUpdateRequestDto(
   Guid? FolderId,
 
   [property: Range(DtoLimits.ScriptTimeoutSecondsMin, DtoLimits.ScriptTimeoutSecondsMax)]
-  int TimeoutSeconds);
+  int TimeoutSeconds,
+
+  // The version the editor read, echoed back; a mismatch with the stored row is a conflict, so a stale editor cannot silently overwrite a newer save.
+  DateTimeOffset? UpdatedAt);

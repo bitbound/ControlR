@@ -57,6 +57,10 @@ public class AgentScriptResultsController(
       return BadRequest();
     }
 
+    // Postgres rejects NUL in text (SQLSTATE 22021), and the 500 that raises would retry the same upload until the run expires.
+    var stdout = request.Stdout.Replace("\0", string.Empty);
+    var stderr = request.Stderr.Replace("\0", string.Empty);
+
     // Only an outcome the device itself observed. Anything else would reopen a row, store a status no
     // query matches, or claim a server-assigned outcome.
     if (request.Status is not (ScriptRunResultStatus.Succeeded or ScriptRunResultStatus.Failed
@@ -89,9 +93,9 @@ public class AgentScriptResultsController(
           setters => setters
             .SetProperty(x => x.Status, request.Status)
             .SetProperty(x => x.ExitCode, request.ExitCode)
-            .SetProperty(x => x.Stdout, request.Stdout)
+            .SetProperty(x => x.Stdout, stdout)
             .SetProperty(x => x.StdoutTruncated, request.StdoutTruncated)
-            .SetProperty(x => x.Stderr, request.Stderr)
+            .SetProperty(x => x.Stderr, stderr)
             .SetProperty(x => x.StderrTruncated, request.StderrTruncated)
             .SetProperty(x => x.FinishedAt, finishedAt)
             .SetProperty(x => x.Reason, (string?)null),
@@ -100,9 +104,9 @@ public class AgentScriptResultsController(
         {
           entity.Status = request.Status;
           entity.ExitCode = request.ExitCode;
-          entity.Stdout = request.Stdout;
+          entity.Stdout = stdout;
           entity.StdoutTruncated = request.StdoutTruncated;
-          entity.Stderr = request.Stderr;
+          entity.Stderr = stderr;
           entity.StderrTruncated = request.StderrTruncated;
           entity.FinishedAt = finishedAt;
           entity.Reason = null;
