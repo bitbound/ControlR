@@ -154,17 +154,7 @@ public partial class FlashAssist : ComponentBase, IAsyncDisposable
   private async Task CopyAssistDownloadLink(RuntimeId runtime)
   {
     var url = GetAssistDownloadUrl(runtime);
-
-    try
-    {
-      await Clipboard.SetText(url);
-    }
-    catch (Exception ex)
-    {
-      Snackbar.Add($"Could not copy to clipboard. {ex.Message}", Severity.Error);
-      return;
-    }
-
+    await Clipboard.SetText(url);
     Snackbar.Add("Download link copied to clipboard", Severity.Success);
   }
 

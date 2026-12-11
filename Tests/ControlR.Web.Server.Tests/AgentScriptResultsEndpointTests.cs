@@ -526,6 +526,6 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       tenant.Id,
       publicKeyBase64: Convert.ToBase64String(keyPair.PublicKey));
 
-    return (testServer.TestServer.CreateClient(), tenant.Id, device.Id, keyProvider, keyPair);
+    return (testServer.CreateClient(), tenant.Id, device.Id, keyProvider, keyPair);
   }
 }

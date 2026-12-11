@@ -41,7 +41,7 @@ internal static class TestWebServerBuilder
 
     if (useInMemoryDatabase)
     {
-      factory = new WebApplicationFactory<Program>()
+      factory = new TestWebApplicationFactory()
         .WithWebHostBuilder(builder =>
         {
           builder.UseEnvironment("Testing");
@@ -58,7 +58,7 @@ internal static class TestWebServerBuilder
       var databaseName = await PostgresTestContainer.CreateDatabase($"{uniqueDatabaseName}");
       appConnectionString = connectionInfo.GetAppConnectionString(databaseName);
 
-      factory = new WebApplicationFactory<Program>()
+      factory = new TestWebApplicationFactory()
         .WithWebHostBuilder(builder =>
         {
           builder.UseEnvironment("Testing");

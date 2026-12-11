@@ -42,7 +42,7 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     var tasks = Enumerable.Range(0, 5).Select(async _ =>
     {
-      using var client = testServer.TestServer.CreateClient();
+      using var client = testServer.CreateClient();
       var deviceDto = CreateDeviceDto(tenant.Id);
       var requestDto = new InternalDtos.CreateDeviceRequestDto(deviceDto, installerKey.Id, installerKey.KeySecret, TagIds: null);
       return await client.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
