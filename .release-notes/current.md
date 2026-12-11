@@ -2,7 +2,7 @@
 
 - Agent, desktop client, and Assist files now live under a publisher directory, for example `C:\Program Files\Bitbound\ControlR`. No action is needed, because an existing install moves itself during its next automatic update. Old logs stay where they are.
 - VNC Relay now requires `AppOptions:PublicBaseUrl` to be set, because the server now tells the device where to connect.
-- The installer key type in the shared contracts package (`ControlR.Libraries.Api.Contracts`) gained a `Limited` value, and every limited key now reports it, so a client built against an older package cannot read the key list once any key reports it.
+- The installer key type in the shared contracts package (`ControlR.Libraries.Api.Contracts`) gained a `Limited` value, and every limited key now reports it, so a client built against an older package cannot read the key list once any key reports it, and cannot read the result of creating a limited key.
 
 ## Enhancements
 
@@ -17,9 +17,9 @@
 - The web server can now write its log files to a directory you set with `ServerLogging:LogDirectory`, and the Docker Compose files mount a volume for them.
 - Installer keys can be revoked with a reason, which always stops new installs, and the Installer Keys page shows each key's state and offers Revoke and Restore.
 - A key can be created to refuse its enrolled devices at their next connection or to uninstall its agents when it is revoked, and revoking any key with the reason Compromised always uninstalls them.
-- Devices installed before this release are not linked to their key, so revoking that key reaches none of them. Reinstalling those devices with a current key is the only way to bring them under revocation.
+- Devices installed before this release are not linked to their key, so revoking that key reaches none of them. Reinstalling those devices with a valid key is the only way to bring them under revocation.
 - A key with devices linked to it can no longer be deleted, so revoke it instead.
-- Expired and used-up installer keys now stay on the Installer Keys page instead of disappearing, and a key with no linked devices can be set to be deleted the next time an install with it is refused.
+- Expired and used-up installer keys now stay on the Installer Keys page instead of disappearing, and a key with no linked devices can be set to be deleted the next time an install is refused because it has expired or its installs are used up.
 - The Deploy page no longer asks for a key type, and any key can be limited to a number of installs, to an expiry date, or both.
 - A key limited by installs no longer expires after 24 hours.
 - The installer log now says why an install was refused, such as a revoked key or an exhausted limit.
