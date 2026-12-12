@@ -12,10 +12,10 @@ namespace ControlR.Web.Server.Api.V1;
 [Authorize]
 [ApiVersion(ApiVersions.V1)]
 public class DeploymentOptionsController(
-  IDeviceAuthorizationService deviceAuthorizationService,
+  IDeviceAuthorizer deviceAuthorizer,
   ITenantSettingsManager tenantSettingsManager) : ControllerBase
 {
-  private readonly IDeviceAuthorizationService _deviceAuthorizationService = deviceAuthorizationService;
+  private readonly IDeviceAuthorizer _deviceAuthorizationService = deviceAuthorizer;
   private readonly ITenantSettingsManager _tenantSettingsManager = tenantSettingsManager;
 
   [HttpGet]

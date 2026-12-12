@@ -9,7 +9,7 @@ namespace ControlR.Web.Server.Services.Authorization;
 /// membership precision apply), and writes logon-token scope grant rows with change-log
 /// entries.
 /// </summary>
-public interface ICredentialScopeService
+public interface ICredentialScopeManager
 {
   Task<HttpResult> ValidateGrantableScopes(
     PrincipalDescriptor creator,
@@ -40,11 +40,11 @@ public interface ICredentialScopeService
     CancellationToken cancellationToken = default);
 }
 
-public class CredentialScopeService(
+public class CredentialScopeManager(
   AppDb appDb,
   IAuthorizationChangeLogFactory changeLogFactory,
   IPermissionEvaluator permissionEvaluator,
-  IResourceDescriptorFactory resourceFactory) : ICredentialScopeService
+  IResourceDescriptorFactory resourceFactory) : ICredentialScopeManager
 {
   private readonly AppDb _appDb = appDb;
   private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;

@@ -241,7 +241,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
     var manager = new PermissionAssignmentManager(
       db,
       scope.ServiceProvider.GetRequiredService<IPermissionEvaluator>(),
-      scope.ServiceProvider.GetRequiredService<ICredentialScopeService>(),
+      scope.ServiceProvider.GetRequiredService<ICredentialScopeManager>(),
       scope.ServiceProvider.GetRequiredService<IAuthorizationChangeLogFactory>(),
       scope.ServiceProvider.GetRequiredService<IAsyncLock>());
 

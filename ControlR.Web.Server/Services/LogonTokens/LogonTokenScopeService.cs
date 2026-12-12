@@ -15,13 +15,13 @@ public interface ILogonTokenScopeService
 public class LogonTokenScopeService(
   AppDb appDb,
   IAuthorizationChangeLogFactory changeLogFactory,
-  ICredentialScopeService credentialScopeService,
+  ICredentialScopeManager credentialScopeManager,
   ILogonTokenProvider logonTokenProvider,
   ILogger<LogonTokenScopeService> logger) : ILogonTokenScopeService
 {
   private readonly AppDb _appDb = appDb;
   private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
-  private readonly ICredentialScopeService _credentialScopeService = credentialScopeService;
+  private readonly ICredentialScopeManager _credentialScopeService = credentialScopeManager;
   private readonly ILogger<LogonTokenScopeService> _logger = logger;
   private readonly ILogonTokenProvider _logonTokenProvider = logonTokenProvider;
 

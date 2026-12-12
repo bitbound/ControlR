@@ -8,17 +8,17 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ControlR.Web.Server.Tests;
 
-public class DeviceAuthorizationServiceTests(ITestOutputHelper testOutput)
+public class DeviceAuthorizerTests(ITestOutputHelper testOutput)
 {
   private readonly ITestOutputHelper _testOutputHelper = testOutput;
 
   [Fact]
-  public async Task DeviceAuthorizationService_CanInstallAgentOnDevice()
+  public async Task DeviceAuthorizer_CanInstallAgentOnDevice()
   {
     // Arrange
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
     using var scope = testApp.App.Services.CreateScope();
-    var authorizationService = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizationService>();
+    var authorizationService = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizer>();
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
@@ -137,12 +137,12 @@ public class DeviceAuthorizationServiceTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task DeviceAuthorizationService_CanInstallAgentOnDevice_ServiceAccount()
+  public async Task DeviceAuthorizer_CanInstallAgentOnDevice_ServiceAccount()
   {
     // Arrange
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
     using var scope = testApp.App.Services.CreateScope();
-    var authorizationService = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizationService>();
+    var authorizationService = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizer>();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
     var tenant = await testApp.Services.CreateTestTenant();

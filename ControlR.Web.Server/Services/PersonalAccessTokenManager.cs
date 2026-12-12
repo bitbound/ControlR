@@ -38,12 +38,12 @@ public class PersonalAccessTokenManager(
   AppDb appDb,
   TimeProvider timeProvider,
   IPasswordHasher<string> passwordHasher,
-  ICredentialScopeService credentialScopeService,
+  ICredentialScopeManager credentialScopeManager,
   IAuthorizationChangeLogFactory changeLogFactory) : IPersonalAccessTokenManager
 {
   private readonly AppDb _appDb = appDb;
   private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
-  private readonly ICredentialScopeService _credentialScopeService = credentialScopeService;
+  private readonly ICredentialScopeManager _credentialScopeService = credentialScopeManager;
   private readonly IPasswordHasher<string> _passwordHasher = passwordHasher;
   private readonly TimeProvider _timeProvider = timeProvider;
 
