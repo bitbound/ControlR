@@ -5,9 +5,6 @@ namespace ControlR.Web.Server.Startup;
 
 public static class DataProtectionRegistrationExtensions
 {
-  /// <summary>
-  /// The self-signed PFX published under <c>docker-compose/example-secrets</c>. Its private key and password are both in the repository.
-  /// </summary>
   private const string ExampleCertificateThumbprint = "1A53ECA169BCA3B0B428EF6165FB1A99F1E12318";
 
   public static void AddControlrDataProtection(this IHostApplicationBuilder hostBuilder)
