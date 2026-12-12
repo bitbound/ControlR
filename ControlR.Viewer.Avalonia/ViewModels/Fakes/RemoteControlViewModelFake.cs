@@ -34,7 +34,7 @@ internal class RemoteControlViewModelFake : ViewModelBaseFake<RemoteControlView>
   public SnackbarSeverity AlertSeverity => SnackbarSeverity.Info;
   public SignalingState CurrentState { get; set; }
   public ObservableCollection<RemoteControlDesktopCardViewModel> DesktopSessions { get; }
-  public string DesktopSessionTitle { get; } = "Desktop Session on VMHOST";
+  public string DesktopSessionTitle { get; } = "Desktop Session on TestDevice";
   public IAsyncRelayCommand DisconnectCommand { get; } = new AsyncRelayCommand(() => Task.CompletedTask);
   public bool HasDesktopSessions => DesktopSessions.Count > 0;
   public bool IsReconnecting { get; set; }

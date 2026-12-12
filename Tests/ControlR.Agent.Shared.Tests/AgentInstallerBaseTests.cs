@@ -71,9 +71,9 @@ public class AgentInstallerBaseTests
     var targetDesktopClientPath = @"C:\Program Files\ControlR\default\DesktopClient\ControlR.DesktopClient.exe";
     var matchingAgent = CreateProcess(101, targetAgentPath);
     var currentAgent = CreateProcess(currentAgentProcessId, targetAgentPath);
-    var otherAgent = CreateProcess(102, @"C:\Program Files\ControlR\c.jaredg.dev\ControlR.Agent.exe");
+    var otherAgent = CreateProcess(102, @"C:\Program Files\ControlR\c.example.com\ControlR.Agent.exe");
     var matchingDesktop = CreateProcess(201, targetDesktopClientPath);
-    var otherDesktop = CreateProcess(202, @"C:\Program Files\ControlR\c.jaredg.dev\DesktopClient\ControlR.DesktopClient.exe");
+    var otherDesktop = CreateProcess(202, @"C:\Program Files\ControlR\c.example.com\DesktopClient\ControlR.DesktopClient.exe");
     var processManager = new Mock<IProcessManager>();
 
     processManager

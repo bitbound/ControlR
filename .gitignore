@@ -378,8 +378,7 @@ FodyWeavers.xsd
 /ControlR.Web.Server/wwwroot/downloads/**
 /ControlR.Web.Server/wwwroot/lib/**
 .DS_Store
-.idea/.idea.ControlR/.idea/copilot.data.migration.agent.xml
-.idea/.idea.ControlR/.idea/copilot.data.migration.edit.xml
+.idea/
 /Tests/ControlR.DesktopClient.Common.Tests/Resources/*
 .build/*
 .worktrees/*
