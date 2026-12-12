@@ -24,12 +24,10 @@ public interface IScriptReachGate
 
 public sealed class ScriptReachGate(
   AppDb appDb,
-  IResourceDescriptorFactory resourceFactory,
-  IPermissionEvaluator permissionEvaluator) : IScriptReachGate
+  IDeviceAuthorizer deviceAuthorizer) : IScriptReachGate
 {
   private readonly AppDb _appDb = appDb;
-  private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
-  private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
+  private readonly IDeviceAuthorizer _deviceAuthorizer = deviceAuthorizer;
 
   public async Task<ObjectResult?> RequireReach(
     PrincipalDescriptor actor,
@@ -72,27 +70,9 @@ public sealed class ScriptReachGate(
       .Where(x => x.TenantId == tenantId && deviceIds.Contains(x.Id))
       .ToListAsync(cancellationToken);
 
-    var requests = new List<PermissionEvaluationRequest>(devices.Count);
-    var deviceIdsByRequest = new Dictionary<PermissionEvaluationRequest, Guid>(devices.Count);
-    foreach (var device in devices)
-    {
-      var resource = await _resourceFactory.CreateDevice(device, cancellationToken);
-      var request = new PermissionEvaluationRequest(PermissionNames.DeviceScriptExecute, resource);
-      requests.Add(request);
-      deviceIdsByRequest[request] = device.Id;
-    }
+    var decisions = await _deviceAuthorizer.EvaluateScriptExecuteBatch(actor, devices, cancellationToken);
 
-    var results = await _permissionEvaluator.EvaluateBatch(actor, requests, cancellationToken);
-
-    var unreachable = requests
-      .Where(request => !results[request].Allowed)
-      .Select(request => deviceIdsByRequest[request])
-      .ToList();
-
-    // An id that resolves to no device in this tenant cannot be authorized, so it counts as unreachable.
-    var resolved = devices.Select(x => x.Id).ToHashSet();
-    unreachable.AddRange(deviceIds.Where(id => !resolved.Contains(id)));
-
-    return unreachable;
+    // An id that resolves to no device in this tenant has no decision, so it counts as unreachable.
+    return [.. deviceIds.Where(id => !decisions.TryGetValue(id, out var decision) || !decision.Allowed)];
   }
 }

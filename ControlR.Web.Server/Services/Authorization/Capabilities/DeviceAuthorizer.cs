@@ -60,6 +60,15 @@ public interface IDeviceAuthorizer
     AppUser user,
     IReadOnlyList<Device> devices,
     CancellationToken cancellationToken);
+
+  /// <summary>
+  /// The same evaluation for a principal the caller already holds, such as the authenticated user on a
+  /// request.
+  /// </summary>
+  Task<IReadOnlyDictionary<Guid, PermissionEvaluationResult>> EvaluateScriptExecuteBatch(
+    PrincipalDescriptor principal,
+    IReadOnlyList<Device> devices,
+    CancellationToken cancellationToken);
 }
 
 /// <inheritdoc cref="IDeviceAuthorizer"/>
@@ -148,8 +157,14 @@ public sealed class DeviceAuthorizer(
     return await CanInstallAgentOnDevice(principal, device);
   }
 
-  public async Task<IReadOnlyDictionary<Guid, PermissionEvaluationResult>> EvaluateScriptExecuteBatch(
+  public Task<IReadOnlyDictionary<Guid, PermissionEvaluationResult>> EvaluateScriptExecuteBatch(
     AppUser user,
+    IReadOnlyList<Device> devices,
+    CancellationToken cancellationToken)
+    => EvaluateScriptExecuteBatch(CreateUserPrincipal(user), devices, cancellationToken);
+
+  public async Task<IReadOnlyDictionary<Guid, PermissionEvaluationResult>> EvaluateScriptExecuteBatch(
+    PrincipalDescriptor principal,
     IReadOnlyList<Device> devices,
     CancellationToken cancellationToken)
   {
@@ -162,10 +177,10 @@ public sealed class DeviceAuthorizer(
       requests.Add((device, new PermissionEvaluationRequest(PermissionNames.DeviceScriptExecute, resource)));
     }
 
-    // One context load for the whole batch. A schedule's creator is the same principal for every
-    // device, so evaluating them one at a time reloaded its assignments and groups per device.
+    // One context load for the whole batch. The principal is the same for every device, so
+    // evaluating them one at a time reloaded its assignments and groups per device.
     var results = await _permissionEvaluator.EvaluateBatch(
-      CreateUserPrincipal(user),
+      principal,
       [.. requests.Select(entry => entry.Request)],
       cancellationToken);
 
