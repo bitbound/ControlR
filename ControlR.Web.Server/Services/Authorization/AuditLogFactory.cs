@@ -6,13 +6,13 @@ using ControlR.Web.Server.Authz.Permissions;
 namespace ControlR.Web.Server.Services.Authorization;
 
 /// <summary>
-/// Creates <see cref="AuthorizationChangeLog"/> entries with typed before/after snapshots.
+/// Creates <see cref="AuditLog"/> entries with typed before/after snapshots.
 /// The returned entity is NOT saved by the factory: callers add it to their own DbContext so
 /// it commits in the same transaction as the mutation it records.
 /// </summary>
-public interface IAuthorizationChangeLogFactory
+public interface IAuditLogFactory
 {
-  AuthorizationChangeLog Create(
+  AuditLog Create(
     string actionType,
     PrincipalDescriptor? actor,
     string targetType,
@@ -22,7 +22,7 @@ public interface IAuthorizationChangeLogFactory
     object? after = null);
 }
 
-public class AuthorizationChangeLogFactory(IHttpContextAccessor httpContextAccessor) : IAuthorizationChangeLogFactory
+public class AuditLogFactory(IHttpContextAccessor httpContextAccessor) : IAuditLogFactory
 {
   private static readonly JsonSerializerOptions _serializerOptions = new()
   {
@@ -33,7 +33,7 @@ public class AuthorizationChangeLogFactory(IHttpContextAccessor httpContextAcces
 
   private readonly IHttpContextAccessor _httpContextAccessor = httpContextAccessor;
 
-  public AuthorizationChangeLog Create(
+  public AuditLog Create(
     string actionType,
     PrincipalDescriptor? actor,
     string targetType,
@@ -42,10 +42,10 @@ public class AuthorizationChangeLogFactory(IHttpContextAccessor httpContextAcces
     object? before = null,
     object? after = null)
   {
-    return new AuthorizationChangeLog
+    return new AuditLog
     {
       ActionType = actionType,
-      ActorPrincipalType = actor?.PrincipalType.ToAuthorizationChangeLogActorType() ?? AuthorizationChangeLogActorTypes.System,
+      ActorPrincipalType = actor?.PrincipalType.ToAuditLogActorType() ?? AuditLogActorTypes.System,
       ActorPrincipalId = NormalizeEmptyGuid(actor?.PrincipalId),
       TargetType = targetType,
       TargetId = NormalizeEmptyGuid(targetId),

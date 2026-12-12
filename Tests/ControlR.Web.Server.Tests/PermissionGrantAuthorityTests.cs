@@ -242,7 +242,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       db,
       scope.ServiceProvider.GetRequiredService<IPermissionEvaluator>(),
       scope.ServiceProvider.GetRequiredService<ICredentialScopeManager>(),
-      scope.ServiceProvider.GetRequiredService<IAuthorizationChangeLogFactory>(),
+      scope.ServiceProvider.GetRequiredService<IAuditLogFactory>(),
       scope.ServiceProvider.GetRequiredService<IAsyncLock>());
 
     var result = await manager.ApplyPresets(
@@ -270,7 +270,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
     Assert.Equal(result.Value, stored.Count);
 
     var storedIds = stored.Select(x => x.Id).ToList();
-    var logCount = await assertDb.AuthorizationChangeLogs
+    var logCount = await assertDb.AuditLogs
       .CountAsync(
         x => x.TargetId.HasValue && storedIds.Contains(x.TargetId.Value),
         TestContext.Current.CancellationToken);
@@ -2177,7 +2177,7 @@ public class PermissionGrantAuthorityTests(ITestOutputHelper testOutput)
       CancellationToken cancellationToken = default)
     {
       if (!_failed &&
-          eventData.Context?.ChangeTracker.Entries<AuthorizationChangeLog>()
+          eventData.Context?.ChangeTracker.Entries<AuditLog>()
             .Any(x => x.State == EntityState.Added) == true)
       {
         _failed = true;

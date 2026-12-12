@@ -4,7 +4,7 @@ namespace ControlR.Libraries.Api.Contracts.Constants;
 /// Well-known action types for authorization change log entries.
 /// Stored as human-readable strings in the database for raw inspection.
 /// </summary>
-public static class AuthorizationChangeLogActions
+public static class AuditLogActions
 {
   public const string CredentialScopeRemoved = "credential-scope-removed";
   public const string CredentialScopeSet = "credential-scope-set";

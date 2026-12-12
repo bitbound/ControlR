@@ -185,7 +185,7 @@ public class AgentHubInstallerKeyRevocationTests(ITestOutputHelper testOutput)
       timeProvider,
       services.GetRequiredService<IDbContextFactory<AppDb>>(),
       services.GetRequiredService<IPasswordHasher<string>>(),
-      services.GetRequiredService<IAuthorizationChangeLogFactory>(),
+      services.GetRequiredService<IAuditLogFactory>(),
       services.GetRequiredService<IOptions<AppOptions>>(),
       NullLogger<AgentInstallerKeyManager>.Instance,
       services.GetRequiredService<IAsyncLock>(),

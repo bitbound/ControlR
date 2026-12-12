@@ -3,7 +3,7 @@ using ControlR.Web.Server.Data.Entities.Bases;
 
 namespace ControlR.Web.Server.Data.Entities;
 
-public class AuthorizationChangeLog : EntityBase
+public class AuditLog : EntityBase
 {
   [StringLength(100)]
   public required string ActionType { get; set; }

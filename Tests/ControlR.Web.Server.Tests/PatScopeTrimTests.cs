@@ -44,9 +44,9 @@ public class PatScopeTrimTests(ITestOutputHelper testOutput)
       .ToListAsync(TestContext.Current.CancellationToken);
     Assert.Empty(surviving);
 
-    var trimLogs = await db.AuthorizationChangeLogs
+    var trimLogs = await db.AuditLogs
       .IgnoreQueryFilters()
-      .Where(x => x.ActionType == AuthorizationChangeLogActions.CredentialScopeTrim)
+      .Where(x => x.ActionType == AuditLogActions.CredentialScopeTrim)
       .ToListAsync(TestContext.Current.CancellationToken);
     var entry = Assert.Single(trimLogs);
     Assert.Equal(allowRow.Id, entry.TargetId);

@@ -3,6 +3,8 @@
 - Agent, desktop client, and Assist files now live under a publisher directory, for example `C:\Program Files\Bitbound\ControlR`. No action is needed, because an existing install moves itself during its next automatic update. Old logs stay where they are.
 - VNC Relay now requires `AppOptions:PublicBaseUrl` to be set, because the server now tells the device where to connect.
 - The installer key type in the shared contracts package (`ControlR.Libraries.Api.Contracts`) gained a `Limited` value, and every limited key now reports it, so a client built against an older package cannot read the key list once any key reports it, and cannot read the result of creating a limited key.
+- The authorization change log REST endpoint and its `ControlR.ApiClient` types are now called audit logs. Custom integrations or automation built against the old route or type names must be updated to the new ones.
+- The server setting `AppOptions:AuthorizationChangeLogRetentionDays` is now `AppOptions:AuditLogRetentionDays`, and the default is unchanged at 365 days. A deployment that sets the old key must update it.
 
 ## Enhancements
 

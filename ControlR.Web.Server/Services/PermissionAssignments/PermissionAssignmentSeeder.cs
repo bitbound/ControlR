@@ -29,10 +29,10 @@ public interface IPermissionAssignmentSeeder
 
 public class PermissionAssignmentSeeder(
   AppDb appDb,
-  IAuthorizationChangeLogFactory changeLogFactory) : IPermissionAssignmentSeeder
+  IAuditLogFactory changeLogFactory) : IPermissionAssignmentSeeder
 {
   private readonly AppDb _appDb = appDb;
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
 
   public async Task SeedAssignments(
     Guid userId,
@@ -114,10 +114,10 @@ public class PermissionAssignmentSeeder(
 
     if (seededCount > 0)
     {
-      _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-        AuthorizationChangeLogActions.PermissionAssignmentsSeeded,
+      _appDb.AuditLogs.Add(_changeLogFactory.Create(
+        AuditLogActions.PermissionAssignmentsSeeded,
         actor: null,
-        AuthorizationChangeLogTargetTypes.User,
+        AuditLogTargetTypes.User,
         userId,
         tenantId,
         after: new PermissionAssignmentSeedSummary(seededCount, appliedPresets)));

@@ -10,7 +10,7 @@ namespace ControlR.Web.Server.Services.PermissionAssignments;
 
 /// <summary>
 /// Manages permission assignments: CRUD with validation, cleanup on principal/resource
-/// deletion, and effective permission queries. All writes emit AuthorizationChangeLog entries.
+/// deletion, and effective permission queries. All writes emit AuditLog entries.
 /// </summary>
 public interface IPermissionAssignmentManager
 {
@@ -68,12 +68,12 @@ public class PermissionAssignmentManager(
   AppDb appDb,
   IPermissionEvaluator permissionEvaluator,
   ICredentialScopeManager credentialScopeManager,
-  IAuthorizationChangeLogFactory changeLogFactory,
+  IAuditLogFactory changeLogFactory,
   IAsyncLock asyncLock) : IPermissionAssignmentManager
 {
   private readonly AppDb _appDb = appDb;
   private readonly IAsyncLock _asyncLock = asyncLock;
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
   private readonly ICredentialScopeManager _credentialScopeService = credentialScopeManager;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
 
@@ -211,10 +211,10 @@ public class PermissionAssignmentManager(
         _appDb.PermissionAssignments.Add(assignment);
         await _appDb.SaveChangesAsync(cancellationToken);
 
-        _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-          AuthorizationChangeLogActions.PermissionAssignmentCreated,
+        _appDb.AuditLogs.Add(_changeLogFactory.Create(
+          AuditLogActions.PermissionAssignmentCreated,
           actor,
-          AuthorizationChangeLogTargetTypes.PermissionAssignment,
+          AuditLogTargetTypes.PermissionAssignment,
           assignment.Id,
           assignment.OwningTenantId,
           after: new PermissionAssignmentSnapshot(
@@ -299,10 +299,10 @@ public class PermissionAssignmentManager(
       }
     }
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.PermissionAssignmentDeleted,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.PermissionAssignmentDeleted,
       actor,
-      AuthorizationChangeLogTargetTypes.PermissionAssignment,
+      AuditLogTargetTypes.PermissionAssignment,
       assignmentId,
       assignment.OwningTenantId,
       before: new PermissionAssignmentSnapshot(
@@ -373,10 +373,10 @@ public class PermissionAssignmentManager(
 
     foreach (var assignment in assignments)
     {
-      _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-        AuthorizationChangeLogActions.PermissionAssignmentDeleted,
+      _appDb.AuditLogs.Add(_changeLogFactory.Create(
+        AuditLogActions.PermissionAssignmentDeleted,
         actor,
-        AuthorizationChangeLogTargetTypes.PermissionAssignment,
+        AuditLogTargetTypes.PermissionAssignment,
         assignment.Id,
         assignment.OwningTenantId,
         before: new PermissionAssignmentSnapshot(
@@ -531,10 +531,10 @@ public class PermissionAssignmentManager(
 
           foreach (var existingAssignment in toDelete)
           {
-            _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-              AuthorizationChangeLogActions.PermissionAssignmentDeleted,
+            _appDb.AuditLogs.Add(_changeLogFactory.Create(
+              AuditLogActions.PermissionAssignmentDeleted,
               actor,
-              AuthorizationChangeLogTargetTypes.PermissionAssignment,
+              AuditLogTargetTypes.PermissionAssignment,
               existingAssignment.Id,
               existingAssignment.OwningTenantId,
               before: new PermissionAssignmentSnapshot(
@@ -568,10 +568,10 @@ public class PermissionAssignmentManager(
           {
             var assignment = created[i];
             var request = assignments[i];
-            _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-              AuthorizationChangeLogActions.PermissionAssignmentCreated,
+            _appDb.AuditLogs.Add(_changeLogFactory.Create(
+              AuditLogActions.PermissionAssignmentCreated,
               actor,
-              AuthorizationChangeLogTargetTypes.PermissionAssignment,
+              AuditLogTargetTypes.PermissionAssignment,
               assignment.Id,
               assignment.OwningTenantId,
               after: new PermissionAssignmentSnapshot(
@@ -720,10 +720,10 @@ public class PermissionAssignmentManager(
     assignment.IsEnabled = request.IsEnabled;
     assignment.OwningTenantId = request.ScopeKind == PermissionScopeKind.Server ? null : tenantId;
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.PermissionAssignmentUpdated,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.PermissionAssignmentUpdated,
       actor,
-      AuthorizationChangeLogTargetTypes.PermissionAssignment,
+      AuditLogTargetTypes.PermissionAssignment,
       assignment.Id,
       assignment.OwningTenantId,
       before: before,
@@ -1073,7 +1073,7 @@ public class PermissionAssignmentManager(
         return HttpResult.Fail<int>(HttpResultErrorCode.BadRequest, createManyViolation);
       }
 
-      var stagedLogs = new List<AuthorizationChangeLog>();
+      var stagedLogs = new List<AuditLog>();
       _appDb.PermissionAssignments.AddRange(created);
 
       try
@@ -1087,15 +1087,15 @@ public class PermissionAssignmentManager(
             var request = requests[i];
             var assignment = created[i];
             var logEntry = _changeLogFactory.Create(
-              AuthorizationChangeLogActions.PermissionAssignmentCreated,
+              AuditLogActions.PermissionAssignmentCreated,
               actor,
-              AuthorizationChangeLogTargetTypes.PermissionAssignment,
+              AuditLogTargetTypes.PermissionAssignment,
               assignment.Id,
               assignment.OwningTenantId,
               after: new PermissionAssignmentSnapshot(
                 request.PermissionName, request.Effect, request.ScopeKind, request.ScopeId));
             stagedLogs.Add(logEntry);
-            _appDb.AuthorizationChangeLogs.Add(logEntry);
+            _appDb.AuditLogs.Add(logEntry);
           }
 
           await _appDb.SaveChangesAsync(cancellationToken);

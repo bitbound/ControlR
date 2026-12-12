@@ -136,7 +136,7 @@ public class ServiceAccountManager(
   IPasswordHasher<string> passwordHasher,
   IMemoryCache memoryCache,
   IOptionsMonitor<BootstrapOptions> bootstrapOptions,
-  IAuthorizationChangeLogFactory changeLogFactory,
+  IAuditLogFactory changeLogFactory,
   ILogger<ServiceAccountManager> logger) : IServiceAccountManager
 {
   private const string InvalidApiKeyFormatMessage = "Invalid service account API key format.";
@@ -145,7 +145,7 @@ public class ServiceAccountManager(
 
   private static readonly TimeSpan _cacheExpiration = TimeSpan.FromSeconds(30);
 
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
 
   public async Task<HttpResult<CreateServiceAccountCredentialResult>> AddCredentialForServer(
     Guid serviceAccountId,
@@ -191,10 +191,10 @@ public class ServiceAccountManager(
 
     await appDb.SaveChangesAsync(cancellationToken);
 
-    appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.ServiceAccountCredentialCreated,
+    appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.ServiceAccountCredentialCreated,
       actor,
-      AuthorizationChangeLogTargetTypes.ServiceAccountCredential,
+      AuditLogTargetTypes.ServiceAccountCredential,
       credential.Id,
       null,
       after: new ServiceAccountCredentialSnapshot(name, serviceAccountId)));
@@ -250,10 +250,10 @@ public class ServiceAccountManager(
 
     await appDb.SaveChangesAsync(cancellationToken);
 
-    appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.ServiceAccountCredentialCreated,
+    appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.ServiceAccountCredentialCreated,
       actor,
-      AuthorizationChangeLogTargetTypes.ServiceAccountCredential,
+      AuditLogTargetTypes.ServiceAccountCredential,
       credential.Id,
       tenantId,
       after: new ServiceAccountCredentialSnapshot(name, serviceAccountId)));
@@ -395,10 +395,10 @@ public class ServiceAccountManager(
       {
         await appDb.SaveChangesAsync(cancellationToken);
 
-        appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-          AuthorizationChangeLogActions.ServiceAccountCreated,
+        appDb.AuditLogs.Add(_changeLogFactory.Create(
+          AuditLogActions.ServiceAccountCreated,
           actor,
-          AuthorizationChangeLogTargetTypes.ServiceAccount,
+          AuditLogTargetTypes.ServiceAccount,
           account.Id,
           null,
           after: new ServiceAccountSnapshot(name, ServiceAccountKind.Server, description, true)));
@@ -462,10 +462,10 @@ public class ServiceAccountManager(
       return HttpResult.Fail<ServiceAccountResult>(HttpResultErrorCode.Conflict, "A service account with that name already exists in this tenant.");
     }
 
-    appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.ServiceAccountCreated,
+    appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.ServiceAccountCreated,
       actor,
-      AuthorizationChangeLogTargetTypes.ServiceAccount,
+      AuditLogTargetTypes.ServiceAccount,
       account.Id,
       tenantId,
       after: new ServiceAccountSnapshot(name, ServiceAccountKind.Tenant, description, true)));
@@ -500,10 +500,10 @@ public class ServiceAccountManager(
 
     appDb.PermissionAssignments.RemoveRange(principalAssignments);
 
-    appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.ServiceAccountDeleted,
+    appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.ServiceAccountDeleted,
       actor,
-      AuthorizationChangeLogTargetTypes.ServiceAccount,
+      AuditLogTargetTypes.ServiceAccount,
       serviceAccountId,
       null,
       before: new ServiceAccountSnapshot(account.Name, ServiceAccountKind.Server, account.Description, account.IsEnabled)));
@@ -543,10 +543,10 @@ public class ServiceAccountManager(
 
     appDb.PermissionAssignments.RemoveRange(principalAssignments);
 
-    appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.ServiceAccountDeleted,
+    appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.ServiceAccountDeleted,
       actor,
-      AuthorizationChangeLogTargetTypes.ServiceAccount,
+      AuditLogTargetTypes.ServiceAccount,
       serviceAccountId,
       tenantId,
       before: new ServiceAccountSnapshot(account.Name, ServiceAccountKind.Tenant, account.Description, account.IsEnabled)));
@@ -673,10 +673,10 @@ public class ServiceAccountManager(
 
     credential.RevokedAt = timeProvider.GetUtcNow();
 
-    appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.ServiceAccountCredentialRevoked,
+    appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.ServiceAccountCredentialRevoked,
       actor,
-      AuthorizationChangeLogTargetTypes.ServiceAccountCredential,
+      AuditLogTargetTypes.ServiceAccountCredential,
       credentialId,
       null,
       before: new ServiceAccountCredentialSnapshot(credential.Name, serviceAccountId)));
@@ -715,10 +715,10 @@ public class ServiceAccountManager(
 
     credential.RevokedAt = timeProvider.GetUtcNow();
 
-    appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.ServiceAccountCredentialRevoked,
+    appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.ServiceAccountCredentialRevoked,
       actor,
-      AuthorizationChangeLogTargetTypes.ServiceAccountCredential,
+      AuditLogTargetTypes.ServiceAccountCredential,
       credentialId,
       tenantId,
       before: new ServiceAccountCredentialSnapshot(credential.Name, serviceAccountId)));
@@ -759,10 +759,10 @@ public class ServiceAccountManager(
     account.Description = description;
     account.IsEnabled = isEnabled;
 
-    appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.ServiceAccountUpdated,
+    appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.ServiceAccountUpdated,
       actor,
-      AuthorizationChangeLogTargetTypes.ServiceAccount,
+      AuditLogTargetTypes.ServiceAccount,
       serviceAccountId,
       null,
       before: before,
@@ -809,10 +809,10 @@ public class ServiceAccountManager(
     account.Description = description;
     account.IsEnabled = isEnabled;
 
-    appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.ServiceAccountUpdated,
+    appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.ServiceAccountUpdated,
       actor,
-      AuthorizationChangeLogTargetTypes.ServiceAccount,
+      AuditLogTargetTypes.ServiceAccount,
       serviceAccountId,
       tenantId,
       before: before,
@@ -1030,10 +1030,10 @@ public class ServiceAccountManager(
       return HttpResult.Fail(HttpResultErrorCode.BadRequest, "Only revoked or expired credentials can be deleted. Revoke the credential first.");
     }
 
-    appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.ServiceAccountCredentialDeleted,
+    appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.ServiceAccountCredentialDeleted,
       actor,
-      AuthorizationChangeLogTargetTypes.ServiceAccountCredential,
+      AuditLogTargetTypes.ServiceAccountCredential,
       credential.Id,
       owningTenantId,
       before: new ServiceAccountCredentialSnapshot(credential.Name, serviceAccountId)));

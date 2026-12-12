@@ -68,7 +68,7 @@ public class TenantProvisioningService(
         .Where(x => x.OwningTenantId == id)
         .ExecuteDeleteAsync(cancellationToken);
 
-      await appDb.AuthorizationChangeLogs
+      await appDb.AuditLogs
         .Where(x => x.OwningTenantId == id)
         .ExecuteDeleteAsync(cancellationToken);
 

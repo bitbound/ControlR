@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Components.Authorization;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1;
-using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuthorizationChangeLogs;
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuditLogs;
 
 namespace ControlR.Web.Client.Components.Shared;
 
@@ -9,13 +9,13 @@ public partial class AuthorizationLogsPanel
   private string? _actionTypeFilter;
   private string? _actorTypeFilter;
   private Guid _callerTenantId;
-  private AuthorizationChangeLogDto? _expandedItem;
+  private AuditLogDto? _expandedItem;
   private DateTime? _fromDate;
   private bool _hasTenantContext;
   private bool _isLoading;
   private string _searchText = string.Empty;
   private Guid? _selectedTenantId;
-  private MudTable<AuthorizationChangeLogDto>? _table;
+  private MudTable<AuditLogDto>? _table;
   private string? _targetTypeFilter;
   private TenantSummaryDto[] _tenants = [];
   private DateTime? _toDate;
@@ -78,18 +78,18 @@ public partial class AuthorizationLogsPanel
     return tenant?.Name ?? tenantId.Value.ToString();
   }
 
-  private async Task<TableData<AuthorizationChangeLogDto>> LoadTableData(
+  private async Task<TableData<AuditLogDto>> LoadTableData(
     TableState state, CancellationToken cancellationToken)
   {
     if (!_hasTenantContext)
     {
-      return new TableData<AuthorizationChangeLogDto> { Items = [], TotalItems = 0 };
+      return new TableData<AuditLogDto> { Items = [], TotalItems = 0 };
     }
 
     _isLoading = true;
     try
     {
-      var result = await ControlrApi.V1.AuthorizationChangeLogs.GetAuthorizationChangeLogs(
+      var result = await ControlrApi.V1.AuditLogs.GetAuditLogs(
         tenantId: _selectedTenantId ?? _callerTenantId,
         page: state.Page,
         pageSize: state.PageSize,
@@ -104,10 +104,10 @@ public partial class AuthorizationLogsPanel
       if (!result.IsSuccess)
       {
         Snackbar.Add($"Failed to load authorization logs: {result.Reason}", Severity.Error);
-        return new TableData<AuthorizationChangeLogDto> { Items = [], TotalItems = 0 };
+        return new TableData<AuditLogDto> { Items = [], TotalItems = 0 };
       }
 
-      return new TableData<AuthorizationChangeLogDto>
+      return new TableData<AuditLogDto>
       {
         Items = result.Value.Items,
         TotalItems = result.Value.TotalItems
@@ -117,7 +117,7 @@ public partial class AuthorizationLogsPanel
     {
       Logger.LogError(ex, "Error loading authorization logs.");
       Snackbar.Add($"Error loading authorization logs: {ex.Message}", Severity.Error);
-      return new TableData<AuthorizationChangeLogDto> { Items = [], TotalItems = 0 };
+      return new TableData<AuditLogDto> { Items = [], TotalItems = 0 };
     }
     finally
     {
@@ -158,6 +158,6 @@ public partial class AuthorizationLogsPanel
   private Task<IEnumerable<string>> SearchTargetTypes(string query, CancellationToken cancellationToken) =>
     Task.FromResult(SearchVocabulary(ChangeLogVocabulary.TargetTypes, query));
 
-  private void ToggleExpanded(AuthorizationChangeLogDto item) =>
+  private void ToggleExpanded(AuditLogDto item) =>
     _expandedItem = _expandedItem == item ? null : item;
 }

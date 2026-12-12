@@ -4,7 +4,7 @@ namespace ControlR.ApiClient;
 
 internal partial class V1Api(ControlrApi client) :
   IControlrV1Api,
-  IAuthorizationChangeLogsApi,
+  IAuditLogsApi,
   ICustomersApi,
   IDeploymentOptionsApi,
   IDesktopPreviewApi,
@@ -42,7 +42,7 @@ internal partial class V1Api(ControlrApi client) :
 {
   private readonly ControlrApi _client = client;
 
-  public IAuthorizationChangeLogsApi AuthorizationChangeLogs => this;
+  public IAuditLogsApi AuditLogs => this;
   public ICustomersApi Customers => this;
   public IDeploymentOptionsApi DeploymentOptions => this;
   public IDesktopPreviewApi DesktopPreview => this;

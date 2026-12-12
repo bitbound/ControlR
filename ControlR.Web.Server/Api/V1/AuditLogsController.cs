@@ -1,5 +1,5 @@
 using Asp.Versioning;
-using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuthorizationChangeLogs;
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuditLogs;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Services.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,11 +11,11 @@ namespace ControlR.Web.Server.Api.V1;
 /// Authorization change log inspection. The read audience is the union of two permissions, so
 /// the check runs in the handler rather than as a policy.
 /// </summary>
-[Route(HttpConstants.V1.AuthorizationChangeLogsEndpoint)]
+[Route(HttpConstants.V1.AuditLogsEndpoint)]
 [ApiController]
 [Authorize]
 [ApiVersion(ApiVersions.V1)]
-public class AuthorizationChangeLogsController(
+public class AuditLogsController(
   AppDb appDb,
   IPermissionEvaluator permissionEvaluator) : ControllerBase
 {
@@ -23,13 +23,13 @@ public class AuthorizationChangeLogsController(
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
 
   [HttpGet]
-  [ProducesResponseType<AuthorizationChangeLogsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType<AuditLogsResponseDto>(StatusCodes.Status200OK)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
-  public async Task<ActionResult<AuthorizationChangeLogsResponseDto>> Get(
+  public async Task<ActionResult<AuditLogsResponseDto>> Get(
     [FromQuery] Guid tenantId,
-    [FromQuery] AuthorizationChangeLogSearchQueryDto searchQuery,
+    [FromQuery] AuditLogSearchQueryDto searchQuery,
     CancellationToken cancellationToken)
   {
     var principal = User.ToPrincipalDescriptor();
@@ -91,7 +91,7 @@ public class AuthorizationChangeLogsController(
     }
 
     var query = ApplySearchFilters(
-      _appDb.AuthorizationChangeLogs.AsNoTracking().Where(x => x.OwningTenantId == scopedTenantId),
+      _appDb.AuditLogs.AsNoTracking().Where(x => x.OwningTenantId == scopedTenantId),
       searchQuery);
 
     return Ok(await BuildResponse(query, searchQuery, cancellationToken));
@@ -106,12 +106,12 @@ public class AuthorizationChangeLogsController(
   /// Administrator users reach it.
   /// </summary>
   [HttpGet("server")]
-  [ProducesResponseType<AuthorizationChangeLogsResponseDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType<AuditLogsResponseDto>(StatusCodes.Status200OK)]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
-  public async Task<ActionResult<AuthorizationChangeLogsResponseDto>> GetServerScoped(
-    [FromQuery] AuthorizationChangeLogSearchQueryDto searchQuery,
+  public async Task<ActionResult<AuditLogsResponseDto>> GetServerScoped(
+    [FromQuery] AuditLogSearchQueryDto searchQuery,
     CancellationToken cancellationToken)
   {
     var principal = User.ToPrincipalDescriptor();
@@ -142,15 +142,15 @@ public class AuthorizationChangeLogsController(
     }
 
     var query = ApplySearchFilters(
-      _appDb.AuthorizationChangeLogs.AsNoTracking().Where(x => x.OwningTenantId == null),
+      _appDb.AuditLogs.AsNoTracking().Where(x => x.OwningTenantId == null),
       searchQuery);
 
     return Ok(await BuildResponse(query, searchQuery, cancellationToken));
   }
 
-  private IQueryable<AuthorizationChangeLog> ApplySearchFilters(
-    IQueryable<AuthorizationChangeLog> query,
-    AuthorizationChangeLogSearchQueryDto searchQuery)
+  private IQueryable<AuditLog> ApplySearchFilters(
+    IQueryable<AuditLog> query,
+    AuditLogSearchQueryDto searchQuery)
   {
     if (!string.IsNullOrWhiteSpace(searchQuery.ActionType))
     {
@@ -212,14 +212,14 @@ public class AuthorizationChangeLogsController(
     return query;
   }
 
-  private async Task<AuthorizationChangeLogsResponseDto> BuildResponse(
-    IQueryable<AuthorizationChangeLog> query,
-    AuthorizationChangeLogSearchQueryDto searchQuery,
+  private async Task<AuditLogsResponseDto> BuildResponse(
+    IQueryable<AuditLog> query,
+    AuditLogSearchQueryDto searchQuery,
     CancellationToken cancellationToken)
   {
     var totalItems = await query.CountAsync(cancellationToken);
 
-    var clampedPageSize = Math.Clamp(searchQuery.PageSize, 1, DtoLimits.AuthorizationChangeLogMaxPageSize);
+    var clampedPageSize = Math.Clamp(searchQuery.PageSize, 1, DtoLimits.AuditLogMaxPageSize);
     // Clamp the page so the skip multiplication cannot overflow int (which would
     // produce a negative SQL OFFSET and fail the query).
     var clampedPage = Math.Clamp(searchQuery.Page, 0, int.MaxValue / clampedPageSize);
@@ -227,7 +227,7 @@ public class AuthorizationChangeLogsController(
       .OrderByDescending(x => x.CreatedAt)
       .Skip(clampedPage * clampedPageSize)
       .Take(clampedPageSize)
-      .Select(x => new AuthorizationChangeLogDto(
+      .Select(x => new AuditLogDto(
         x.Id,
         x.ActionType,
         x.ActorPrincipalType,
@@ -241,7 +241,7 @@ public class AuthorizationChangeLogsController(
         x.AfterJson))
       .ToListAsync(cancellationToken);
 
-    return new AuthorizationChangeLogsResponseDto
+    return new AuditLogsResponseDto
     {
       Items = items,
       TotalItems = totalItems

@@ -287,8 +287,8 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ExternalUserCleanupBackgroundService>());
     builder.Services.AddSingleton<LogonTokenCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<LogonTokenCleanupBackgroundService>());
-    builder.Services.AddSingleton<AuthorizationChangeLogCleanupBackgroundService>();
-    builder.Services.AddHostedService(sp => sp.GetRequiredService<AuthorizationChangeLogCleanupBackgroundService>());
+    builder.Services.AddSingleton<AuditLogCleanupBackgroundService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<AuditLogCleanupBackgroundService>());
     builder.Services.AddSingleton<PatScopeTrimBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<PatScopeTrimBackgroundService>());
     builder.Services.AddSingleton<ServiceAccountCredentialCleanupBackgroundService>();

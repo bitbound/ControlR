@@ -2,7 +2,7 @@ namespace ControlR.ApiClient.Interfaces.V1;
 
 public interface IControlrV1Api
 {
-  IAuthorizationChangeLogsApi AuthorizationChangeLogs { get; }
+  IAuditLogsApi AuditLogs { get; }
   ICustomersApi Customers { get; }
   IDeploymentOptionsApi DeploymentOptions { get; }
   IDesktopPreviewApi DesktopPreview { get; }

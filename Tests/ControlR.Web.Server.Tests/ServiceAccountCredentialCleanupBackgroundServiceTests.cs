@@ -69,12 +69,12 @@ public class ServiceAccountCredentialCleanupBackgroundServiceTests(ITestOutputHe
     Assert.DoesNotContain("Old Revoked", remaining);
     Assert.DoesNotContain("Old Expired", remaining);
 
-    var deleteLogs = await db.AuthorizationChangeLogs
+    var deleteLogs = await db.AuditLogs
       .IgnoreQueryFilters()
-      .Where(x => x.ActionType == AuthorizationChangeLogActions.ServiceAccountCredentialDeleted)
+      .Where(x => x.ActionType == AuditLogActions.ServiceAccountCredentialDeleted)
       .ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal(2, deleteLogs.Count);
-    Assert.All(deleteLogs, log => Assert.Equal(AuthorizationChangeLogActorTypes.System, log.ActorPrincipalType));
+    Assert.All(deleteLogs, log => Assert.Equal(AuditLogActorTypes.System, log.ActorPrincipalType));
   }
 
   [Fact]

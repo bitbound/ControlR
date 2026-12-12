@@ -39,7 +39,7 @@ public static class HttpConstants
   }
   public static class V1
   {
-    public const string AuthorizationChangeLogsEndpoint = "/api/v1/authorization-change-logs";
+    public const string AuditLogsEndpoint = "/api/v1/audit-logs";
     public const string CustomersEndpoint = "/api/v1/customers";
     public const string DeploymentOptionsEndpoint = "/api/v1/deployment-options";
     public const string DesktopPreviewEndpoint = "/api/v1/desktop-preview";

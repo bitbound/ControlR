@@ -30,7 +30,7 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
 
   public DbSet<AgentInstallerKey> AgentInstallerKeys { get; init; }
   public DbSet<AgentInstallerKeyUsage> AgentInstallerKeyUsages { get; init; }
-  public DbSet<AuthorizationChangeLog> AuthorizationChangeLogs { get; init; }
+  public DbSet<AuditLog> AuditLogs { get; init; }
   public DbSet<Customer> Customers { get; init; }
   public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
   public DbSet<DeviceGroupMember> DeviceGroupMembers { get; init; }
@@ -91,26 +91,26 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
     ConfigureCustomers(builder);
     ConfigureUserGroups(builder);
     ConfigurePermissionAssignments(builder);
-    ConfigureAuthorizationChangeLogs(builder);
+    ConfigureAuditLogs(builder);
     ConfigureLogonTokens(builder);
   }
 
-  private static void ConfigureAuthorizationChangeLogs(ModelBuilder builder)
+  private static void ConfigureAuditLogs(ModelBuilder builder)
   {
     builder
-      .Entity<AuthorizationChangeLog>()
+      .Entity<AuditLog>()
       .HasIndex(x => x.OwningTenantId);
 
     builder
-      .Entity<AuthorizationChangeLog>()
+      .Entity<AuditLog>()
       .HasIndex(x => x.CreatedAt);
 
     builder
-      .Entity<AuthorizationChangeLog>()
+      .Entity<AuditLog>()
       .HasIndex(x => x.ActorPrincipalId);
 
     builder
-      .Entity<AuthorizationChangeLog>()
+      .Entity<AuditLog>()
       .HasIndex(x => x.TargetId);
   }
 

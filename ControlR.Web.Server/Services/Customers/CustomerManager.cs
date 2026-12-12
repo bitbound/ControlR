@@ -23,10 +23,10 @@ public interface ICustomerManager
     Guid customerId, string name, string? description, string? notes, Guid tenantId, PrincipalDescriptor actor, CancellationToken cancellationToken = default);
 }
 
-public class CustomerManager(AppDb appDb, IAuthorizationChangeLogFactory changeLogFactory) : ICustomerManager
+public class CustomerManager(AppDb appDb, IAuditLogFactory changeLogFactory) : ICustomerManager
 {
   private readonly AppDb _appDb = appDb;
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
 
   public async Task<HttpResult> AssignDevices(
     Guid customerId, IReadOnlyList<Guid> deviceIds, IReadOnlyList<Guid>? removeDeviceIds, Guid tenantId, PrincipalDescriptor actor, CancellationToken cancellationToken = default)
@@ -80,10 +80,10 @@ public class CustomerManager(AppDb appDb, IAuthorizationChangeLogFactory changeL
       return HttpResult.Ok();
     }
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.CustomerDevicesAssigned,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.CustomerDevicesAssigned,
       actor,
-      AuthorizationChangeLogTargetTypes.Customer,
+      AuditLogTargetTypes.Customer,
       customerId,
       tenantId,
       after: new CustomerDeviceAssignmentChange(totalAffected)));
@@ -128,10 +128,10 @@ public class CustomerManager(AppDb appDb, IAuthorizationChangeLogFactory changeL
       return HttpResult.Fail<InternalDtos.CustomerDto>(HttpResultErrorCode.Conflict, "A customer with that name already exists.");
     }
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.CustomerCreated,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.CustomerCreated,
       actor,
-      AuthorizationChangeLogTargetTypes.Customer,
+      AuditLogTargetTypes.Customer,
       customer.Id,
       tenantId,
       after: new CustomerSnapshot(name, description, notes)));
@@ -161,10 +161,10 @@ public class CustomerManager(AppDb appDb, IAuthorizationChangeLogFactory changeL
       device.CustomerId = null;
     }
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.CustomerDeleted,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.CustomerDeleted,
       actor,
-      AuthorizationChangeLogTargetTypes.Customer,
+      AuditLogTargetTypes.Customer,
       customerId,
       tenantId,
       before: new CustomerSnapshot(customer.Name, customer.Description, customer.Notes)));
@@ -242,10 +242,10 @@ public class CustomerManager(AppDb appDb, IAuthorizationChangeLogFactory changeL
     customer.Description = description;
     customer.Notes = notes;
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.CustomerUpdated,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.CustomerUpdated,
       actor,
-      AuthorizationChangeLogTargetTypes.Customer,
+      AuditLogTargetTypes.Customer,
       customerId,
       tenantId,
       before: before,

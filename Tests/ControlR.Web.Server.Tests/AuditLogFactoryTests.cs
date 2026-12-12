@@ -11,7 +11,7 @@ namespace ControlR.Web.Server.Tests;
 /// Ensures the authorization change-log factory never writes a literal empty GUID. An
 /// unresolved (e.g. pre-save) entity ID must become null, not "00000000-0000-0000-0000-000000000000".
 /// </summary>
-public class AuthorizationChangeLogFactoryTests
+public class AuditLogFactoryTests
 {
   [Fact]
   public void Create_WithActiveActivity_PopulatesCorrelationIdFromTraceId()
@@ -100,7 +100,7 @@ public class AuthorizationChangeLogFactoryTests
     Assert.Equal(targetId, log.TargetId);
   }
 
-  private static IAuthorizationChangeLogFactory CreateFactory(IPAddress? remoteIp = null)
+  private static IAuditLogFactory CreateFactory(IPAddress? remoteIp = null)
   {
     HttpContext? httpContext = null;
     if (remoteIp is not null)
@@ -111,6 +111,6 @@ public class AuthorizationChangeLogFactoryTests
 
     var accessor = new Mock<IHttpContextAccessor>();
     accessor.SetupGet(x => x.HttpContext).Returns(httpContext);
-    return new AuthorizationChangeLogFactory(accessor.Object);
+    return new AuditLogFactory(accessor.Object);
   }
 }
