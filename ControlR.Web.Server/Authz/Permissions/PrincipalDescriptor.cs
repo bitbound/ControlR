@@ -4,7 +4,6 @@ public sealed record PrincipalDescriptor(
   PrincipalType PrincipalType,
   Guid PrincipalId,
   Guid? TenantId,
-  string AuthMethod,
   Guid? CredentialId = null,
   CredentialType? CredentialType = null,
   Guid? DeviceScopeId = null,

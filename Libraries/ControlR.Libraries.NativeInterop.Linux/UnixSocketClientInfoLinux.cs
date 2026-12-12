@@ -66,7 +66,6 @@ public static class UnixSocketClientInfoLinux
       var exePath = $"/proc/{processId}/exe";
       if (File.Exists(exePath))
       {
-        // ReadLink to resolve the symlink
         var link = File.ResolveLinkTarget(exePath, returnFinalTarget: true);
         return link?.FullName ?? string.Empty;
       }

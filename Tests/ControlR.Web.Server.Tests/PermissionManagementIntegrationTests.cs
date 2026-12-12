@@ -364,6 +364,43 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task EffectivePermission_Query_ServiceAccountFromOtherTenant_Returns404()
+  {
+    var (testServer, client, tenantId, _) = await CreateAuthenticatedServer();
+    using var _ = testServer;
+
+    // Create a tenant service account in another tenant and grant it device.read there.
+    var otherTenant = await testServer.Services.CreateTestTenant();
+    var saManager = testServer.Services.GetRequiredService<IServiceAccountManager>();
+    var saResult = await saManager.CreateForTenant(
+      $"other-sa-{Guid.NewGuid():N}", null, otherTenant.Id, TestActors.User(), TestContext.Current.CancellationToken);
+    Assert.True(saResult.IsSuccess, saResult.Reason);
+
+    using (var scope = testServer.Services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
+        PermissionPrincipalKind.ServiceAccount,
+        saResult.Value.Id,
+        PermissionNames.DeviceRead,
+        PermissionScopeKind.Tenant,
+        otherTenant.Id,
+        otherTenant.Id,
+        createdBy: null));
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    // Querying that account from this tenant's context should return 404 and leak nothing.
+    var queryResponse = await client.GetAsync(
+      EffectivePermissionUrl(PermissionPrincipalKind.ServiceAccount, saResult.Value.Id, PermissionNames.DeviceRead, tenantId),
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NotFound, queryResponse.StatusCode);
+    var body = await queryResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+    Assert.DoesNotContain(saResult.Value.Id.ToString(), body);
+  }
+
+  [Fact]
   public async Task EffectivePermission_Query_UnknownScopeKind_ReturnsBadRequest()
   {
     var (testServer, client, tenantId, userId) = await CreateAuthenticatedServer();
@@ -548,8 +585,6 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
     var (testServer, client, tenantId, userId) = await CreateAuthenticatedServer();
     using var _ = testServer;
 
-    // Creating with IsEnabled=false must persist a disabled assignment
-    // previously CreateGrant hardcoded IsEnabled=true, silently ignoring the switch).
     var createResponse = await client.PostAsJsonAsync(
       PaUrl(tenantId),
       new CreatePermissionAssignmentRequestDto(
@@ -626,9 +661,9 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task PermissionAssignment_Update_EffectOntoExistingTwin_ReturnsConflict()
   {
-    // The uniqueness that rejects a twin only exists on PostgreSQL: the in-memory provider
-    // ignores the unique index, so the pre-fix failure (an unhandled DbUpdateException, 500)
-    // cannot be reproduced there.
+    // The uniqueness that rejects a twin only exists on PostgreSQL. The in-memory provider ignores
+    // the unique index, so a twin violation (an unhandled DbUpdateException, 500) cannot be
+    // reproduced there.
     var (testServer, client, tenantId, _) = await CreateAuthenticatedServer(useInMemoryDatabase: false);
     using var _ = testServer;
 
@@ -670,6 +705,8 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task TenantDeletion_CascadesPermissionAssignments()
   {
+    // DeleteTenant clears the assignments with a bulk delete. A non-relational provider refuses
+    // that delete before the tenant row is ever removed.
     using var testServer = await TestWebServerBuilder.CreateTestServer(testOutput, useInMemoryDatabase: false);
     var services = testServer.Services;
 
@@ -718,6 +755,67 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
         .IgnoreQueryFilters()
         .CountAsync(x => x.OwningTenantId == tenant.Id, TestContext.Current.CancellationToken);
       Assert.Equal(0, remaining);
+    }
+  }
+
+  [Fact]
+  public async Task TenantDeletion_WithScriptFolderTreeAndSchedule_Succeeds()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(testOutput, useInMemoryDatabase: false);
+    var services = testServer.Services;
+
+    var tenant = await services.CreateTestTenant();
+    var user = await services.CreateTestUser(
+      tenant.Id, $"scripts-{Guid.NewGuid():N}@t.local", PermissionPresets.TenantAdministrator);
+
+    using (var scope = services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+      var parentFolder = new ScriptFolder { Name = "Parent", TenantId = tenant.Id };
+      var childFolder = new ScriptFolder { Name = "Child", TenantId = tenant.Id, Parent = parentFolder };
+      var script = new ScriptDefinition
+      {
+        Name = "Deletion probe",
+        Content = "Write-Output 'probe'",
+        TenantId = tenant.Id,
+        Folder = childFolder
+      };
+      var schedule = new ScriptSchedule
+      {
+        Name = "Deletion probe schedule",
+        TenantId = tenant.Id,
+        Script = script,
+        CreatedById = user.Id,
+        StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+        TimeZoneId = "UTC"
+      };
+
+      db.ScriptFolders.AddRange(parentFolder, childFolder);
+      db.ScriptDefinitions.Add(script);
+      db.ScriptSchedules.Add(schedule);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    using (var scope = services.CreateScope())
+    {
+      var tenantProvisioning = scope.ServiceProvider.GetRequiredService<ITenantProvisioningService>();
+      var result = await tenantProvisioning.DeleteTenant(tenant.Id, TestContext.Current.CancellationToken);
+      Assert.True(result.IsSuccess, $"Tenant deletion failed: {result.Reason}");
+    }
+
+    using (var scope = services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      Assert.Equal(0, await db.ScriptFolders
+        .IgnoreQueryFilters()
+        .CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+      Assert.Equal(0, await db.ScriptDefinitions
+        .IgnoreQueryFilters()
+        .CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
+      Assert.Equal(0, await db.ScriptSchedules
+        .IgnoreQueryFilters()
+        .CountAsync(x => x.TenantId == tenant.Id, TestContext.Current.CancellationToken));
     }
   }
 
@@ -1005,7 +1103,7 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
       scopeKind,
       scopeId,
       tenantId,
-      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
+      new PrincipalDescriptor(PrincipalType.User, userId, tenantId)));
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 
@@ -1025,7 +1123,7 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Integration Test PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess, $"PAT creation failed: {patResult.Reason}");
 
     httpClient.DefaultRequestHeaders.Add(

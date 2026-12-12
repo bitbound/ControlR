@@ -1,6 +1,5 @@
 ﻿using System.Runtime.InteropServices;
 using ControlR.DesktopClient.Windows.Extensions;
-using ControlR.DesktopClient.Windows.Models;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Shared.Primitives;
 using Microsoft.Extensions.Caching.Memory;

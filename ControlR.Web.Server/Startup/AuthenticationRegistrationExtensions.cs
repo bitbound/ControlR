@@ -9,7 +9,8 @@ public static class AuthenticationRegistrationExtensions
 {
   public static void AddControlrAuthentication(
     this IHostApplicationBuilder hostBuilder,
-    AppOptions appOptions)
+    AppOptions appOptions,
+    OidcOptions oidcOptions)
   {
     hostBuilder.Services
       .AddIdentityApiEndpoints<AppUser>(options =>
@@ -57,7 +58,6 @@ public static class AuthenticationRegistrationExtensions
             return IdentityConstants.BearerScheme;
           }
 
-          // If the request has a Personal Access Token header, use PAT authentication
           if (context.Request.Headers.ContainsKey(PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName))
           {
             return PersonalAccessTokenAuthenticationSchemeOptions.DefaultScheme;
@@ -96,12 +96,14 @@ public static class AuthenticationRegistrationExtensions
       });
     }
 
-    // Add personal access token authentication.
+    // Single sign-on through any standards-compliant authority. The provider registers nothing at all
+    // until all three authority settings are present, so an instance without an IdP is unchanged.
+    authBuilder.AddControlrOpenIdConnect(oidcOptions);
+
     authBuilder.AddScheme<PersonalAccessTokenAuthenticationSchemeOptions, PersonalAccessTokenAuthenticationHandler>(
       PersonalAccessTokenAuthenticationSchemeOptions.DefaultScheme,
       _ => { });
 
-    // Add logon token authentication.
     authBuilder.AddScheme<LogonTokenAuthenticationSchemeOptions, LogonTokenAuthenticationHandler>(
       LogonTokenAuthenticationSchemeOptions.DefaultScheme,
       _ => { });

@@ -1,5 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 
+using ControlR.Web.Server.Authz.Permissions;
+using ControlR.Web.Server.Services.Authorization.Capabilities;
 namespace ControlR.Web.Server.Api.Internal;
 
 [Route(HttpConstants.Internal.DeviceTagsEndpoint)]
@@ -13,7 +15,9 @@ public class DeviceTagsController : ControllerBase
   public async Task<IActionResult> AddTag(
     [FromServices] AppDb appDb,
     [FromServices] IAuthorizationService authorizationService,
-    [FromBody] InternalDtos.DeviceTagAddRequestDto dto)
+    [FromServices] IScriptReachGate scriptReach,
+    [FromBody] InternalDtos.DeviceTagAddRequestDto dto,
+    CancellationToken cancellationToken)
   {
     if (!User.TryGetTenantId(out var tenantId))
     {
@@ -22,7 +26,7 @@ public class DeviceTagsController : ControllerBase
 
     var device = await appDb.Devices
       .Include(x => x.Tags)
-      .FirstOrDefaultAsync(x => x.Id == dto.DeviceId && x.TenantId == tenantId);
+      .FirstOrDefaultAsync(x => x.Id == dto.DeviceId && x.TenantId == tenantId, cancellationToken);
 
     if (device is null)
     {
@@ -35,16 +39,26 @@ public class DeviceTagsController : ControllerBase
       return Forbid();
     }
 
-    var tag = await appDb.Tags.FirstOrDefaultAsync(x => x.Id == dto.TagId && x.TenantId == tenantId);
+    var tag = await appDb.Tags.FirstOrDefaultAsync(x => x.Id == dto.TagId && x.TenantId == tenantId, cancellationToken);
 
     if (tag is null)
     {
       return NotFound("Tag not found.");
     }
 
+    if (User.ToPrincipalDescriptor() is not { } actor)
+    {
+      return BadRequest("User ID not found.");
+    }
+
+    if (await scriptReach.RequireReach(actor, tenantId, [device.Id], cancellationToken) is { } reachProblem)
+    {
+      return reachProblem;
+    }
+
     device.Tags ??= [];
     device.Tags.Add(tag);
-    await appDb.SaveChangesAsync();
+    await appDb.SaveChangesAsync(cancellationToken);
 
     return NoContent();
   }

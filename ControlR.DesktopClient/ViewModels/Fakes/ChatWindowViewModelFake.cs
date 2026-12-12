@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
-using ControlR.DesktopClient.Models;
+using ControlR.DesktopClient.Services;
 
 namespace ControlR.DesktopClient.ViewModels.Fakes;
 

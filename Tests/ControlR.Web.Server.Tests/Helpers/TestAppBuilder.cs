@@ -27,7 +27,10 @@ internal static class TestAppBuilder
     bool recordHubStreamSessions = false)
   {
     var timeProvider = new FakeTimeProvider(DateTimeOffset.Now);
-    var uniqueDatabaseName = $"{testDatabaseName}-{Guid.NewGuid()}";
+    // The GUID leads because PostgreSQL truncates identifiers at 63 bytes, so a trailing GUID
+    // disappears under a long test name and theory cases land in one database.
+    var uniqueDatabaseName = $"{Guid.NewGuid()}-{testDatabaseName}";
+    string? appConnectionString = null;
 
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     {
@@ -46,6 +49,7 @@ internal static class TestAppBuilder
     {
       var connectionInfo = await PostgresTestContainer.GetConnectionInfo();
       var databaseName = await PostgresTestContainer.CreateDatabase($"{uniqueDatabaseName}");
+      appConnectionString = connectionInfo.GetAppConnectionString(databaseName);
       _ = builder.Configuration.AddInMemoryCollection(
       [
         new KeyValuePair<string, string?>("AppOptions:UseInMemoryDatabase", $"{useInMemoryDatabase}"),
@@ -80,7 +84,6 @@ internal static class TestAppBuilder
       configureLogging(builder.Logging);
     }
 
-    // Build the app
     var app = builder.Build();
     if (useInMemoryDatabase)
     {
@@ -91,6 +94,6 @@ internal static class TestAppBuilder
       await app.ApplyMigrations();
     }
 
-    return new TestApp(timeProvider, app);
+    return new TestApp(timeProvider, app, appConnectionString);
   }
 }

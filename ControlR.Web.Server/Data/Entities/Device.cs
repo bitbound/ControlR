@@ -8,7 +8,16 @@ namespace ControlR.Web.Server.Data.Entities;
 
 public class Device : TenantEntityBase
 {
-  [StringLength(50)]
+  public const int MaxAgentVersionLength = 50;
+  public const int MaxDnsHostNameLength = 255;
+  public const int MaxLocalIpV4Length = 15;
+  public const int MaxLocalIpV6Length = 39;
+  public const int MaxNameLength = 100;
+  public const int MaxOsDescriptionLength = 300;
+
+  public Guid? AgentInstallerKeyId { get; set; }
+
+  [StringLength(MaxAgentVersionLength)]
   public string AgentVersion { get; set; } = string.Empty;
 
   [StringLength(100)]
@@ -21,26 +30,26 @@ public class Device : TenantEntityBase
   public Guid? DeviceGroupId { get; set; }
   public List<DeviceGroupMember>? DeviceGroupMembers { get; set; }
 
-  [StringLength(255)]
+  [StringLength(MaxDnsHostNameLength)]
   public string DnsHostName { get; set; } = string.Empty;
   public List<Drive> Drives { get; set; } = [];
   public bool Is64Bit { get; set; }
   public bool IsOnline { get; set; }
   public DateTimeOffset LastSeen { get; set; }
 
-  [StringLength(15)]
+  [StringLength(MaxLocalIpV4Length)]
   public string LocalIpV4 { get; set; } = string.Empty;
 
-  [StringLength(39)]
+  [StringLength(MaxLocalIpV6Length)]
   public string LocalIpV6 { get; set; } = string.Empty;
   public List<LogonToken>? LogonTokens { get; set; }
   public string[] MacAddresses { get; set; } = [];
 
-  [StringLength(100)]
+  [StringLength(MaxNameLength)]
   public string Name { get; set; } = string.Empty;
   public Architecture OsArchitecture { get; set; }
 
-  [StringLength(300)]
+  [StringLength(MaxOsDescriptionLength)]
   public string OsDescription { get; set; } = string.Empty;
   public SystemPlatform Platform { get; set; }
   public int ProcessorCount { get; set; }

@@ -252,7 +252,6 @@ public partial class ViewerShellViewModel : ViewModelBase<ViewerShell>, IViewerS
 
     var response = message.Dto;
 
-    // Only handle responses for the current chat session.
     if (response.SessionId != _chatState.SessionId)
     {
       return;

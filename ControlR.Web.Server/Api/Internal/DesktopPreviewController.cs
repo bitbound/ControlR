@@ -115,10 +115,8 @@ public class DesktopPreviewController : ControllerBase
 
     try
     {
-      // Set response content type for JPEG image
       Response.ContentType = "image/jpeg";
 
-      // Stream the bytes directly to the response
       await foreach (var chunk in signaler.Reader.ReadAllAsync(cancellationToken))
       {
         await Response.Body.WriteAsync(chunk, cancellationToken);

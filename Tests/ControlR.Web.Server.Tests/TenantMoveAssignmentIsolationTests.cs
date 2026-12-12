@@ -107,7 +107,7 @@ public class TenantMoveAssignmentIsolationTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Tenant,
         tenantA.Id,
         tenantA.Id,
-        new PrincipalDescriptor(PrincipalType.User, user.Id, tenantA.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, user.Id, tenantA.Id)));
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
@@ -186,8 +186,7 @@ public class TenantMoveAssignmentIsolationTests(ITestOutputHelper testOutput)
     new(
       PrincipalType: PrincipalType.User,
       PrincipalId: userId,
-      TenantId: tenantId,
-      AuthMethod: "tenant-move-isolation-test");
+      TenantId: tenantId);
 
   private async Task<(Tenant TenantA, Tenant TenantB, AppUser User, Guid DeviceA, Guid GroupId)> SetupMovedUserScenario(
     TestApp testApp)
@@ -216,7 +215,7 @@ public class TenantMoveAssignmentIsolationTests(ITestOutputHelper testOutput)
         PermissionScopeKind.DeviceGroup,
         deviceGroupId,
         tenantA.Id,
-        new PrincipalDescriptor(PrincipalType.User, user.Id, tenantA.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, user.Id, tenantA.Id)));
 
       db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
         PermissionPrincipalKind.User,
@@ -225,7 +224,7 @@ public class TenantMoveAssignmentIsolationTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Tenant,
         tenantA.Id,
         tenantA.Id,
-        new PrincipalDescriptor(PrincipalType.User, user.Id, tenantA.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, user.Id, tenantA.Id)));
 
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }

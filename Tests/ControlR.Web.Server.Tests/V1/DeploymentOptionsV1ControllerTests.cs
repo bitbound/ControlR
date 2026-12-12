@@ -29,7 +29,7 @@ public class DeploymentOptionsV1ControllerTests(ITestOutputHelper testOutput)
       tenant.Id,
       $"installer-{Guid.NewGuid():N}@t.local",
       PermissionPresets.AgentInstaller);
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, installer.Id, installer.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, installer.Id, installer.TenantId));
 
     var createKeyResponse = await httpClient.PostAsJsonAsync(
       HttpConstants.Internal.InstallerKeysEndpoint,
@@ -59,7 +59,7 @@ public class DeploymentOptionsV1ControllerTests(ITestOutputHelper testOutput)
       tenant.Id,
       $"installer-{Guid.NewGuid():N}@t.local",
       PermissionPresets.AgentInstaller);
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, installer.Id, installer.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, installer.Id, installer.TenantId));
 
     var response = await httpClient.PostAsJsonAsync(
       $"{HttpConstants.V1.DeploymentOptionsEndpoint}/tag-capability?tenantId={tenant.Id}",
@@ -95,7 +95,7 @@ public class DeploymentOptionsV1ControllerTests(ITestOutputHelper testOutput)
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     var allowedResponse = await httpClient.PostAsJsonAsync(
       $"{HttpConstants.V1.DeploymentOptionsEndpoint}/tag-capability?tenantId={tenant.Id}",
@@ -138,7 +138,7 @@ public class DeploymentOptionsV1ControllerTests(ITestOutputHelper testOutput)
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     var response = await httpClient.PostAsJsonAsync(
       $"{HttpConstants.V1.DeploymentOptionsEndpoint}/tag-capability?tenantId={tenant.Id}",
@@ -218,7 +218,7 @@ public class DeploymentOptionsV1ControllerTests(ITestOutputHelper testOutput)
       Assert.True(result.IsSuccess);
     }
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, installer.Id, installer.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, installer.Id, installer.TenantId));
 
     var response = await httpClient.GetAsync(
       $"{HttpConstants.V1.DeploymentOptionsEndpoint}?tenantId={tenant.Id}",
@@ -243,7 +243,7 @@ public class DeploymentOptionsV1ControllerTests(ITestOutputHelper testOutput)
     var user = await testServer.Services.CreateTestUser(
       tenant.Id,
       $"plain-{Guid.NewGuid():N}@t.local");
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     var response = await httpClient.GetAsync(
       $"{HttpConstants.V1.DeploymentOptionsEndpoint}?tenantId={tenant.Id}",

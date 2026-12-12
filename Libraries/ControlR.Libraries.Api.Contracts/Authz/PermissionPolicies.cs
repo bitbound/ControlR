@@ -18,6 +18,13 @@ public static class PermissionPolicies
   /// </summary>
   public const string ClientPolicyClaimType = "controlr:client-policy";
 
+  /// <summary>
+  /// Marks a principal that carries the server's client policy projection, i.e. a Blazor render.
+  /// UI authorization defers to the projection for experimental-feature hiding. API principals
+  /// never carry it and keep live evaluation.
+  /// </summary>
+  public const string ClientPolicyProjectionClaimType = "controlr:client-policy-projection";
+
   private static IReadOnlyDictionary<string, PermissionPolicyDefinition>? _clientDefinitions;
 
   /// <summary>
@@ -72,6 +79,23 @@ public static class PermissionPolicies
       [PolicyNames.RequireServerServiceAccountsRotateCredentials] = new(PermissionNames.ServerServiceAccountsRotateCredentials, PermissionScopeKind.Server),
       [PolicyNames.RequireServerServiceAccountsWrite] = new(PermissionNames.ServerServiceAccountsWrite, PermissionScopeKind.Server),
       [PolicyNames.RequireServerTelemetryRead] = new(PermissionNames.ServerTelemetryRead, PermissionScopeKind.Server),
+      [PolicyNames.RequireScriptSchedulesDelete] = new(PermissionNames.TenantScriptSchedulesDelete, PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptSchedulesRead] = new(PermissionNames.TenantScriptSchedulesRead, PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptSchedulesWrite] = new(PermissionNames.TenantScriptSchedulesWrite, PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsAnyDelete] = new(
+        [PermissionNames.TenantScriptsDelete, PermissionNames.TenantScriptsSelfWrite],
+        PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsAnyRead] = new(
+        [PermissionNames.TenantScriptsRead, PermissionNames.TenantScriptsSelfWrite, PermissionNames.TenantScriptsOthersRead],
+        PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsAnyWrite] = new(
+        [PermissionNames.TenantScriptsWrite, PermissionNames.TenantScriptsSelfWrite],
+        PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsDelete] = new(PermissionNames.TenantScriptsDelete, PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsOthersRead] = new(PermissionNames.TenantScriptsOthersRead, PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsRead] = new(PermissionNames.TenantScriptsRead, PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsSelfWrite] = new(PermissionNames.TenantScriptsSelfWrite, PermissionScopeKind.Tenant),
+      [PolicyNames.RequireScriptsWrite] = new(PermissionNames.TenantScriptsWrite, PermissionScopeKind.Tenant),
       [PolicyNames.RequireServiceAccountRead] = new(PermissionNames.ServiceAccountRead, PermissionScopeKind.Tenant),
       [PolicyNames.RequireServiceAccountRotateCredentials] = new(PermissionNames.ServiceAccountRotateCredentials, PermissionScopeKind.Tenant),
       [PolicyNames.RequireServiceAccountWrite] = new(PermissionNames.ServiceAccountWrite, PermissionScopeKind.Tenant),

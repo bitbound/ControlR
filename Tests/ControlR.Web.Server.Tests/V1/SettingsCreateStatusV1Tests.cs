@@ -103,7 +103,7 @@ public class SettingsCreateStatusV1Tests(ITestOutputHelper testOutput)
         "Settings create PAT",
         PersonalAccessTokenPermissionMode.InheritOwner),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess, patResult.Reason);
 
     var client = testServer.Factory.CreateClient();

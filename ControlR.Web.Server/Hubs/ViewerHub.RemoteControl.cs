@@ -266,11 +266,9 @@ public partial class ViewerHub
       .Select(x => x.Key)
       .ToHashSet(StringComparer.Ordinal);
 
-    if (device.IsOnline && !string.IsNullOrWhiteSpace(device.ConnectionId))
-    {
-      await _deviceConnectionRegistry.Set(device.Id, device.ConnectionId, cancellationToken);
-    }
-
+    // No registry seeding here. The registry reads through to the device row, so any later Get
+    // repopulates from the authority; a check-then-set from a row read taken before the permission
+    // evaluation could only ever cache a stale claim over a concurrent handshake.
     return cache.GetOrAdd(device.Id, allowedPermissions);
   }
 }

@@ -20,19 +20,19 @@ public class PermissionWriteMatrixTests(ITestOutputHelper testOutput)
 
   public static TheoryData<PrincipalCase, string, PermissionEffect, PermissionScopeKind, bool> Cells => new()
   {
-    // Tenant-addressable allow at Server boundary: only server service accounts (I1).
+    // Tenant-addressable allow at Server boundary: only server service accounts.
     { PrincipalCase.User, PermissionNames.DeviceRead, PermissionEffect.Allow, PermissionScopeKind.Server, false },
     { PrincipalCase.UserGroup, PermissionNames.DeviceRead, PermissionEffect.Allow, PermissionScopeKind.Server, false },
     { PrincipalCase.TenantServiceAccount, PermissionNames.DeviceRead, PermissionEffect.Allow, PermissionScopeKind.Server, false },
     { PrincipalCase.PersonalAccessToken, PermissionNames.DeviceRead, PermissionEffect.Allow, PermissionScopeKind.Server, false },
     { PrincipalCase.LogonTokenMatchingDevice, PermissionNames.DeviceRead, PermissionEffect.Allow, PermissionScopeKind.Server, false },
     { PrincipalCase.ServerServiceAccount, PermissionNames.DeviceRead, PermissionEffect.Allow, PermissionScopeKind.Server, true },
-    // Denies are exempt from the reach rule at every tenant-bound principal (I2)...
+    // Denies are exempt from the reach rule at every tenant-bound principal...
     { PrincipalCase.User, PermissionNames.DeviceRead, PermissionEffect.Deny, PermissionScopeKind.Server, true },
     { PrincipalCase.TenantServiceAccount, PermissionNames.DeviceRead, PermissionEffect.Deny, PermissionScopeKind.Server, true },
     { PrincipalCase.ServerServiceAccount, PermissionNames.DeviceRead, PermissionEffect.Deny, PermissionScopeKind.Server, true },
     { PrincipalCase.PersonalAccessToken, PermissionNames.DeviceRead, PermissionEffect.Deny, PermissionScopeKind.Server, true },
-    // ...but logon tokens carry only Device-to-own-device rows; everything else is inert (I4).
+    // ...but logon tokens carry only Device-to-own-device rows. Everything else is inert.
     { PrincipalCase.LogonTokenMatchingDevice, PermissionNames.DeviceRead, PermissionEffect.Deny, PermissionScopeKind.Server, false },
     { PrincipalCase.LogonTokenMatchingDevice, PermissionNames.DeviceRead, PermissionEffect.Deny, PermissionScopeKind.Tenant, false },
     { PrincipalCase.LogonTokenMatchingDevice, PermissionNames.DeviceRead, PermissionEffect.Allow, PermissionScopeKind.Tenant, false },
@@ -53,7 +53,7 @@ public class PermissionWriteMatrixTests(ITestOutputHelper testOutput)
     { PrincipalCase.User, PermissionNames.ServerTelemetryRead, PermissionEffect.Allow, PermissionScopeKind.Server, true },
     { PrincipalCase.User, PermissionNames.ServerTelemetryRead, PermissionEffect.Deny, PermissionScopeKind.Server, true },
     { PrincipalCase.ServerServiceAccount, PermissionNames.ServerTelemetryRead, PermissionEffect.Allow, PermissionScopeKind.Server, true },
-    // Whitelist rejections that predate I1 stay rejected at Server for the right reasons.
+    // Whitelist rejections at Server stay rejected at Server for the right reasons.
     { PrincipalCase.User, PermissionNames.TenantSettingsRead, PermissionEffect.Allow, PermissionScopeKind.Server, false },
     { PrincipalCase.User, PermissionNames.UserGroupAssignUsers, PermissionEffect.Allow, PermissionScopeKind.Server, false }
   };
@@ -140,7 +140,7 @@ public class PermissionWriteMatrixTests(ITestOutputHelper testOutput)
       new InternalDtos.CreatePermissionAssignmentRequestDto(
         kind, principalId, permissionName, effect, scopeKind, scopeId, null),
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenant.Id),
       TestContext.Current.CancellationToken);
 
     Assert.True(
@@ -158,7 +158,7 @@ public class PermissionWriteMatrixTests(ITestOutputHelper testOutput)
 
   private static async Task SeedGodActorAsync(TestApp testApp, Guid actorId, Guid tenantId)
   {
-    var self = new PrincipalDescriptor(PrincipalType.User, actorId, tenantId, "test");
+    var self = new PrincipalDescriptor(PrincipalType.User, actorId, tenantId);
     await SeedAssignmentAsync(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User, actorId, PermissionNames.ServerPermissionsWrite,
       PermissionScopeKind.Server, null, tenantId, self));
@@ -191,7 +191,7 @@ public class PermissionWriteMatrixTests(ITestOutputHelper testOutput)
     await SeedAssignmentAsync(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User, userId, PermissionNames.DeviceRead,
       PermissionScopeKind.Tenant, tenantId, tenantId,
-      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test")));
+      new PrincipalDescriptor(PrincipalType.User, userId, tenantId)));
   }
 
   private static async Task SeedPersonalAccessTokenAsync(TestApp testApp, Guid tokenId, Guid userId)

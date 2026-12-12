@@ -3,19 +3,6 @@ using System.Buffers.Binary;
 
 namespace ControlR.Libraries.CaptureRecording;
 
-internal enum CaptureRecordKind : byte
-{
-  KeyFrame = 1,
-  FrameBatch = 2,
-  Event = 3,
-}
-
-[Flags]
-internal enum CaptureRecordFlags : byte
-{
-  None = 0,
-}
-
 internal static class CaptureRecordingStorage
 {
   public const short CurrentVersion = 1;
@@ -184,33 +171,3 @@ internal static class CaptureRecordingStorage
     stream.Write(payload);
   }
 }
-
-internal readonly record struct CaptureFileHeader(
-  short Version,
-  short HeaderSize,
-  long FileLength,
-  long RecordingStartUtcTicks,
-  long IndexOffset,
-  int IndexEntryCount,
-  int Flags);
-
-internal readonly record struct CaptureIndexEntry(
-  long Offset,
-  long TimestampTicks,
-  int Sequence,
-  long NearestKeyFrameOffset,
-  CaptureRecordKind Kind);
-
-internal readonly record struct CaptureRecord(
-  long Offset,
-  CaptureRecordHeader Header,
-  byte[] Payload);
-
-internal readonly record struct CaptureRecordHeader(
-  CaptureRecordKind Kind,
-  CaptureRecordFlags Flags,
-  int Sequence,
-  long TimestampTicks,
-  int PayloadLength,
-  int CanvasWidth,
-  int CanvasHeight);

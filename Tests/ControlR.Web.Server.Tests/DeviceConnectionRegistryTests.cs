@@ -1,4 +1,6 @@
 using ControlR.Web.Server.Services.DeviceManagement;
+using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ControlR.Web.Server.Tests;
 
@@ -8,7 +10,7 @@ public class DeviceConnectionRegistryTests
   public async Task GetConnectionId_UnknownDevice_ReturnsFailure()
   {
     var cancellationToken = TestContext.Current.CancellationToken;
-    var registry = new DeviceConnectionRegistry();
+    var (registry, _) = CreateRegistry();
 
     var result = await registry.GetConnectionId(Guid.NewGuid(), cancellationToken);
 
@@ -16,11 +18,28 @@ public class DeviceConnectionRegistryTests
   }
 
   [Fact]
+  public async Task GetConnectionId_WhenCacheIsCold_ReadsTheRowOnceAndThenServesFromCache()
+  {
+    var cancellationToken = TestContext.Current.CancellationToken;
+    var deviceId = Guid.NewGuid();
+    var (registry, source) = CreateRegistry();
+    source.ConnectionId = "conn-row";
+
+    var first = await registry.GetConnectionId(deviceId, cancellationToken);
+    var second = await registry.GetConnectionId(deviceId, cancellationToken);
+
+    Assert.True(first.IsSuccess);
+    Assert.Equal("conn-row", first.Value);
+    Assert.Equal("conn-row", second.Value);
+    Assert.Equal(1, source.ReadCount);
+  }
+
+  [Fact]
   public async Task Remove_DoesNotEvictEntryOfNewerConnection()
   {
     var cancellationToken = TestContext.Current.CancellationToken;
     var deviceId = Guid.NewGuid();
-    var registry = new DeviceConnectionRegistry();
+    var (registry, _) = CreateRegistry();
     await registry.Set(deviceId, "conn-new", cancellationToken);
     await registry.Remove(deviceId, "conn-old", cancellationToken);
 
@@ -35,7 +54,7 @@ public class DeviceConnectionRegistryTests
   {
     var cancellationToken = TestContext.Current.CancellationToken;
     var deviceId = Guid.NewGuid();
-    var registry = new DeviceConnectionRegistry();
+    var (registry, _) = CreateRegistry();
     await registry.Set(deviceId, "conn-1", cancellationToken);
 
     await registry.Remove(deviceId, "conn-1", cancellationToken);
@@ -50,7 +69,7 @@ public class DeviceConnectionRegistryTests
   {
     var cancellationToken = TestContext.Current.CancellationToken;
     var deviceId = Guid.NewGuid();
-    var registry = new DeviceConnectionRegistry();
+    var (registry, _) = CreateRegistry();
 
     await registry.Set(deviceId, "conn-1", cancellationToken);
 
@@ -58,5 +77,31 @@ public class DeviceConnectionRegistryTests
 
     Assert.True(result.IsSuccess);
     Assert.Equal("conn-1", result.Value);
+  }
+
+  private static (HybridCacheDeviceConnectionRegistry Registry, FakeConnectionSource Source) CreateRegistry()
+  {
+    var services = new ServiceCollection();
+    services.AddHybridCache();
+    var provider = services.BuildServiceProvider();
+    var source = new FakeConnectionSource();
+    var registry = new HybridCacheDeviceConnectionRegistry(
+      provider.GetRequiredService<HybridCache>(),
+      source);
+
+    return (registry, source);
+  }
+
+  private sealed class FakeConnectionSource : IDeviceConnectionSource
+  {
+    public string? ConnectionId { get; set; }
+
+    public int ReadCount { get; private set; }
+
+    public Task<string?> GetCurrentConnectionId(Guid deviceId, CancellationToken cancellationToken)
+    {
+      ReadCount++;
+      return Task.FromResult(ConnectionId);
+    }
   }
 }

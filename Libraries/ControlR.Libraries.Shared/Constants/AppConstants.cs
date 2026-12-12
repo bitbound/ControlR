@@ -71,7 +71,7 @@ public static class AppConstants
       return null;
     }
   }
-  public static int SignalrMaxMessageSize => 30 * 1024; // 30KB.
+  public static int SignalrMaxMessageSize => 30 * 1024;
 
   private static Uri DevServerUri { get; } = new("http://localhost:5120");
 
@@ -94,6 +94,25 @@ public static class AppConstants
       SystemPlatform.Android => $"{agentBaseName}.exe",
       SystemPlatform.Linux => agentBaseName,
       SystemPlatform.MacOs => agentBaseName,
+      _ => throw new PlatformNotSupportedException()
+    };
+  }
+
+  /// <summary>
+  /// Gets the download path for the Flash Assist app for a specific runtime. The app is portable, so
+  /// each runtime gets one file: an executable on Windows, a bare binary on Linux, a disk image on
+  /// macOS.
+  /// </summary>
+  public static string GetAssistDownloadPath(RuntimeId runtime)
+  {
+    var assistBase = BrandingConstants.AssistBaseName;
+    return runtime switch
+    {
+      RuntimeId.WinX64 => $"/downloads/win-x64/{assistBase}.exe",
+      RuntimeId.WinX86 => $"/downloads/win-x86/{assistBase}.exe",
+      RuntimeId.LinuxX64 => $"/downloads/linux-x64/{assistBase}",
+      RuntimeId.MacOsX64 => $"/downloads/osx-x64/{assistBase}.dmg",
+      RuntimeId.MacOsArm64 => $"/downloads/osx-arm64/{assistBase}.dmg",
       _ => throw new PlatformNotSupportedException()
     };
   }

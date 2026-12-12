@@ -44,7 +44,7 @@
     if (_isMachineRemembered)
     {
       <div class="mb-2">
-        <form style="display: inline-block" @formname="forget-browser" @onsubmit="OnSubmitForgetBrowserAsync" method="post">
+        <form style="display: inline-block" @formname="forget-browser" @onsubmit="OnSubmitForgetBrowser" method="post">
           <AntiforgeryToken />
 
           <MudStaticButton Variant="Variant.Filled" Color="Color.Warning" FullWidth="true" FormAction="FormAction.Submit">
@@ -108,7 +108,7 @@ else
     _recoveryCodesLeft = await UserManager.CountRecoveryCodesAsync(user);
   }
 
-  private async Task OnSubmitForgetBrowserAsync()
+  private async Task OnSubmitForgetBrowser()
   {
     await SignInManager.ForgetTwoFactorClientAsync();
 

@@ -34,7 +34,7 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
 
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var patResult = await patManager.CreateToken(
-      new InternalDtos.CreatePersonalAccessTokenRequestDto("Limited PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("Limited PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess);
 
     httpClient.DefaultRequestHeaders.Add(
@@ -194,7 +194,7 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
 
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var patResult = await patManager.CreateToken(
-      new InternalDtos.CreatePersonalAccessTokenRequestDto("Denied PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("Denied PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess);
 
     httpClient.DefaultRequestHeaders.Add(
@@ -447,20 +447,24 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
     Assert.Contains(PermissionNames.DeviceRead, grantsB);
     Assert.DoesNotContain(PermissionNames.DeviceTerminalUse, grantsB);
 
-    var extUser = await db.Users.FirstAsync(
-      x => x.UserName == "ext-shared-user" && x.TenantId == tenant.Id,
+    // The guest account's name is derived from the tenant and correlation id, so reach it through the
+    // token that was just issued instead of a literal username.
+    var guestUserId = await db.LogonTokens
+      .Where(x => x.Id == tokenIdA)
+      .Select(x => x.UserId)
+      .SingleAsync(TestContext.Current.CancellationToken);
+    var extUser = await db.Users.SingleAsync(
+      x => x.Id == guestUserId,
       TestContext.Current.CancellationToken);
     var resource = new ResourceDescriptor(PermissionScopeKind.Device, device.Id, tenant.Id);
 
     var principalA = new PrincipalDescriptor(
       PrincipalType.User, extUser.Id, tenant.Id,
-      PrincipalClaimValues.LogonTokenMethod, tokenIdA,
-      CredentialType.LogonToken, device.Id);
+      tokenIdA, CredentialType.LogonToken, device.Id);
 
     var principalB = new PrincipalDescriptor(
       PrincipalType.User, extUser.Id, tenant.Id,
-      PrincipalClaimValues.LogonTokenMethod, tokenIdB,
-      CredentialType.LogonToken, device.Id);
+      tokenIdB, CredentialType.LogonToken, device.Id);
 
     Assert.True((await evaluator.Evaluate(
       principalA, PermissionNames.DeviceTerminalUse, resource, TestContext.Current.CancellationToken)).Allowed);
@@ -565,15 +569,18 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
     Assert.DoesNotContain(PermissionNames.DeviceRemoteControlInteract, grantNames);
 
     var evaluator = scope.ServiceProvider.GetRequiredService<IPermissionEvaluator>();
-    var extUser = await db.Users.FirstAsync(
-      x => x.UserName == "ext-perm-test-user" && x.TenantId == tenant.Id,
+    var guestUserId = await db.LogonTokens
+      .Where(x => x.Id == tokenId)
+      .Select(x => x.UserId)
+      .SingleAsync(TestContext.Current.CancellationToken);
+    var extUser = await db.Users.SingleAsync(
+      x => x.Id == guestUserId,
       TestContext.Current.CancellationToken);
 
     var principal = new PrincipalDescriptor(
       PrincipalType: PrincipalType.User,
       PrincipalId: extUser.Id,
       TenantId: tenant.Id,
-      AuthMethod: PrincipalClaimValues.LogonTokenMethod,
       CredentialId: tokenId,
       CredentialType: CredentialType.LogonToken,
       DeviceScopeId: device.Id);
@@ -607,7 +614,7 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
 
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var patResult = await patManager.CreateToken(
-      new InternalDtos.CreatePersonalAccessTokenRequestDto("LimitedUser PAT", PersonalAccessTokenPermissionMode.InheritOwner), caller.Id, new PrincipalDescriptor(PrincipalType.User, caller.Id, caller.TenantId, "test"));
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("LimitedUser PAT", PersonalAccessTokenPermissionMode.InheritOwner), caller.Id, new PrincipalDescriptor(PrincipalType.User, caller.Id, caller.TenantId));
     Assert.True(patResult.IsSuccess);
 
     httpClient.DefaultRequestHeaders.Add(
@@ -642,7 +649,7 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
 
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var patResult = await patManager.CreateToken(
-      new InternalDtos.CreatePersonalAccessTokenRequestDto("UserEndpoint PAT", PersonalAccessTokenPermissionMode.InheritOwner), caller.Id, new PrincipalDescriptor(PrincipalType.User, caller.Id, caller.TenantId, "test"));
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("UserEndpoint PAT", PersonalAccessTokenPermissionMode.InheritOwner), caller.Id, new PrincipalDescriptor(PrincipalType.User, caller.Id, caller.TenantId));
     Assert.True(patResult.IsSuccess);
 
     httpClient.DefaultRequestHeaders.Add(

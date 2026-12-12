@@ -38,12 +38,12 @@ public class PersonalAccessTokenManager(
   AppDb appDb,
   TimeProvider timeProvider,
   IPasswordHasher<string> passwordHasher,
-  ICredentialScopeService credentialScopeService,
+  ICredentialScopeManager credentialScopeManager,
   IAuthorizationChangeLogFactory changeLogFactory) : IPersonalAccessTokenManager
 {
   private readonly AppDb _appDb = appDb;
   private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
-  private readonly ICredentialScopeService _credentialScopeService = credentialScopeService;
+  private readonly ICredentialScopeManager _credentialScopeService = credentialScopeManager;
   private readonly IPasswordHasher<string> _passwordHasher = passwordHasher;
   private readonly TimeProvider _timeProvider = timeProvider;
 
@@ -96,8 +96,7 @@ public class PersonalAccessTokenManager(
         var ownerPrincipal = new PrincipalDescriptor(
           PrincipalType: PrincipalType.User,
           PrincipalId: userId,
-          TenantId: owner.TenantId,
-          AuthMethod: "pat-scope-validation");
+          TenantId: owner.TenantId);
 
         var scopeValidation = await _credentialScopeService.ValidateGrantableScopes(
           ownerPrincipal, owner.TenantId, requestScopes);
@@ -296,7 +295,7 @@ public class PersonalAccessTokenManager(
       await _appDb.PersonalAccessTokens
         .IgnoreQueryFilters()
         .Where(x => x.Id == id && x.UserId == userId && x.RevokedAt == null)
-        .ExecuteUpdateCompatAsync(
+        .ExecuteUpdateCompat(
           _appDb,
           q => q.ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, revokedAt)),
           x => x.RevokedAt = revokedAt);

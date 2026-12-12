@@ -37,8 +37,11 @@ public class JsInteropableComponent : ViewportAwareComponent
     {
       var componentType = GetType();
       _componentName = componentType.Name;
-      var assembly = componentType.Assembly.GetName().Name!;
-      _jsPath = componentType.FullName!
+      var assembly = componentType.Assembly.GetName().Name
+        ?? throw new InvalidOperationException($"{componentType.Name} is not loaded from a named assembly.");
+      var componentFullName = componentType.FullName
+        ?? throw new InvalidOperationException($"{componentType.Name} has no full name.");
+      _jsPath = componentFullName
         .Replace($"{assembly}", "")
         .Replace(".", "/")
         + $".razor.js?v={GetCacheBuster()}";
@@ -63,8 +66,6 @@ public class JsInteropableComponent : ViewportAwareComponent
     // Get the version of the main assembly (e.g., "1.0.0.12345")
     var appVersion = typeof(Program).Assembly.GetName().Version?.ToString() ?? "1.0.0";
 
-    // In Development, use a unique Guid to bust cache on every refresh.
-    // In Production, use the stable Assembly Version.
     return AppEnvironment.Value.IsDevelopment()
         ? Guid.NewGuid().ToString("N")
         : appVersion;

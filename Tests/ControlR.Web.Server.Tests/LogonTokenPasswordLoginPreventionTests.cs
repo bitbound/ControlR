@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Data.Enums;
 using ControlR.Web.Server.Services.LogonTokens;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ControlR.Web.Server.Tests;
@@ -75,7 +77,7 @@ public class LogonTokenPasswordLoginPreventionTests(ITestOutputHelper testOutput
         cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.True(createResult.IsSuccess);
-    var externalEmail = $"ext-{userCorrelationId}@controlr.local";
+    var externalEmail = (await GetGuestUser(testServer.Services, createResult.Value.UserId)).Email!;
 
     using var client = testServer.Factory.CreateClient();
     using var response = await client.PostAsJsonAsync(
@@ -114,12 +116,12 @@ public class LogonTokenPasswordLoginPreventionTests(ITestOutputHelper testOutput
         cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.True(createResult.IsSuccess);
-    var externalEmail = $"ext-{userCorrelationId}@controlr.local";
+    var guestUser = await GetGuestUser(testServer.Services, createResult.Value.UserId);
 
     using var client = testServer.Factory.CreateClient();
     using var response = await client.PostAsJsonAsync(
       $"{HttpConstants.Internal.AuthEndpoint}/interactive-login",
-      new InternalDtos.LoginRequestDto(externalEmail, userCorrelationId),
+      new InternalDtos.LoginRequestDto(guestUser.Email!, userCorrelationId),
       TestContext.Current.CancellationToken);
 
     Assert.Equal(
@@ -152,13 +154,12 @@ public class LogonTokenPasswordLoginPreventionTests(ITestOutputHelper testOutput
         cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.True(createResult.IsSuccess);
-    var externalUsername = $"ext-{userCorrelationId}";
-    var externalEmail = $"{externalUsername}@controlr.local";
+    var guestUser = await GetGuestUser(testServer.Services, createResult.Value.UserId);
 
     using var client = testServer.Factory.CreateClient();
     using var response = await client.PostAsJsonAsync(
       $"{HttpConstants.Internal.AuthEndpoint}/interactive-login",
-      new InternalDtos.LoginRequestDto(externalEmail, externalUsername),
+      new InternalDtos.LoginRequestDto(guestUser.Email!, guestUser.UserName!),
       TestContext.Current.CancellationToken);
 
     Assert.Equal(
@@ -195,5 +196,12 @@ public class LogonTokenPasswordLoginPreventionTests(ITestOutputHelper testOutput
     Assert.NotNull(payload);
     Assert.NotNull(payload.Tokens);
     Assert.NotEmpty(payload.Tokens.AccessToken);
+  }
+
+  // Read back rather than rebuilt, so the tests keep pinning the real account however the provider names it.
+  private static async Task<AppUser> GetGuestUser(IServiceProvider services, Guid userId)
+  {
+    return await services.GetRequiredService<UserManager<AppUser>>().FindByIdAsync(userId.ToString())
+      ?? throw new InvalidOperationException($"Expected external user {userId} to exist.");
   }
 }

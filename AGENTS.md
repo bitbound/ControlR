@@ -12,6 +12,7 @@ Detailed conventions (C# standards, API surface and DTOs, permissions, hub contr
 
 - Build: `dotnet build ControlR.slnx --verbosity quiet` (no output = success)
 - Run: Use IDE launch profiles — "Full Stack" in VS/Rider; "Full Stack (Debug)" or "Full Stack (Hot Reload)" in VS Code.
+- Aspire run (`aspire start`): watch mode is enabled via `features.defaultWatchEnabled` in `aspire.config.json`, which gives live Blazor WASM hot reload (`.razor`/`.cs` edits apply to the open browser page without a reload). The .NET resources use legacy `AddProject` with build-graph `ProjectReference`s in the AppHost csproj for this; do not convert them to `AddDotnetProject` until `aspire run --watch` ships (see `ControlR.Web.AppHost/Program.cs` comment). Do not run the AppHost under `dotnet watch` while watch mode is enabled — pick one.
 
 # Running Tests
 - When using xUnit v3 or higher, run tests with `dotnet run`, not `dotnet test`.
@@ -61,3 +62,5 @@ Services use extension methods, not direct `Program.cs` registrations:
 ## Planning
 
 - Planning documents and implementation notes go in `/.plans/` (not committed).
+
+

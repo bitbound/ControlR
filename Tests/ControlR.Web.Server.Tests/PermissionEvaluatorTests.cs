@@ -1,4 +1,3 @@
-using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
@@ -463,7 +462,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Device,
       deviceA.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id)));
 
     var evaluator = GetEvaluator(testApp);
     var principal = CreateUserPrincipal(user.Id, tenant.Id);
@@ -506,7 +505,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.User,
       user.Id,
@@ -514,7 +513,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Device,
       device.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id),
       PermissionEffect.Deny));
 
     var evaluator = GetEvaluator(testApp);
@@ -780,7 +779,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id)));
 
     var evaluator = GetEvaluator(testApp);
     var result = await evaluator.Evaluate(
@@ -1745,8 +1744,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
     var principal = new PrincipalDescriptor(
       PrincipalType.ServerServiceAccount,
       serviceAccountId,
-      TenantId: null,
-      AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
+      TenantId: null);
 
     var resourceA = new ResourceDescriptor(PermissionScopeKind.Device, deviceA.Id, tenantA.Id);
     var resultA = await evaluator.Evaluate(principal, PermissionNames.DeviceRead, resourceA, TestContext.Current.CancellationToken);
@@ -1853,8 +1851,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
     var principal = new PrincipalDescriptor(
       PrincipalType.ServerServiceAccount,
       serviceAccountId,
-      TenantId: null,
-      AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
+      TenantId: null);
     var resource = new ResourceDescriptor(PermissionScopeKind.Device, device.Id, tenant.Id);
 
     var before = await evaluator.Evaluate(principal, PermissionNames.DeviceRead, resource, TestContext.Current.CancellationToken);
@@ -1898,8 +1895,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
     var principal = new PrincipalDescriptor(
       PrincipalType.ServerServiceAccount,
       serviceAccountId,
-      TenantId: null,
-      AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
+      TenantId: null);
     var resource = new ResourceDescriptor(PermissionScopeKind.Device, device.Id, tenant.Id);
 
     var result = await evaluator.Evaluate(principal, PermissionNames.DeviceRead, resource, TestContext.Current.CancellationToken);
@@ -1930,8 +1926,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
     var principal = new PrincipalDescriptor(
       PrincipalType.ServerServiceAccount,
       serviceAccountId,
-      TenantId: null,
-      AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
+      TenantId: null);
 
     var allowedResource = new ResourceDescriptor(PermissionScopeKind.Device, device.Id, tenant.Id);
     var allowedResult = await evaluator.Evaluate(principal, PermissionNames.DeviceRead, allowedResource, TestContext.Current.CancellationToken);
@@ -1953,8 +1948,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
     var principal = new PrincipalDescriptor(
       PrincipalType.ServerServiceAccount,
       serviceAccountId,
-      TenantId: null,
-      AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
+      TenantId: null);
     var resource = new ResourceDescriptor(PermissionScopeKind.Device, Guid.NewGuid());
 
     var result = await evaluator.Evaluate(principal, PermissionNames.DeviceDelete, resource, TestContext.Current.CancellationToken);
@@ -1972,8 +1966,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
     var principal = new PrincipalDescriptor(
       PrincipalType.ServerServiceAccount,
       serviceAccountId,
-      TenantId: null,
-      AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
+      TenantId: null);
     var resource = new ResourceDescriptor(PermissionScopeKind.Device, Guid.NewGuid());
 
     var result = await evaluator.Evaluate(principal, PermissionNames.DeviceDelete, resource, TestContext.Current.CancellationToken);
@@ -2104,8 +2097,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
     var principal = new PrincipalDescriptor(
       PrincipalType.TenantServiceAccount,
       accountId,
-      TenantId: tenant.Id,
-      AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
+      TenantId: tenant.Id);
     var resource = new ResourceDescriptor(PermissionScopeKind.Device, Guid.NewGuid());
 
     var result = await evaluator.Evaluate(principal, PermissionNames.DeviceDelete, resource, TestContext.Current.CancellationToken);
@@ -2137,8 +2129,7 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
     var principal = new PrincipalDescriptor(
       PrincipalType.TenantServiceAccount,
       serviceAccountId,
-      TenantId: tenant.Id,
-      AuthMethod: PrincipalClaimValues.ServiceAccountCredentialMethod);
+      TenantId: tenant.Id);
     var resource = new ResourceDescriptor(PermissionScopeKind.Device, device.Id, tenant.Id);
 
     var result = await evaluator.Evaluate(principal, PermissionNames.DeviceRead, resource, TestContext.Current.CancellationToken);
@@ -2206,12 +2197,6 @@ public class PermissionEvaluatorTests(ITestOutputHelper testOutput)
       PrincipalType.User,
       userId,
       tenantId,
-      AuthMethod: credentialType switch
-      {
-        CredentialType.PersonalAccessToken => PrincipalClaimValues.PersonalAccessTokenMethod,
-        CredentialType.LogonToken => PrincipalClaimValues.LogonTokenMethod,
-        _ => "cookie"
-      },
       CredentialId: credentialId,
       CredentialType: credentialType,
       DeviceScopeId: deviceScopeId);

@@ -228,7 +228,6 @@ jobs:
           else {
             $NextVersion = "$($CurrentVersion.Major).$($CurrentVersion.Minor).$($CurrentVersion.Build + 1).0"
             Write-Host "Next version will be: $NextVersion"
-            # Persist next version to GH Variables for future runs
             if ($IsLinux) {
               /usr/bin/gh variable set CURRENT_VERSION --body $NextVersion
             }
@@ -239,7 +238,6 @@ jobs:
               gh variable set CURRENT_VERSION --body $NextVersion
             }
           }
-          # Expose the current version as a step output for this run
           echo "version=$CurrentVersion" >> $env:GITHUB_OUTPUT
           echo "prerelease=$PrereleaseFlag" >> $env:GITHUB_OUTPUT
 
@@ -339,7 +337,7 @@ jobs:
         uses: ./.github/actions/setup-dotnet
 
       - name: Install macOS workload
-        run: dotnet workload install macos
+        uses: ./.github/actions/install-macos-workload
 
       - name: Download Customization Config
         if: needs.download-customization.outputs.has_config == 'true'
@@ -468,7 +466,7 @@ jobs:
         uses: ./.github/actions/setup-dotnet
 
       - name: Install macOS workload
-        run: dotnet workload install macos
+        uses: ./.github/actions/install-macos-workload
 
       - name: Download Customization Config
         if: needs.download-customization.outputs.has_config == 'true'
@@ -503,19 +501,17 @@ jobs:
           artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
           artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
 
+  # Publishes the server without the agent and client bundles, so it runs beside the
+  # per-platform binary jobs instead of after them. Server Assembly merges the two payloads.
   build-web-server:
     name: Build Web Server
-    runs-on: ${{ inputs.use_self_hosted_runners && fromJson('["self-hosted","Windows"]') || fromJson('["ubuntu-latest"]') }}
-    needs:
-      [
-        set-version,
-        download-customization,
-        build-windows-binaries,
-        build-linux-binaries,
-        build-mac-binaries,
-      ]
+    runs-on: ${{ inputs.use_self_hosted_runners && fromJson('["self-hosted","Linux"]') || fromJson('["ubuntu-latest"]') }}
+    needs: [set-version, download-customization]
     env:
       VERSION: ${{ needs.set-version.outputs.version }}
+    outputs:
+      brand-key: ${{ steps.branding.outputs.brand-key }}
+      rids: ${{ steps.runtimes.outputs.rids }}
 
     steps:
       - name: Checkout
@@ -545,65 +541,6 @@ jobs:
           source-dir: '.'
           customization-config-path: ${{ needs.download-customization.outputs.has_config == 'true' && format('{0}/customization/customization.json', runner.temp) || '' }}
           version: ${{ env.VERSION }}
-
-      - name: Download Runtime Artifacts (win-x86)
-        uses: ./.github/actions/download-artifact
-        with:
-          name: Downloads-win-x86
-          path: ControlR.Web.Server/wwwroot/downloads/win-x86/
-          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
-          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
-
-      - name: Download Runtime Artifacts (win-x64)
-        uses: ./.github/actions/download-artifact
-        with:
-          name: Downloads-win-x64
-          path: ControlR.Web.Server/wwwroot/downloads/win-x64/
-          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
-          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
-
-      - name: Download Runtime Artifacts (linux-x64)
-        uses: ./.github/actions/download-artifact
-        with:
-          name: Downloads-linux-x64
-          path: ControlR.Web.Server/wwwroot/downloads/linux-x64/
-          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
-          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
-
-      - name: Download Runtime Artifacts (macOS ARM64)
-        uses: ./.github/actions/download-artifact
-        with:
-          name: Downloads-osx-arm64
-          path: ControlR.Web.Server/wwwroot/downloads/osx-arm64/
-          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
-          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
-
-      - name: Download Runtime Artifacts (macOS x64)
-        uses: ./.github/actions/download-artifact
-        with:
-          name: Downloads-osx-x64
-          path: ControlR.Web.Server/wwwroot/downloads/osx-x64/
-          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
-          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
-
-      - name: Create Version.txt
-        shell: pwsh
-        run: |
-          Set-Content -Path "ControlR.Web.Server/wwwroot/downloads/Version.txt" -Value $env:VERSION -Force -Encoding UTF8
-
-      - name: Copy Release Notes
-        shell: pwsh
-        run: |
-          if (Test-Path ".release-notes/current.md") {
-            Copy-Item -Path ".release-notes/current.md" -Destination "ControlR.Web.Server/wwwroot/downloads/release-notes.md" -Force
-          } else {
-            Write-Host "No .release-notes/current.md found. Creating placeholder."
-            @"
-          ## $env:VERSION
-
-          _No release notes available yet._
-          "@ | Set-Content -Path "ControlR.Web.Server/wwwroot/downloads/release-notes.md" -Encoding UTF8
-          }
 
       - name: Resolve Target Runtimes
         id: runtimes
@@ -637,23 +574,11 @@ jobs:
             }
           }
 
-      - name: Verify Download Artifacts
+      - name: Verify Server Payload
         shell: pwsh
         run: |
           $runtimes = ConvertFrom-Json '${{ steps.runtimes.outputs.rids }}'
           $RequiredPaths = @(
-            "wwwroot/downloads/Version.txt",
-            "wwwroot/downloads/release-notes.md",
-            "wwwroot/downloads/win-x86/$env:BRAND_KEY.Agent.Installer.exe",
-            "wwwroot/downloads/win-x64/$env:BRAND_KEY.Agent.Installer.exe",
-            "wwwroot/downloads/win-x86/$env:BRAND_KEY.Agent.bundle.zip",
-            "wwwroot/downloads/win-x64/$env:BRAND_KEY.Agent.bundle.zip",
-            "wwwroot/downloads/linux-x64/$env:BRAND_KEY.Agent.Installer",
-            "wwwroot/downloads/linux-x64/$env:BRAND_KEY.Agent.bundle.zip",
-            "wwwroot/downloads/osx-arm64/$env:BRAND_KEY.Agent.Installer",
-            "wwwroot/downloads/osx-arm64/$env:BRAND_KEY.Agent.bundle.zip",
-            "wwwroot/downloads/osx-x64/$env:BRAND_KEY.Agent.Installer",
-            "wwwroot/downloads/osx-x64/$env:BRAND_KEY.Agent.bundle.zip",
             "wwwroot/lib/monaco-editor/min/vs/editor/editor.main.js",
             "novnc/vnc.html"
           )
@@ -667,14 +592,191 @@ jobs:
             }
           }
 
+      - name: Upload Server Staging
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: ServerStaging
+          path: ControlR.Web.Server/bin/publish
+          retention-days: ${{ env.RETENTION_DAYS_ARTIFACTS }}
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+  # The published server carries the agent and client bundles as static files under
+  # wwwroot/downloads, so the merged tree is what every publishing workflow expects.
+  # Nothing compiles against those files, which is why they can be copied in after publish.
+  server-assembly:
+    name: Server Assembly
+    runs-on: ${{ inputs.use_self_hosted_runners && fromJson('["self-hosted","Linux"]') || fromJson('["ubuntu-latest"]') }}
+    needs:
+      [
+        set-version,
+        build-web-server,
+        build-windows-binaries,
+        build-linux-binaries,
+        build-mac-binaries,
+      ]
+    env:
+      VERSION: ${{ needs.set-version.outputs.version }}
+      BRAND_KEY: ${{ needs.build-web-server.outputs.brand-key }}
+      SERVER_RIDS: ${{ needs.build-web-server.outputs.rids }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          clean: true
+          fetch-depth: 0
+          ref: ${{ inputs.ref || '' }}
+
+      - name: Download Server Staging
+        uses: ./.github/actions/download-artifact
+        with:
+          name: ServerStaging
+          path: ControlR.Web.Server/bin/publish
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      - name: Download Runtime Artifacts (win-x86)
+        uses: ./.github/actions/download-artifact
+        with:
+          name: Downloads-win-x86
+          path: ${{ runner.temp }}/downloads/win-x86
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      - name: Download Runtime Artifacts (win-x64)
+        uses: ./.github/actions/download-artifact
+        with:
+          name: Downloads-win-x64
+          path: ${{ runner.temp }}/downloads/win-x64
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      - name: Download Runtime Artifacts (linux-x64)
+        uses: ./.github/actions/download-artifact
+        with:
+          name: Downloads-linux-x64
+          path: ${{ runner.temp }}/downloads/linux-x64
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      - name: Download Runtime Artifacts (macOS ARM64)
+        uses: ./.github/actions/download-artifact
+        with:
+          name: Downloads-osx-arm64
+          path: ${{ runner.temp }}/downloads/osx-arm64
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      - name: Download Runtime Artifacts (macOS x64)
+        uses: ./.github/actions/download-artifact
+        with:
+          name: Downloads-osx-x64
+          path: ${{ runner.temp }}/downloads/osx-x64
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      # Each published runtime directory needs its own copy. The staging payload holds one
+      # wwwroot per runtime identifier, so a single download is replicated per runtime here.
+      - name: Merge Downloads Into Server Payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtimes = ConvertFrom-Json $env:SERVER_RIDS
+          $platforms = @('win-x86', 'win-x64', 'linux-x64', 'osx-arm64', 'osx-x64')
+          foreach ($runtime in $runtimes) {
+            $downloadsRoot = "ControlR.Web.Server/bin/publish/$runtime/wwwroot/downloads"
+            New-Item -Path $downloadsRoot -ItemType Directory -Force | Out-Null
+            foreach ($platform in $platforms) {
+              $source = Join-Path $env:RUNNER_TEMP "downloads/$platform"
+              if (-not (Test-Path -PathType Container $source)) {
+                throw "Expected downloads for $platform at '$source'."
+              }
+              $destination = Join-Path $downloadsRoot $platform
+              New-Item -Path $destination -ItemType Directory -Force | Out-Null
+              Copy-Item -Path (Join-Path $source '*') -Destination $destination -Recurse -Force
+            }
+          }
+
+      - name: Create Version.txt and Release Notes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtimes = ConvertFrom-Json $env:SERVER_RIDS
+          if (Test-Path ".release-notes/current.md") {
+            $notes = Get-Content -Path ".release-notes/current.md" -Raw
+          } else {
+            Write-Host "No .release-notes/current.md found. Creating placeholder."
+            $notes = "## $env:VERSION`n`n_No release notes available yet._`n"
+          }
+          foreach ($runtime in $runtimes) {
+            $downloadsRoot = "ControlR.Web.Server/bin/publish/$runtime/wwwroot/downloads"
+            Set-Content -Path "$downloadsRoot/Version.txt" -Value $env:VERSION -Force -Encoding UTF8
+            Set-Content -Path "$downloadsRoot/release-notes.md" -Value $notes -Force -Encoding UTF8
+          }
+
+      - name: Verify Download Artifacts
+        shell: pwsh
+        run: |
+          $runtimes = ConvertFrom-Json $env:SERVER_RIDS
+          $RequiredPaths = @(
+            "wwwroot/downloads/Version.txt",
+            "wwwroot/downloads/release-notes.md",
+            "wwwroot/downloads/win-x86/$env:BRAND_KEY.Agent.Installer.exe",
+            "wwwroot/downloads/win-x64/$env:BRAND_KEY.Agent.Installer.exe",
+            "wwwroot/downloads/win-x86/$env:BRAND_KEY.Agent.bundle.zip",
+            "wwwroot/downloads/win-x64/$env:BRAND_KEY.Agent.bundle.zip",
+            "wwwroot/downloads/linux-x64/$env:BRAND_KEY.Agent.Installer",
+            "wwwroot/downloads/linux-x64/$env:BRAND_KEY.Agent.bundle.zip",
+            "wwwroot/downloads/osx-arm64/$env:BRAND_KEY.Agent.Installer",
+            "wwwroot/downloads/osx-arm64/$env:BRAND_KEY.Agent.bundle.zip",
+            "wwwroot/downloads/osx-x64/$env:BRAND_KEY.Agent.Installer",
+            "wwwroot/downloads/osx-x64/$env:BRAND_KEY.Agent.bundle.zip",
+            "wwwroot/downloads/win-x86/$env:BRAND_KEY.Assist.exe",
+            "wwwroot/downloads/win-x64/$env:BRAND_KEY.Assist.exe",
+            "wwwroot/downloads/linux-x64/$env:BRAND_KEY.Assist",
+            "wwwroot/downloads/osx-arm64/$env:BRAND_KEY.Assist.dmg",
+            "wwwroot/downloads/osx-x64/$env:BRAND_KEY.Assist.dmg"
+          )
+          foreach ($runtime in $runtimes) {
+            foreach ($RequiredPath in $RequiredPaths) {
+              $TestPath = "ControlR.Web.Server/bin/publish/$runtime/$RequiredPath"
+              if (!(Test-Path $TestPath)) {
+                Write-Error "$TestPath not found."
+                exit 1
+              }
+            }
+          }
+
+      - name: Upload Server
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: Server
+          path: ControlR.Web.Server/bin/publish
+          retention-days: ${{ env.RETENTION_DAYS_ARTIFACTS }}
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      - name: Upload docker-compose
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: DockerCompose
+          path: docker-compose/docker-compose.yml
+          retention-days: ${{ env.RETENTION_DAYS_ARTIFACTS }}
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
       # The authoritative record of what this build produced. Publishing workflows read it
       # through .github/actions/get-build-metadata instead of re-deriving version and
       # prerelease state from the payload. Add properties here as the need arises.
+      #
+      # Written after the Server artifact uploads, so a run that has metadata has a payload
+      # to publish.
       - name: Write Build Metadata
         shell: pwsh
         env:
           PRERELEASE: ${{ needs.set-version.outputs.prerelease }}
-          SERVER_RIDS: ${{ steps.runtimes.outputs.rids }}
+          SERVER_RIDS: ${{ needs.build-web-server.outputs.rids }}
         run: |
           $PrereleaseValue = "$env:PRERELEASE".Trim().ToLowerInvariant()
           if ($PrereleaseValue -notin @('true', 'false')) {
@@ -700,30 +802,12 @@ jobs:
           artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
           artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
 
-      - name: Upload Server
-        uses: ./.github/actions/upload-artifact
-        with:
-          name: Server
-          path: ControlR.Web.Server/bin/publish
-          retention-days: ${{ env.RETENTION_DAYS_ARTIFACTS }}
-          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
-          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
-
-      - name: Upload docker-compose
-        uses: ./.github/actions/upload-artifact
-        with:
-          name: DockerCompose
-          path: docker-compose/docker-compose.yml
-          retention-days: ${{ env.RETENTION_DAYS_ARTIFACTS }}
-          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
-          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
-
       - name: Print Build Summary
         shell: pwsh
         env:
           GIT_REF: ${{ github.ref }}
           SERVER_RUNTIME: ${{ inputs.server_runtime }}
-          SERVER_RIDS: ${{ steps.runtimes.outputs.rids }}
+          SERVER_RIDS: ${{ needs.build-web-server.outputs.rids }}
           USE_SELF_HOSTED_RUNNERS: ${{ inputs.use_self_hosted_runners }}
           USE_LOCAL_STORAGE: ${{ inputs.use_local_storage }}
           CUSTOMIZATION_CONFIG_URL: ${{ inputs.customization_config_url }}

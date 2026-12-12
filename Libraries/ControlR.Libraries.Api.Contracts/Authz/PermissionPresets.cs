@@ -3,14 +3,15 @@ namespace ControlR.Libraries.Api.Contracts.Authz;
 /// <summary>
 /// Named permission presets: curated permission sets used to seed principals (the first/bootstrap
 /// user, test users, and the role-to-permission backfill). These are the assignable templates that
-/// replaced the legacy role bundles; roles no longer participate in authorization, but the curated
-/// sets remain the canonical groupings of related permissions.
+/// Named permission presets used to seed principals (the first/bootstrap user, test users, and the
+/// role-to-permission backfill). These are the canonical groupings of related permissions.
 /// </summary>
 public static class PermissionPresets
 {
   public const string AgentInstaller = "Agent Installer";
   public const string DeviceSuperUser = "Device Superuser";
   public const string InstallerKeyManager = "Installer Key Manager";
+  public const string ScriptsManager = "Scripts Manager";
   public const string SelfService = "Self Service";
   public const string ServerAdministrator = "Server Administrator";
   public const string ServiceAccountManager = "Service Account Manager";
@@ -60,6 +61,15 @@ public static class PermissionPresets
         PermissionNames.TenantCustomersRead,
         PermissionNames.TenantCustomersWrite,
         PermissionNames.TenantTagsWrite,
+        PermissionNames.TenantScriptsRead,
+        PermissionNames.TenantScriptsWrite,
+        PermissionNames.TenantScriptsDelete,
+        PermissionNames.TenantScriptsSelfWrite,
+        PermissionNames.TenantScriptsOthersRead,
+        PermissionNames.TenantScriptSchedulesRead,
+        PermissionNames.TenantScriptSchedulesWrite,
+        PermissionNames.TenantScriptSchedulesDelete,
+        PermissionNames.DeviceScriptExecute,
         PermissionNames.TenantPermissionsRead,
         PermissionNames.TenantAuthorizationLogsRead,
         PermissionNames.TenantPermissionsWrite,
@@ -102,12 +112,26 @@ public static class PermissionPresets
         PermissionNames.DeviceFileSystemTransferUpload,
         PermissionNames.DeviceFileSystemTransferDownload,
         PermissionNames.DeviceTerminalUse,
+        PermissionNames.DeviceScriptExecute,
         PermissionNames.DeviceVncRelayConnect,
         PermissionNames.DeviceLogonTokenCreate,
         PermissionNames.DeviceWakeSend,
         PermissionNames.DevicePowerManage,
         PermissionNames.DeviceAgentUpdate,
         PermissionNames.AssistSessionsConnect,
+      ],
+
+      // Authorship only: with no device.script.execute, a holder can write a schedule but nothing it
+      // targets will run until device reach is granted separately.
+      [ScriptsManager] =
+      [
+        PermissionNames.TenantScriptsRead,
+        PermissionNames.TenantScriptsWrite,
+        PermissionNames.TenantScriptsDelete,
+        PermissionNames.TenantScriptsSelfWrite,
+        PermissionNames.TenantScriptSchedulesRead,
+        PermissionNames.TenantScriptSchedulesWrite,
+        PermissionNames.TenantScriptSchedulesDelete,
       ],
 
       [AgentInstaller] =
@@ -133,13 +157,13 @@ public static class PermissionPresets
         PermissionNames.ServiceAccountRotateCredentials,
       ],
 
-      // Baseline every interactive user gets: managing their own personal access tokens.
-      // Mirrors the pre-permissions behavior where the self-PAT endpoints were available to
-      // any authenticated user. External (guest) users are intentionally excluded.
+      // Baseline every interactive user gets: their own personal access tokens and their own script
+      // library. External guest accounts are created outside UserCreator, so they receive neither.
       [SelfService] =
       [
         PermissionNames.PersonalAccessTokenSelfRead,
         PermissionNames.PersonalAccessTokenSelfWrite,
+        PermissionNames.TenantScriptsSelfWrite,
       ],
     };
   }

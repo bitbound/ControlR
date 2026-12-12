@@ -58,6 +58,7 @@ public class HubDtoProtocolRoundTripTests
   public static TheoryData<Type> RepresentativeTypes => new()
   {
     typeof(RemoteControlSessionRequestDto),
+    typeof(StartVncSessionRequestDto),
     typeof(VncSessionRequestDto),
     typeof(ChatMessageHubDto),
     typeof(ChatResponseHubDto),
@@ -162,6 +163,15 @@ public class HubDtoProtocolRoundTripTests
         ViewerConnectionId = "conn-1",
         ViewerName = "jared",
       };
+    }
+
+    if (dtoType == typeof(StartVncSessionRequestDto))
+    {
+      return new StartVncSessionRequestDto(
+        SessionId: Guid.NewGuid(),
+        RelayAccessToken: "Zm9vYmFy-x_9",
+        DeviceId: Guid.NewGuid(),
+        Port: 5900);
     }
 
     if (dtoType == typeof(VncSessionRequestDto))

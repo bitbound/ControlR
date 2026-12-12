@@ -20,18 +20,36 @@
       else
       {
         <MudPaper MaxHeight="350px" Class="overflow-y-auto">
-          <MudList T="DeviceResponseDto"
-                   SelectedValue="_selectedDevice"
-                   SelectedValueChanged="HandleSelectedChanged"
-                   SelectionMode="SelectionMode.SingleSelection"
-                   Color="Color.Primary">
-            @foreach (var device in _devices)
-            {
-              <MudListItem T="DeviceResponseDto" Value="@device">
-                @DeviceDisplay.GetFullDisplayName(device)
-              </MudListItem>
-            }
-          </MudList>
+          @if (MultiSelect)
+          {
+            <MudList T="DeviceResponseDto"
+                     SelectedValues="_selectedDevices"
+                     SelectedValuesChanged="HandleSelectedValuesChanged"
+                     SelectionMode="SelectionMode.MultiSelection"
+                     Color="Color.Primary">
+              @foreach (var device in _devices)
+              {
+                <MudListItem T="DeviceResponseDto" Value="@device">
+                  @DeviceDisplay.GetFullDisplayName(device)
+                </MudListItem>
+              }
+            </MudList>
+          }
+          else
+          {
+            <MudList T="DeviceResponseDto"
+                     SelectedValue="_selectedDevice"
+                     SelectedValueChanged="HandleSelectedChanged"
+                     SelectionMode="SelectionMode.SingleSelection"
+                     Color="Color.Primary">
+              @foreach (var device in _devices)
+              {
+                <MudListItem T="DeviceResponseDto" Value="@device">
+                  @DeviceDisplay.GetFullDisplayName(device)
+                </MudListItem>
+              }
+            </MudList>
+          }
           @if (_devices.Count == 0)
           {
             <MudText Typo="Typo.body2" Class="pa-4 mud-text-secondary">No devices found.</MudText>
@@ -44,8 +62,9 @@
   </DialogContent>
   <DialogActions>
     <MudButton OnClick="Cancel">Cancel</MudButton>
-    <MudButton Color="Color.Primary" Variant="Variant.Outlined" OnClick="Select" Disabled="@(_selectedDevice is null)">
-      Select
+    <MudButton Color="Color.Primary" Variant="Variant.Outlined" OnClick="Select"
+               Disabled="@(MultiSelect ? _selectedDevices.Count == 0 : _selectedDevice is null)">
+      @(MultiSelect && _selectedDevices.Count > 0 ? $"Select {_selectedDevices.Count}" : "Select")
     </MudButton>
   </DialogActions>
 </MudDialog>

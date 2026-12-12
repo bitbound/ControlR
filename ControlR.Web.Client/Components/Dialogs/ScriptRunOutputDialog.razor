@@ -1,0 +1,28 @@
+<MudDialog>
+  <TitleContent>
+    <MudText Typo="Typo.h6">@Title</MudText>
+  </TitleContent>
+  <DialogContent>
+    @if (!string.IsNullOrWhiteSpace(Body))
+    {
+      <div class="d-flex justify-end mb-2">
+        <MudTooltip Text="Copy all output">
+          <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" Color="Color.Primary"
+            OnClick="CopyToClipboard" />
+        </MudTooltip>
+      </div>
+
+      <MudPaper Outlined="true" Class="pa-3"
+        Style="background-color: var(--mud-palette-background); max-height: 60vh; overflow: auto;">
+        <pre class="ma-0" style="white-space: pre-wrap;">@Body</pre>
+      </MudPaper>
+    }
+    else
+    {
+      <MudText Typo="Typo.body2" Class="mud-text-secondary">This device produced no output.</MudText>
+    }
+  </DialogContent>
+  <DialogActions>
+    <MudButton OnClick="Close">Close</MudButton>
+  </DialogActions>
+</MudDialog>

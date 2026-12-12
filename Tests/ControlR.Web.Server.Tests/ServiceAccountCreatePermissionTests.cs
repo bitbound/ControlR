@@ -30,7 +30,7 @@ public class ServiceAccountCreatePermissionTests(ITestOutputHelper testOutput)
       PermissionNames.ServerServiceAccountsRead,
       PermissionNames.ServerServiceAccountsWrite);
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     // Omitting accessMode must never grant Unrestricted. The non-nullable enum binds to
     // its default (Restricted), so the created account must be Restricted, not a silent
@@ -64,7 +64,7 @@ public class ServiceAccountCreatePermissionTests(ITestOutputHelper testOutput)
       PermissionNames.ServerServiceAccountsWrite,
       PermissionNames.ServerPermissionsWrite);
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     var createResponse = await httpClient.PostAsJsonAsync(
       HttpConstants.V1.ServerServiceAccountsEndpoint,
@@ -142,7 +142,7 @@ public class ServiceAccountCreatePermissionTests(ITestOutputHelper testOutput)
       PermissionNames.ServerServiceAccountsRead,
       PermissionNames.ServerServiceAccountsWrite);
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     // Creating a Restricted server account only requires the write permission, which
     // this user holds, so it succeeds.
@@ -181,7 +181,7 @@ public class ServiceAccountCreatePermissionTests(ITestOutputHelper testOutput)
       PermissionNames.ServerServiceAccountsRead,
       PermissionNames.ServerServiceAccountsWrite);
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     // A write-only user (no ServerPermissionsWrite) cannot create an Unrestricted
     // server account, which grants full server bypass.
@@ -254,7 +254,7 @@ public class ServiceAccountCreatePermissionTests(ITestOutputHelper testOutput)
       PermissionNames.ServiceAccountRead,
       PermissionNames.ServiceAccountWrite);
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
 
     // Create succeeds with only the write permission.
     var createResponse = await httpClient.PostAsJsonAsync(
@@ -295,8 +295,7 @@ public class ServiceAccountCreatePermissionTests(ITestOutputHelper testOutput)
     return new PrincipalDescriptor(
       PrincipalType: PrincipalType.User,
       PrincipalId: userId,
-      TenantId: tenantId,
-      AuthMethod: "cookie");
+      TenantId: tenantId);
   }
 
   private static async Task GrantServerPermissions(

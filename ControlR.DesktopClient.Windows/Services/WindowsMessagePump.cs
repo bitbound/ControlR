@@ -123,7 +123,6 @@ internal class WindowsMessagePump(
       while (!_workQueue.IsCompleted)
       {
         stoppingToken.ThrowIfCancellationRequested();
-        // Process any queued work items
         while (_workQueue.TryTake(out var workItem, 10, stoppingToken))
         {
           try
@@ -136,7 +135,6 @@ internal class WindowsMessagePump(
           }
         }
 
-        // Process Windows messages
         unsafe
         {
           MSG msg;

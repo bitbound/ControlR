@@ -3,7 +3,8 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <TargetFramework>$(XplatTarget)</TargetFramework>
+    <!-- No TargetFramework: plain net10.0 keeps this project off the macOS platform pack that the
+         Avalonia app project would bring in. -->
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,7 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\ControlR.Assist\ControlR.Assist.csproj" />
+    <ProjectReference Include="..\..\ControlR.Assist.Common\ControlR.Assist.Common.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -83,8 +83,7 @@ public class EffectivePermissionsController(
         _ => throw new InvalidOperationException("Unsupported principal kind.")
       },
       PrincipalId: principalId,
-      TenantId: resolvedTenantId,
-      AuthMethod: "effective-permission-query");
+      TenantId: resolvedTenantId);
 
     var resource = new ResourceDescriptor(scopeKind, scopeId, resolvedTenantId);
 

@@ -3,7 +3,6 @@ using System.Collections.Immutable;
 using System.Drawing;
 using ControlR.DesktopClient.Common.Models;
 using ControlR.DesktopClient.Common.ServiceInterfaces;
-using ControlR.DesktopClient.Mac.Helpers;
 using ControlR.Libraries.NativeInterop.Mac;
 using ControlR.Libraries.Shared.Primitives;
 using Microsoft.Extensions.Logging;

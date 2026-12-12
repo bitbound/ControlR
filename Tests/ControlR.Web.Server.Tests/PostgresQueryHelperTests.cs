@@ -1,4 +1,4 @@
-using ControlR.Web.Server.Data.Helpers;
+using ControlR.Web.Server.Extensions.Database;
 
 namespace ControlR.Web.Server.Tests;
 

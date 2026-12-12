@@ -2,7 +2,7 @@
 @inject ILazyInjector<IHubConnector> HubConnector
 @inject ILazyInjector<IWhatsNewNotifier> WhatsNewNotifier
 
-<div class="@ThemeClass">
+<div class="h-100 @ThemeClass">
   <ControlRLayoutProvider CurrentPalette="@CurrentPalette" @bind-IsDarkMode="@IsDarkMode" CustomTheme="@CustomTheme">
 
     @if (IsMainUiDisabled)

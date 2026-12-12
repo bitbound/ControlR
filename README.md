@@ -60,20 +60,19 @@ If your service is guaranteed to only receive traffic from a trusted reverse pro
 
 If the public IP for your connected devices is not showing correctly, the problem is likely due to a misconfiguration here.  If `ControlR_Logging__LogLevel__Microsoft.AspNetCore.HttpOverrides` is set to `Debug`, you will see internal logs from Microsoft's `ForwardedHeadersMiddleware` showing the IP that isn't being trusted.
 
-## Agent Route Allowlist (Cloudflare Access and Similar Proxies)
+## Customer Desktop App Route Allowlist (Cloudflare Access and Similar Proxies)
 
-If you front your server with a browser-authentication proxy such as Cloudflare Access, Tailscale Funnel, or Pomerium, you need to know which paths the agent actually uses. The agent runs unattended on managed devices and cannot complete a browser-based login flow, so the routes it calls must reach the server without going through the proxy's auth layer. Everything else can stay behind it.
-
-The agent only touches these four route patterns:
+If you front your server with a browser-authentication proxy, the customer desktop apps have no way to complete the proxy's login page, so the paths they call must bypass the proxy's authentication.
 
 | Path | Transport | Purpose |
 |------|-----------|---------|
 | `/hubs/agent` | HTTP and WebSockets | SignalR connection between the agent and the server. Carries device registration, heartbeats, status updates, and command dispatch. |
-| `/relay` | WebSockets | Used by the desktop client on the target device to stream screen captures and receive input events during remote control sessions. |
-| `/api/agent` | HTTP | REST endpoints used by the agent (update metadata, device registration, etc.). |
+| `/hubs/assist` | HTTP and WebSockets | SignalR connections for a Flash Assist session. Carries session creation, the consent request the customer answers in the app, and viewer presence. |
+| `/relay` | WebSockets | Streams screen captures and delivers input events during a remote control session, for both the desktop client on a managed device and the Flash Assist app. |
+| `/api/agent` | HTTP | REST endpoints called before anyone signs in: device registration and update metadata. |
 | `/downloads` | HTTP | Agent bundles, installers, and `Version.txt` that the agent fetches when checking for and applying updates. |
 
-Configure your proxy to bypass authentication for these four prefixes. All other paths, including the web UI, the viewer SignalR hub (`/hubs/viewer`), and the internal and V1 API surfaces, should remain protected. The agent does not need access to any of them.
+Configure your proxy to bypass authentication for these prefixes. Every other path should stay protected, including the web UI, the viewer SignalR hub (`/hubs/viewer`), and the rest of the internal and V1 API surfaces.
 
 ## Server Configuration:
 
@@ -131,6 +130,47 @@ By default, the server is single-tenant, in the sense that there can only be one
 Setting `ControlR_AppOptions__EnablePublicRegistration` to `true` in the docker-compose file will allow anyone to create a new account on the server. A new tenant is created for each account created this way.
 
 The database uses EF Core's [Global Query Filters](https://learn.microsoft.com/en-us/ef/core/querying/filters) feature to isolate tenant data (devices, users, etc.);
+
+## Single Sign-On (OIDC)
+
+ControlR can hand sign-in to any OpenID Connect provider, such as Microsoft Entra ID, Keycloak, Authentik, or Okta. One provider serves the whole instance.
+
+### 1. Register ControlR at your provider
+
+Create a confidential client (one with a client secret) and register this redirect URI: `https://your-controlr-host/signin-oidc`. Copy the authority URL, the client ID, and the client secret. The authority is the issuer base URL, for example `https://login.microsoftonline.com/<tenant-id>/v2.0` for Entra ID or `https://keycloak.example.com/realms/<realm>` for Keycloak, and the server must be able to reach it over HTTPS.
+
+### 2. Point ControlR at it
+
+Set these in the docker-compose file (or the matching keys in the `Oidc` section of appsettings) and restart:
+
+```
+ControlR_Oidc__Authority: "https://your-provider/..."
+ControlR_Oidc__ClientId: "your-client-id"
+ControlR_Oidc__ClientSecret: "your-client-secret"
+```
+
+The login page now shows a Single Sign-On button. Rename it with `Oidc:DisplayName`. On a brand-new instance the first account created, including through SSO, becomes the administrator. On an established instance, each person who signs in through the provider joins the existing tenant automatically. Public registration and invitations are disabled while single sign-on is enabled, so leave `EnablePublicRegistration` off.
+
+### 3. Restrict sign-in to groups or roles (optional)
+
+Set `Oidc:RequiredGroups` to the allowed values, and make sure the provider actually sends them:
+
+- The claim must be a flat, top-level claim. `Oidc:GroupsClaim` names it and defaults to `groups`; set it to whatever your provider emits, such as `roles`. Nested claims like Keycloak's `realm_access.roles` need a provider-side mapper that flattens them.
+- Some providers release membership only when a scope asks for it. Add that scope to `Oidc:Scopes`, which defaults to `openid profile email`. The server never guesses a membership scope for you.
+
+Provider notes:
+
+- **Entra ID:** add the groups optional claim (or app roles) in the app registration's token configuration. No extra scope is needed for membership. Keep `email` in the scope list so the sign-up form gets an address.
+- **Keycloak:** add a client mapper that emits a flat `groups` claim (a realm-role mapper with claim name `groups` works), and add `groups` to `Oidc:Scopes`.
+- **Other providers:** emit a flat membership claim, request whatever scope releases it, and point `Oidc:GroupsClaim` at the claim name.
+
+An account outside the list is refused before it can create a user, and the sign-in page says why. If the provider reports that the account belongs to more groups than it can list, the refusal says that instead.
+
+The list is checked when a person signs in. Someone already signed in keeps working until their session ends, which is at most `SignInSessionExpirationHours` (12 by default) and can be lowered for a stricter window. Removing their role later therefore takes effect by itself within that time. Deleting the user in ControlR revokes access on their next request instead, and works whatever the session timer says.
+
+### SSO-only sign-in
+
+Set `ControlR_AppOptions__DisableLocalAuth` to `true` to remove local passwords and passkeys, leaving the configured providers as the only interactive sign-in methods. If the provider becomes unreachable, set it back to `false` and restart.
 
 ## Agent OS Support:
 

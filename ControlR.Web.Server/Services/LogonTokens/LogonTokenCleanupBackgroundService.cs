@@ -31,7 +31,7 @@ public class LogonTokenCleanupBackgroundService(
     var query = db.LogonTokens
       .Where(x => x.ExpiresAt < now || x.IsConsumed);
 
-    var removedCount = await query.ExecuteDeleteCompatAsync(db, cancellationToken);
+    var removedCount = await query.ExecuteDeleteCompat(db, cancellationToken);
 
     if (removedCount > 0)
     {

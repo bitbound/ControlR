@@ -52,10 +52,8 @@
         return;
       }
 
-      // Map MessageSeverity to MudBlazor Severity
       _mudSeverity = _alert.Severity.ToMudSeverity();
 
-      // Check if the user previously dismissed this alert (only if not sticky)
       if (!_alert.IsSticky && 
           await HasAlertBeenDismissed(_alert.Message, _alert.Severity))
       {
@@ -81,7 +79,6 @@
 
       _isVisible = false;
 
-      // If not sticky, save dismiss state to localStorage
       if (!_alert.IsSticky)
       {
         await LocalStorage.SetItem(LocalStorageKey, $"{_alert.Message}-{_alert.Severity}");

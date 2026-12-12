@@ -58,7 +58,7 @@ else
         with a unique code. Enter the code in the confirmation box below.
       </MudText>
 
-      <EditForm Model="Input" FormName="send-code" OnValidSubmit="OnValidSubmitAsync" method="post">
+      <EditForm Model="Input" FormName="send-code" OnValidSubmit="OnValidSubmit" method="post">
         <DataAnnotationsValidator/>
         <MudGrid>
           <MudItem xs="12">
@@ -99,17 +99,16 @@ else
       return;
     }
 
-    await LoadSharedKeyAndQrCodeUriAsync(_user);
+    await LoadSharedKeyAndQrCodeUri(_user);
   }
 
-  private async Task OnValidSubmitAsync()
+  private async Task OnValidSubmit()
   {
     if (_user is null)
     {
       RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);
       return;
     }
-    // Strip spaces and hyphens
     var verificationCode = Input.Code.Replace(" ", string.Empty).Replace("-", string.Empty);
 
     var is2FaTokenValid = await UserManager.VerifyTwoFactorTokenAsync(
@@ -137,7 +136,7 @@ else
     }
   }
 
-  private async ValueTask LoadSharedKeyAndQrCodeUriAsync(AppUser user)
+  private async ValueTask LoadSharedKeyAndQrCodeUri(AppUser user)
   {
     // Load the authenticator key & QR code URI to display on the form
     var unformattedKey = await UserManager.GetAuthenticatorKeyAsync(user);
@@ -147,10 +146,12 @@ else
       unformattedKey = await UserManager.GetAuthenticatorKeyAsync(user);
     }
 
-    _sharedKey = FormatKey(unformattedKey!);
+    ArgumentException.ThrowIfNullOrWhiteSpace(unformattedKey);
+    _sharedKey = FormatKey(unformattedKey);
 
     var email = await UserManager.GetEmailAsync(user);
-    _authenticatorUri = GenerateQrCodeUri(email!, unformattedKey!);
+    ArgumentException.ThrowIfNullOrWhiteSpace(email);
+    _authenticatorUri = GenerateQrCodeUri(email, unformattedKey);
     _qrCodeDataUri = GetQrCodeDataUri(_authenticatorUri);
   }
 

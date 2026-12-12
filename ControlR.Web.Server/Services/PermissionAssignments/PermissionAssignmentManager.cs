@@ -1,5 +1,6 @@
 using ControlR.Libraries.Shared.Services.Locks;
 using ControlR.Web.Server.Authz.Permissions;
+using ControlR.Web.Server.Constants;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.Authorization.PermissionRules;
@@ -66,14 +67,14 @@ public interface IPermissionAssignmentManager
 public class PermissionAssignmentManager(
   AppDb appDb,
   IPermissionEvaluator permissionEvaluator,
-  ICredentialScopeService credentialScopeService,
+  ICredentialScopeManager credentialScopeManager,
   IAuthorizationChangeLogFactory changeLogFactory,
   IAsyncLock asyncLock) : IPermissionAssignmentManager
 {
   private readonly AppDb _appDb = appDb;
   private readonly IAsyncLock _asyncLock = asyncLock;
   private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
-  private readonly ICredentialScopeService _credentialScopeService = credentialScopeService;
+  private readonly ICredentialScopeManager _credentialScopeService = credentialScopeManager;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
 
   public async Task<HttpResult<int>> ApplyPresets(
@@ -498,8 +499,10 @@ public class PermissionAssignmentManager(
     // the read → delete → insert → change-log atomically inside a transaction. The lock
     // prevents two replaces from interleaving (single instance); the transaction keeps the
     // batch all-or-nothing.
-    var lockKey = $"{principalKind}:{principalId}";
-    await using (await _asyncLock.AcquireAsync(lockKey, cancellationToken))
+    (HttpResultErrorCode Code, string Reason)? deleteAuthorityError = null;
+    await using (await _asyncLock.Acquire(
+      LockKeys.GetPermissionPrincipalReplace(principalKind, principalId),
+      cancellationToken))
     {
       try
       {
@@ -514,6 +517,17 @@ public class PermissionAssignmentManager(
               IsVisibleToTenant(x, tenantId, effectivePermissions) &&
               replacedScopeKinds.Contains(x.ScopeKind))
             .ToList();
+
+          // Removed rows need the same authority as Delete, including the deny gate.
+          // Abort before staging anything so the batch stays all-or-nothing.
+          foreach (var existingAssignment in toDelete)
+          {
+            if (ValidateWriteAuthority(existingAssignment.Effect, existingAssignment.ScopeKind, effectivePermissions) is { } existingAuthorityError)
+            {
+              deleteAuthorityError = existingAuthorityError;
+              return;
+            }
+          }
 
           foreach (var existingAssignment in toDelete)
           {
@@ -586,6 +600,11 @@ public class PermissionAssignmentManager(
 
         throw;
       }
+    }
+
+    if (deleteAuthorityError is { } deleteError)
+    {
+      return HttpResult.Fail(deleteError.Code, deleteError.Reason);
     }
 
     return HttpResult.Ok();
@@ -946,7 +965,7 @@ public class PermissionAssignmentManager(
         }
       }
 
-      var heldKeySet = await QueryHeldKeysAsync(principalKind, principalId, tenantId, cancellationToken);
+      var heldKeySet = await QueryHeldKeys(principalKind, principalId, tenantId, cancellationToken);
       requests = requests
         .Where(x => !heldKeySet.Contains((x.PermissionName, x.ScopeKind)))
         .ToList();
@@ -1087,9 +1106,17 @@ public class PermissionAssignmentManager(
       catch (DbUpdateException)
       {
         // Database rollback does not unwind the change tracker. Detach the staged rows so a
-        // retry cannot re-insert them.
-        _appDb.PermissionAssignments.RemoveRange(created);
-        _appDb.AuthorizationChangeLogs.RemoveRange(stagedLogs);
+        // retry cannot re-insert them. Remove would mark rows that saved before the failure
+        // as Deleted, and the retry would issue DELETEs for rows the rollback erased.
+        foreach (var assignment in created)
+        {
+          _appDb.Entry(assignment).State = EntityState.Detached;
+        }
+
+        foreach (var logEntry in stagedLogs)
+        {
+          _appDb.Entry(logEntry).State = EntityState.Detached;
+        }
 
         if (!ignoreHeld || attempt > 0)
         {
@@ -1111,7 +1138,7 @@ public class PermissionAssignmentManager(
           throw;
         }
 
-        var nowHeld = await QueryHeldKeysAsync(principalKind, principalId, tenantId, cancellationToken);
+        var nowHeld = await QueryHeldKeys(principalKind, principalId, tenantId, cancellationToken);
         requests = requests
           .Where(x => !nowHeld.Contains((x.PermissionName, x.ScopeKind)))
           .ToList();
@@ -1247,7 +1274,7 @@ public class PermissionAssignmentManager(
     CancellationToken cancellationToken) =>
     (await GetServerServiceAccountPrincipals([(principalKind, principalId)], cancellationToken)).Contains((principalKind, principalId));
 
-  private async Task<HashSet<(string PermissionName, PermissionScopeKind ScopeKind)>> QueryHeldKeysAsync(
+  private async Task<HashSet<(string PermissionName, PermissionScopeKind ScopeKind)>> QueryHeldKeys(
     PermissionPrincipalKind principalKind,
     Guid principalId,
     Guid tenantId,
@@ -1333,8 +1360,7 @@ public class PermissionAssignmentManager(
     var ownerPrincipal = new PrincipalDescriptor(
       PrincipalType: PrincipalType.User,
       PrincipalId: owner.Id,
-      TenantId: owner.TenantId,
-      AuthMethod: "credential-scope-validation");
+      TenantId: owner.TenantId);
 
     var validation = await _credentialScopeService.ValidateGrantableScopes(
       ownerPrincipal,

@@ -54,6 +54,25 @@ public class TenantProvisioningServiceTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task CreateTenant_WhenSsoEnabled_ReturnsFailure()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(testOutput, extraConfiguration: new Dictionary<string, string?>
+    {
+      ["Oidc:Authority"] = "https://idp.example.com/realms/controlr",
+      ["Oidc:ClientId"] = "controlr-client",
+      ["Oidc:ClientSecret"] = "s3cret",
+    });
+    using var scope = testApp.CreateScope();
+
+    var service = scope.ServiceProvider.GetRequiredService<ITenantProvisioningService>();
+
+    var result = await service.CreateTenant("SSO Tenant", TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    Assert.Contains("single sign-on", result.Reason);
+  }
+
+  [Fact]
   public async Task CreateTenant_WithValidName_ReturnsSuccess()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(testOutput);

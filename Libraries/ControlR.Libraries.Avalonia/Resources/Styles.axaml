@@ -97,64 +97,64 @@
     <Setter Property="Background" Value="{DynamicResource InfoBackgroundBrush}" />
   </Style>
   <Style Selector="Border.CalloutInfo TextBlock#MessageText">
-    <Setter Property="Foreground" Value="{DynamicResource InfoColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource InfoTextBrush}" />
   </Style>
   <Style Selector="PathIcon.CalloutInfo">
-    <Setter Property="Foreground" Value="{DynamicResource InfoColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource InfoTextBrush}" />
   </Style>
   <Style Selector="Border.CalloutSuccess">
     <Setter Property="Background" Value="{DynamicResource SuccessBackgroundBrush}" />
   </Style>
   <Style Selector="Border.CalloutSuccess TextBlock#MessageText">
-    <Setter Property="Foreground" Value="{DynamicResource SuccessColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}" />
   </Style>
   <Style Selector="PathIcon.CalloutSuccess">
-    <Setter Property="Foreground" Value="{DynamicResource SuccessColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}" />
   </Style>
   <Style Selector="Border.CalloutWarning">
     <Setter Property="Background" Value="{DynamicResource WarningBackgroundBrush}" />
   </Style>
   <Style Selector="Border.CalloutWarning TextBlock#MessageText">
-    <Setter Property="Foreground" Value="{DynamicResource WarningColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}" />
   </Style>
   <Style Selector="PathIcon.CalloutWarning">
-    <Setter Property="Foreground" Value="{DynamicResource WarningColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}" />
   </Style>
   <Style Selector="Border.CalloutError">
     <Setter Property="Background" Value="{DynamicResource ErrorBackgroundBrush}" />
   </Style>
   <Style Selector="Border.CalloutError TextBlock#MessageText">
-    <Setter Property="Foreground" Value="{DynamicResource ErrorColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
   </Style>
   <Style Selector="PathIcon.CalloutError">
-    <Setter Property="Foreground" Value="{DynamicResource ErrorColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
   </Style>
   <Style Selector="Border.CalloutPrimary">
     <Setter Property="Background" Value="{DynamicResource PrimaryBackgroundBrush}" />
   </Style>
   <Style Selector="Border.CalloutPrimary TextBlock#MessageText">
-    <Setter Property="Foreground" Value="{DynamicResource PrimaryColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
   </Style>
   <Style Selector="PathIcon.CalloutPrimary">
-    <Setter Property="Foreground" Value="{DynamicResource PrimaryColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
   </Style>
   <Style Selector="Border.CalloutSecondary">
     <Setter Property="Background" Value="{DynamicResource SecondaryBackgroundBrush}" />
   </Style>
   <Style Selector="Border.CalloutSecondary TextBlock#MessageText">
-    <Setter Property="Foreground" Value="{DynamicResource SecondaryColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
   </Style>
   <Style Selector="PathIcon.CalloutSecondary">
-    <Setter Property="Foreground" Value="{DynamicResource SecondaryColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
   </Style>
   <Style Selector="Border.CalloutTertiary">
     <Setter Property="Background" Value="{DynamicResource TertiaryBackgroundBrush}" />
   </Style>
   <Style Selector="Border.CalloutTertiary TextBlock#MessageText">
-    <Setter Property="Foreground" Value="{DynamicResource TertiaryColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
   </Style>
   <Style Selector="PathIcon.CalloutTertiary">
-    <Setter Property="Foreground" Value="{DynamicResource TertiaryColor}" />
+    <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
   </Style>
 
   <Style Selector="Grid.DialogOverlay">

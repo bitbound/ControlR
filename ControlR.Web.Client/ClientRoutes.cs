@@ -19,13 +19,14 @@ public static class ClientRoutes
   public const string EffectivePermissions = "/effective-permissions";
   public const string Home = "/";
   public const string InstallerKeys = "/installer-keys";
-  public const string Invite = "/invite";
   public const string InviteConfirmation = InviteConfirmationBase + "/{activationCode?}";
   public const string InviteConfirmationBase = "/invite-confirmation";
   public const string NotFound = "/not-found";
   public const string PasswordChangeRequired = "/password-change-required";
   public const string Permissions = "/permissions";
   public const string PersonalAccessTokens = "/personal-access-tokens";
+  public const string Scripts = "/scripts";
+  public const string ScriptSchedules = "/script-schedules";
   public const string ServerAuthorizationLogs = "/server-authorization-logs";
   public const string ServerLogs = "/server-logs";
   public const string ServerServiceAccounts = "/server-service-accounts";

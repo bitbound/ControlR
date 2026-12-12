@@ -20,11 +20,12 @@ public interface IUserCreator
     string password,
     Guid tenantId);
 
+  // A provider-vouched identity is admitted by the external provider, so this path is never
+  // subject to the public registration gate.
   Task<CreateUserResult> CreateUser(
     string emailAddress,
     ExternalLoginInfo externalLoginInfo,
     string? returnUrl,
-    bool isPublicRegistration = false,
     CancellationToken cancellationToken = default);
   
   // Overload to create a user within a tenant and optionally assign permission presets.
@@ -45,6 +46,7 @@ public interface IUserCreator
     IOptionsMonitor<AppOptions> appOptions,
     IPublicRegistrationBootstrapGate bootstrapGate,
     IPublicServerSettingsProvider serverSettings,
+    IDbContextFactory<AppDb> dbFactory,
     ILogger<UserCreator> logger) : IUserCreator
   {
     public const string ConfirmationEmailUnavailableErrorCode = "ConfirmationEmailUnavailable";
@@ -54,6 +56,7 @@ public interface IUserCreator
     private readonly IOptionsMonitor<AppOptions> _appOptions = appOptions;
     private readonly IPermissionAssignmentSeeder _assignmentSeeder = assignmentSeeder;
     private readonly IPublicRegistrationBootstrapGate _bootstrapGate = bootstrapGate;
+    private readonly IDbContextFactory<AppDb> _dbFactory = dbFactory;
     private readonly IEmailSender<AppUser> _emailSender = emailSender;
     private readonly ILogger<UserCreator> _logger = logger;
     private readonly IPublicUrlProvider _publicUrlProvider = publicUrlProvider;
@@ -82,14 +85,12 @@ public interface IUserCreator
     string emailAddress,
     ExternalLoginInfo externalLoginInfo,
     string? returnUrl,
-    bool isPublicRegistration = false,
     CancellationToken cancellationToken = default)
   {
     return await CreateUserImpl(
       emailAddress,
       returnUrl: returnUrl,
       externalLoginInfo: externalLoginInfo,
-      isPublicRegistration: isPublicRegistration,
       cancellationToken: cancellationToken);
   }
 
@@ -158,11 +159,14 @@ public interface IUserCreator
     bool isPublicRegistration = false,
     CancellationToken cancellationToken = default)
   {
-    if (isPublicRegistration)
+    if (isPublicRegistration || externalLoginInfo is not null)
     {
-      using var gate = await _bootstrapGate.AcquireAsync(cancellationToken);
+      // Serialize first-account bootstrap so two concurrent sign-ins cannot both create the
+      // first tenant and promote themselves.
+      using var gate = await _bootstrapGate.Acquire(cancellationToken);
 
-      if (!(await _serverSettings.GetPublicServerSettings()).IsPublicRegistrationEnabled)
+      if (isPublicRegistration &&
+          !(await _serverSettings.GetPublicServerSettings()).IsPublicRegistrationEnabled)
       {
         _logger.LogWarning(
           "Public registration blocked for {Email}. Registration is not enabled for this instance.",
@@ -174,6 +178,23 @@ public interface IUserCreator
           {
             Code = RegistrationDisabledErrorCode,
             Description = "Public registration is not currently enabled."
+          }));
+      }
+
+      // A local registration signs the new user in directly, so it is a sign-in path of its own. The
+      // external login path stays open, because DisableLocalAuth refuses local credentials only.
+      if (externalLoginInfo is null && _appOptions.CurrentValue.DisableLocalAuth)
+      {
+        _logger.LogWarning(
+          "Local registration blocked for {Email}. DisableLocalAuth refuses local credentials, so sign-in goes through a configured external provider.",
+          emailAddress);
+
+        return new CreateUserResult(
+          false,
+          IdentityResult.Failed(new IdentityError
+          {
+            Code = RegistrationDisabledErrorCode,
+            Description = "Local registration is disabled on this instance."
           }));
       }
 
@@ -204,9 +225,37 @@ public interface IUserCreator
           "Cannot proceed with user creation.");
       }
 
+      // A provider-vouched identity joins the instance's existing tenant. Only the first account,
+      // when no tenant exists yet, creates one and becomes its administrator.
+      if (externalLoginInfo is not null && tenantId is null)
+      {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var tenantIds = await db.Tenants
+          .Select(x => x.Id)
+          .Take(2)
+          .ToListAsync(cancellationToken);
+
+        // Single sign-on onboards into the one existing tenant. An instance holding more than
+        // one is ambiguous, so fail closed rather than pick an arbitrary tenant.
+        if (tenantIds.Count > 1)
+        {
+          return new CreateUserResult(
+            false,
+            IdentityResult.Failed(new IdentityError
+            {
+              Description = "Single sign-on requires a single tenant, but this instance has more than one."
+            }));
+        }
+
+        tenantId = tenantIds.Count == 1 ? tenantIds[0] : null;
+      }
+
       var isNewTenant = tenantId is null;
       var isFirstUser = !await _userManager.Users.AnyAsync(cancellationToken);
-      var isServerAdmin = !DisableFirstUserSelfRegistration && isFirstUser;
+
+      // The first provider-vouched account bootstraps the server even when local
+      // self-registration is locked down.
+      var isServerAdmin = isFirstUser && (!DisableFirstUserSelfRegistration || externalLoginInfo is not null);
 
       // A brand-new tenant that isn't started by the first user receives its confirmation link by
       // email. Everything that email depends on is verified here, before the account exists, so a

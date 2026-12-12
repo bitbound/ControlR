@@ -75,7 +75,7 @@ public class AuthIntegrationTests(ITestOutputHelper testOutput)
     var createResult = await patManager.CreateToken(
       new CreatePersonalAccessTokenRequestDto("Test PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(createResult.IsSuccess, $"PAT creation failed: {createResult.Reason}");
 
     httpClient.DefaultRequestHeaders.Add(

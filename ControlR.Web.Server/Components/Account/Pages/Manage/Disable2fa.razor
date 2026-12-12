@@ -24,7 +24,7 @@
 </MudAlert>
 
 <div>
-  <form @formname="disable-2fa" @onsubmit="OnSubmitAsync" method="post">
+  <form @formname="disable-2fa" @onsubmit="OnSubmit" method="post">
     <AntiforgeryToken />
     <MudStaticButton Color="Color.Error" Variant="Variant.Outlined">
       Disable 2FA
@@ -53,11 +53,22 @@
     }
   }
 
-  private async Task OnSubmitAsync()
+  private async Task OnSubmit()
   {
     if (_user is null)
     {
       RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);
+      return;
+    }
+
+    // Re-read rather than trusting the page state. A resubmitted or replayed POST would otherwise
+    // record the audit log entry and the status message for a disable that changed nothing.
+    if (!await UserManager.GetTwoFactorEnabledAsync(_user))
+    {
+      RedirectManager.RedirectToWithStatus(
+        "Account/Manage/TwoFactorAuthentication",
+        "2FA is already disabled.",
+        HttpContext);
       return;
     }
 

@@ -1,11 +1,13 @@
-﻿using Microsoft.JSInterop;
+using Microsoft.JSInterop;
 
 namespace ControlR.Web.Client.Components.Shared;
 
 public partial class CodeView : JsInteropableComponent
 {
+  private DotNetObjectReference<CodeView>? _componentRef;
   private ElementReference _containerElementRef;
   private string? _lastCodeContent;
+  private string? _lastLanguage;
 
   [Parameter]
   public string? CodeContent { get; set; }
@@ -22,15 +24,31 @@ public partial class CodeView : JsInteropableComponent
   [Inject]
   public required IThemeStateProvider ThemeState { get; init; }
 
-  private string LanguageString
-  {
-    get => Language switch
+  private string LanguageString => MonacoLanguageFor(Language);
+
+  /// <summary>
+  /// The Monaco language id for a view language. The ids must match those registered by the
+  /// basic-languages module the editor loads; an unregistered id renders silently as plain text.
+  /// </summary>
+  public static string MonacoLanguageFor(CodeViewLanguage language) =>
+    language switch
     {
       CodeViewLanguage.CSharp => "csharp",
       CodeViewLanguage.PowerShell => "powershell",
+      CodeViewLanguage.Bash => "shell",
       CodeViewLanguage.Log => "log",
       _ => "plaintext"
     };
+
+  /// <summary>
+  /// Called from the editor's model-change listener. The bound content is recorded first so the
+  /// round trip back through the parent does not re-push it into Monaco and move the caret.
+  /// </summary>
+  [JSInvokable]
+  public async Task OnMonacoContentChanged(string content)
+  {
+    _lastCodeContent = content;
+    await CodeContentChanged.InvokeAsync(content);
   }
 
   protected override async ValueTask DisposeAsync(bool disposing)
@@ -43,6 +61,8 @@ public partial class CodeView : JsInteropableComponent
       {
         await JsModule.InvokeVoidAsync("disposeMonacoEditor", _containerElementRef);
       }
+
+      _componentRef?.Dispose();
     }
     await base.DisposeAsync(disposing);
   }
@@ -60,13 +80,19 @@ public partial class CodeView : JsInteropableComponent
     {
       await WaitForJsModule();
 
+      if (IsEditable && CodeContentChanged.HasDelegate)
+      {
+        _componentRef = DotNetObjectReference.Create(this);
+      }
+
       await JsModule.InvokeVoidAsync(
         "initMonacoEditor",
         _containerElementRef,
         CodeContent ?? string.Empty,
         LanguageString,
         IsEditable,
-        ThemeState.CurrentThemeMode);
+        ThemeState.CurrentThemeMode,
+        _componentRef);
 
 
       if (ScrollToBottomOnLoad && !string.IsNullOrEmpty(CodeContent))
@@ -75,14 +101,22 @@ public partial class CodeView : JsInteropableComponent
       }
 
       _lastCodeContent = CodeContent;
+      _lastLanguage = LanguageString;
       return;
     }
 
-    if (CodeContent != _lastCodeContent)
+    var languageChanged = LanguageString != _lastLanguage;
+
+    if (CodeContent != _lastCodeContent || languageChanged)
     {
       await WaitForJsModule();
-      await JsModule.InvokeVoidAsync("updateMonacoContent", _containerElementRef, CodeContent ?? string.Empty);
+      await JsModule.InvokeVoidAsync(
+        "updateMonacoContent",
+        _containerElementRef,
+        CodeContent != _lastCodeContent ? CodeContent ?? string.Empty : null,
+        languageChanged ? LanguageString : null);
       _lastCodeContent = CodeContent;
+      _lastLanguage = LanguageString;
     }
   }
 
@@ -101,12 +135,4 @@ public partial class CodeView : JsInteropableComponent
 
     await JsModule.InvokeVoidAsync("updateMonacoTheme", message.ThemeMode);
   }
-}
-
-public enum CodeViewLanguage
-{
-  None,
-  CSharp,
-  PowerShell,
-  Log
 }

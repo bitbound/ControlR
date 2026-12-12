@@ -101,6 +101,14 @@ public static class PermissionCatalog
     Add(PermissionNames.TenantCustomersRead, PermissionCategories.Tenants, "Read Customers", "View customers within the tenant.", tenant);
     Add(PermissionNames.TenantCustomersWrite, PermissionCategories.Tenants, "Manage Customers", "Create, update, and delete customers within the tenant.", tenant);
     Add(PermissionNames.TenantTagsWrite, PermissionCategories.Tenants, "Manage Tags", "Create, update, and delete tag definitions within the tenant.", tenant);
+    Add(PermissionNames.TenantScriptsRead, PermissionCategories.Scripts, "Read Scripts", "View the tenant script library, including script bodies.", tenant);
+    Add(PermissionNames.TenantScriptsWrite, PermissionCategories.Scripts, "Manage Scripts", "Create and update scripts and script folders in the tenant library.", tenant);
+    Add(PermissionNames.TenantScriptsDelete, PermissionCategories.Scripts, "Delete Scripts", "Delete scripts and script folders from the tenant library.", tenant);
+    Add(PermissionNames.TenantScriptsSelfWrite, PermissionCategories.Scripts, "Manage Own Scripts", "Create and update your own personal scripts and folders. Holding this permission is what gives a user a personal script library.", tenant);
+    Add(PermissionNames.TenantScriptsOthersRead, PermissionCategories.Scripts, "Read Others' Scripts", "View personal scripts and folders belonging to other users in the tenant.", tenant);
+    Add(PermissionNames.TenantScriptSchedulesRead, PermissionCategories.Scripts, "Read Script Schedules", "View the tenant's script schedules.", tenant);
+    Add(PermissionNames.TenantScriptSchedulesWrite, PermissionCategories.Scripts, "Manage Script Schedules", "Create, update, and start script schedules whose targets are within the caller's own device access. A run executes the script on devices as its creator, re-checked before each dispatch.", tenant);
+    Add(PermissionNames.TenantScriptSchedulesDelete, PermissionCategories.Scripts, "Delete Script Schedules", "Delete script schedules.", tenant);
     Add(PermissionNames.TenantPermissionsRead, PermissionCategories.Tenants, "Read Permissions", "View permission assignments within the tenant.", tenant);
     Add(PermissionNames.TenantAuthorizationLogsRead, PermissionCategories.Tenants, "Read Authorization Logs", "View the tenant's authorization change log.", tenant);
     Add(PermissionNames.TenantPermissionsWrite, PermissionCategories.Tenants, "Manage Permissions", "Create and update allow permission assignments within the tenant.", tenant, selfRemovable: false);
@@ -132,6 +140,7 @@ public static class PermissionCatalog
     Add(PermissionNames.DeviceFileSystemTransferDownload, PermissionCategories.Devices, "Download Files from Device", "Download files from a remote device.", deviceResources);
 
     Add(PermissionNames.DeviceTerminalUse, PermissionCategories.Devices, "Use Remote Terminal", "Open a terminal session and execute commands on a remote device.", deviceResources);
+    Add(PermissionNames.DeviceScriptExecute, PermissionCategories.Devices, "Execute Scripts", "Run scripts on a remote device and read the run results captured for it.", deviceResources);
     Add(PermissionNames.DeviceLogonTokenCreate, PermissionCategories.Devices, "Create Logon Token", "Create a single-use logon token for a device. A token created without explicit scopes can only view that device.", deviceResources);
     Add(PermissionNames.DeviceWakeSend, PermissionCategories.Devices, "Send Wake Command", "Send a wake-on-LAN command to a device.", deviceResources);
     Add(PermissionNames.DevicePowerManage, PermissionCategories.Devices, "Manage Device Power", "Shutdown or restart a remote device.", deviceResources);

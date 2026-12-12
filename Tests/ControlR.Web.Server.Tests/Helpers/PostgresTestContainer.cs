@@ -4,28 +4,6 @@ using Testcontainers.PostgreSql;
 
 namespace ControlR.Web.Server.Tests.Helpers;
 
-internal sealed record PostgresTestConnectionInfo(
-  string Host,
-  int Port,
-  string Username,
-  string Password)
-{
-  public string GetAdminConnectionString()
-  {
-    var builder = new NpgsqlConnectionStringBuilder
-    {
-      Host = Host,
-      Port = Port,
-      Username = Username,
-      Password = Password,
-      Database = "postgres",
-      Pooling = false
-    };
-
-    return builder.ConnectionString;
-  }
-}
-
 internal static class PostgresTestContainer
 {
   private const string DefaultPassword = "password";
@@ -46,14 +24,7 @@ internal static class PostgresTestContainer
     await using var command = connection.CreateCommand();
     command.CommandText = $"CREATE DATABASE \"{normalizedDatabaseName}\";";
 
-    try
-    {
-      _ = await command.ExecuteNonQueryAsync();
-    }
-    catch (PostgresException ex) when (ex.SqlState == "42P04")
-    {
-      // duplicate_database
-    }
+    _ = await command.ExecuteNonQueryAsync();
 
     return normalizedDatabaseName;
   }

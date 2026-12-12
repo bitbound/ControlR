@@ -27,7 +27,9 @@ namespace ControlR.Web.Server.Tests;
 /// </remarks>
 public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
 {
+  private const string FlashAssistLink = "Flash Assist";
   private const string NavChromeMarker = "mud-navmenu";
+  private const string ScriptsLink = "Scripts";
   private const string ServerAdminHeading = "Server Admin";
   private const string ServerServiceAccountsLink = "Server Service Accounts";
   private const string TenantAdminHeading = "Tenant Admin";
@@ -37,6 +39,30 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
   private static readonly Regex _inputTagRegex = new(@"<input([^>]*)>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
   private static readonly Regex _nameAttributeRegex = new(@"name\s*=\s*""([^""]*)""", RegexOptions.IgnoreCase | RegexOptions.Compiled);
   private static readonly Regex _valueAttributeRegex = new(@"value\s*=\s*""([^""]*)""", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+  [Fact]
+  public async Task AccountManage_HidesExperimentalFeatureLinks_WhenFlagsDisabled()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(
+      testOutput,
+      settings: new Dictionary<string, string?>
+      {
+        ["ExperimentalFeatures:EnableScripting"] = "false",
+        ["ExperimentalFeatures:EnableFlashAssist"] = "false",
+      });
+    var tenant = await testServer.Services.CreateTestTenant();
+    await testServer.Services.CreateTestUser(tenant.Id, $"seed-{Guid.NewGuid():N}@t.local");
+    var email = $"experimental-off-{Guid.NewGuid():N}@t.local";
+    await testServer.Services.CreateTestUser(tenant.Id, email, PermissionPresets.TenantAdministrator, PermissionPresets.ServerAdministrator);
+
+    using var client = await SignInAsync(testServer, email);
+    var page = await client.GetStringAsync("/Account/Manage", TestContext.Current.CancellationToken);
+
+    Assert.Multiple(
+      () => Assert.Contains(NavChromeMarker, page, StringComparison.Ordinal),
+      () => Assert.DoesNotContain(ScriptsLink, page, StringComparison.Ordinal),
+      () => Assert.DoesNotContain(FlashAssistLink, page, StringComparison.Ordinal));
+  }
 
   [Fact]
   public async Task AccountManage_OmitsTenantAdminSection_ForPlainUser()
@@ -66,6 +92,18 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
     evaluator
       .Setup(x => x.GetGrantedPolicies(It.IsAny<PrincipalDescriptor>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new InvalidOperationException("permission store unavailable"));
+    // Live evaluation stays healthy, so the hidden links must come from the projection fallback
+    // failing closed, not from a broken evaluator.
+    evaluator
+      .Setup(x => x.EvaluateMany(
+        It.IsAny<PrincipalDescriptor>(),
+        It.IsAny<IReadOnlyCollection<string>>(),
+        It.IsAny<ResourceDescriptor>(),
+        It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new Dictionary<string, PermissionEvaluationResult>
+      {
+        [PermissionNames.TenantScriptsRead] = PermissionEvaluationResult.Allow("test", "Tenant")
+      });
 
     using var testServer = await TestWebServerBuilder.CreateTestServer(
       testOutput,
@@ -86,7 +124,26 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
     Assert.Multiple(
       () => Assert.True(response.IsSuccessStatusCode, $"Expected the page to render, got {(int)response.StatusCode}."),
       () => Assert.Contains(NavChromeMarker, page, StringComparison.Ordinal),
-      () => Assert.DoesNotContain(TenantAdminHeading, page, StringComparison.Ordinal));
+      () => Assert.DoesNotContain(TenantAdminHeading, page, StringComparison.Ordinal),
+      () => Assert.DoesNotContain(ScriptsLink, page, StringComparison.Ordinal));
+  }
+
+  [Fact]
+  public async Task AccountManage_ShowsExperimentalFeatureLinks_WhenFlagsEnabled()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(testOutput);
+    var tenant = await testServer.Services.CreateTestTenant();
+    await testServer.Services.CreateTestUser(tenant.Id, $"seed-{Guid.NewGuid():N}@t.local");
+    var email = $"experimental-on-{Guid.NewGuid():N}@t.local";
+    await testServer.Services.CreateTestUser(tenant.Id, email, PermissionPresets.TenantAdministrator, PermissionPresets.ServerAdministrator);
+
+    using var client = await SignInAsync(testServer, email);
+    var page = await client.GetStringAsync("/Account/Manage", TestContext.Current.CancellationToken);
+
+    Assert.Multiple(
+      () => Assert.Contains(NavChromeMarker, page, StringComparison.Ordinal),
+      () => Assert.Contains(ScriptsLink, page, StringComparison.Ordinal),
+      () => Assert.Contains(FlashAssistLink, page, StringComparison.Ordinal));
   }
 
   [Fact]

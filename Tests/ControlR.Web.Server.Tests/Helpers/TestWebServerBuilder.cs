@@ -1,6 +1,9 @@
 using ControlR.Libraries.TestingUtilities;
+using ControlR.Web.Server.Startup;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using System.Runtime.CompilerServices;
@@ -13,6 +16,15 @@ namespace ControlR.Web.Server.Tests.Helpers;
 /// </summary>
 internal static class TestWebServerBuilder
 {
+  // One key ring for the whole suite. Without this every host generates its own RSA-2048 key and
+  // persists it into its own fresh database, hundreds of times per suite run. DataProtection
+  // serializes file access with its own locks, so concurrent hosts and suite runs may share it.
+  private static readonly Lazy<string> _dataProtectionKeyDirectory = new(() =>
+  {
+    var path = Path.Combine(Path.GetTempPath(), "controlr-tests-dataprotection");
+    Directory.CreateDirectory(path);
+    return path;
+  });
   public static async Task<TestWebServer> CreateTestServer(
     ITestOutputHelper testOutput,
     [CallerMemberName] string testDatabaseName = "",
@@ -22,11 +34,14 @@ internal static class TestWebServerBuilder
   {
     WebApplicationFactory<Program>? factory;
     var timeProvider = new FakeTimeProvider(DateTimeOffset.Now);
-    var uniqueDatabaseName = $"{testDatabaseName}-{Guid.NewGuid()}";
+    // The GUID leads because PostgreSQL truncates identifiers at 63 bytes, so a trailing GUID
+    // disappears under a long test name and theory cases land in one database.
+    var uniqueDatabaseName = $"{Guid.NewGuid()}-{testDatabaseName}";
+    string? appConnectionString = null;
 
     if (useInMemoryDatabase)
     {
-      factory = new WebApplicationFactory<Program>()
+      factory = new TestWebApplicationFactory()
         .WithWebHostBuilder(builder =>
         {
           builder.UseEnvironment("Testing");
@@ -41,8 +56,9 @@ internal static class TestWebServerBuilder
     {
       var connectionInfo = await PostgresTestContainer.GetConnectionInfo();
       var databaseName = await PostgresTestContainer.CreateDatabase($"{uniqueDatabaseName}");
+      appConnectionString = connectionInfo.GetAppConnectionString(databaseName);
 
-      factory = new WebApplicationFactory<Program>()
+      factory = new TestWebApplicationFactory()
         .WithWebHostBuilder(builder =>
         {
           builder.UseEnvironment("Testing");
@@ -60,7 +76,7 @@ internal static class TestWebServerBuilder
     }
 
 
-    return new TestWebServer(timeProvider, factory);
+    return new TestWebServer(timeProvider, factory, appConnectionString);
   }
 
   private static void ApplySettings(IWebHostBuilder builder, IReadOnlyDictionary<string, string?>? settings)
@@ -84,6 +100,22 @@ internal static class TestWebServerBuilder
   {
     builder.ConfigureServices(services =>
     {
+      // Hosted loops must not run in a test host: each PeriodicBackgroundService starts its
+      // OnStartingAsync sweep at host start and keeps ticking against the test database, and
+      // background-service tests resolve the singletons from TestApp and invoke them directly.
+      var controlrHostedServices = services
+        .Where(d => d.ServiceType == typeof(IHostedService)
+          && d.ImplementationFactory?.Method.DeclaringType?.Assembly == typeof(WebApplicationBuilderExtensions).Assembly)
+        .ToList();
+      foreach (var descriptor in controlrHostedServices)
+      {
+        _ = services.Remove(descriptor);
+      }
+
+      _ = services.AddDataProtection()
+        .PersistKeysToFileSystem(new DirectoryInfo(_dataProtectionKeyDirectory.Value))
+        .SetApplicationName("ControlR.Tests");
+
       _ = services.ReplaceSingleton<TimeProvider, FakeTimeProvider>(timeProvider);
       configureServices?.Invoke(services);
     });

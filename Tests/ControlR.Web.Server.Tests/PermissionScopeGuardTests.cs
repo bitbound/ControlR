@@ -251,7 +251,7 @@ public class PermissionScopeGuardTests(ITestOutputHelper testOutput)
   [Fact]
   public void PermissionScopeKinds_GetBroadestTenantLegalScope_ExcludesServer()
   {
-    // Device permissions (Option A) now include Server in their allowed scope kinds. The
+    // Device permissions include Server in their allowed scope kinds. The
     // tenant-bound variant must resolve to the broadest non-Server kind so tenant-facing UI
     // defaults and preset seeding never pre-select a cross-tenant server grant.
     var deviceKinds = new[]
@@ -269,7 +269,6 @@ public class PermissionScopeGuardTests(ITestOutputHelper testOutput)
     var serverOnly = new[] { PermissionScopeKind.Server };
     Assert.Equal(PermissionScopeKind.Server, PermissionScopeKinds.GetBroadestTenantLegalScope(serverOnly));
 
-    // Tenant-only permissions are unchanged.
     var tenantOnly = new[] { PermissionScopeKind.Tenant };
     Assert.Equal(PermissionScopeKind.Tenant, PermissionScopeKinds.GetBroadestTenantLegalScope(tenantOnly));
 
@@ -376,7 +375,7 @@ public class PermissionScopeGuardTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Scope Guard Test PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess, $"PAT creation failed: {patResult.Reason}");
 
     httpClient.DefaultRequestHeaders.Add(

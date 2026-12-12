@@ -24,13 +24,17 @@ internal sealed class IdentityRedirectManager(NavigationManager navigationManage
   {
     uri ??= "";
 
-    // Prevent open redirects.
-    if (!Uri.IsWellFormedUriString(uri, UriKind.Relative))
+    // The URI can come from a "returnUrl" query string parameter, which anyone can set in a link to
+    // the app. Resolve it to an absolute URI and only use it if it is within the app. Anything else
+    // lands on the app root. This is the shape from the current ASP.NET Core Identity template.
+    var baseUri = new Uri(navigationManager.BaseUri);
+    if (!Uri.TryCreate(baseUri, uri, out var redirectUri)
+      || !(redirectUri.GetLeftPart(UriPartial.Path) + "/").StartsWith(baseUri.AbsoluteUri, StringComparison.Ordinal))
     {
-      uri = navigationManager.ToBaseRelativePath(uri);
+      redirectUri = baseUri;
     }
 
-    navigationManager.NavigateTo(uri);
+    navigationManager.NavigateTo(redirectUri.AbsoluteUri);
   }
   // Identity framework relies on `NavigateTo` throwing in some scenarios, so we can't catch it.
   // This attribute makes it so the debugger won't break when it happens.

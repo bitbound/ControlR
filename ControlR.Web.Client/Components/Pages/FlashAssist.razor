@@ -7,75 +7,112 @@
 
   @if (CurrentState != AssistPageState.Connected)
   {
-    <MudPaper Elevation="2" Class="assist-card pa-8">
-      <MudStack Spacing="5" AlignItems="AlignItems.Center">
-        <MudIcon Icon="@Icons.Material.Filled.SupportAgent" Color="Color.Primary"
-                 Style="font-size: 56px;" Class="mb-2" />
-        <MudText Typo="Typo.h5" Align="Align.Center">Flash Assist</MudText>
+    <div class="assist-shell">
+      <MudPaper Elevation="2" Class="pa-6 pa-sm-8">
+        <div class="assist-body">
 
-        @switch (CurrentState)
-        {
-          case AssistPageState.Connecting:
-            {
-              <MudText Typo="Typo.body1" Color="Color.Secondary" Align="Align.Center">
-                Connecting&hellip;
-              </MudText>
-              <MudProgressCircular Indeterminate Size="Size.Medium" />
-              break;
-            }
-          case AssistPageState.WaitingForConsent:
-            {
-              <MudProgressCircular Indeterminate Size="Size.Medium" />
-              <MudText Typo="Typo.body1" Align="Align.Center">
-                Waiting for @_remoteDisplayName to accept the connection
-              </MudText>
-              <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="HandleCancelClicked">
-                Cancel
-              </MudButton>
-              break;
-            }
-          case AssistPageState.CodeEntry:
-          default:
-            {
-              <MudText Typo="Typo.body1" Color="Color.Secondary" Align="Align.Center">
-                Enter the access code shown on the customer's screen to request remote control
-                of their device.
-              </MudText>
+          <div class="assist-header">
+            <MudIcon Icon="@Icons.Material.Filled.SupportAgent" Color="Color.Primary" Size="Size.Large" />
+            <MudText Typo="Typo.h5">Flash Assist</MudText>
+            <MudText Typo="Typo.body2" Class="assist-subtitle">
+              Provide remote support for unmanaged devices.
+            </MudText>
+          </div>
 
-              @if (!string.IsNullOrWhiteSpace(_statusMessage))
+          @switch (CurrentState)
+          {
+            case AssistPageState.Connecting:
               {
-                <MudAlert Severity="_statusSeverity" Class="w-100">
-                  @(_statusMessage)
-                </MudAlert>
+                <div class="assist-status">
+                  <MudProgressCircular Indeterminate Size="Size.Medium" />
+                  <MudText Typo="Typo.body1" Class="assist-subtitle">Connecting&hellip;</MudText>
+                </div>
+                break;
               }
-
-              <MudTextField @bind-Value="_accessCode"
-                            Label="Access Code"
-                            Placeholder="9-digit code"
-                            Adornment="Adornment.Start"
-                            AdornmentIcon="@Icons.Material.Filled.Pin"
-                            Immediate="true"
-                            MaxLength="9"
-                            Class="mt-2 w-100"
-                            OnKeyDown="HandleCodeKeyDown" />
-
-              <MudButton Variant="Variant.Filled"
-                         Color="Color.Primary"
-                         FullWidth="true"
-                         Size="Size.Large"
-                         Disabled="_isJoining || _accessCode?.Length != 9"
-                         OnClick="HandleConnectClicked">
-                @if (_isJoining)
+            case AssistPageState.WaitingForConsent:
+              {
+                <div class="assist-status">
+                  <MudProgressCircular Indeterminate Size="Size.Medium" />
+                  <MudText Typo="Typo.body1">
+                    Waiting for @_remoteDisplayName to accept the connection
+                  </MudText>
+                  <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="HandleCancelClicked">
+                    Cancel
+                  </MudButton>
+                </div>
+                break;
+              }
+            case AssistPageState.CodeEntry:
+            default:
+              {
+                @if (!string.IsNullOrWhiteSpace(_statusMessage))
                 {
-                  <MudProgressCircular Size="Size.Small" Indeterminate Class="mr-2" />
+                  <MudAlert Severity="_statusSeverity">@(_statusMessage)</MudAlert>
                 }
-                Connect
-              </MudButton>
-              break;
-            }
-        }
-      </MudStack>
-    </MudPaper>
+
+                <div class="assist-connect">
+                  <MudTextField @bind-Value="_accessCode"
+                                Label="Access code"
+                                Placeholder="9-digit code"
+                                Adornment="Adornment.Start"
+                                AdornmentIcon="@Icons.Material.Filled.Pin"
+                                Variant="Variant.Outlined"
+                                Immediate="true"
+                                MaxLength="9"
+                                OnKeyDown="HandleCodeKeyDown" />
+
+                  <MudButton Variant="Variant.Filled"
+                             Color="Color.Primary"
+                             Size="Size.Large"
+                             Disabled="_isJoining || _accessCode?.Length != 9"
+                             OnClick="HandleConnectClicked">
+                    @if (_isJoining)
+                    {
+                      <MudProgressCircular Size="Size.Small" Indeterminate Class="mr-2" />
+                    }
+                    Connect
+                  </MudButton>
+                </div>
+
+                <div class="assist-download">
+                  <div class="assist-download-heading">
+                    <MudText Typo="Typo.subtitle2">Assist app download link</MudText>
+                    <MudTooltip Text="Send the customer the link for their platform. They open the Assist app on their device, and the access code it displays is what you enter above.">
+                      <MudIconButton Icon="@Icons.Material.Filled.HelpOutline"
+                                     Size="Size.Small"
+                                     Class="assist-help" />
+                    </MudTooltip>
+                  </div>
+
+                  <div class="assist-download-row">
+                    <MudSelect T="RuntimeId"
+                               @bind-Value="_assistRuntime"
+                               Variant="Variant.Outlined"
+                               Margin="Margin.Dense">
+                      @foreach (var target in _assistDownloadTargets)
+                      {
+                        <MudSelectItem T="RuntimeId" Value="@target.Runtime">@target.Label</MudSelectItem>
+                      }
+                    </MudSelect>
+
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.ContentCopy"
+                               OnClick="@(() => CopyAssistDownloadLink(_assistRuntime))">
+                      Copy link
+                    </MudButton>
+                  </div>
+
+                  <div class="assist-download-url">
+                    <a href="@GetAssistDownloadUrl(_assistRuntime)">@GetAssistDownloadUrl(_assistRuntime)</a>
+                  </div>
+                </div>
+                break;
+              }
+          }
+        </div>
+      </MudPaper>
+    </div>
   }
 
   <RemoteDisplay OnDisconnectRequested="HandleDisconnectRequested"

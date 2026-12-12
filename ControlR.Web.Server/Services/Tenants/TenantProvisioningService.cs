@@ -12,6 +12,7 @@ public interface ITenantProvisioningService
 
 public class TenantProvisioningService(
   IDbContextFactory<AppDb> dbContextFactory,
+  ISsoStatusProvider ssoStatus,
   ILogger<TenantProvisioningService> logger) : ITenantProvisioningService
 {
   public async Task<HttpResult<TenantResult>> CreateTenant(string name, CancellationToken cancellationToken)
@@ -19,6 +20,15 @@ public class TenantProvisioningService(
     if (string.IsNullOrWhiteSpace(name))
     {
       return HttpResult.Fail<TenantResult>(HttpResultErrorCode.BadRequest, "Tenant name is required.");
+    }
+
+    // Single sign-on onboards every account into the one existing tenant, so an instance running it
+    // holds a single tenant and cannot provision more.
+    if (ssoStatus.IsEnabled)
+    {
+      return HttpResult.Fail<TenantResult>(
+        HttpResultErrorCode.BadRequest,
+        "Tenants cannot be created while single sign-on is enabled. Accounts join the existing tenant through the identity provider.");
     }
 
     try

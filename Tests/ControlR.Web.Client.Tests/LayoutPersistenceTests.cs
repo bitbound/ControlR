@@ -8,8 +8,7 @@ namespace ControlR.Web.Client.Tests;
 
 /// <summary>
 /// Pins the persisted component state that seeds <c>IsMainUiDisabled</c> in WASM before the
-/// first render, so gated pages are never instantiated during hydration. This replaces the
-/// check that previously decoded Blazor's persistence wire format from an SSR response.
+/// first render, so gated pages are never instantiated during hydration.
 /// The server integration tests in DisableMainUiTests still own redirect, not-found, and API
 /// behavior.
 /// </summary>

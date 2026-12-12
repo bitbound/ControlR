@@ -39,6 +39,12 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
   public DbSet<LogonToken> LogonTokens { get; init; }
   public DbSet<PermissionAssignment> PermissionAssignments { get; init; }
   public DbSet<PersonalAccessToken> PersonalAccessTokens { get; init; }
+  public DbSet<ScriptDefinition> ScriptDefinitions { get; init; }
+  public DbSet<ScriptFolder> ScriptFolders { get; init; }
+  public DbSet<ScriptRunResult> ScriptRunResults { get; init; }
+  public DbSet<ScriptRun> ScriptRuns { get; init; }
+  public DbSet<ScriptSchedule> ScriptSchedules { get; init; }
+  public DbSet<ScriptScheduleTarget> ScriptScheduleTargets { get; init; }
   public DbSet<ServerAlert> ServerAlerts { get; init; }
   public DbSet<ServiceAccountCredential> ServiceAccountCredentials { get; init; }
   public DbSet<ServiceAccount> ServiceAccounts { get; init; }
@@ -72,6 +78,7 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
     ConfigureTenant(builder);
     ConfigureDevices(builder);
     ConfigureTags(builder);
+    ConfigureScripts(builder);
     ConfigureTenantSettings(builder);
     ConfigureUsers(builder);
     ConfigureUserPreferences(builder);
@@ -157,7 +164,7 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .IsUnique()
       .AreNullsDistinct(false);
 
-    // Persistence invariants (P2-3). ScopeKind is stored as its string name (HasConversion<string>()).
+    // Persistence invariants. ScopeKind is stored as its string name (HasConversion<string>()).
     // These constraints reject invalid scope/ownership combinations at the DB boundary, so a row
     // that bypasses the manager cannot be persisted in a state the evaluator would misauthorize.
     // ScopeKind: 'Server' = server scope (null ScopeId/OwningTenantId); 'Tenant' = tenant; the
@@ -214,12 +221,29 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
 
   private void ConfigureAgentInstallerKeys(ModelBuilder builder)
   {
+    // Stored by name with a wide cap, so the table reads without the code and a longer member
+    // name added later cannot fail a revoke at write time.
+    builder
+      .Entity<AgentInstallerKey>()
+      .Property(x => x.RevokedReason)
+      .HasConversion<string>()
+      .HasMaxLength(64);
+
     builder
       .Entity<AgentInstallerKey>()
       .HasMany(x => x.Usages)
       .WithOne(x => x.AgentInstallerKey)
       .HasForeignKey(x => x.AgentInstallerKeyId)
       .OnDelete(DeleteBehavior.Cascade);
+
+    // NoAction instead of Restrict, so deleting a tenant cascades to devices and keys in one
+    // statement without a per-row check aborting it on deletion order.
+    builder
+      .Entity<Device>()
+      .HasOne<AgentInstallerKey>()
+      .WithMany()
+      .HasForeignKey(x => x.AgentInstallerKeyId)
+      .OnDelete(DeleteBehavior.NoAction);
 
     if (_tenantId is not null)
     {
@@ -407,6 +431,204 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
     }
   }
 
+  private void ConfigureScripts(ModelBuilder builder)
+  {
+    // OwnerUserId is part of the key so two users can each hold a personal folder with the same
+    // name under the same parent. Nulls stay not-distinct so tenant rows (null owner) keep the
+    // original one-name-per-parent behavior.
+    builder
+      .Entity<ScriptFolder>()
+      .HasIndex(x => new { x.TenantId, x.ParentId, x.Name, x.OwnerUserId })
+      .IsUnique()
+      .AreNullsDistinct(false);
+
+    // NO ACTION checks the rule at the end of the statement instead of per row. Deleting a tenant
+    // cascades to its folders, scripts, and schedules in one statement, and the deferred check lets
+    // that finish without the folder self-reference or a script's folder link aborting it partway.
+    builder
+      .Entity<ScriptFolder>()
+      .HasOne(x => x.Parent)
+      .WithMany(x => x.Children)
+      .HasForeignKey(x => x.ParentId)
+      .OnDelete(DeleteBehavior.NoAction);
+
+    builder
+      .Entity<ScriptFolder>()
+      .HasMany(x => x.Scripts)
+      .WithOne(x => x.Folder)
+      .HasForeignKey(x => x.FolderId)
+      .OnDelete(DeleteBehavior.NoAction);
+
+    builder
+      .Entity<ScriptDefinition>()
+      .HasIndex(x => new { x.TenantId, x.FolderId, x.Name, x.OwnerUserId })
+      .IsUnique()
+      .AreNullsDistinct(false);
+
+    // Deleting a user deletes their personal library. SetNull would promote personal scripts and
+    // folders into the shared tenant library instead.
+    builder
+      .Entity<ScriptDefinition>()
+      .HasOne(x => x.OwnerUser)
+      .WithMany()
+      .HasForeignKey(x => x.OwnerUserId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptFolder>()
+      .HasOne(x => x.OwnerUser)
+      .WithMany()
+      .HasForeignKey(x => x.OwnerUserId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    // A schedule cannot outlive its script. A user delete cascades to their personal scripts, and
+    // a schedule bound to one goes with it. An explicit script delete also takes its schedules,
+    // guarded by the schedule delete permission. Targets and runs are worthless
+    // without their schedule, so those follow it.
+    builder
+      .Entity<ScriptSchedule>()
+      .HasOne(x => x.Script)
+      .WithMany()
+      .HasForeignKey(x => x.ScriptId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptSchedule>()
+      .HasMany(x => x.Targets)
+      .WithOne(x => x.Schedule)
+      .HasForeignKey(x => x.ScheduleId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptSchedule>()
+      .HasMany(x => x.Runs)
+      .WithOne(x => x.Schedule)
+      .HasForeignKey(x => x.ScheduleId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    // A target that names a device, group, tag, or customer nobody has anymore means nothing, so the row
+    // goes with the principal. Left to convention these would be NO ACTION, which makes a tag that any
+    // schedule targets impossible to delete.
+    // The anchor is a wall clock, and Npgsql's default timestamptz rejects the Unspecified kind.
+    builder
+      .Entity<ScriptSchedule>()
+      .Property(x => x.StartAt)
+      .HasColumnType("timestamp without time zone");
+
+    builder
+      .Entity<ScriptScheduleTarget>()
+      .HasOne(x => x.Device)
+      .WithMany()
+      .HasForeignKey(x => x.DeviceId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptScheduleTarget>()
+      .HasOne(x => x.DeviceGroup)
+      .WithMany()
+      .HasForeignKey(x => x.DeviceGroupId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptScheduleTarget>()
+      .HasOne(x => x.Tag)
+      .WithMany()
+      .HasForeignKey(x => x.TagId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptScheduleTarget>()
+      .HasOne(x => x.Customer)
+      .WithMany()
+      .HasForeignKey(x => x.CustomerId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    builder
+      .Entity<ScriptSchedule>()
+      .HasIndex(x => new { x.TenantId, x.Name })
+      .IsUnique();
+
+    // The due scan asks for enabled schedules whose window has arrived. Without this the scan reads
+    // every schedule row in the tenant on every tick of every instance.
+    builder
+      .Entity<ScriptSchedule>()
+      .HasIndex(x => new { x.IsEnabled, x.NextRunAt });
+
+    builder
+      .Entity<ScriptScheduleTarget>()
+      .HasIndex(x => new { x.ScheduleId, x.Kind });
+
+    builder
+      .Entity<ScriptRun>()
+      .HasIndex(x => new { x.ScheduleId, x.StartedAt });
+
+    // A run pins the script it fired for, and SetNull lets the history outlive the deleted definition.
+    builder
+      .Entity<ScriptRun>()
+      .HasOne(x => x.Script)
+      .WithMany()
+      .HasForeignKey(x => x.ScriptId)
+      .OnDelete(DeleteBehavior.SetNull);
+
+    builder
+      .Entity<ScriptRunResult>()
+      .HasOne(x => x.Run)
+      .WithMany(x => x.Results)
+      .HasForeignKey(x => x.RunId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    // A result row is history, so unenrolling the device it describes has to leave it standing. The
+    // name was copied onto the row when it was written, so the row stays readable without the device.
+    builder
+      .Entity<ScriptRunResult>()
+      .HasOne(x => x.Device)
+      .WithMany()
+      .HasForeignKey(x => x.DeviceId)
+      .OnDelete(DeleteBehavior.SetNull);
+
+    // A result can be uploaded more than once, so it has to land on the row it belongs to rather than
+    // adding a second one for the same device.
+    builder
+      .Entity<ScriptRunResult>()
+      .HasIndex(x => new { x.RunId, x.DeviceId })
+      .IsUnique();
+
+    // Only rows still waiting on a result are indexed. The sweep and the pull both ask about those, and the
+    // set stays small however much history the table accumulates, so neither reads the finished rows. The
+    // values come from the enum so the filter cannot drift from it.
+    builder
+      .Entity<ScriptRunResult>()
+      .HasIndex(x => new { x.Status, x.Deadline })
+      .HasFilter($"\"Status\" IN ({(int)ScriptRunResultStatus.Created}, {(int)ScriptRunResultStatus.Dispatched})");
+
+    if (_tenantId is not null)
+    {
+      builder
+        .Entity<ScriptFolder>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+
+      builder
+        .Entity<ScriptDefinition>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+
+      builder
+        .Entity<ScriptSchedule>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+
+      builder
+        .Entity<ScriptScheduleTarget>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+
+      builder
+        .Entity<ScriptRun>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+
+      builder
+        .Entity<ScriptRunResult>()
+        .HasQueryFilter(x => x.TenantId == _tenantId);
+    }
+  }
+
   private void ConfigureServiceAccounts(ModelBuilder builder)
   {
     // Service accounts intentionally have NO tenant or user query filter. Authorization
@@ -484,7 +706,6 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
 
   private void ConfigureTenant(ModelBuilder builder)
   {
-    // Configure cascade delete for all related entities
     builder.Entity<Tenant>()
       .HasMany(t => t.Devices)
       .WithOne(d => d.Tenant)

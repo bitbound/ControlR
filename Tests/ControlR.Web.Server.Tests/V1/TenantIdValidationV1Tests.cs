@@ -52,7 +52,7 @@ public class TenantIdValidationV1Tests(ITestOutputHelper testOutput)
   private async Task<HttpClient> CreatePatClient(TestWebServer testServer, Guid userId, Guid tenantId)
   {
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
-    var actor = new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "test");
+    var actor = new PrincipalDescriptor(PrincipalType.User, userId, tenantId);
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto(
         "Tenant Id Validation PAT", PersonalAccessTokenPermissionMode.InheritOwner),

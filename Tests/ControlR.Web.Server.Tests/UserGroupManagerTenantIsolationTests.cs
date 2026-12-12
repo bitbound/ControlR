@@ -32,7 +32,7 @@ public class UserGroupManagerTenantIsolationTests(ITestOutputHelper testOutput)
       groupA.Id,
       [userB.Id],
       tenantA.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id),
       TestContext.Current.CancellationToken);
 
     Assert.False(result.IsSuccess);
@@ -61,7 +61,7 @@ public class UserGroupManagerTenantIsolationTests(ITestOutputHelper testOutput)
     var result = await manager.Delete(
       groupB.Id,
       tenantA.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id),
       TestContext.Current.CancellationToken);
 
     Assert.False(result.IsSuccess);
@@ -133,7 +133,7 @@ public class UserGroupManagerTenantIsolationTests(ITestOutputHelper testOutput)
       "Renamed",
       null,
       tenantA.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id),
       TestContext.Current.CancellationToken);
 
     Assert.False(result.IsSuccess);

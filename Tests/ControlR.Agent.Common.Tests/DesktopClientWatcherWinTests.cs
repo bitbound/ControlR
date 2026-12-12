@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using ControlR.Agent.Common.Interfaces;
 using ControlR.Agent.Common.Services;
+using ControlR.Agent.Common.Services.Ipc;
 using ControlR.Agent.Common.Services.Windows;
 using ControlR.Agent.Shared.Services;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;

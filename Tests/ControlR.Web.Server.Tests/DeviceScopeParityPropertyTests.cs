@@ -161,7 +161,7 @@ public class DeviceScopeParityPropertyTests(ITestOutputHelper testOutput)
           kind,
           scopeId,
           tenantId,
-          new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "parity-test"),
+          new PrincipalDescriptor(PrincipalType.User, userId, tenantId),
           effect));
       }
     }

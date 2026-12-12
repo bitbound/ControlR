@@ -16,14 +16,16 @@
         <MudCard Elevation="0">
           <MudCardContent Class="pa-0">
             <MudTextField T="string"
-                          @bind-Value="_input"
+                          Value="@_input"
+                          ValueChanged="OnInputChanged"
                           @ref="_inputRef"
                           Label="@InputLabel"
                           HelperText="@InputHintText"
                           Immediate="true"
                           InputType="InputType.Text"
                           OnKeyUp="InputKeyUp"
-                          Required />
+                          Required
+                          Validation="@Validator" />
 
           </MudCardContent>
           <MudCardActions Class="justify-end">
@@ -64,17 +66,41 @@
     [Parameter]
     public string InputLabel { get; set; } = "Response";
 
+    /// <summary>
+    /// Seeds the input so a rename-style prompt opens with the current value instead of blank.
+    /// </summary>
+    [Parameter]
+    public string? InitialValue { get; set; }
+
     [Parameter]
     public string? Subtitle { get; set; }
 
     [Parameter]
     public required string Title { get; set; }
 
+    /// <summary>
+    /// Extra per-value check on top of the required rule. Return an error message to reject the
+    /// value and disable Submit. Return null to accept it.
+    /// </summary>
+    [Parameter]
+    public Func<string?, string?>? Validator { get; set; }
+
+    protected override void OnInitialized()
+    {
+      _input = InitialValue;
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
       await base.OnAfterRenderAsync(firstRender);
       if (firstRender)
       {
+        // A seeded value never fires ValueChanged, so validate once to light up Submit.
+        if (InitialValue is not null && _form is { } form)
+        {
+          await form.ValidateAsync();
+        }
+
         // AutoFocus property causes it to blur and show red, for some reason.
         await Task.Delay(100);
         await _inputRef.FocusAsync();
@@ -91,6 +117,19 @@
     if (args.Key == "Enter")
     {
       Submit();
+    }
+  }
+
+  private async Task OnInputChanged(string? value)
+  {
+    _input = value;
+
+    // MudForm's IsValid reflects only the validation passes it has run, so every edit needs one.
+    // Without this, Submit stays lit on a value the caller's validator refuses and never lights up
+    // for a prompt that opens blank.
+    if (_form is { } form)
+    {
+      await form.ValidateAsync();
     }
   }
 

@@ -118,7 +118,7 @@
   protected override async Task OnInitializedAsync()
   {
     Input ??= new();
-    if (!(await ServerSettings.GetPublicServerSettings()).IsPublicRegistrationEnabled)
+    if (!(await ServerSettings.GetPublicServerSettings()).IsLocalRegistrationEnabled)
     {
       RedirectManager.RedirectTo("/");
       return;

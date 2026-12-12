@@ -57,7 +57,6 @@ public static class ClaimsPrincipalExtensions
       UserClaimTypes.DesktopSessionRestriction,
       bool.TrueString);
 
-    var authMethod = user.FindFirst(UserClaimTypes.AuthenticationMethod)?.Value ?? "unknown";
     var credentialTypeClaim = user.FindFirst(PrincipalClaimTypes.CredentialType)?.Value;
     var credentialType = CredentialTypeParser.Parse(credentialTypeClaim);
 
@@ -65,7 +64,6 @@ public static class ClaimsPrincipalExtensions
       principalType,
       principalId,
       tenantId,
-      authMethod,
       credentialId,
       credentialType,
       deviceScopeId,

@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using ControlR.DesktopClient.Common.Models;
 using ControlR.DesktopClient.Common.ServiceInterfaces;
-using ControlR.DesktopClient.Windows.Helpers;
 using ControlR.Libraries.NativeInterop.Windows;
 using Microsoft.Extensions.Logging;
 using ControlR.Libraries.Shared.Primitives;

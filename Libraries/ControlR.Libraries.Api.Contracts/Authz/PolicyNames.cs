@@ -23,6 +23,17 @@ public static class PolicyNames
   public const string RequirePersonalAccessTokenSelfWrite = "RequirePersonalAccessTokenSelfWrite";
   public const string RequirePersonalAccessTokensOthersRead = "RequirePersonalAccessTokensOthersRead";
   public const string RequirePersonalAccessTokensOthersWrite = "RequirePersonalAccessTokensOthersWrite";
+  public const string RequireScriptsAnyDelete = "RequireScriptsAnyDelete";
+  public const string RequireScriptsAnyRead = "RequireScriptsAnyRead";
+  public const string RequireScriptsAnyWrite = "RequireScriptsAnyWrite";
+  public const string RequireScriptSchedulesDelete = "RequireScriptSchedulesDelete";
+  public const string RequireScriptSchedulesRead = "RequireScriptSchedulesRead";
+  public const string RequireScriptSchedulesWrite = "RequireScriptSchedulesWrite";
+  public const string RequireScriptsDelete = "RequireScriptsDelete";
+  public const string RequireScriptsOthersRead = "RequireScriptsOthersRead";
+  public const string RequireScriptsRead = "RequireScriptsRead";
+  public const string RequireScriptsSelfWrite = "RequireScriptsSelfWrite";
+  public const string RequireScriptsWrite = "RequireScriptsWrite";
   public const string RequireServerAuthorizationLogsRead = "RequireServerAuthorizationLogsRead";
   public const string RequireServerPermissionsRead = "RequireServerPermissionsRead";
   public const string RequireServerPermissionsWrite = "RequireServerPermissionsWrite";

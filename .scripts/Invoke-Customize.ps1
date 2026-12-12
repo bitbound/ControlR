@@ -94,22 +94,22 @@ if ($ConfigPath -or $ConfigUrl) {
     if ($config.images.companyLogoUri) { $customizeParams.CompanyLogoUri = $config.images.companyLogoUri }
   }
 
-  # PSObject property check so payloads produced before customCss existed do not
-  # trip Set-StrictMode.
+  # A payload that omits customCss has no such property, and Set-StrictMode trips on a
+  # missing one.
   $customCssProp = $config.PSObject.Properties['customCss']
   if ($customCssProp -and $customCssProp.Value) {
     $customizeParams.CustomCss = [string]$customCssProp.Value
   }
 
-  # Same PSObject property check as customCss, for payloads produced before the
-  # server URL moved into the customization config.
+  # Same property check for controlrServerUrl, so a payload that omits it does not trip
+  # Set-StrictMode.
   $serverUrlProp = $config.PSObject.Properties['controlrServerUrl']
   if ($serverUrlProp -and $serverUrlProp.Value) {
     $customizeParams.ControlrServerUrl = [string]$serverUrlProp.Value
   }
 
-  # Same PSObject property check as customCss, for payloads produced before the
-  # sponsorship flag existed.
+  # Same property check for hideSponsorshipInfo, so a payload that omits it does not trip
+  # Set-StrictMode.
   $hideSponsorshipProp = $config.PSObject.Properties['hideSponsorshipInfo']
   if ($hideSponsorshipProp -and $hideSponsorshipProp.Value) {
     $customizeParams.HideSponsorshipInfo = $true

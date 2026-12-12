@@ -61,7 +61,6 @@ public partial class App : Application
         HandleShutdownStarted().Forget();
       };
 
-      // Set explicit shutdown for classic desktop style.
       if (controlledLifetime is ClassicDesktopStyleApplicationLifetime desktop)
       {
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -77,7 +76,6 @@ public partial class App : Application
 
       ReportAssemblyVersion();
 
-      // Initialize theme from ThemeService
       var themeService = StaticServiceProvider.Instance.GetRequiredService<IThemeProvider>();
       RequestedThemeVariant = themeService.CurrentTheme;
 
@@ -88,7 +86,6 @@ public partial class App : Application
         .GetAwaiter()
         .GetResult();
 
-      // Set the DataContext for App.
       DataContext = StaticServiceProvider.Instance.GetRequiredService<IAppViewModel>();
     }
     else if (!Design.IsDesignMode)

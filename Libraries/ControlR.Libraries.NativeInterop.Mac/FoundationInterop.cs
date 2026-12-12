@@ -14,7 +14,6 @@ public static class FoundationInterop
 
     try
     {
-      // Create a mutable dictionary with proper callback structures
       var keyCallbacks = GetKCFTypeDictionaryKeyCallBacks();
       var valueCallbacks = GetKCFTypeDictionaryValueCallBacks();
       
@@ -24,7 +23,6 @@ public static class FoundationInterop
         throw new InvalidOperationException("Failed to create mutable CFDictionary");
       }
 
-      // Create CFString for the key "AXTrustedCheckOptionPrompt"
       promptKey = CFStringCreateWithCString(nint.Zero, "AXTrustedCheckOptionPrompt", 0x08000100); // kCFStringEncodingUTF8
       if (promptKey == nint.Zero)
       {
@@ -37,7 +35,6 @@ public static class FoundationInterop
         throw new InvalidOperationException("Failed to get kCFBooleanTrue value");
       }
 
-      // Set the key-value pair in the dictionary
       CFDictionarySetValue(dict, promptKey, trueValue);
 
       // Clean up the key string AFTER setting it in the dictionary (dictionary retains it)
@@ -48,7 +45,6 @@ public static class FoundationInterop
     }
     catch (Exception ex)
     {
-      // Clean up on error
       if (promptKey != nint.Zero)
         CFRelease(promptKey);
       if (dict != nint.Zero)

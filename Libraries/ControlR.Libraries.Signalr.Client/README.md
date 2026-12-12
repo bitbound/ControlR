@@ -136,10 +136,9 @@ The library is organized as follows:
 - `Diagnostics/` - Distributed tracing support
 - `Exceptions/` - Custom exception types
 - `Extensions/` - Service collection and connection extensions
-- `Internals/` - Proxy generation infrastructure
-  - `HubProxyGenerator.cs` - Dynamic proxy generation
-  - `IInvocationHandler.cs` - Invocation handler interface
-  - `ProxyInvocationHandler.cs` - Proxy invocation implementation
+- `HubProxyGenerator.cs` - Dynamic proxy generation
+- `IInvocationHandler.cs` - Invocation handler interface
+- `ProxyInvocationHandler.cs` - Proxy invocation implementation
 
 ## Key Interfaces
 

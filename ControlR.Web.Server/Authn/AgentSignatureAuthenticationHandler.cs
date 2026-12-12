@@ -16,10 +16,9 @@ public class AgentSignatureAuthenticationHandler(
   IEd25519KeyProvider keyProvider,
   UrlEncoder encoder,
   IOptionsMonitor<AgentSignatureAuthenticationSchemeOptions> options,
+  IOptionsMonitor<AppOptions> appOptions,
   ILoggerFactory logger) : AuthenticationHandler<AgentSignatureAuthenticationSchemeOptions>(options, logger, encoder)
 {
-  private static readonly TimeSpan _allowedClockSkew = TimeSpan.FromMinutes(5);
-
   protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
   {
     if (!Request.Headers.TryGetValue(Options.HeaderName, out var headerValues) ||
@@ -38,7 +37,8 @@ public class AgentSignatureAuthenticationHandler(
       return AuthenticateResult.Fail("The signed request does not match this request.");
     }
 
-    if (!keyProvider.VerifyTimestamp(signedDto, _allowedClockSkew))
+    var clockSkewTolerance = appOptions.CurrentValue.AgentClockSkewTolerance;
+    if (clockSkewTolerance.HasValue && !keyProvider.VerifyTimestamp(signedDto, clockSkewTolerance.Value))
     {
       return AuthenticateResult.Fail("The signed request is outside the allowed clock skew.");
     }

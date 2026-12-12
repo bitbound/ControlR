@@ -290,14 +290,22 @@ public sealed class XdgDesktopPortal(
       return true;
     }
 
-    using var timeoutCts = new CancellationTokenSource(_defaultProbeTimeout);
-    using var combinedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-
     try
     {
       _logger.LogInformation("Starting Wayland restore token probe.");
 
-      var result = await StartRemoteDesktopSession(
+      await ConnectAsync(cancellationToken);
+
+      // Wait for any in-flight session start on the caller's token, not the probe timeout.
+      // A start can hold the lock through a 90s user prompt, and charging that wait to the
+      // probe budget would report a valid token as denied.
+      var tokenPath = PathConstants.GetWaylandRemoteDesktopRestoreTokenPath(_options.CurrentValue.InstanceId);
+      await using var tokenLock = await _asyncLock.Acquire(tokenPath, cancellationToken);
+
+      using var timeoutCts = new CancellationTokenSource(_defaultProbeTimeout);
+      using var combinedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+
+      var result = await StartRemoteDesktopSessionCore(
         bypassRestoreToken: false,
         openPipeWireRemote: false,
         cancellationToken: combinedCts.Token);
@@ -988,8 +996,17 @@ public sealed class XdgDesktopPortal(
     // the token path, which is the identity of the shared resource, and the same lock is
     // injected into every desktop client host and used by WaylandPermissionProvider.
     var tokenPath = PathConstants.GetWaylandRemoteDesktopRestoreTokenPath(_options.CurrentValue.InstanceId);
-    await using var tokenLock = await _asyncLock.AcquireAsync(tokenPath, cancellationToken);
+    await using var tokenLock = await _asyncLock.Acquire(tokenPath, cancellationToken);
 
+    return await StartRemoteDesktopSessionCore(bypassRestoreToken, openPipeWireRemote, cancellationToken);
+  }
+
+  // Assumes the caller holds the token-path lock.
+  private async Task<Result<PortalSessionState>> StartRemoteDesktopSessionCore(
+    bool bypassRestoreToken,
+    bool openPipeWireRemote,
+    CancellationToken cancellationToken)
+  {
     var restoreToken = GetRestoreTokenForSession(bypassRestoreToken);
 
     var sessionResult = await CreateRemoteDesktopSession(cancellationToken);

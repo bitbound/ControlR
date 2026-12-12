@@ -1,13 +1,9 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Text;
 using Xunit;
 
 namespace ControlR.Libraries.TestingUtilities;
-
-public class XunitLogger<T>(ITestOutputHelper testOutput) : XunitLogger(testOutput, typeof(T).Name), ILogger<T>
-{
-}
 
 public class XunitLogger(ITestOutputHelper testOutput, string categoryName) : ILogger
 {

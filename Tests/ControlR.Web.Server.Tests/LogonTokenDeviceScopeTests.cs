@@ -33,7 +33,7 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
     var patCreate = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Escalation Test PAT", PersonalAccessTokenPermissionMode.InheritOwner),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patCreate.IsSuccess, patCreate.Reason);
 
     httpClient.DefaultRequestHeaders.Add(PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName, patCreate.Value.PlainTextToken);
@@ -75,18 +75,15 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
     var primaryDeviceId = Guid.NewGuid();
     var otherDeviceId = Guid.NewGuid();
 
-    // Setup tenant + devices + user
     var user = await testApp.TestServer.Services.CreateTestUser();
     await testApp.TestServer.Services.CreateTestDevice(user.TenantId, primaryDeviceId);
     await testApp.TestServer.Services.CreateTestDevice(user.TenantId, otherDeviceId);
 
-    // Create PAT
     var patManager = testApp.TestServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
-    var patCreate = await patManager.CreateToken(new InternalDtos.CreatePersonalAccessTokenRequestDto("ScopeTest PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+    var patCreate = await patManager.CreateToken(new InternalDtos.CreatePersonalAccessTokenRequestDto("ScopeTest PAT", PersonalAccessTokenPermissionMode.InheritOwner), user.Id, new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patCreate.IsSuccess, patCreate.Reason);
     var pat = patCreate.Value.PlainTextToken;
 
-    // Request logon token for primary device
     httpClient.DefaultRequestHeaders.Add(PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName, pat);
     var logonTokenRequest = new InternalDtos.LogonTokenRequestDto(primaryDeviceId, ExpirationMinutes: 5);
     var logonTokenResponse = await httpClient.PostAsJsonAsync(HttpConstants.Internal.LogonTokensEndpoint, logonTokenRequest, cancellationToken: TestContext.Current.CancellationToken);
@@ -101,7 +98,6 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
     // Remove PAT header so that subsequent API requests use the established cookie session
     httpClient.DefaultRequestHeaders.Remove(PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName);
 
-    // Attempt to access primary device API (should succeed)
     var primaryDeviceApi = await httpClient.GetAsync($"{HttpConstants.Internal.DevicesEndpoint}/{primaryDeviceId}", TestContext.Current.CancellationToken);
     Assert.True(primaryDeviceApi.IsSuccessStatusCode, $"Expected success for primary device, got {primaryDeviceApi.StatusCode}");
 

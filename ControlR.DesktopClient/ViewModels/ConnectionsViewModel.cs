@@ -2,7 +2,6 @@ using Bitbound.SimpleMessenger;
 using ControlR.DesktopClient.Common.Services;
 using ControlR.DesktopClient.Common.ViewModels;
 using ControlR.DesktopClient.Messages;
-using ControlR.DesktopClient.Models;
 using ControlR.DesktopClient.Services;
 using Microsoft.Extensions.Logging;
 using System.Collections.ObjectModel;
@@ -47,7 +46,6 @@ internal partial class ConnectionsViewModel(
 
     RefreshSessions();
 
-    // Initialize current status from IPC accessor
     IsAgentConnected = _ipcAccessor.TryGetClient(out var client) && client?.IsConnected == true;
   }
 
@@ -104,7 +102,6 @@ internal partial class ConnectionsViewModel(
 
   private Task HandleIpcConnectionChanged(object subscriber, IpcConnectionChangedMessage message)
   {
-    // Ensure UI update happens on UI thread
     Dispatcher.UIThread.Invoke(() =>
     {
       IsAgentConnected = message.IsConnected;

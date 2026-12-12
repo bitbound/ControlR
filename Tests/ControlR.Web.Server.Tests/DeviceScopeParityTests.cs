@@ -240,7 +240,7 @@ public class DeviceScopeParityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id)));
     await SeedAssignment(testApp, PermissionAssignment.CreateGrant(
       PermissionPrincipalKind.PersonalAccessToken,
       patId,
@@ -248,7 +248,7 @@ public class DeviceScopeParityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Device,
       deviceA.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id)));
 
     var (claims, principal) = CreateCredentialPrincipalPair(
       user.Id,
@@ -281,7 +281,7 @@ public class DeviceScopeParityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant,
       tenant.Id,
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test")));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id)));
 
     var (claims, principal) = CreateCredentialPrincipalPair(
       user.Id, tenant.Id, patId, CredentialType.PersonalAccessToken);
@@ -310,7 +310,7 @@ public class DeviceScopeParityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Device,
       deviceB.Id,
       tenantB.Id,
-      new PrincipalDescriptor(PrincipalType.ServerServiceAccount, serviceAccountId, null, "test")));
+      new PrincipalDescriptor(PrincipalType.ServerServiceAccount, serviceAccountId, null)));
 
     var claims = new ClaimsPrincipal(new ClaimsIdentity(
     [

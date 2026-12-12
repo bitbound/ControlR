@@ -217,7 +217,6 @@ public class ServerServiceAccountsControllerTests(ITestOutputHelper testOutput)
     var result = await controller.Delete(accountId, TestContext.Current.CancellationToken);
     Assert.IsType<NoContentResult>(result);
 
-    // Verify the account was actually deleted.
     var remaining = await manager.GetAllForServer(TestContext.Current.CancellationToken);
     Assert.DoesNotContain(remaining, a => a.Id == accountId);
   }
@@ -270,7 +269,6 @@ public class ServerServiceAccountsControllerTests(ITestOutputHelper testOutput)
     var forbidden = Assert.IsType<ObjectResult>(result);
     Assert.Equal(403, forbidden.StatusCode);
 
-    // Verify the account still exists.
     var remaining = await manager.GetAllForServer(TestContext.Current.CancellationToken);
     Assert.NotNull(remaining.FirstOrDefault(a => a.Id == selfAccountId));
   }
@@ -286,7 +284,6 @@ public class ServerServiceAccountsControllerTests(ITestOutputHelper testOutput)
       ServerServiceAccountsController>(scope, cancellationToken: TestContext.Current.CancellationToken);
     var manager = services.GetRequiredService<IServiceAccountManager>();
 
-    // Create another account.
     await manager.CreateForServer("Additional Account", null, ServiceAccountAccessMode.Unrestricted, TestContext.Current.CancellationToken);
 
     var result = await controller.GetAll(TestContext.Current.CancellationToken);
@@ -417,7 +414,6 @@ public class ServerServiceAccountsControllerTests(ITestOutputHelper testOutput)
     var result = await controller.RevokeCredential(accountId, credentialId, TestContext.Current.CancellationToken);
     Assert.IsType<NoContentResult>(result);
 
-    // Verify the credential is revoked.
     await using var appDb = services.GetRequiredService<AppDb>();
     var credential = await appDb.ServiceAccountCredentials
       .FirstOrDefaultAsync(x => x.Id == credentialId, TestContext.Current.CancellationToken);

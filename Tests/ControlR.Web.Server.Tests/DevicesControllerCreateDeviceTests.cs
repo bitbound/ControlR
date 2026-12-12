@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 using ControlR.Web.Server.Data;
@@ -35,14 +36,13 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 1,
       expiration: null,
       friendlyName: "Single Use Key");
 
     var tasks = Enumerable.Range(0, 5).Select(async _ =>
     {
-      using var client = testServer.TestServer.CreateClient();
+      using var client = testServer.CreateClient();
       var deviceDto = CreateDeviceDto(tenant.Id);
       var requestDto = new InternalDtos.CreateDeviceRequestDto(deviceDto, installerKey.Id, installerKey.KeySecret, TagIds: null);
       return await client.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
@@ -78,7 +78,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenantB.Id,
       creatorId: userB.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Cross-Tenant Key");
@@ -123,7 +122,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: saResult.Value.Id,
       creatorKind: InstallerKeyCreatorKind.ServerServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Server SA Key");
@@ -170,7 +168,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: saResult.Value.Id,
       creatorKind: InstallerKeyCreatorKind.ServerServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Server SA Key");
@@ -205,7 +202,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -248,7 +244,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -281,7 +276,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -326,7 +320,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: serviceAccount.Id,
       creatorKind: InstallerKeyCreatorKind.TenantServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Service Account Key");
@@ -355,7 +348,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: serviceAccount.Id,
       creatorKind: InstallerKeyCreatorKind.TenantServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Service Account Key");
@@ -401,7 +393,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: serviceAccount.Id,
       creatorKind: InstallerKeyCreatorKind.TenantServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Service Account Key");
@@ -435,7 +426,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: unauthorizedUser.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Unauthorized Key");
@@ -463,7 +453,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 5,
       expiration: null,
       friendlyName: "Multi-Use Key");
@@ -502,7 +491,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -526,6 +514,43 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task CreateDevice_NewDevice_WithCompromisedKey_Fails()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    using var httpClient = await testServer.GetHttpClient();
+    var services = testServer.Services;
+
+    var tenant = await services.CreateTestTenant();
+    var user = await services.CreateTestUser(tenant.Id, presets: PermissionPresets.TenantAdministrator);
+
+    var keyManager = services.GetRequiredService<IAgentInstallerKeyManager>();
+    var installerKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Compromised Key");
+
+    var revoke = await keyManager.RevokeKey(
+      installerKey.Id,
+      InstallerKeyRevokedReason.Compromised,
+      TestActors.UserPrincipal(user.Id, tenant.Id),
+      tenant.Id,
+      TestContext.Current.CancellationToken);
+    Assert.True(revoke.IsSuccess);
+
+    var deviceDto = CreateDeviceDto(tenant.Id);
+    var requestDto = new InternalDtos.CreateDeviceRequestDto(deviceDto, installerKey.Id, installerKey.KeySecret, TagIds: null);
+
+    var response = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
+    Assert.Equal("Key has been revoked and its agents are being uninstalled", problem!.Detail);
+  }
+
+  [Fact]
   public async Task CreateDevice_NewDevice_WithEmptyDeviceId_Fails()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
@@ -540,7 +565,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -568,7 +592,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 1,
       expiration: null,
       friendlyName: "Single Use Key");
@@ -583,6 +606,8 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
     var response2 = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto2, TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.BadRequest, response2.StatusCode);
+    var problem = await response2.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
+    Assert.Equal("Key has no allowed installs remaining", problem!.Detail);
   }
 
   [Fact]
@@ -600,7 +625,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.TimeBased,
       allowedUses: null,
       expiration: testServer.TimeProvider.GetUtcNow().AddHours(1),
       friendlyName: "Time Based Key");
@@ -613,6 +637,58 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
     var response = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
+    Assert.Equal("Key has expired", problem!.Detail);
+  }
+
+  [Fact]
+  public async Task CreateDevice_NewDevice_WithForeignTenantTag_OnlyTenantTagsAreApplied()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    using var httpClient = await testServer.GetHttpClient();
+    var services = testServer.Services;
+
+    var tenant = await services.CreateTestTenant();
+    var otherTenant = await services.CreateTestTenant();
+    var user = await services.CreateTestUser(
+      tenant.Id, presets: [PermissionPresets.DeviceSuperUser, PermissionPresets.AgentInstaller]);
+
+    var ownTag = new Tag { Id = Guid.NewGuid(), Name = "Own Tag", TenantId = tenant.Id };
+    var foreignTag = new Tag { Id = Guid.NewGuid(), Name = "Foreign Tag", TenantId = otherTenant.Id };
+    using (var scope = services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      db.Tags.AddRange(ownTag, foreignTag);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var keyManager = services.GetRequiredService<IAgentInstallerKeyManager>();
+    var installerKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Test Key");
+
+    var deviceDto = CreateDeviceDto(tenant.Id);
+    var requestDto = new InternalDtos.CreateDeviceRequestDto(
+      deviceDto, installerKey.Id, installerKey.KeySecret, TagIds: [ownTag.Id, foreignTag.Id]);
+
+    var response = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    using var scope2 = services.CreateScope();
+    await using var db2 = scope2.ServiceProvider.GetRequiredService<AppDb>();
+    var dbDevice = await db2.Devices
+      .IgnoreQueryFilters()
+      .Include(d => d.Tags)
+      .FirstOrDefaultAsync(d => d.Id == deviceDto.Id, cancellationToken: TestContext.Current.CancellationToken);
+    Assert.NotNull(dbDevice);
+    Assert.NotNull(dbDevice.Tags);
+    Assert.Single(dbDevice.Tags);
+    Assert.Equal(ownTag.Id, dbDevice.Tags[0].Id);
   }
 
   [Fact]
@@ -630,7 +706,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -640,7 +715,9 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     var response = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
 
-    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
+    Assert.Equal("Invalid key secret", problem!.Detail);
   }
 
   [Fact]
@@ -657,7 +734,9 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     var response = await httpClient.PostAsJsonAsync(HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
 
-    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(cancellationToken: TestContext.Current.CancellationToken);
+    Assert.Equal("Key not found", problem!.Detail);
   }
 
   [Theory]
@@ -678,7 +757,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Persistent Key");
@@ -702,7 +780,7 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
   [InlineData(SystemPlatform.Windows)]
   [InlineData(SystemPlatform.Linux)]
   [InlineData(SystemPlatform.MacOs)]
-  public async Task CreateDevice_NewDevice_WithSingleUseKey_KeyIsRemovedAfterUse(SystemPlatform platform)
+  public async Task CreateDevice_NewDevice_WithSingleUseKey_KeySurvivesAfterUse(SystemPlatform platform)
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     using var httpClient = await testServer.GetHttpClient();
@@ -716,7 +794,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 1,
       expiration: null,
       friendlyName: "Single Use Key");
@@ -732,7 +809,7 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
     await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
     var key = await db.AgentInstallerKeys.FirstOrDefaultAsync(k => k.Id == installerKey.Id, cancellationToken: TestContext.Current.CancellationToken);
 
-    Assert.Null(key);
+    Assert.NotNull(key);
   }
 
   [Theory]
@@ -761,7 +838,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Test Key");
@@ -803,7 +879,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.TimeBased,
       allowedUses: null,
       expiration: testServer.TimeProvider.GetUtcNow().AddHours(1),
       friendlyName: "Time Based Key");
@@ -834,7 +909,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.UsageBased,
       allowedUses: 3,
       expiration: null,
       friendlyName: "Test Usage Key");
@@ -872,7 +946,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Persistent Key");
@@ -894,6 +967,79 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
 
     Assert.NotNull(key);
     Assert.Equal(10, key.Usages.Count);
+  }
+
+  [Fact]
+  public async Task CreateDevice_ReinstalledUnderSecondKey_StoresCurrentInstallerKeyId()
+  {
+    // PostgreSQL, because the in-memory provider never enforces the Devices foreign key.
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
+    using var httpClient = await testServer.GetHttpClient();
+    var services = testServer.Services;
+
+    var tenant = await services.CreateTestTenant();
+    var user = await services.CreateTestUser(
+      tenantId: tenant.Id,
+      email: "reinstall-key@example.com",
+      presets: [PermissionPresets.DeviceSuperUser, PermissionPresets.AgentInstaller]);
+    var deviceDto = CreateDeviceDto(tenant.Id);
+    var keyManager = services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var firstKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "First Key");
+
+    var firstRequest = new InternalDtos.CreateDeviceRequestDto(
+      deviceDto, firstKey.Id, firstKey.KeySecret, TagIds: null);
+    var firstResponse = await httpClient.PostAsJsonAsync(
+      HttpConstants.Agent.DevicesEndpoint, firstRequest, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+
+    var payloadText = await firstResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+    using (var payload = JsonDocument.Parse(payloadText))
+    {
+      Assert.Equal(firstKey.Id.ToString(), payload.RootElement.GetProperty("agentInstallerKeyId").GetString());
+    }
+
+    using (var scope = services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var dbDevice = await db.Devices.FirstOrDefaultAsync(
+        d => d.Id == deviceDto.Id, cancellationToken: TestContext.Current.CancellationToken);
+      Assert.NotNull(dbDevice);
+      Assert.Equal(firstKey.Id, dbDevice.AgentInstallerKeyId);
+      Assert.NotNull(await db.AgentInstallerKeys.FirstOrDefaultAsync(
+        k => k.Id == firstKey.Id, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    var secondKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "Second Key");
+
+    var secondRequest = new InternalDtos.CreateDeviceRequestDto(
+      deviceDto, secondKey.Id, secondKey.KeySecret, TagIds: null);
+    var secondResponse = await httpClient.PostAsJsonAsync(
+      HttpConstants.Agent.DevicesEndpoint, secondRequest, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
+
+    using (var scope = services.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var dbDevice = await db.Devices.FirstOrDefaultAsync(
+        d => d.Id == deviceDto.Id, cancellationToken: TestContext.Current.CancellationToken);
+      Assert.NotNull(dbDevice);
+      Assert.Equal(secondKey.Id, dbDevice.AgentInstallerKeyId);
+    }
   }
 
   [Fact]
@@ -925,7 +1071,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: saResult.Value.Id,
       creatorKind: InstallerKeyCreatorKind.ServerServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Server SA Key");
@@ -978,7 +1123,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: saResult.Value.Id,
       creatorKind: InstallerKeyCreatorKind.ServerServiceAccount,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "Server SA Key");
@@ -1018,7 +1162,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "No-Tags Key");
@@ -1065,7 +1208,6 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
       tenantId: tenant.Id,
       creatorId: user.Id,
       creatorKind: InstallerKeyCreatorKind.User,
-      keyType: InstallerKeyType.Persistent,
       allowedUses: null,
       expiration: null,
       friendlyName: "With-Tags Key");

@@ -35,7 +35,6 @@ internal class IpcServerInitializerWindows(
 
     var pipeSecurity = new PipeSecurity();
 
-    // Allow full control to SYSTEM
     pipeSecurity.SetAccessRule(new PipeAccessRule(
       new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
       PipeAccessRights.FullControl,
@@ -47,7 +46,6 @@ internal class IpcServerInitializerWindows(
       PipeAccessRights.FullControl,
       AccessControlType.Allow));
 
-    // Deny access to anonymous users for security
     pipeSecurity.SetAccessRule(new PipeAccessRule(
       new SecurityIdentifier(WellKnownSidType.AnonymousSid, null),
       PipeAccessRights.FullControl,

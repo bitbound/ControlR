@@ -76,14 +76,12 @@ public class PersonalAccessTokenAuthenticationHandler(
 
     var result = validationResult.Value;
 
-    // By ID, like the other authentication handlers.
     var user = await _userManager.FindByIdAsync(result.UserId.Value.ToString());
     if (user is null)
     {
       return AuthenticateResult.Fail("User not found for personal access token");
     }
 
-    // Check lockout status
     if (await _userManager.IsLockedOutAsync(user))
     {
       return AuthenticateResult.Fail("User account is locked");

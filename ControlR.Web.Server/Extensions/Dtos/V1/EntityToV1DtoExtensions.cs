@@ -4,19 +4,6 @@ namespace ControlR.Web.Server.Extensions.Dtos.V1;
 
 public static class EntityToV1DtoExtensions
 {
-  public static V1Dtos.CreateInstallerKeyResponseDto ToV1ResponseDto(this AgentInstallerKey key, string plaintextKey)
-  {
-    return new V1Dtos.CreateInstallerKeyResponseDto(
-      key.Id,
-      key.CreatorId,
-      key.KeyType,
-      plaintextKey,
-      key.CreatedAt,
-      key.AllowedUses,
-      key.Expiration,
-      key.FriendlyName);
-  }
-
   public static V1Dtos.DeviceResponseDto ToV1ResponseDto(this Device device, bool isOutdated)
   {
     return new V1Dtos.DeviceResponseDto(
@@ -47,11 +34,36 @@ public static class EntityToV1DtoExtensions
       isOutdated,
       device.DnsHostName)
     {
+      AgentInstallerKeyId = device.AgentInstallerKeyId,
       Alias = device.Alias,
       TagIds = device.Tags?.Select(x => x.Id).ToImmutableArray(),
       CustomerId = device.CustomerId,
       CustomerName = device.Customer?.Name
     };
+  }
+
+  public static V1Dtos.Scripts.ScriptResponseDto ToV1ResponseDto(this ScriptDefinition script)
+  {
+    return new V1Dtos.Scripts.ScriptResponseDto(
+      script.Id,
+      script.Name,
+      script.Description,
+      script.Content,
+      script.FolderId,
+      script.CreatedAt,
+      script.UpdatedAt,
+      script.OwnerUserId,
+      script.TimeoutSeconds);
+  }
+
+  public static V1Dtos.Scripts.ScriptFolderResponseDto ToV1ResponseDto(this ScriptFolder folder)
+  {
+    return new V1Dtos.Scripts.ScriptFolderResponseDto(
+      folder.Id,
+      folder.Name,
+      folder.ParentId,
+      folder.CreatedAt,
+      folder.OwnerUserId);
   }
 
   public static V1Dtos.Tags.TagResponseDto ToV1ResponseDto(this Tag tag)
@@ -68,11 +80,42 @@ public static class EntityToV1DtoExtensions
       deviceIds);
   }
 
+  public static V1Dtos.Scripts.ScriptScheduleDto ToV1ScheduleDto(this ScriptSchedule schedule)
+  {
+    var targets = schedule
+      .Targets?
+      .Select(target => new V1Dtos.Scripts.ScriptScheduleTargetDto(
+        target.Kind,
+        target.DeviceId,
+        target.DeviceGroupId,
+        target.TagId,
+        target.CustomerId))
+      .ToList() ?? [];
+
+    return new V1Dtos.Scripts.ScriptScheduleDto(
+      schedule.Id,
+      schedule.Name,
+      schedule.ScriptId,
+      schedule.RepeatInterval,
+      schedule.StartAt,
+      schedule.TimeZoneId,
+      schedule.IsEnabled,
+      schedule.NextRunAt,
+      schedule.LastRunAt,
+      schedule.CreatedById,
+      schedule.CreatedAt,
+      schedule.UpdatedAt,
+      targets,
+      schedule.TargetFilterMatchMode,
+      schedule.WeekDays);
+  }
+
   public static V1Dtos.DeviceSummaryDto ToV1SummaryDto(this Device device)
   {
     return new V1Dtos.DeviceSummaryDto(
       device.Id,
       device.LastSeen,
-      device.AgentVersion);
+      device.AgentVersion,
+      device.AgentInstallerKeyId);
   }
 }

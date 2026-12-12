@@ -35,7 +35,6 @@ public class ServiceAccountDbIndexTests(ITestOutputHelper testOutput)
 
     try
     {
-      // Insert first server-scoped account via raw SQL.
       await using var cmd1 = new NpgsqlCommand(
         """
         INSERT INTO "ServiceAccounts" ("Id", "Kind", "TenantId", "Name", "Description", "IsEnabled", "CreatedAt")
@@ -44,7 +43,6 @@ public class ServiceAccountDbIndexTests(ITestOutputHelper testOutput)
         conn, tx);
       await cmd1.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
 
-      // Insert duplicate via raw SQL.
       await using var cmd2 = new NpgsqlCommand(
         """
         INSERT INTO "ServiceAccounts" ("Id", "Kind", "TenantId", "Name", "Description", "IsEnabled", "CreatedAt")
@@ -85,7 +83,6 @@ public class ServiceAccountDbIndexTests(ITestOutputHelper testOutput)
 
     try
     {
-      // Insert the first tenant-scoped account via raw SQL.
       await using var cmd1 = new NpgsqlCommand(
         """
         INSERT INTO "ServiceAccounts" ("Id", "Kind", "TenantId", "Name", "Description", "IsEnabled", "CreatedAt")

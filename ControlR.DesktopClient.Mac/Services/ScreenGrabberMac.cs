@@ -1,6 +1,5 @@
 using ControlR.DesktopClient.Common.Models;
 using ControlR.DesktopClient.Common.ServiceInterfaces;
-using ControlR.DesktopClient.Mac.Helpers;
 using ControlR.Libraries.Avalonia.Services;
 using ControlR.Libraries.NativeInterop.Mac;
 using ControlR.Libraries.Shared.Primitives;
@@ -335,11 +334,9 @@ public sealed class ScreenGrabberMac(
         return;
       }
 
-      // Calculate draw position (cursor position minus hotspot)
       var drawX = cursorX - (int)cursorSnapshot.HotspotX;
       var drawY = cursorY - (int)cursorSnapshot.HotspotY;
 
-      // Draw cursor on bitmap
       using var canvas = new SKCanvas(bitmap);
       canvas.DrawBitmap(cursorSnapshot.Bitmap, drawX, drawY);
     }

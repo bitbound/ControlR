@@ -192,7 +192,6 @@ public static unsafe class LibX11
     // 
     // These structs must match the exact binary layout expected by the X11 library.
     // Reordering fields will cause memory corruption, crashes, and undefined behavior.
-    // Each struct is decorated with [StructLayout(LayoutKind.Sequential)] to enforce this.
     // 
     // If code cleanup tools attempt to sort these fields alphabetically, it WILL BREAK the ABI.
     // ===================================================================================================

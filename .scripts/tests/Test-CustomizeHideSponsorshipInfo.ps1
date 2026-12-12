@@ -120,8 +120,7 @@ $configPath = New-ConfigPayload -Root $repo -HideSponsorshipInfo $false
 Invoke-CustomizeFromConfig -Root $repo -ConfigPath $configPath
 Assert-True -Condition ((Get-BrandingConstantsContent -Root $repo).Contains($falseDeclaration)) -TestName "Invoke-Customize.ps1 with the flag false leaves the constant false"
 
-# A payload without the flag (produced before it existed) must not trip Set-StrictMode and
-# leaves the constant false.
+# A payload that omits the flag must not trip Set-StrictMode and leaves the constant false.
 $repo = New-FakeRepo -Name "legacy"
 $configPath = New-ConfigPayload -Root $repo -OmitHideSponsorshipInfo
 Invoke-CustomizeFromConfig -Root $repo -ConfigPath $configPath

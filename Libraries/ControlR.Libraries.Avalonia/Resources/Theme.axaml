@@ -33,6 +33,25 @@
 
       <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#40f87171"/>
 
+      <!--
+        Text drawn on the tinted alert backgrounds above. The severity color itself is too close
+        to its own tint to read as body text, so each of these is picked to clear 4.5:1 against the
+        tint composited over the surface. The callout icons use these brushes too.
+      -->
+      <SolidColorBrush x:Key="PrimaryTextBrush" Color="#7ec4ff"/>
+
+      <SolidColorBrush x:Key="SecondaryTextBrush" Color="#21f3e9"/>
+
+      <SolidColorBrush x:Key="TertiaryTextBrush" Color="#b18cff"/>
+
+      <SolidColorBrush x:Key="InfoTextBrush" Color="#89b4f8"/>
+
+      <SolidColorBrush x:Key="SuccessTextBrush" Color="#5fd9a8"/>
+
+      <SolidColorBrush x:Key="WarningTextBrush" Color="#facc15"/>
+
+      <SolidColorBrush x:Key="ErrorTextBrush" Color="#ffa3a3"/>
+
       <SolidColorBrush x:Key="DarkColor" Color="#212121"/>
 
       <SolidColorBrush x:Key="DefaultColor" Color="#DEFFFFFF"/>
@@ -169,6 +188,21 @@
       <SolidColorBrush x:Key="WarningBackgroundBrush" Color="#33ffc107"/>
 
       <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#33dc3545"/>
+
+      <!-- Text drawn on the tinted alert backgrounds above; see the Dark dictionary for the rule. -->
+      <SolidColorBrush x:Key="PrimaryTextBrush" Color="#084298"/>
+
+      <SolidColorBrush x:Key="SecondaryTextBrush" Color="#005f52"/>
+
+      <SolidColorBrush x:Key="TertiaryTextBrush" Color="#5b14b8"/>
+
+      <SolidColorBrush x:Key="InfoTextBrush" Color="#084298"/>
+
+      <SolidColorBrush x:Key="SuccessTextBrush" Color="#0f5132"/>
+
+      <SolidColorBrush x:Key="WarningTextBrush" Color="#664d03"/>
+
+      <SolidColorBrush x:Key="ErrorTextBrush" Color="#58151c"/>
 
       <SolidColorBrush x:Key="DarkColor" Color="#424242"/>
 

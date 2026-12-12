@@ -197,8 +197,6 @@ public static class Localization
   }
 }
 
-public record LocalizationLanguage(string Culture, string DisplayName);
-
 /// <summary>
 /// Assist runs the linker, so the strings file deserialization has to go through generated code
 /// rather than the reflection-based serializer.

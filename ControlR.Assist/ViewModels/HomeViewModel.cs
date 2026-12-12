@@ -16,13 +16,11 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   private readonly ILogger<HomeViewModel> _logger;
   private readonly INavigationService _navigationService;
   private readonly IAssistSettingsService _settingsService;
+  private readonly Dictionary<Guid, AssistViewerRow> _viewerRows = [];
 
-  private string? _activeViewerEmail;
   private string? _activeViewerName;
   private bool _connectCancelledByUser;
   private CancellationTokenSource? _connectCts;
-  private string? _pendingViewerEmail;
-  private string? _pendingViewerName;
 
   public HomeViewModel(
     AssistSessionCoordinator controller,
@@ -34,14 +32,22 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     _navigationService = navigationService;
     _logger = logger;
     _settingsService = settingsService;
-    ServerUrl = BrandingConstants.ControlrServerUrl?.ToString() ?? settingsService.GetSettings().ServerUrl;
+    ServerUrl = BrandingConstants.ControlrServerUrl?.ToString() ?? _settingsService.GetSettings().ServerUrl;
     UrlConfirmed = BrandingConstants.ControlrServerUrl is not null;
-    RefreshSavedServers();
+
+    if (BrandingConstants.ControlrServerUrl is null &&
+        AssistSessionCoordinator.TryNormalizeServerUri(AssistSettingsService.GetConfiguredServerUrl(), out var configuredUri) &&
+        configuredUri is not null)
+    {
+      ServerUrl = configuredUri.ToString();
+      UrlConfirmed = true;
+      HasConfiguredServerUrl = true;
+    }
+
     _controller.StateChanged += HandleStateChanged;
     RefreshFromController();
   }
 
-  public string? ActiveViewerEmail => _activeViewerEmail;
   public string? ActiveViewerName => _activeViewerName;
   public bool CanEditServerUrl => BrandingConstants.ControlrServerUrl is null;
 
@@ -49,7 +55,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   public partial string? Code { get; set; }
 
   [ObservableProperty]
-  public partial string? ConsentEmail { get; set; }
+  public partial Guid? ConsentViewerId { get; set; }
 
   [ObservableProperty]
   public partial string? ConsentViewerName { get; set; }
@@ -65,24 +71,28 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
   [NotifyPropertyChangedFor(nameof(NewCodeText))]
   public partial bool IsNewCodeEnabled { get; set; } = true;
   public bool IsSessionActive => State == AssistSessionState.Active;
-
-  [ObservableProperty]
-  public partial bool IsViewOnly { get; set; }
   public string NewCodeText =>
     IsNewCodeEnabled
       ? Localization.NewCodeButtonText
       : string.Format(Localization.NewCodeCooldownFormat, CooldownSeconds);
 
   /// <summary>
+  /// How many joiners are queued behind the consent prompt on screen, including the one being shown.
+  /// </summary>
+  public int PendingConsentCount => _controller.PendingConsentCount;
+
+  /// <summary>
   /// Set by the main window to present a modal confirmation. Receives the message and returns
   /// true when the user confirms.
   /// </summary>
-  public Func<string, Task<bool>>? RequestConfirmationAsync { get; set; }
+  public Func<string, Task<bool>>? RequestConfirmation { get; set; }
 
-  /// <summary>
-  /// Servers this app has connected to successfully, most recent first.
-  /// </summary>
-  public ObservableCollection<string> SavedServerUrls { get; } = [];
+  // Which server the customer is serving. The technician's identity stays to their display name, so
+  // this is what the secondary-color parenthesis carries.
+  public string? ServerHost =>
+    AssistSessionCoordinator.TryNormalizeServerUri(ServerUrl, out var uri) && uri is not null
+      ? uri.Host
+      : null;
 
   [ObservableProperty]
   public partial string? ServerUrl { get; set; }
@@ -92,23 +102,19 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       or AssistSessionState.Active;
   public bool ShowConnectAction => State == AssistSessionState.Disconnected && (UrlConfirmed || !CanEditServerUrl);
 
-  // The decorated status line replaces the plain one while an active session has a viewer email.
+  // The decorated status line replaces the plain one while an active session has a viewer and a
+  // server to name.
   public bool ShowConnectedStatus =>
     IsSessionActive
-    && !string.IsNullOrWhiteSpace(ActiveViewerEmail)
-    && !string.Equals(ActiveViewerEmail, ActiveViewerName, StringComparison.OrdinalIgnoreCase);
-
-  // The server falls back to the email when the technician has no display name.
-  // Showing both then duplicates the same text.
-  public bool ShowConsentEmail =>
-    !string.IsNullOrWhiteSpace(ConsentEmail)
-    && !string.Equals(ConsentEmail, ConsentViewerName, StringComparison.OrdinalIgnoreCase);
+    && Viewers.Count == 1
+    && !string.IsNullOrWhiteSpace(ServerHost);
   public bool ShowIdleStatus =>
     State is not (AssistSessionState.Disconnected or AssistSessionState.Connecting)
       && !string.IsNullOrWhiteSpace(StatusMessage)
       && !ShowConnectedStatus;
   public bool ShowStatusAlert => State == AssistSessionState.Disconnected && !string.IsNullOrWhiteSpace(StatusMessage);
   public bool ShowStepCard => ShowUrlEntry || ShowConnectAction || IsBusy;
+
   public bool ShowTrustNotice => State == AssistSessionState.Disconnected;
   public bool ShowUrlEntry => ShowTrustNotice && CanEditServerUrl && !UrlConfirmed;
 
@@ -120,6 +126,17 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
   [ObservableProperty]
   public partial bool UrlConfirmed { get; set; }
+
+  /// <summary>
+  /// The technicians currently connected, one row each. Consent prompts arrive from anyone, but only
+  /// approved viewers appear here.
+  /// </summary>
+  public ObservableCollection<AssistViewerRow> Viewers { get; } = [];
+
+  /// <summary>
+  /// Whether a hosting stack supplied the server URL, which lets the app start its own handshake.
+  /// </summary>
+  internal bool HasConfiguredServerUrl { get; }
 
   public void Dispose()
   {
@@ -133,7 +150,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
       : code;
 
   [RelayCommand]
-  private Task AcceptConsentAsync() => _controller.RespondToConsentAsync(approved: true);
+  private Task AcceptConsentAsync() => _controller.RespondToConsent(ConsentViewerId ?? Guid.Empty, approved: true);
 
   [RelayCommand]
   private void CancelConnect()
@@ -155,72 +172,39 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
     UrlConfirmed = false;
   }
 
-  private async Task<bool> ConfirmAsync(string message) =>
-    RequestConfirmationAsync is null || await RequestConfirmationAsync.Invoke(message);
+  private async Task<bool> Confirm(string message) =>
+    RequestConfirmation is null || await RequestConfirmation.Invoke(message);
 
   [RelayCommand]
-  private async Task<bool> ConnectAsync()
-  {
-    if (_connectCts is not null)
-    {
-      return false;
-    }
-
-    _connectCancelledByUser = false;
-    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(ConnectTimeoutSeconds));
-    _connectCts = cts;
-
-    try
-    {
-      return await _controller.ConnectAsync(
-        BrandingConstants.ControlrServerUrl?.ToString() ?? ServerUrl ?? string.Empty,
-        cts.Token);
-    }
-    catch (OperationCanceledException)
-    {
-      if (!_connectCancelledByUser)
-      {
-        _logger.LogError("Connection attempt timed out.");
-        StatusMessage = Localization.ConnectionTimedOut;
-      }
-
-      return false;
-    }
-    catch (Exception ex)
-    {
-      _logger.LogError(ex, "Failed to connect to server.");
-      StatusMessage = Localization.StatusFailedToConnect;
-      return false;
-    }
-    finally
-    {
-      _connectCts = null;
-    }
-  }
+  private Task<bool> ConnectAsync() => RunHandshake(
+    ct => _controller.Connect(
+      BrandingConstants.ControlrServerUrl?.ToString() ?? ServerUrl ?? string.Empty,
+      ct),
+    Localization.StatusFailedToConnect);
 
   [RelayCommand]
-  private Task DeclineConsentAsync() => _controller.RespondToConsentAsync(approved: false);
+  private Task DeclineConsentAsync() => _controller.RespondToConsent(ConsentViewerId ?? Guid.Empty, approved: false);
 
   [RelayCommand]
   private async Task DisconnectAsync()
   {
-    if (!await ConfirmAsync(Localization.ConfirmDisconnectMessage))
+    if (!await Confirm(Localization.ConfirmDisconnectMessage))
     {
       return;
     }
 
-    await _controller.DisconnectAsync();
+    await _controller.Disconnect();
   }
 
   [RelayCommand]
   private async Task EndSessionAsync()
   {
-    if (!await ConfirmAsync(Localization.ConfirmEndSessionMessage))
+    if (!await Confirm(Localization.ConfirmEndSessionMessage))
     {
       return;
     }
 
-    await _controller.EndSessionAsync();
+    await _controller.EndSession();
   }
 
   [RelayCommand(CanExecute = nameof(IsNewCodeEnabled))]
@@ -231,7 +215,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
     try
     {
-      await _controller.GenerateNewCodeAsync();
+      await _controller.GenerateNewCode();
 
       for (var remaining = NewCodeCooldownSeconds; remaining > 0; remaining--)
       {
@@ -281,87 +265,117 @@ public sealed partial class HomeViewModel : ViewModelBase, IDisposable
 
   private void RefreshFromController()
   {
-    var stateChanged = State != _controller.State;
-
     State = _controller.State;
     Code = FormatCode(_controller.Code);
     StatusMessage = _controller.StatusMessage;
     ConsentViewerName = _controller.PendingConsentViewerName;
-    ConsentEmail = _controller.PendingConsentEmail;
-    IsViewOnly = _controller.IsViewOnly;
+    ConsentViewerId = _controller.PendingConsentViewerId;
+    SyncViewerRows();
 
-    // The controller clears the pending consent fields when the session starts, so cache the
-    // viewer identity while consent is pending and reuse it for the active-session status line.
-    if (State == AssistSessionState.PendingConsent)
-    {
-      _pendingViewerName = ConsentViewerName;
-      _pendingViewerEmail = ConsentEmail;
-    }
-    else if (State != AssistSessionState.Active)
-    {
-      _pendingViewerName = null;
-      _pendingViewerEmail = null;
-    }
-
-    _activeViewerName = State == AssistSessionState.Active ? _pendingViewerName : null;
-    _activeViewerEmail = State == AssistSessionState.Active ? _pendingViewerEmail : null;
-
-    // A successful connect is the only thing that grows the history outside this view model.
-    if (stateChanged)
-    {
-      RefreshSavedServers();
-    }
+    // The roster is the record of who is actually connected, so the status line reads from it rather
+    // than from a copy of the consent prompt that outlives the viewer it described. The name stays
+    // raw so the status line can apply its own mid-sentence placeholder when it is missing.
+    var firstViewer = _controller.ActiveViewers.FirstOrDefault();
+    _activeViewerName = State == AssistSessionState.Active ? firstViewer?.DisplayName : null;
 
     OnPropertyChanged(nameof(IsBusy));
+    OnPropertyChanged(nameof(PendingConsentCount));
     OnPropertyChanged(nameof(IsConsentPending));
     OnPropertyChanged(nameof(IsConnectedToServer));
     OnPropertyChanged(nameof(IsSessionActive));
     OnPropertyChanged(nameof(ShowCode));
+    OnPropertyChanged(nameof(ServerHost));
     OnPropertyChanged(nameof(ShowConnectedStatus));
     OnPropertyChanged(nameof(ShowIdleStatus));
     OnPropertyChanged(nameof(ShowStatusAlert));
     OnPropertyChanged(nameof(ShowStepCard));
     OnPropertyChanged(nameof(ShowTrustNotice));
     RaiseFlowPropertyChanges();
-    OnPropertyChanged(nameof(ShowConsentEmail));
   }
 
-  private void RefreshSavedServers()
+  /// <summary>
+  /// Runs one handshake on the coordinator with the shared timeout and the cancellation the Cancel
+  /// button drives, so a Connect cannot leave the app stranded in the Connecting state.
+  /// </summary>
+  private async Task<bool> RunHandshake(
+    Func<CancellationToken, Task<bool>> handshake,
+    string failedStatusMessage)
   {
-    SavedServerUrls.Clear();
-
-    foreach (var url in _settingsService.GetSettings().ServerUrlHistory ?? [])
+    if (_connectCts is not null)
     {
-      SavedServerUrls.Add(url);
+      return false;
+    }
+
+    _connectCancelledByUser = false;
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(ConnectTimeoutSeconds));
+    _connectCts = cts;
+
+    try
+    {
+      return await handshake(cts.Token);
+    }
+    catch (OperationCanceledException)
+    {
+      if (!_connectCancelledByUser)
+      {
+        _logger.LogError("Connection attempt timed out.");
+        StatusMessage = Localization.ConnectionTimedOut;
+      }
+
+      return false;
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Failed to complete the connection handshake.");
+      StatusMessage = failedStatusMessage;
+      return false;
+    }
+    finally
+    {
+      _connectCts = null;
     }
   }
-
-  [RelayCommand]
-  private void RemoveSavedServer(string? url)
-  {
-    if (string.IsNullOrWhiteSpace(url))
-    {
-      return;
-    }
-
-    var settings = _settingsService.GetSettings();
-    AssistSettingsService.ForgetUrl(settings, url);
-    _ = _settingsService.SaveAsync(settings, CancellationToken.None);
-
-    if (string.Equals(ServerUrl, url, StringComparison.OrdinalIgnoreCase))
-    {
-      ServerUrl = null;
-    }
-
-    RefreshSavedServers();
-  }
-
-  [RelayCommand]
-  private void SetViewOnly() => _controller.SetViewOnly(IsViewOnly);
 
   [RelayCommand]
   private void ShowAbout() => _navigationService.NavigateTo<AboutViewModel>();
 
   [RelayCommand]
   private void ShowSettings() => _navigationService.NavigateTo<SettingsViewModel>();
+
+  /// <summary>
+  /// Mirrors the coordinator's roster into the on-screen rows. Rows already present are reused and
+  /// only re-read their gate, so a view-only toggle repaints one switch instead of the whole list.
+  /// </summary>
+  private void SyncViewerRows()
+  {
+    var active = _controller.ActiveViewers;
+    var activeIds = active.Select(x => x.ViewerId).ToHashSet();
+
+    // Diff in place so surviving rows keep their positions. The roster projects a concurrent
+    // dictionary whose enumeration order is unspecified, so a clear-and-readd would reshuffle the
+    // rows under the customer's pointer on every join or leave and repaint the whole list.
+    for (var i = Viewers.Count - 1; i >= 0; i--)
+    {
+      if (!activeIds.Contains(Viewers[i].ViewerId))
+      {
+        _viewerRows.Remove(Viewers[i].ViewerId);
+        Viewers.RemoveAt(i);
+      }
+    }
+
+    foreach (var info in active)
+    {
+      if (!_viewerRows.ContainsKey(info.ViewerId))
+      {
+        var row = new AssistViewerRow(_controller, info);
+        _viewerRows[info.ViewerId] = row;
+        Viewers.Add(row);
+      }
+    }
+
+    foreach (var row in Viewers)
+    {
+      row.Refresh();
+    }
+  }
 }

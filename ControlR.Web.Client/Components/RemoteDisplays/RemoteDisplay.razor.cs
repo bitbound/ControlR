@@ -531,6 +531,11 @@ public partial class RemoteDisplay : JsInteropableComponent
             await OnDisconnectRequested.InvokeAsync();
             break;
           }
+        case RemoteControlDtoType.CommandResult:
+          {
+            // Consumed by ViewerRemoteControlStream, which completes the command that awaited it.
+            break;
+          }
         default:
           Logger.LogWarning("Received unsupported DTO type: {RemoteControlDtoType}", Enum.GetName(wrapper.DtoType));
           Snackbar.Add($"Unsupported DTO type: {Enum.GetName(wrapper.DtoType)}", Severity.Warning);
@@ -751,6 +756,12 @@ public partial class RemoteDisplay : JsInteropableComponent
 
   private async Task TypeText(string text)
   {
+    if (RemoteControlState.IsViewOnlyEnabled && RemoteControlStream.IsConnected)
+    {
+      Snackbar.Add("Input is disabled due to view-only mode", Severity.Warning);
+      return;
+    }
+
     await _typeLock.WaitAsync();
     try
     {

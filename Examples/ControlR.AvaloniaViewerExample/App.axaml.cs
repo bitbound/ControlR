@@ -41,14 +41,12 @@ public partial class App : Application
   private MainWindowViewModel GetActualViewModel()
   {
     var environmentName = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "Production";
-    // Load configuration from user secrets and appsettings.json
     var configuration = new ConfigurationBuilder()
       .AddJsonFile("appsettings.json", optional: true)
       .AddJsonFile($"appsettings.{environmentName}.json", optional: true)
       .AddUserSecrets<App>(optional: true)
       .Build();
 
-    // Get viewer options from configuration.
     // This is just an example. You can use whatever method you prefer  (e.g. DI with IOptions pattern) 
     // for getting these options into the ControlrViewer component.
     var viewerOptions = new ControlrViewerOptions

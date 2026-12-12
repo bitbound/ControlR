@@ -1,0 +1,50 @@
+@using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts
+
+<MudDialog>
+  <DialogContent>
+    @if (_loading)
+    {
+      <div class="d-flex justify-center pa-6">
+        <MudProgressCircular Indeterminate="true" Color="Color.Info" />
+      </div>
+    }
+    else if (_devices.Count == 0)
+    {
+      <MudAlert Severity="Severity.Warning">
+        Nothing matches these targets. The schedule would run nowhere.
+      </MudAlert>
+    }
+    else
+    {
+      <MudTable T="ScriptTargetPreviewDeviceDto" Items="@_devices" Dense="true" Hover="true" ReadOnly="true">
+        <HeaderContent>
+          <MudTh>Device</MudTh>
+          <MudTh>Alias</MudTh>
+          <MudTh>Customer</MudTh>
+          <MudTh>Online</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+          <MudTd>@context.Name</MudTd>
+          <MudTd>@(string.IsNullOrWhiteSpace(context.Alias) ? "-" : context.Alias)</MudTd>
+          <MudTd>@(string.IsNullOrWhiteSpace(context.CustomerName) ? "-" : context.CustomerName)</MudTd>
+          <MudTd>
+            <MudChip T="string" Size="Size.Small" Color="@(context.IsOnline ? Color.Success : Color.Default)">
+              @(context.IsOnline ? "Online" : "Offline")
+            </MudChip>
+          </MudTd>
+        </RowTemplate>
+      </MudTable>
+
+      <div class="d-flex align-center justify-space-between mt-2">
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+          @_total devices you can run scripts on. Offline devices still get a row when the schedule fires.
+        </MudText>
+        <MudPagination Selected="_page" Count="@PageCount" BoundaryCount="1" SelectedChanged="OnPageChanged"
+          Size="Size.Small" />
+      </div>
+    }
+  </DialogContent>
+  <DialogActions>
+    <MudButton OnClick="Close">Close</MudButton>
+  </DialogActions>
+</MudDialog>

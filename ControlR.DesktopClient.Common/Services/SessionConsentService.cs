@@ -3,12 +3,6 @@ using Microsoft.Extensions.Logging;
 
 namespace ControlR.DesktopClient.Common.Services;
 
-public interface ISessionConsentService
-{
-  Task<bool> RequestConsentAsync(string requesterName, CancellationToken cancellationToken);
-}
-
-
 public class SessionConsentService(
   IUserInteractionService userInteractionService,
   ILogger<SessionConsentService> logger) : ISessionConsentService
@@ -16,13 +10,13 @@ public class SessionConsentService(
   private readonly ILogger<SessionConsentService> _logger = logger;
   private readonly IUserInteractionService _userInteractionService = userInteractionService;
 
-  public async Task<bool> RequestConsentAsync(string requesterName, CancellationToken cancellationToken)
+  public async Task<bool> RequestConsent(string requesterName, CancellationToken cancellationToken)
   {
     _logger.LogInformation("Requesting user consent for session from {RequesterName}", requesterName);
     
     try
     {
-      var granted = await _userInteractionService.ShowConsentDialogAsync(requesterName, cancellationToken);
+      var granted = await _userInteractionService.ShowConsentDialog(requesterName, cancellationToken);
       
       if (granted)
       {

@@ -1,13 +1,15 @@
 using System.Diagnostics;
 using System.Threading.Channels;
 using ControlR.Agent.Common.Interfaces;
-using ControlR.Agent.Common.Models.Messages;
+using ControlR.Agent.Common.Messages;
 using ControlR.Agent.Common.Services.FileManager;
 using ControlR.Agent.Common.Services.Pwsh;
+using ControlR.Agent.Common.Services.Scripts;
 using ControlR.Agent.Common.Services.Terminal;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Pwsh;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.PwshCommandCompletions;
+using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 using ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
@@ -42,12 +44,18 @@ internal class AgentHubClient(
   IDesktopClientRepairCoordinator desktopClientRepairCoordinator,
   IAgentMaintenanceService agentUpdater,
   IWakeOnLanService wakeOnLan,
-  IAgentHeartbeatTimer heartbeatTimer,
+  IAgentAuthenticator authenticator,
+  IScriptDispatchQueue scriptDispatchQueue,
   IRetryer retryer,
   ILogger<AgentHubClient> logger) : IAgentHubClient
 {
+  // The forced beat's hub call carries no cancellation token, so a stalled server would hold this
+  // handler open indefinitely. The bound matches the authenticator's gate wait.
+  private static readonly TimeSpan _refreshTimeout = TimeSpan.FromSeconds(60);
+
   private readonly IAgentMaintenanceService _agentUpdater = agentUpdater;
   private readonly IHostApplicationLifetime _appLifetime = appLifetime;
+  private readonly IAgentAuthenticator _authenticator = authenticator;
   private readonly IDesktopClientFileVerifier _desktopClientFileVerifier = desktopClientFileVerifier;
   private readonly IDesktopClientRepairCoordinator _desktopClientRepairCoordinator = desktopClientRepairCoordinator;
   private readonly IDesktopSessionProvider _desktopSessionProvider = desktopSessionProvider;
@@ -55,7 +63,6 @@ internal class AgentHubClient(
   private readonly IFileManager _fileManager = fileManager;
   private readonly IFileSystem _fileSystem = fileSystem;
   private readonly IFileSystemPathProvider _fileSystemPathProvider = fileSystemPathProvider;
-  private readonly IAgentHeartbeatTimer _heartbeatTimer = heartbeatTimer;
   private readonly IHubConnection<IAgentHub> _hubConnection = hubConnection;
   private readonly IIpcServerStore _ipcServerStore = ipcServerStore;
   private readonly ILocalSocketProxy _localProxy = localProxy;
@@ -66,6 +73,7 @@ internal class AgentHubClient(
   private readonly IProcessManager _processManager = processManager;
   private readonly IPwshCommandRunner _pwshRunner = pwshRunner;
   private readonly IRetryer _retryer = retryer;
+  private readonly IScriptDispatchQueue _scriptDispatchQueue = scriptDispatchQueue;
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
   private readonly ITerminalStore _terminalStore = terminalStore;
   private readonly IWakeOnLanService _wakeOnLan = wakeOnLan;
@@ -290,6 +298,20 @@ internal class AgentHubClient(
     }
   }
 
+  public Task DispatchScript(ScriptDispatchRequestDto request)
+  {
+    // Queued rather than run here, so the hub dispatch loop is never held by a script and the device
+    // runs a bounded number at once. The result uploads over the API when the job finishes.
+    if (!_scriptDispatchQueue.TryAdd(request))
+    {
+      _logger.LogWarning(
+        "Script run {RunId} was declined by the dispatch queue: it is already running, was remembered from a prior run, was refused earlier, or its schedule is busy.",
+        request.RunId);
+    }
+
+    return Task.CompletedTask;
+  }
+
   public async Task<HubResult> DownloadFileFromViewer(FileUploadHubDto dto)
   {
     try
@@ -299,7 +321,6 @@ internal class AgentHubClient(
 
       var targetPath = Path.Join(dto.TargetDirectoryPath, dto.FileName);
 
-      // Check if the file already exists and overwrite is not allowed
       if (_fileSystem.FileExists(targetPath) && !dto.Overwrite)
       {
         _logger.LogWarning("File already exists and overwrite is not allowed: {FilePath}", targetPath);
@@ -310,7 +331,6 @@ internal class AgentHubClient(
       var channelReader = _hubConnection.Server.GetFileStreamFromViewer(dto);
       await foreach (var chunk in channelReader.ReadAllAsync())
       {
-        // Process each chunk (e.g., write to file, buffer, etc.)
         await fs.WriteAsync(chunk);
       }
 
@@ -352,7 +372,7 @@ internal class AgentHubClient(
     {
       return (await _pwshRunner.Execute(
         request.Command,
-        request.TimeoutSeconds,
+        TimeSpan.FromSeconds(request.TimeoutSeconds),
         request.ExecutionId,
         _appLifetime.ApplicationStopping)).ToHubResult();
     }
@@ -545,7 +565,21 @@ internal class AgentHubClient(
 
   public async Task RefreshDeviceInfo()
   {
-    await _heartbeatTimer.SendDeviceHeartbeat();
+    // A forced beat, not a handshake. The sink only announces a beat that moved something, so a refresh
+    // of unchanged metrics would reach the viewer as silence without the force flag.
+    using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_appLifetime.ApplicationStopping);
+    timeoutCts.CancelAfter(_refreshTimeout);
+
+    try
+    {
+      await _authenticator.SendHeartbeat(force: true, timeoutCts.Token);
+    }
+    catch (OperationCanceledException)
+    {
+      // A timeout or a shutdown is an expected outcome here, not a failure. The viewer gets no refreshed
+      // beat, which is what it would have gotten from a hung call anyway.
+      _logger.LogWarning("The forced heartbeat refresh timed out or was cancelled during shutdown.");
+    }
   }
 
   public async Task<HubResult> RequestDesktopPreview(DesktopPreviewRequestDto dto)

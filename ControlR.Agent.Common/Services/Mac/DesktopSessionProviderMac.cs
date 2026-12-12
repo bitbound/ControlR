@@ -28,14 +28,12 @@ internal class DesktopSessionProviderMac(
         Type = DesktopSessionType.Console
       };
 
-      // Try to find the username for this session
       var getUserResult = await TryGetUsernameForProcess(server.Value.Process, loggedInUsers);
       if (getUserResult.IsSuccess)
       {
         uiSession.Username = getUserResult.Value;
       }
 
-      // Check permissions via IPC
       uiSession.AreRemoteControlPermissionsGranted = await CheckPermissionsViaIpc(server.Value);
 
       uiSessions.Add(uiSession);
@@ -70,7 +68,6 @@ internal class DesktopSessionProviderMac(
   {
     try
     {
-      // Check for VNC/Screen Sharing processes
       var vncResult = await _processManager.GetProcessOutput("ps", "aux", 5000);
       if (!vncResult.IsSuccess)
         return;
@@ -78,7 +75,6 @@ internal class DesktopSessionProviderMac(
       var vncLines = vncResult.Value.Split('\n', StringSplitOptions.RemoveEmptyEntries);
       foreach (var line in vncLines)
       {
-        // Look for VNC server processes or Screen Sharing
         if (line.Contains("vnc", StringComparison.OrdinalIgnoreCase) ||
             line.Contains("screensharing", StringComparison.OrdinalIgnoreCase))
         {
@@ -87,11 +83,9 @@ internal class DesktopSessionProviderMac(
 
           var vncUsername = parts[0];
 
-          // Avoid duplicates and system users
           if (sessions.Any(s => s.Username == vncUsername) || vncUsername == "root")
             continue;
 
-          // Generate a deterministic session ID for VNC sessions
           var sessionId = GenerateSessionId(vncUsername, "vnc");
 
           var session = new DesktopSession
@@ -144,7 +138,6 @@ internal class DesktopSessionProviderMac(
       {
         try
         {
-          // Parse the who output to extract session information
           // Format: username tty timestamp (pid) comment
           var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
           if (parts.Length < 2)
@@ -153,14 +146,12 @@ internal class DesktopSessionProviderMac(
           var username = parts[0];
           var tty = parts[1];
 
-          // Get UID for the user to exclude system users
           var uidResult = await _processManager.GetProcessOutput("id", $"-u {username}", 3000);
           if (!uidResult.IsSuccess ||
               !int.TryParse(uidResult.Value.Trim(), out var uid) ||
               uid < 500) // Exclude system users
             continue;
 
-          // Generate a deterministic session ID based on username and TTY
           var sessionId = GenerateSessionId(username, tty);
 
           var session = new DesktopSession
@@ -180,7 +171,6 @@ internal class DesktopSessionProviderMac(
         }
       }
 
-      // Also check for VNC/Screen Sharing sessions
       await AddVncSessions(sessions);
     }
     catch (Exception ex)
@@ -203,14 +193,12 @@ internal class DesktopSessionProviderMac(
       var lines = result.Value.Split('\n', StringSplitOptions.RemoveEmptyEntries);
       foreach (var line in lines)
       {
-        // Parse the who output to extract usernames
         // Format: username console timestamp
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 1)
           continue;
 
         var username = parts[0];
-        // Get UID for the user
         var uidResult = await _processManager.GetProcessOutput("id", $"-u {username}", 3000);
         if (!uidResult.IsSuccess ||
             string.IsNullOrWhiteSpace(uidResult.Value) ||
@@ -233,7 +221,6 @@ internal class DesktopSessionProviderMac(
   {
     try
     {
-      // Try to get the user ID of the process owner
       var result = await _processManager.GetProcessOutput("ps", $"-o uid= -p {process.Id}", 3000);
       if (result.IsSuccess && !string.IsNullOrWhiteSpace(result.Value))
       {
@@ -243,7 +230,6 @@ internal class DesktopSessionProviderMac(
           return Result.Ok(foundUsername);
         }
 
-        // If not in logged-in users, try to get username from UID
         var usernameResult = await _processManager.GetProcessOutput("id", $"-un {uid}", 3000);
         if (usernameResult.IsSuccess && !string.IsNullOrWhiteSpace(usernameResult.Value))
         {

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http.Extensions;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
 
@@ -45,15 +46,25 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         [FromForm] string returnUrl) =>
     {
       await signInManager.SignOutAsync();
-      return TypedResults.LocalRedirect($"~/{returnUrl}");
+      // LocalRedirect throws on a non-local target, and returnUrl is attacker-controlled form data,
+      // so the template's bare form would turn a poisoned post into a 500 after sign-out already
+      // committed. Anything not local falls back to the app root instead.
+      var target = $"~/{returnUrl}";
+      return TypedResults.LocalRedirect(RedirectHttpResult.IsLocalUrl(target) ? target : "~/");
     });
 
     accountGroup.MapPost("/PasskeyCreationOptions", async (
         HttpContext context,
         [FromServices] UserManager<AppUser> userManager,
         [FromServices] SignInManager<AppUser> signInManager,
-        [FromServices] IAntiforgery antiforgery) =>
+        [FromServices] IAntiforgery antiforgery,
+        [FromServices] IOptionsMonitor<AppOptions> appOptions) =>
     {
+      if (appOptions.CurrentValue.DisableLocalAuth)
+      {
+        return Results.NotFound();
+      }
+
       await antiforgery.ValidateRequestAsync(context);
 
       var user = await userManager.GetUserAsync(context.User);
@@ -78,8 +89,14 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         [FromServices] UserManager<AppUser> userManager,
         [FromServices] SignInManager<AppUser> signInManager,
         [FromServices] IAntiforgery antiforgery,
+        [FromServices] IOptionsMonitor<AppOptions> appOptions,
         [FromQuery] string? username) =>
     {
+      if (appOptions.CurrentValue.DisableLocalAuth)
+      {
+        return Results.NotFound();
+      }
+
       await antiforgery.ValidateRequestAsync(context);
 
       var user = string.IsNullOrEmpty(username) ? null : await userManager.FindByNameAsync(username);
@@ -123,8 +140,9 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
       var userId = await userManager.GetUserIdAsync(user);
       downloadLogger.LogInformation("User with ID '{UserId}' asked for their personal data.", userId);
 
-      // Only include personal data for download
-      var personalData = new Dictionary<string, string>();
+      // Values are nullable because the authenticator key is absent for users who never enabled
+      // two-factor authentication.
+      var personalData = new Dictionary<string, string?>();
       var personalDataProps = typeof(AppUser).GetProperties().Where(
                prop => Attribute.IsDefined(prop, typeof(PersonalDataAttribute)));
       foreach (var p in personalDataProps)
@@ -138,7 +156,7 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         personalData.Add($"{l.LoginProvider} external login provider key", l.ProviderKey);
       }
 
-      personalData.Add("Authenticator Key", (await userManager.GetAuthenticatorKeyAsync(user))!);
+      personalData.Add("Authenticator Key", await userManager.GetAuthenticatorKeyAsync(user));
       var fileBytes = JsonSerializer.SerializeToUtf8Bytes(personalData);
 
       context.Response.Headers.TryAdd("Content-Disposition", "attachment; filename=PersonalData.json");

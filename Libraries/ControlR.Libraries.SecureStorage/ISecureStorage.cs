@@ -20,17 +20,7 @@ public interface ISecureStorage : IDisposable
     /// <exception cref="SecureStorageException">
     /// Thrown when an error occurs during retrieval, such as decryption failure or I/O errors.
     /// </exception>
-    Task<string?> GetAsync(string key);
-
-    /// <summary>
-    /// Removes all values from secure storage.
-    /// </summary>
-    /// <exception cref="SecureStorageException">Thrown when an error occurs during removal.</exception>
-    /// <remarks>
-    /// On macOS, this operation may not be fully supported due to keychain limitations.
-    /// Individual items must be enumerated and removed separately.
-    /// </remarks>
-    Task RemoveAllAsync();
+    Task<string?> Get(string key);
 
     /// <summary>
     /// Removes a value from secure storage for the given key.
@@ -41,7 +31,15 @@ public interface ISecureStorage : IDisposable
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="key"/> is null, empty, or whitespace.</exception>
     /// <exception cref="SecureStorageException">Thrown when an error occurs during removal.</exception>
-    Task<bool> RemoveAsync(string key);
+    Task<bool> Remove(string key);
+
+    /// <summary>
+    /// Removes all values from secure storage.
+    /// </summary>
+    /// <exception cref="SecureStorageException">Thrown when an error occurs during removal.</exception>
+    /// <remarks>
+    /// </remarks>
+    Task RemoveAll();
 
     /// <summary>
     /// Sets a value in secure storage for the given key.
@@ -54,5 +52,5 @@ public interface ISecureStorage : IDisposable
     /// <exception cref="SecureStorageException">
     /// Thrown when an error occurs during storage, such as encryption failure or I/O errors.
     /// </exception>
-    Task SetAsync(string key, string value);
+    Task Set(string key, string value);
 }

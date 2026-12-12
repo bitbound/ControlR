@@ -10,7 +10,7 @@ namespace ControlR.Web.Server.Tests;
 /// <summary>
 /// Locks the trim sweeper's contract: it removes excess <b>reach</b> (Allow rows the owner
 /// no longer effectively holds) and never removes denies, which confer no reach and are
-/// deliberately allowed to be unowned by the owner (invariant I2).
+/// deliberately allowed to be unowned by the owner.
 /// </summary>
 public class PatScopeTrimTests(ITestOutputHelper testOutput)
 {

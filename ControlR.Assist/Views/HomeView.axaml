@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:ControlR.Assist.ViewModels"
              xmlns:local="using:ControlR.Assist"
+             xmlns:services="using:ControlR.Assist.Services"
              xmlns:brand="using:ControlR.Libraries.Branding"
              xmlns:controls="using:ControlR.Libraries.Avalonia.Controls"
              mc:Ignorable="d"
@@ -16,23 +17,26 @@
     <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
 
       <!-- Page header. -->
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+      <Grid ColumnDefinitions="Auto,*,Auto"
+            ColumnSpacing="12"
+            RowDefinitions="Auto,Auto"
+            RowSpacing="2">
         <Image Source="/Assets/appicon.png"
                Width="36"
                Height="36"
                VerticalAlignment="Center" />
-        <StackPanel Grid.Column="1"
-                    Spacing="2"
-                    VerticalAlignment="Center">
-          <TextBlock Classes="Primary"
-                     FontSize="36"
-                     FontWeight="Bold"
-                     Text="{x:Static brand:BrandingConstants.BrandName}" />
-          <TextBlock Classes="Secondary"
-                     TextWrapping="Wrap"
-                     Text="{x:Static local:Localization.HomeTagline}" />
-        </StackPanel>
+        <TextBlock Grid.Column="1"
+                   Classes="Primary"
+                   FontSize="36"
+                   FontWeight="Bold"
+                   Text="{x:Static brand:BrandingConstants.BrandName}" />
+        <TextBlock Grid.Row="1"
+                   Grid.Column="1"
+                   Classes="Secondary"
+                   TextWrapping="Wrap"
+                   Text="{x:Static local:Localization.HomeTagline}" />
         <StackPanel Grid.Column="2"
+                    Grid.RowSpan="2"
                     Orientation="Horizontal"
                     Spacing="4"
                     VerticalAlignment="Top">
@@ -46,7 +50,7 @@
                       Height="17"
                       HorizontalAlignment="Center"
                       VerticalAlignment="Center"
-                      Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
+                      Data="{DynamicResource settings}" />
           </controls:ThemeButton>
           <controls:ThemeButton Width="36"
                                 Height="36"
@@ -88,38 +92,14 @@
             <TextBlock Classes="Small Secondary"
                        TextWrapping="Wrap"
                        Text="{x:Static local:Localization.ServerUrlHelp}" />
-            <ComboBox ItemsSource="{Binding SavedServerUrls}"
-                      Text="{Binding ServerUrl, Mode=TwoWay}"
-                      IsEditable="True"
-                      MinHeight="36"
-                      PlaceholderText="{x:Static local:Localization.ServerUrlWatermark}">
-              <ComboBox.KeyBindings>
+            <TextBox Text="{Binding ServerUrl}"
+                     MinHeight="36"
+                     VerticalContentAlignment="Center"
+                     PlaceholderText="{x:Static local:Localization.ServerUrlWatermark}">
+              <TextBox.KeyBindings>
                 <KeyBinding Gesture="Enter" Command="{Binding NextCommand}" />
-              </ComboBox.KeyBindings>
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="x:String">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
-                    <TextBlock Text="{Binding}"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" />
-                    <controls:ThemeButton Grid.Column="1"
-                                          Width="24"
-                                          Height="24"
-                                          Padding="0"
-                                          Variant="Text"
-                                          ToolTip.Tip="{x:Static local:Localization.RemoveSavedServerTooltip}"
-                                          Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).RemoveSavedServerCommand}"
-                                          CommandParameter="{Binding}">
-                      <PathIcon Width="12"
-                                Height="12"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Data="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
-                    </controls:ThemeButton>
-                  </Grid>
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
+              </TextBox.KeyBindings>
+            </TextBox>
             <controls:ThemeButton Content="{x:Static local:Localization.NextButtonText}"
                                   MinHeight="36"
                                   HorizontalAlignment="Stretch"
@@ -140,6 +120,7 @@
                          TextWrapping="Wrap"
                          Text="{Binding ServerUrl}" />
             </StackPanel>
+
             <controls:ThemeButton Content="{x:Static local:Localization.ConnectButtonText}"
                                   MinHeight="36"
                                   Margin="0,8,0,0"
@@ -147,6 +128,7 @@
                                   HorizontalContentAlignment="Center"
                                   Color="Primary"
                                   Variant="Filled"
+                                  IsVisible="{Binding ShowConnectAction}"
                                   Command="{Binding ConnectCommand}" />
             <controls:ThemeButton Margin="0,4,0,0"
                                   HorizontalAlignment="Left"
@@ -205,12 +187,12 @@
                   <PathIcon x:Name="CopyGlyph"
                             Width="16"
                             Height="16"
-                            Data="M16 1H4C2.9 1 2 1.9 2 3v14h2V3h12V1zm3 4H8C6.9 5 6 5.9 6 7v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z" />
+                            Data="{DynamicResource content_copy}" />
                   <PathIcon x:Name="CopiedGlyph"
                             Width="16"
                             Height="16"
                             IsVisible="False"
-                            Data="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                            Data="{DynamicResource check}" />
                 </Panel>
               </controls:ThemeButton>
             </Grid>
@@ -245,20 +227,47 @@
                        TextWrapping="Wrap"
                        Text="{x:Static local:Localization.SessionActiveCaption}" />
           </StackPanel>
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <ToggleSwitch HorizontalAlignment="Left"
-                          VerticalAlignment="Center"
-                          OnContent="{x:Static local:Localization.ViewOnlyButtonText}"
-                          OffContent="{x:Static local:Localization.ViewOnlyButtonText}"
-                          IsChecked="{Binding IsViewOnly}"
-                          Command="{Binding SetViewOnlyCommand}" />
-            <controls:ThemeButton Grid.Column="1"
-                                  Content="{x:Static local:Localization.EndSessionButtonText}"
-                                  MinHeight="36"
-                                  Color="Error"
-                                  Variant="Filled"
-                                  Command="{Binding EndSessionCommand}" />
-          </Grid>
+          <!-- One row per technician. View-only and removal are per viewer, since a session-wide
+               switch would let the first viewer's mode govern everyone who joins after them. -->
+          <ItemsControl ItemsSource="{Binding Viewers}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="6" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:AssistViewerRow">
+                <Grid ColumnDefinitions="*,Auto,Auto"
+                      ColumnSpacing="8">
+                  <StackPanel Orientation="Horizontal"
+                              Spacing="6"
+                              VerticalAlignment="Center">
+                    <TextBlock FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Text="{Binding DisplayName}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                OnContent="{x:Static local:Localization.ViewOnlyButtonText}"
+                                OffContent="{x:Static local:Localization.ViewOnlyButtonText}"
+                                IsChecked="{Binding IsViewOnly}" />
+                  <controls:ThemeButton Grid.Column="2"
+                                        Content="{x:Static local:Localization.RemoveViewerButtonText}"
+                                        MinHeight="36"
+                                        Variant="Text"
+                                        Command="{Binding RemoveCommand}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <controls:ThemeButton Content="{x:Static local:Localization.EndSessionButtonText}"
+                                MinHeight="36"
+                                HorizontalAlignment="Left"
+                                Color="Error"
+                                Variant="Filled"
+                                Command="{Binding EndSessionCommand}" />
         </StackPanel>
       </StackPanel>
 
@@ -268,7 +277,7 @@
                  TextWrapping="Wrap"
                  IsVisible="{Binding ShowIdleStatus}"
                  Text="{Binding StatusMessage}" />
-      <!-- Active viewer line with the email in the secondary color. Runs are built in code-behind. -->
+      <!-- Active viewer line with the server host in the secondary color. Runs are built in code-behind. -->
       <TextBlock x:Name="ViewerStatusText"
                  Grid.Row="3"
                  Classes="Small"

@@ -19,12 +19,14 @@ public class DevicesController : ControllerBase
     [FromBody] InternalDtos.CreateDeviceRequestDto requestDto,
     [FromServices] AppDb appDb,
     [FromServices] UserManager<AppUser> userManager,
+    [FromServices] TimeProvider timeProvider,
     [FromServices] IAgentInstallerKeyManager keyManager,
     [FromServices] IDeviceManager deviceManager,
     [FromServices] IAgentVersionProvider agentVersionProvider,
     [FromServices] ILogger<DevicesController> logger,
     [FromServices] IEd25519KeyProvider keyProvider,
-    [FromServices] IDeviceAuthorizationService deviceAuthorizationService)
+    [FromServices] IDeviceAuthorizer deviceAuthorizer,
+    CancellationToken cancellationToken)
   {
     using var logScope = logger.BeginScope(requestDto);
     var deviceDto = requestDto.Device;
@@ -52,7 +54,7 @@ public class DevicesController : ControllerBase
     if (!keyResult.IsSuccess)
     {
       logger.LogWarning("Invalid installer key.");
-      return BadRequest();
+      return keyResult.ToHttpResult().ToActionResult();
     }
 
     var installerKey = keyResult.Value;
@@ -64,7 +66,7 @@ public class DevicesController : ControllerBase
       return BadRequest();
     }
 
-    var existingDevice = await appDb.Devices.FirstOrDefaultAsync(x => x.Id == deviceDto.Id && x.TenantId == tenantId);
+    var existingDevice = await appDb.Devices.FirstOrDefaultAsync(x => x.Id == deviceDto.Id && x.TenantId == tenantId, cancellationToken);
 
     // Tracks whether the server-SA check below already passed, so the tag-authorization switch
     // does not repeat the query for a ServerServiceAccount-keyed re-provision request.
@@ -83,7 +85,7 @@ public class DevicesController : ControllerBase
             return BadRequest();
           }
 
-          var authResult = await deviceAuthorizationService.CanInstallAgentOnDevice(keyCreator, existingDevice);
+          var authResult = await deviceAuthorizer.CanInstallAgentOnDevice(keyCreator, existingDevice);
 
           if (!authResult)
           {
@@ -94,14 +96,14 @@ public class DevicesController : ControllerBase
 
         case InstallerKeyCreatorKind.TenantServiceAccount:
           var serviceAccount = await appDb.ServiceAccounts
-            .FirstOrDefaultAsync(x => x.Id == installerKey.CreatorId && x.TenantId == tenantId && x.IsEnabled);
+            .FirstOrDefaultAsync(x => x.Id == installerKey.CreatorId && x.TenantId == tenantId && x.IsEnabled, cancellationToken);
           if (serviceAccount is null)
           {
             logger.LogWarning("Service account not found or disabled.");
             return BadRequest();
           }
 
-          var accountAuthResult = await deviceAuthorizationService.CanInstallAgentOnDevice(serviceAccount, existingDevice);
+          var accountAuthResult = await deviceAuthorizer.CanInstallAgentOnDevice(serviceAccount, existingDevice);
 
           if (!accountAuthResult)
           {
@@ -127,7 +129,7 @@ public class DevicesController : ControllerBase
 
     var crossTenantDevice = await appDb.Devices
       .IgnoreQueryFilters()
-      .FirstOrDefaultAsync(x => x.Id == deviceDto.Id && x.TenantId != tenantId);
+      .FirstOrDefaultAsync(x => x.Id == deviceDto.Id && x.TenantId != tenantId, cancellationToken);
     if (crossTenantDevice is not null)
     {
       logger.LogWarning("Device {DeviceId} already exists in a different tenant.", deviceDto.Id);
@@ -137,7 +139,7 @@ public class DevicesController : ControllerBase
     if (requestDto.CustomerId is { } customerId)
     {
       var customerBelongsToTenant = await appDb.Customers
-        .AnyAsync(x => x.Id == customerId && x.TenantId == tenantId);
+        .AnyAsync(x => x.Id == customerId && x.TenantId == tenantId, cancellationToken);
       if (!customerBelongsToTenant)
       {
         logger.LogWarning(
@@ -163,8 +165,8 @@ public class DevicesController : ControllerBase
       var canAssignTags = installerKey.CreatorKind switch
       {
         InstallerKeyCreatorKind.ServerServiceAccount => serverSaValidated || await ValidateServerSa(installerKey.CreatorId, appDb),
-        InstallerKeyCreatorKind.User => await CanAssignTagsForUser(installerKey.CreatorId, tagTarget, userManager, deviceAuthorizationService),
-        InstallerKeyCreatorKind.TenantServiceAccount => await CanAssignTagsForServiceAccount(installerKey.CreatorId, tenantId, tagTarget, appDb, deviceAuthorizationService),
+        InstallerKeyCreatorKind.User => await CanAssignTagsForUser(installerKey.CreatorId, tagTarget, userManager, deviceAuthorizer),
+        InstallerKeyCreatorKind.TenantServiceAccount => await CanAssignTagsForServiceAccount(installerKey.CreatorId, tenantId, tagTarget, appDb, deviceAuthorizer),
         _ => false,
       };
 
@@ -179,23 +181,24 @@ public class DevicesController : ControllerBase
       requestDto.InstallerKeyId,
       requestDto.InstallerKeySecret,
       deviceDto.Id,
-      HttpContext.Connection.RemoteIpAddress?.ToString());
+      HttpContext.Connection.RemoteIpAddress?.ToString(),
+      cancellationToken);
 
     if (!consumeResult.IsSuccess)
     {
       logger.LogWarning("Failed to consume installer key usage.");
-      return BadRequest();
+      return consumeResult.ToHttpResult().ToActionResult();
     }
 
     var connectionContext = new DeviceConnectionContext(
       ConnectionId: string.Empty,
       RemoteIpAddress: HttpContext.Connection.RemoteIpAddress,
-      LastSeen: DateTimeOffset.UtcNow,
+      LastSeen: timeProvider.GetUtcNow(),
       IsOnline: false);
 
-    var entity = await deviceManager.AddOrUpdate(deviceDto, connectionContext, requestDto.TagIds, requestDto.PublicKey, requestDto.CustomerId);
+    var entity = await deviceManager.AddOrUpdate(deviceDto, connectionContext, requestDto.TagIds, requestDto.PublicKey, requestDto.CustomerId, installerKeyId: installerKey.Id);
 
-    var isOutdated = await agentVersionProvider.IsAgentOutdated(entity.AgentVersion);
+    var isOutdated = await agentVersionProvider.IsAgentOutdated(entity.AgentVersion, cancellationToken);
     return entity.ToInternalResponseDto(isOutdated);
   }
 
@@ -204,21 +207,21 @@ public class DevicesController : ControllerBase
     Guid tenantId,
     Device device,
     AppDb appDb,
-    IDeviceAuthorizationService deviceAuthorizationService)
+    IDeviceAuthorizer deviceAuthorizer)
   {
     var serviceAccount = await appDb.ServiceAccounts
       .FirstOrDefaultAsync(x => x.Id == creatorId && x.TenantId == tenantId && x.IsEnabled);
-    return serviceAccount is not null && await deviceAuthorizationService.CanAssignTagOnDevice(serviceAccount, device);
+    return serviceAccount is not null && await deviceAuthorizer.CanAssignTagOnDevice(serviceAccount, device);
   }
 
   private static async Task<bool> CanAssignTagsForUser(
     Guid creatorId,
     Device device,
     UserManager<AppUser> userManager,
-    IDeviceAuthorizationService deviceAuthorizationService)
+    IDeviceAuthorizer deviceAuthorizer)
   {
     var user = await userManager.FindByIdAsync($"{creatorId}");
-    return user is not null && await deviceAuthorizationService.CanAssignTagOnDevice(user, device);
+    return user is not null && await deviceAuthorizer.CanAssignTagOnDevice(user, device);
   }
 
   private static async Task<bool> ValidateServerSa(Guid creatorId, AppDb appDb)

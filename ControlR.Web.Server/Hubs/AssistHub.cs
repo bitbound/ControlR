@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace ControlR.Web.Server.Hubs;
 
 /// <summary>
-/// Control plane for ad-hoc remote control of unmanaged devices (issue 407). The assist app side
+/// Control plane for ad-hoc remote control of unmanaged devices. The assist app side
 /// joins anonymously and is authorized by possession of the session id it created. The technician
 /// side must additionally be a signed-in user holding the Flash Assist connect permission. Media
 /// and input DTOs never pass through this hub. They ride the WebSocket relay, whose middleware
@@ -19,14 +19,23 @@ namespace ControlR.Web.Server.Hubs;
 public class AssistHub(
   UserManager<AppUser> userManager,
   IAssistSessionCache sessionCache,
+  IAssistJoinAttemptTracker joinAttemptTracker,
   PartitionedRateLimiter<HubCallerContext> sessionCreateLimiter,
   IPermissionEvaluator permissionEvaluator,
   IResourceDescriptorFactory resourceFactory,
   ILogger<AssistHub> logger)
   : HubWithItems<IAssistHubClient>, IAssistHub
 {
+  /// <summary>
+  /// Several technicians join with one code, so every rejection on the join
+  /// path answers the same way. Telling a caller that a code exists but is full is what turns a
+  /// nine digit code into an existence oracle.
+  /// </summary>
+  private const string JoinRejectedMessage = "The code is invalid or no longer active.";
+
   private const int MaxInvalidJoinAttempts = 10;
 
+  private readonly IAssistJoinAttemptTracker _joinAttemptTracker = joinAttemptTracker;
   private readonly ILogger<AssistHub> _logger = logger;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
@@ -38,19 +47,32 @@ public class AssistHub(
   {
     try
     {
-      var session = await _sessionCache.TryGetAsync(request.SessionId, Context.ConnectionAborted);
+      var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
+      var session = await _sessionCache.TryGet(
+        request.SessionId,
+        tenantId,
+        Context.ConnectionAborted);
       if (session is null)
       {
         return HubResult.Ok();
       }
 
-      if (Context.ConnectionId != session.ViewerConnectionId)
+      var viewer = session.Viewers.FirstOrDefault(x => x.ViewerId == request.ViewerId);
+      if (viewer is null)
+      {
+        return HubResult.Ok();
+      }
+
+      if (Context.ConnectionId != viewer.ConnectionId)
       {
         return HubResult.Fail("Unauthorized.");
       }
- 
-      var returned = await _sessionCache.TryReturnToWaitingAsync(
+
+      var returned = await _sessionCache.TryReturnViewerToWaiting(
         request.SessionId,
+        tenantId,
+        request.ViewerId,
         request.ConsentNonce,
         Context.ConnectionAborted);
       if (returned is null)
@@ -59,13 +81,14 @@ public class AssistHub(
       }
 
       _logger.LogInformation(
-        "Viewer connection {ViewerConnectionId} cancelled the consent request for assist session {SessionId}.",
+        "Viewer connection {ViewerConnectionId} cancelled the consent request for viewer {ViewerId} of assist session {SessionId}.",
         Context.ConnectionId,
+        request.ViewerId,
         request.SessionId);
 
       await Clients
         .Client(session.AssistConnectionId)
-        .AssistConsentCancelled(new(request.SessionId));
+        .AssistConsentCancelled(new(request.SessionId, request.ViewerId));
 
       return HubResult.Ok();
     }
@@ -96,7 +119,9 @@ public class AssistHub(
           "Too many sessions have been started from this address recently. Wait a minute and try again.");
       }
 
-      var session = await _sessionCache.CreateAsync(Context.ConnectionId, Context.ConnectionAborted);
+      var session = await _sessionCache.Create(
+        Context.ConnectionId,
+        Context.ConnectionAborted);
 
       _logger.LogInformation(
         "Assist session {SessionId} created for connection {ConnectionId}.",
@@ -122,19 +147,45 @@ public class AssistHub(
   {
     try
     {
-      var session = await _sessionCache.TryGetAsync(request.SessionId, Context.ConnectionAborted);
+      var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
+      var session = await _sessionCache.TryGet(
+        request.SessionId,
+        tenantId,
+        Context.ConnectionAborted);
       if (session is null)
       {
         return HubResult.Ok();
       }
 
-      if (!IsSessionParticipant(session))
+      // Ending is the anti-scam control, and it belongs to the customer. It has to get every
+      // technician out in one action rather than only the one who triggered it, which is exactly why
+      // a technician must not be able to call it: with several viewers connected, one technician's
+      // exit would be everyone else's teardown. A technician leaves through RemoveAssistViewer on
+      // their own viewer id. Removal also drops every per-viewer relay credential.
+      if (Context.ConnectionId != session.AssistConnectionId)
       {
         return HubResult.Fail("Unauthorized.");
       }
 
-      _ = await _sessionCache.RemoveAsync(request.SessionId, Context.ConnectionAborted);
-      await NotifyOtherSide(session, AssistSessionEndedReason.EndedByPeer);
+      // Notify from the removed session, not the earlier fetch. A viewer that joined between the two
+      // is in this list and would otherwise never learn the session ended, leaving its relay pair up.
+      var removed = await _sessionCache.Remove(request.SessionId, Context.ConnectionAborted);
+      if (removed is null)
+      {
+        return HubResult.Ok();
+      }
+
+      foreach (var viewer in removed.Viewers)
+      {
+        await Clients
+          .Client(viewer.ConnectionId)
+          .AssistSessionEnded(new(removed.SessionId, AssistSessionEndedReason.EndedByPeer));
+      }
+
+      await Clients
+        .Client(removed.AssistConnectionId)
+        .AssistSessionEnded(new(removed.SessionId, AssistSessionEndedReason.EndedByPeer));
 
       return HubResult.Ok();
     }
@@ -154,31 +205,35 @@ public class AssistHub(
         return HubResult.Fail<JoinAssistSessionResponseDto>("Unauthorized.");
       }
 
-      if (!await CanTechnicianConnectAsync())
+      // Resolved once for the whole method, so the code lookup and the consent transition can never
+      // disagree about which tenant the technician is acting within.
+      var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
+      if (!await CanTechnicianConnect())
       {
         return HubResult.Fail<JoinAssistSessionResponseDto>(
           "You don't have permission to connect with Flash Assist. Ask an administrator for the Flash Assist permission.");
       }
 
-      var attempts = GetItem(0, nameof(JoinAssistSession));
+      var attempts = _joinAttemptTracker.GetAttempts(userId);
       if (attempts >= MaxInvalidJoinAttempts)
       {
         _logger.LogWarning(
-          "User {UserId} exceeded the invalid assist code limit on connection {ConnectionId}.",
-          userId,
-          Context.ConnectionId);
-        return HubResult.Fail<JoinAssistSessionResponseDto>("Too many invalid codes were entered. Reconnect and try again.");
+          "User {UserId} exceeded the invalid assist code limit.",
+          userId);
+        return HubResult.Fail<JoinAssistSessionResponseDto>(
+          "Too many invalid codes were entered. Wait before trying again.");
       }
 
       var code = new string(request.Code.Where(char.IsDigit).ToArray());
       var session = code.Length == AssistSessionCache.CodeLength
-        ? await _sessionCache.TryGetByCodeAsync(code, Context.ConnectionAborted)
+        ? await _sessionCache.TryGetByCode(code, tenantId, Context.ConnectionAborted)
         : null;
 
       if (session is null)
       {
-        SetItem(attempts + 1, nameof(JoinAssistSession));
-        return HubResult.Fail<JoinAssistSessionResponseDto>("The code is invalid or no longer active.");
+        _joinAttemptTracker.RecordInvalidAttempt(userId);
+        return HubResult.Fail<JoinAssistSessionResponseDto>(JoinRejectedMessage);
       }
 
       var user = await _userManager.Users
@@ -194,37 +249,45 @@ public class AssistHub(
 
       var displayName = GetDisplayName(user);
 
-      var pending = await _sessionCache.TryBeginConsentAsync(
+      var viewer = await _sessionCache.TryBeginConsent(
         session.SessionId,
+        tenantId,
         Context.ConnectionId,
         userId,
         displayName,
         user.Email,
         Context.ConnectionAborted);
 
-      if (pending is null)
+      // A refusal here means the code is live and simply will not take this caller, which is exactly
+      // the distinction the message above refuses to draw. The attempt counter stays untouched,
+      // because nothing about this answer says whether the code was ever real.
+      if (viewer is null)
       {
-        return HubResult.Fail<JoinAssistSessionResponseDto>("This device isn't accepting a new connection right now.");
+        return HubResult.Fail<JoinAssistSessionResponseDto>(JoinRejectedMessage);
       }
 
       _logger.LogInformation(
-        "User {DisplayName} ({UserId}) requested assist session {SessionId} from IP {RemoteIp}.",
+        "User {DisplayName} ({UserId}, {Email}) requested assist session {SessionId} as viewer {ViewerId} from IP {RemoteIp}.",
         displayName,
         userId,
+        user.Email,
         session.SessionId,
+        viewer.ViewerId,
         Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString());
 
       await Clients
-        .Client(pending.AssistConnectionId)
+        .Client(session.AssistConnectionId)
         .AssistConsentRequested(new(
-          pending.SessionId,
+          session.SessionId,
+          viewer.ViewerId,
           displayName,
           user.Email,
-          pending.ConsentNonce ?? Guid.Empty));
+          viewer.ConsentNonce ?? Guid.Empty));
 
       return HubResult.Ok(new JoinAssistSessionResponseDto(
-        pending.SessionId,
-        pending.ConsentNonce ?? Guid.Empty));
+        session.SessionId,
+        viewer.ViewerId,
+        viewer.ConsentNonce ?? Guid.Empty));
     }
     catch (Exception ex)
     {
@@ -240,50 +303,30 @@ public class AssistHub(
     using var cleanupCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     var cleanupToken = cleanupCts.Token;
 
+    // The caller dropping the connection is the same caller that joined the session, so their
+    // tenant is the scope these transitions need. Null is the anonymous assist connection or a
+    // server principal, both of which hold the session unscoped.
+    var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
     try
     {
-      var assistSessions = await _sessionCache.RemoveByAssistConnectionIdAsync(
+      var assistSessions = await _sessionCache.RemoveByAssistConnectionId(
         Context.ConnectionId,
         cleanupToken);
 
+      // The customer leaving ends it for everyone, since nobody is left to approve or keep the
+      // machine unlocked.
       foreach (var session in assistSessions)
       {
-        if (session.ViewerConnectionId is { Length: > 0 })
-        {
-          await NotifyViewer(session, AssistSessionEndedReason.PeerDisconnected);
-        }
-      }
-
-      // A technician dropping the connection during consent is treated like a cancel. The session
-      // returns to waiting so the customer keeps the same code. An active session is torn down.
-      // A connection can hold more than one session, because nothing stops a technician from
-      // joining a second code while the first is still waiting on consent.
-      var viewerSessions = (await _sessionCache.SnapshotAsync(cleanupToken))
-        .Where(x => x.ViewerConnectionId == Context.ConnectionId)
-        .ToList();
-
-      foreach (var session in viewerSessions)
-      {
-        var returned = session.Status == AssistSessionStatus.PendingConsent
-          ? await _sessionCache.TryReturnToWaitingAsync(
-            session.SessionId,
-            session.ConsentNonce ?? Guid.Empty,
-            cleanupToken)
-          : null;
-
-        if (returned is not null)
+        foreach (var viewer in session.Viewers)
         {
           await Clients
-            .Client(session.AssistConnectionId)
-            .AssistConsentCancelled(new(session.SessionId));
-          continue;
-        }
-
-        if (await _sessionCache.RemoveAsync(session.SessionId, cleanupToken) is not null)
-        {
-          await NotifyAssist(session, AssistSessionEndedReason.PeerDisconnected);
+            .Client(viewer.ConnectionId)
+            .AssistSessionEnded(new(session.SessionId, AssistSessionEndedReason.PeerDisconnected));
         }
       }
+
+      await RemoveViewerFromSessions(tenantId, cleanupToken);
     }
     catch (Exception ex)
     {
@@ -293,11 +336,89 @@ public class AssistHub(
     await base.OnDisconnectedAsync(exception);
   }
 
+  public async Task<HubResult> RemoveAssistViewer(RemoveAssistViewerRequestDto request)
+  {
+    try
+    {
+      var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
+      var session = await _sessionCache.TryGet(
+        request.SessionId,
+        tenantId,
+        Context.ConnectionAborted);
+      if (session is null)
+      {
+        return HubResult.Ok();
+      }
+
+      // Only the customer's connection may drop someone, plus one exception: a viewer may drop
+      // themselves, which is no stronger than closing the tab since the disconnect handler does the
+      // same thing. The row's own connection id is the proof, so a technician cannot name a peer's
+      // viewer id and have it accepted.
+      var target = session.Viewers.FirstOrDefault(x => x.ViewerId == request.ViewerId);
+      if (target is null)
+      {
+        return HubResult.Ok();
+      }
+
+      var endedByPeer = Context.ConnectionId != target.ConnectionId;
+      if (endedByPeer && Context.ConnectionId != session.AssistConnectionId)
+      {
+        return HubResult.Fail("Unauthorized.");
+      }
+
+      var removed = await _sessionCache.TryRemoveViewer(
+        request.SessionId,
+        tenantId,
+        request.ViewerId,
+        Context.ConnectionAborted);
+      if (removed is null)
+      {
+        return HubResult.Ok();
+      }
+
+      _logger.LogInformation(
+        "Assist session {SessionId} removed viewer {ViewerId} on connection {ViewerConnectionId}.",
+        request.SessionId,
+        removed.ViewerId,
+        removed.ConnectionId);
+
+      // The peer learns it is out the same way it would learn the whole session ended, so its own
+      // relay requester and input handlers tear down rather than sit on a dead pair. Someone leaving
+      // on their own already tore themselves down and is not waiting on this notice.
+      if (endedByPeer)
+      {
+        await Clients
+          .Client(removed.ConnectionId)
+          .AssistSessionEnded(new(request.SessionId, AssistSessionEndedReason.EndedByPeer));
+      }
+
+      await Clients
+        .Client(session.AssistConnectionId)
+        .AssistViewerEnded(new(request.SessionId, removed.ViewerId, AssistSessionEndedReason.EndedByPeer));
+
+      return HubResult.Ok();
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error while removing viewer {ViewerId} from assist session {SessionId}.", request.ViewerId, request.SessionId);
+      return HubResult.Fail("An error occurred while removing the viewer.");
+    }
+  }
+
   public async Task<HubResult> RespondToAssistConsent(RespondToAssistConsentRequestDto request)
   {
     try
     {
-      var session = await _sessionCache.TryGetAsync(request.SessionId, Context.ConnectionAborted);
+      // The customer answering the prompt is anonymous, so this resolves to null and the ownership
+      // check below carries the call. A technician principal cannot drive this path into a session
+      // outside its own tenant.
+      var tenantId = Context.User?.ToPrincipalDescriptor()?.TenantId;
+
+      var session = await _sessionCache.TryGet(
+        request.SessionId,
+        tenantId,
+        Context.ConnectionAborted);
       if (session is null)
       {
         return HubResult.Fail("The session was not found.");
@@ -308,48 +429,83 @@ public class AssistHub(
         return HubResult.Fail("Unauthorized.");
       }
 
-      if (!request.Approved)
-      {
-        var returned = await _sessionCache.TryReturnToWaitingAsync(
-          request.SessionId,
-          request.ConsentNonce,
-          Context.ConnectionAborted);
-        if (returned is not null && session.ViewerConnectionId is { Length: > 0 })
-        {
-          await NotifyViewer(
-            session,
-            approved: false,
-            accessToken: null,
-            AssistConsentRespondedReason.Declined);
-        }
-        return HubResult.Ok();
-      }
-
-      var activated = await _sessionCache.TryActivateAsync(
-        request.SessionId,
-        request.ConsentNonce,
-        Context.ConnectionAborted);
-      if (activated?.ViewerConnectionId is not { Length: > 0 } viewerConnectionId)
+      var viewer = session.Viewers.FirstOrDefault(x => x.ViewerId == request.ViewerId);
+      if (viewer is null)
       {
         return HubResult.Fail("The consent request is no longer pending.");
       }
 
-      _logger.LogInformation(
-        "Assist session {SessionId} accepted by the remote user for viewer connection {ViewerConnectionId}.",
+      if (!request.Approved)
+      {
+        var returned = await _sessionCache.TryReturnViewerToWaiting(
+          request.SessionId,
+          tenantId,
+          request.ViewerId,
+          request.ConsentNonce,
+          Context.ConnectionAborted);
+
+        if (returned is not null)
+        {
+          await Clients
+            .Client(returned.ConnectionId)
+            .AssistConsentResponded(new(
+              request.SessionId,
+              request.ViewerId,
+              false,
+              null,
+              AssistConsentRespondedReason.Declined));
+
+          await Clients
+            .Client(session.AssistConnectionId)
+            .AssistConsentCancelled(new(request.SessionId, request.ViewerId));
+        }
+
+        return HubResult.Ok();
+      }
+
+      // Both the viewer id and the nonce go to the cache, so an approval that was queued against one
+      // peer cannot activate whichever peer happens to be pending now.
+      var activated = await _sessionCache.TryActivate(
         request.SessionId,
-        viewerConnectionId);
+        tenantId,
+        request.ViewerId,
+        request.ConsentNonce,
+        Context.ConnectionAborted);
+      if (activated is null)
+      {
+        return HubResult.Fail("The consent request is no longer pending.");
+      }
+
+      // The guessing budget refreshes only once the customer has actually let this technician in.
+      // Resetting it when a code merely resolves would make one known-valid, reusable code a token
+      // that re-arms the counter forever.
+      if (Guid.TryParse(activated.UserId, out var viewerUserId))
+      {
+        _joinAttemptTracker.Reset(viewerUserId);
+      }
+
+      _logger.LogInformation(
+        "Assist session {SessionId} accepted by the remote user for viewer {ViewerId} on connection {ViewerConnectionId}.",
+        request.SessionId,
+        activated.ViewerId,
+        activated.ConnectionId);
 
       await Clients
-        .Client(viewerConnectionId)
-        .AssistConsentResponded(new(request.SessionId, true, activated.AccessToken));
+        .Client(activated.ConnectionId)
+        .AssistConsentResponded(new(
+          request.SessionId,
+          activated.ViewerId,
+          true,
+          activated.AccessToken));
 
       await Clients
-        .Client(activated.AssistConnectionId)
+        .Client(session.AssistConnectionId)
         .AssistSessionStarted(new(
           request.SessionId,
+          activated.ViewerId,
           activated.AccessToken,
-          activated.ViewerDisplayName ?? "technician",
-          activated.ViewerEmail));
+          activated.DisplayName,
+          activated.Email));
 
       return HubResult.Ok();
     }
@@ -366,9 +522,10 @@ public class AssistHub(
       ?.FirstOrDefault(x => x.Name == UserPreferenceNames.UserDisplayName)
       ?.Value;
 
-    return string.IsNullOrWhiteSpace(displayName)
-      ? user.Email ?? user.UserName ?? "a technician"
-      : displayName;
+    // An address is not a name to show the customer being served. ControlR stores the email as the
+    // user name, so a login whose identity is an email reaches this method as one no matter which of
+    // the two is picked. Empty means the assist app renders its own localized placeholder.
+    return string.IsNullOrWhiteSpace(displayName) ? string.Empty : displayName;
   }
 
   /// <summary>
@@ -376,7 +533,7 @@ public class AssistHub(
   /// principal has no tenant claim, so it is evaluated against the server resource. The
   /// permission itself only grants at tenant scope.
   /// </summary>
-  private async Task<bool> CanTechnicianConnectAsync()
+  private async Task<bool> CanTechnicianConnect()
   {
     if (Context.User?.ToPrincipalDescriptor() is not { } principal)
     {
@@ -404,69 +561,66 @@ public class AssistHub(
     return decision.Allowed;
   }
 
-  private bool IsSessionParticipant(AssistSession session)
+  /// <summary>
+  /// Drops this connection's viewers, leaving each session itself alive for whoever remains. A
+  /// technician dropping while still pending consent reads as a cancel, so the customer keeps the
+  /// same code and simply stops seeing that prompt.
+  /// </summary>
+  private async Task RemoveViewerFromSessions(Guid? tenantId, CancellationToken cleanupToken)
   {
-    if (Context.ConnectionId == session.AssistConnectionId)
+    // A connection can hold more than one session, because nothing stops a technician from joining a
+    // second code while the first is still waiting on consent.
+    var viewerSessions = (await _sessionCache.Snapshot(cleanupToken))
+      .Where(session => session.Viewers.Any(viewer => viewer.ConnectionId == Context.ConnectionId))
+      .ToList();
+
+    foreach (var session in viewerSessions)
     {
-      return true;
-    }
-
-    return session.ViewerUserId is { Length: > 0 } viewerUserId &&
-      Context.User?.TryGetUserId(out var userId) == true &&
-      userId.ToString() == viewerUserId;
-  }
-
-  private async Task NotifyAssist(AssistSession session, AssistSessionEndedReason reason)
-  {
-    await Clients
-      .Client(session.AssistConnectionId)
-      .AssistSessionEnded(new(session.SessionId, reason));
-  }
-
-  private async Task NotifyOtherSide(AssistSession session, AssistSessionEndedReason reason)
-  {
-    if (Context.ConnectionId == session.AssistConnectionId)
-    {
-      if (session.ViewerConnectionId is { Length: > 0 })
+      foreach (var viewer in session.Viewers.Where(viewer => viewer.ConnectionId == Context.ConnectionId).ToList())
       {
-        await NotifyViewer(session, reason);
+        var pending = viewer.Status == AssistViewerStatus.PendingConsent;
+        var removed = pending
+          ? await _sessionCache.TryReturnViewerToWaiting(
+            session.SessionId,
+            tenantId,
+            viewer.ViewerId,
+            viewer.ConsentNonce ?? Guid.Empty,
+            cleanupToken)
+          : await _sessionCache.TryRemoveViewer(
+            session.SessionId,
+            tenantId,
+            viewer.ViewerId,
+            cleanupToken);
+
+        if (removed is null)
+        {
+          // The row may have been approved between the snapshot and here, so the pending-only removal
+          // refused it. A connection that is gone must never leave an Active viewer behind, so fall
+          // back to the removal that carries no status guard.
+          removed = pending
+            ? await _sessionCache.TryRemoveViewer(session.SessionId, tenantId, viewer.ViewerId, cleanupToken)
+            : null;
+
+          if (removed is null)
+          {
+            continue;
+          }
+
+          pending = false;
+        }
+
+        if (pending)
+        {
+          await Clients
+            .Client(session.AssistConnectionId)
+            .AssistConsentCancelled(new(session.SessionId, viewer.ViewerId));
+          continue;
+        }
+
+        await Clients
+          .Client(session.AssistConnectionId)
+          .AssistViewerEnded(new(session.SessionId, viewer.ViewerId, AssistSessionEndedReason.PeerDisconnected));
       }
-      return;
     }
-
-    await NotifyAssist(session, reason);
-  }
-
-  private async Task NotifyViewer(AssistSession session, AssistSessionEndedReason reason)
-  {
-    if (session.ViewerConnectionId is not { Length: > 0 } viewerConnectionId)
-    {
-      return;
-    }
-
-    await Clients
-      .Client(viewerConnectionId)
-      .AssistSessionEnded(new(session.SessionId, reason));
-  }
-
-  private async Task NotifyViewer(AssistSession session, bool approved, string? accessToken)
-  {
-    await NotifyViewer(session, approved, accessToken, reason: null);
-  }
-
-  private async Task NotifyViewer(
-    AssistSession session,
-    bool approved,
-    string? accessToken,
-    AssistConsentRespondedReason? reason)
-  {
-    if (session.ViewerConnectionId is not { Length: > 0 } viewerConnectionId)
-    {
-      return;
-    }
-
-    await Clients
-      .Client(viewerConnectionId)
-      .AssistConsentResponded(new(session.SessionId, approved, accessToken, reason));
   }
 }

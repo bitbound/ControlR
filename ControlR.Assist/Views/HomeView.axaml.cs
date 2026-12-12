@@ -72,7 +72,7 @@ public partial class HomeView : UserControl
 
   private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
   {
-    if (e.PropertyName is nameof(HomeViewModel.ShowConnectedStatus) or nameof(HomeViewModel.ActiveViewerEmail))
+    if (e.PropertyName is nameof(HomeViewModel.ShowConnectedStatus) or nameof(HomeViewModel.ServerHost))
     {
       RebuildViewerStatus();
     }
@@ -92,12 +92,12 @@ public partial class HomeView : UserControl
     var suffix = tokenIndex >= 0 ? format[(tokenIndex + token.Length)..] : string.Empty;
 
     var name = string.IsNullOrWhiteSpace(viewModel.ActiveViewerName)
-      ? Localization.UnknownViewerLabel
+      ? Localization.UnknownViewerLabelLower
       : viewModel.ActiveViewerName;
 
     var inlines = new InlineCollection();
     inlines.Add(new Run(prefix + name));
-    inlines.Add(new Run($" ({viewModel.ActiveViewerEmail})") { Foreground = SecondaryBrush });
+    inlines.Add(new Run($" ({viewModel.ServerHost})") { Foreground = SecondaryBrush });
     inlines.Add(new Run(suffix));
     ViewerStatusText.Inlines = inlines;
   }

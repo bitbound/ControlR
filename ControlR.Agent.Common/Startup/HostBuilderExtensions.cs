@@ -1,5 +1,4 @@
 using ControlR.Agent.Common.Interfaces;
-using ControlR.Agent.Common.Models;
 using ControlR.Agent.Common.Services;
 using ControlR.Agent.Common.Services.Linux;
 using ControlR.Agent.Common.Services.Mac;
@@ -15,6 +14,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using ControlR.Web.ServiceDefaults;
 using ControlR.Agent.Common.Services.Pwsh;
+using ControlR.Agent.Common.Services.Scripts;
 using ControlR.Agent.Common.Services.Terminal;
 using ControlR.Libraries.NativeInterop.Windows;
 using ControlR.Libraries.Ipc;
@@ -79,9 +79,23 @@ internal static class HostApplicationBuilderExtensions
 
     var pathProvider = GetTempPathProvider(builder);
 
+    // Read the session's server URI before the instance settings file is added below. That file is
+    // the last config source, so its value wins the key.
+    var sessionServerUri = serverUri?.ToString()
+      ?? builder.Configuration[$"{AgentAppOptions.SectionKey}:{nameof(AgentAppOptions.ServerUri)}"];
+
     if (loadAppSettings)
     {
       builder.Configuration.AddJsonFile(pathProvider.GetAgentAppSettingsPath(), true, true);
+
+      if (SystemEnvironment.Instance.IsDebug)
+      {
+        DebugServerUriRestamper.Restamp(
+          new FileSystem(new SerilogLogger<FileSystem>()),
+          pathProvider.GetAgentAppSettingsPath(),
+          sessionServerUri,
+          builder.Configuration);
+      }
     }
 
     var appOptions = builder.Configuration
@@ -120,9 +134,14 @@ internal static class HostApplicationBuilderExtensions
     services.AddSingleton<ITerminalSessionFactory, TerminalSessionFactory>();
     services.AddSingleton<ITerminalStore, TerminalStore>();
     services.AddSingleton<IPwshCommandRunner, PwshCommandRunner>();
+    services.AddSingleton<IScriptDispatchHandler, ScriptDispatchHandler>();
+    services.AddSingleton<IScriptDispatchPuller, ScriptDispatchPuller>();
+    services.AddSingleton<IScriptDispatchQueue, ScriptDispatchQueue>();
+    services.AddSingleton<IScriptResultSpool, ScriptResultSpool>();
+    services.AddSingleton<IScriptRunLedger, ScriptRunLedger>();
     services.AddSingleton<IIpcServerStore, IpcServerStore>();
     services.AddSingleton<IIpcClientAuthenticator, IpcClientAuthenticator>();
-    services.AddSingleton<IAgentHeartbeatTimer, AgentHeartbeatTimer>();
+    services.AddSingleton<IAgentAuthenticator, AgentAuthenticator>();
     services.AddControlrIpcServer<AgentRpcService>();
     services.AddStronglyTypedSignalrClient<IAgentHub, IAgentHubClient, AgentHubClient>(ServiceLifetime.Singleton);
 
@@ -162,14 +181,17 @@ internal static class HostApplicationBuilderExtensions
       throw new PlatformNotSupportedException();
     }
 
-    // Add services only needed when running.
     if (startupMode == StartupMode.Run)
     {
       services.AddHostedService<DotnetExtractDirectoryCleanupHostedService>();
       services.AddHostedService(s => s.GetRequiredService<IAgentMaintenanceService>());
       services.AddHostedService<IpcServerWatcher>();
       services.AddHostedService<HubConnectionInitializer>();
-      services.AddHostedService(x => x.GetRequiredService<IAgentHeartbeatTimer>());
+      // Registered by concrete type so the load tester's RemoveImplementation<AgentHeartbeatTimer> can
+      // actually find the descriptor, which the factory overload hid from it.
+      services.AddHostedService<AgentHeartbeatTimer>();
+      services.AddHostedService<ScriptDispatchWorker>();
+      services.AddHostedService<ScriptResultSpoolRetryService>();
       services.AddHostedService<MessageHandler>();
       services.AddHostedService<HostLifetimeEventResponder>();
       services.AddHostedService(s => s.GetRequiredService<ICpuUtilizationSampler>());

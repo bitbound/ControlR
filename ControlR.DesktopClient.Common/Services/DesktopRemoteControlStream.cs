@@ -85,7 +85,7 @@ internal sealed class DesktopRemoteControlStream(
 
       if (_startupOptions.Value.RequireConsent)
       {
-        var consentGranted = await _sessionConsentService.RequestConsentAsync(viewerName, cancellationToken);
+        var consentGranted = await _sessionConsentService.RequestConsent(viewerName, cancellationToken);
         if (!consentGranted)
         {
           _logger.LogWarning("User denied consent for remote control session. Shutting down.");
@@ -187,7 +187,14 @@ internal sealed class DesktopRemoteControlStream(
 
   private async Task HandleRelayDto(RemoteControlDtoWrapper wrapper)
   {
-    await _viewerCommandHandler.Handle(wrapper);
+    var result = await _viewerCommandHandler.Handle(wrapper);
+
+    if (RemoteControlCommandResults.IsAwaited(wrapper.DtoType))
+    {
+      await SendDto(
+        RemoteControlCommandResults.CreateAnswer(wrapper, result),
+        _appLifetime.ApplicationStopping);
+    }
   }
 
   private async Task HandleSendDtoToViewerMessage(

@@ -224,7 +224,7 @@ public class ViewerRemoteControlStream : ManagedRelayStream, IViewerRemoteContro
       return Task.CompletedTask;
     }
 
-    return PumpPointerMovesAsync(cancellationToken);
+    return PumpPointerMoves(cancellationToken);
   }
 
   public async Task<HubResult> SendToggleBlockInput(bool isEnabled, CancellationToken cancellationToken)
@@ -279,17 +279,41 @@ public class ViewerRemoteControlStream : ManagedRelayStream, IViewerRemoteContro
 
   private async Task<HubResult> InvokeDto(RemoteControlDtoWrapper wrapper, CancellationToken cancellationToken)
   {
-    // The relay carries no return channel, so the command is fire-and-forget. Any result the
-        // responder produces arrives through the normal message handlers.
-    return await TryInvoke(
-      async () =>
+    // The relay has no request/response round trip, so the command's answer is a pushed DTO that
+    // echoes this wrapper's send timestamp.  A throwaway subscriber keeps the registration separate
+    // from the stream's own, which lets two awaited commands be in flight at once.
+    var completion = new TaskCompletionSource<CommandResultDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var registration = RegisterMessageHandler(
+      new object(),
+      incoming =>
       {
-        await SendDto(wrapper, cancellationToken);
-        return HubResult.Ok();
+        if (RemoteControlCommandResults.TryReadAnswer(incoming, wrapper) is { } answer)
+        {
+          completion.TrySetResult(answer);
+        }
+
+        return Task.CompletedTask;
       });
+
+    await SendDto(wrapper, cancellationToken);
+
+    try
+    {
+      var answer = await completion.Task.WaitAsync(cancellationToken);
+      return answer.IsSuccess
+        ? HubResult.Ok()
+        : HubResult.Fail(
+          string.IsNullOrWhiteSpace(answer.Reason)
+            ? "The remote device refused the command."
+            : answer.Reason);
+    }
+    catch (OperationCanceledException)
+    {
+      return HubResult.Fail("The remote device did not confirm the command.");
+    }
   }
 
-  private async Task PumpPointerMovesAsync(CancellationToken cancellationToken)
+  private async Task PumpPointerMoves(CancellationToken cancellationToken)
   {
     try
     {
@@ -312,7 +336,7 @@ public class ViewerRemoteControlStream : ManagedRelayStream, IViewerRemoteContro
       if (Volatile.Read(ref _pendingPointerMove) is not null &&
         Interlocked.Exchange(ref _pointerMovePumpRunning, 1) == 0)
       {
-        _ = PumpPointerMovesAsync(cancellationToken);
+        _ = PumpPointerMoves(cancellationToken);
       }
     }
   }

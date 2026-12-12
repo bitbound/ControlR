@@ -236,6 +236,7 @@ jobs:
             "./server-publish/$Rid/wwwroot/downloads/Version.txt",
             "./server-publish/$Rid/wwwroot/downloads/linux-x64/$BrandKey.Agent.Installer",
             "./server-publish/$Rid/wwwroot/downloads/linux-x64/$BrandKey.Agent.bundle.zip",
+            "./server-publish/$Rid/wwwroot/downloads/linux-x64/$BrandKey.Assist",
             "./server-publish/$Rid/novnc/vnc.html"
           )
 
@@ -265,6 +266,7 @@ jobs:
                 controlr.sponsor="${SPONSOR_LOGIN}" \
                 controlr.slot="${SLOT_NUMBER}"
 
+          RUN mkdir -p /app/logs && chown $APP_UID:$APP_UID /app/logs
           USER $APP_UID
           WORKDIR /app
           EXPOSE 8080

@@ -6,7 +6,7 @@ namespace ControlR.Web.Server.Tests.Helpers;
 /// Assertions for V1 error bodies. Every V1 failure answers with an RFC 9457 ProblemDetails
 /// payload, so these assert the shipped contract (status code plus a ProblemDetails value whose
 /// own Status matches) instead of the <c>BadRequestObjectResult</c> / <c>NotFoundObjectResult</c>
-/// shortcut classes that used to carry bare strings.
+/// shortcut classes.
 /// </summary>
 internal static class ProblemDetailsAsserts
 {

@@ -45,7 +45,7 @@ public partial class ForgedForwardedHostTests(ITestOutputHelper testOutput)
 
     var page = await (await testServer.GetHttpClient()).GetStringAsync("/Account/ForgotPassword", TestContext.Current.CancellationToken);
 
-    // A pinned AllowedHosts entry no longer supplies an origin for emailed links. Only PublicBaseUrl does.
+    // A pinned AllowedHosts entry supplies no origin for emailed links. Only PublicBaseUrl does.
     Assert.Contains(
       "Password reset emails cannot be sent from this server",
       page,

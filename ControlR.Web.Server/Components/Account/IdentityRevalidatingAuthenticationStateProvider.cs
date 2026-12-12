@@ -13,7 +13,7 @@ namespace ControlR.Web.Server.Components.Account;
 // This is a server-side AuthenticationStateProvider that revalidates the security stamp for the connected user
 // every 30 minutes an interactive circuit is connected. It also uses PersistentComponentState to flow the
 // authentication state to the client which is then fixed for the lifetime of the WebAssembly application.
-internal sealed class IdentityRevalidatingAuthenticationStateProvider : RevalidatingServerAuthenticationStateProvider
+internal sealed class IdentityRevalidatingAuthenticationStateProvider : RevalidatingServerAuthenticationStateProvider, IHostEnvironmentAuthenticationStateProvider
 {
   private readonly IOptionsMonitor<IdentityOptions> _identityOptions;
   private readonly ILogger<IdentityRevalidatingAuthenticationStateProvider> _logger;
@@ -23,7 +23,6 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
   private readonly PersistingComponentStateSubscription _subscription;
 
   private Task<AuthenticationState>? _authenticationStateTask;
-  private Task<AuthenticationState>? _projectedStateTask;
 
   public IdentityRevalidatingAuthenticationStateProvider(
     PersistentComponentState persistentComponentState,
@@ -41,7 +40,7 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
     _logger = logger;
 
     AuthenticationStateChanged += OnAuthenticationStateChanged;
-    _subscription = _state.RegisterOnPersisting(OnPersistingAsync, RenderMode.InteractiveWebAssembly);
+    _subscription = _state.RegisterOnPersisting(OnPersisting, RenderMode.InteractiveWebAssembly);
   }
 
   protected override TimeSpan RevalidationInterval => TimeSpan.FromMinutes(30);
@@ -54,13 +53,14 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
   /// Those claims are a server-side decision, so they exist nowhere on the cookie principal. Without
   /// this, a statically rendered page sees a signed-in principal carrying no grants, and every
   /// <c>HasClientPolicy</c> call in a server-rendered component answers false. Identity pages render
-  /// this way on purpose, which is what hid the tenant and server admin nav sections on them.
+  /// this way on purpose.
+  /// The projection hooks SetAuthenticationState because the static SSR renderer pushes the cookie
+  /// principal through it and notifies the cascading state from there. Projecting only in
+  /// GetAuthenticationStateAsync would leave AuthorizeView on the unprojected principal.
   /// </remarks>
-  public override Task<AuthenticationState> GetAuthenticationStateAsync()
+  public new void SetAuthenticationState(Task<AuthenticationState> authenticationStateTask)
   {
-    // Memoized for the provider's lifetime, which is one request. No interactive server render mode is
-    // registered, so there is no circuit for a memoized grant set to go stale inside.
-    return _projectedStateTask ??= ProjectClientPoliciesAsync();
+    base.SetAuthenticationState(ProjectClientPolicies(authenticationStateTask));
   }
 
   protected override void Dispose(bool disposing)
@@ -77,7 +77,7 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
     // Get the user manager from a new scope to ensure it fetches fresh data
     await using var scope = _scopeFactory.CreateAsyncScope();
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-    return await ValidateSecurityStampAsync(userManager, authenticationState.User);
+    return await ValidateSecurityStamp(userManager, authenticationState.User);
   }
 
   private void OnAuthenticationStateChanged(Task<AuthenticationState> task)
@@ -85,11 +85,11 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
     _authenticationStateTask = task;
   }
 
-  private async Task OnPersistingAsync()
+  private async Task OnPersisting()
   {
     if (_authenticationStateTask is null)
     {
-      throw new UnreachableException($"Authentication state not set in {nameof(OnPersistingAsync)}().");
+      throw new UnreachableException($"Authentication state not set in {nameof(OnPersisting)}().");
     }
 
     var authenticationState = await _authenticationStateTask;
@@ -102,6 +102,10 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
 
     var userId = principal.FindFirst(_identityOptions.CurrentValue.ClaimsIdentity.UserIdClaimType)?.Value;
     var email = principal.FindFirst(_identityOptions.CurrentValue.ClaimsIdentity.EmailClaimType)?.Value;
+
+    // The decommission flag is not derived from identity claims, so it is persisted ahead of the
+    // guard below. A principal carrying a user id but no email still reaches the interactive banner.
+    _state.PersistAsJson(PersistentStateKeys.ServerDecommissioned, _serverLifecycleOptions.CurrentValue.DecommissionServer);
 
     if (userId is null || email is null)
     {
@@ -133,8 +137,7 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
       var principalDescriptor = new PrincipalDescriptor(
         PrincipalType.User,
         user.Id,
-        user.TenantId,
-        principal.FindFirst(UserClaimTypes.AuthenticationMethod)?.Value ?? string.Empty);
+        user.TenantId);
 
       var grantedPolicies = await evaluator.GetGrantedPolicies(principalDescriptor, CancellationToken.None);
 
@@ -153,12 +156,11 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
         principal.Identity?.Name);
     }
     _state.PersistAsJson(PersistentStateKeys.UserInfo, userInfo);
-    _state.PersistAsJson(PersistentStateKeys.ServerDecommissioned, _serverLifecycleOptions.CurrentValue.DecommissionServer);
   }
 
-  private async Task<AuthenticationState> ProjectClientPoliciesAsync()
+  private async Task<AuthenticationState> ProjectClientPolicies(Task<AuthenticationState> stateTask)
   {
-    var state = await base.GetAuthenticationStateAsync();
+    var state = await stateTask;
 
     try
     {
@@ -179,21 +181,27 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
       // read the grants through ClaimsPrincipal.HasClaim, which scans every identity.
       var projected = new ClaimsPrincipal(state.User);
       projected.AddIdentity(new ClaimsIdentity(
-        grantedPolicies.Select(policyName => new Claim(PermissionPolicies.ClientPolicyClaimType, policyName)),
+        grantedPolicies
+          .Select(policyName => new Claim(PermissionPolicies.ClientPolicyClaimType, policyName))
+          .Append(new Claim(PermissionPolicies.ClientPolicyProjectionClaimType, "true")),
         state.User.Identity?.AuthenticationType));
 
       return new AuthenticationState(projected);
     }
     catch (Exception ex)
     {
-      // Rendering must survive a failed evaluation. The unprojected state leaves every gate answering
-      // false, which is the same fail-closed answer PermissionRequirementHandler returns.
+      // Rendering must survive a failed evaluation. Marking the principal as projected with no
+      // grants fails every client gate closed instead of falling through to live evaluation.
       _logger.LogError(ex, "Could not project client policies for principal {UserName}.", state.User.Identity?.Name ?? "<unknown>");
-      return state;
+      var failed = new ClaimsPrincipal(state.User);
+      failed.AddIdentity(new ClaimsIdentity(
+        [new Claim(PermissionPolicies.ClientPolicyProjectionClaimType, "true")],
+        state.User.Identity?.AuthenticationType));
+      return new AuthenticationState(failed);
     }
   }
 
-  private async Task<bool> ValidateSecurityStampAsync(UserManager<AppUser> userManager, ClaimsPrincipal principal)
+  private async Task<bool> ValidateSecurityStamp(UserManager<AppUser> userManager, ClaimsPrincipal principal)
   {
     var user = await userManager.GetUserAsync(principal);
     if (user is null)

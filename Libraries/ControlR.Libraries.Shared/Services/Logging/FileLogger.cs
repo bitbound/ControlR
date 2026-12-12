@@ -14,7 +14,52 @@ public class FileLogger(
   private static readonly ConcurrentStack<string> _scopeStack = new();
   private static readonly TimeSpan _writeInterval = TimeSpan.FromSeconds(3);
   private static readonly ConcurrentQueue<string> _writeQueue = new();
+
   private DateTimeOffset _lastLogCleanup;
+
+  /// <summary>
+  /// Writes everything queued so far to <paramref name="logPathFactory"/>, without the pause the
+  /// periodic drain holds after each write. Queue and locks are static, so this drains for every
+  /// logger in the process into the single path the caller supplies.
+  /// </summary>
+  public static async Task Flush(Func<string> logPathFactory)
+  {
+    string? logPath = null;
+    try
+    {
+      await _innerLock.WaitAsync();
+      try
+      {
+        var outputBuilder = new StringBuilder();
+        while (_writeQueue.TryDequeue(out var message))
+        {
+          outputBuilder.AppendLine(message);
+        }
+
+        if (outputBuilder.Length == 0)
+        {
+          return;
+        }
+
+        logPath = logPathFactory();
+        var logDirectory = Path.GetDirectoryName(logPath);
+        ArgumentNullException.ThrowIfNull(logDirectory);
+        Directory.CreateDirectory(logDirectory);
+        await File.AppendAllTextAsync(logPath, outputBuilder.ToString());
+      }
+      finally
+      {
+        _innerLock.Release();
+      }
+    }
+    catch (Exception ex)
+    {
+      // A lost exit-time flush is already invisible to the log it was writing, so the destination and
+      // the stack have to reach stderr. Message alone leaves neither.
+      Console.Error.WriteLine(
+        $"Error while flushing the log queue to {logPath ?? "(path not resolved)"}. {ex}");
+    }
+  }
 
   public IDisposable? BeginScope<TState>(TState state)
     where TState : notnull
@@ -47,14 +92,18 @@ public class FileLogger(
     }
     catch (Exception ex)
     {
-      Console.WriteLine($"Error queuing log entry: {ex.Message}");
+      // Consumers log through this provider while stdout carries a protocol, so self-failure
+      // diagnostics go to stderr.
+      Console.Error.WriteLine($"Error queuing log entry: {ex.Message}");
     }
   }
 
   private void CheckLogFileExists()
   {
     var logPath = logPathFactory();
-    Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+    var logDirectory = Path.GetDirectoryName(logPath);
+    ArgumentNullException.ThrowIfNull(logDirectory);
+    Directory.CreateDirectory(logDirectory);
     if (!File.Exists(logPath))
     {
       File.Create(logPath).Close();
@@ -70,7 +119,9 @@ public class FileLogger(
 
     _lastLogCleanup = DateTimeOffset.Now;
 
-    var logFiles = Directory.GetFiles(Path.GetDirectoryName(logPathFactory())!)
+    var logDirectory = Path.GetDirectoryName(logPathFactory());
+    ArgumentNullException.ThrowIfNull(logDirectory);
+    var logFiles = Directory.GetFiles(logDirectory)
       .Select(x => new FileInfo(x))
       .Where(x => DateTime.Now - x.CreationTime > logRetention);
 
@@ -82,7 +133,7 @@ public class FileLogger(
       }
       catch (Exception ex)
       {
-        Console.WriteLine($"Error while trying to delete log file {file.FullName}.  Message: {ex.Message}");
+        Console.Error.WriteLine($"Error while trying to delete log file {file.FullName}.  Message: {ex.Message}");
       }
     }
   }
@@ -115,17 +166,18 @@ public class FileLogger(
         }
 
         await File.AppendAllTextAsync(logPathFactory(), outputBuilder.ToString());
-
-        await Task.Delay(_writeInterval);
       }
       finally
       {
         _innerLock.Release();
       }
+
+      // The pause stays outside the inner lock so an exit-time Flush waits only on file IO.
+      await Task.Delay(_writeInterval);
     }
     catch (Exception ex)
     {
-      Console.WriteLine($"Error while trying to drain log queue.  Message: {ex.Message}");
+      Console.Error.WriteLine($"Error while trying to drain log queue.  Message: {ex.Message}");
     }
     finally
     {

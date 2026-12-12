@@ -28,6 +28,7 @@ public static class PermissionNames
   public const string DeviceRemoteControlElevatedDesktop = "device.remote-control.elevated-desktop";
   public const string DeviceRemoteControlInteract = "device.remote-control.interact";
   public const string DeviceRemoteControlPrivacyScreen = "device.remote-control.privacy-screen";
+  public const string DeviceScriptExecute = "device.script.execute";
   public const string DeviceTagsWrite = "device.tags.write";
   public const string DeviceTerminalUse = "device.terminal.use";
   public const string DeviceVncRelayConnect = "device.vnc-relay.connect";
@@ -62,6 +63,14 @@ public static class PermissionNames
   public const string TenantPermissionsDeny = "tenant.permissions.deny";
   public const string TenantPermissionsRead = "tenant.permissions.read";
   public const string TenantPermissionsWrite = "tenant.permissions.write";
+  public const string TenantScriptSchedulesDelete = "tenant.script-schedules.delete";
+  public const string TenantScriptSchedulesRead = "tenant.script-schedules.read";
+  public const string TenantScriptSchedulesWrite = "tenant.script-schedules.write";
+  public const string TenantScriptsDelete = "tenant.scripts.delete";
+  public const string TenantScriptsOthersRead = "tenant.scripts.others.read";
+  public const string TenantScriptsRead = "tenant.scripts.read";
+  public const string TenantScriptsSelfWrite = "tenant.scripts.self.write";
+  public const string TenantScriptsWrite = "tenant.scripts.write";
   public const string TenantSettingsRead = "tenant.settings.read";
   public const string TenantSettingsWrite = "tenant.settings.write";
   public const string TenantTagsWrite = "tenant.tags.write";

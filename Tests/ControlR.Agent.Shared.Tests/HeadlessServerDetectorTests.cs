@@ -11,14 +11,11 @@ namespace ControlR.Agent.Shared.Tests;
 
 /// <summary>
 /// Pins the DISPLAY probe in headless detection. It also pins the boot-default short-circuit,
-/// where multi-user.target is conclusive and graphical.target is not. The old <c>ps -eo env</c> scrape was
-/// rejected by procps ("env" is not a format specifier), and because GetProcessOutput leaves the
-/// child's stderr inherited, the usage text landed in the agent log untagged. The replacement
-/// greps DISPLAY from /proc/[0-9]*/environ and prints a self-reporting marker, so a probe that
-/// could not run is distinguishable from one that ran and found no display. The marker literals
-/// below are written out instead of referencing detector constants on purpose: they are the wire
-/// contract between the probe script and the branching logic, and the tests must fail if the two
-/// sides ever diverge.
+/// where multi-user.target is conclusive and graphical.target is not. The probe greps DISPLAY from
+/// /proc/[0-9]*/environ and prints a self-reporting marker, so a probe that could not run is
+/// distinguishable from one that ran and found no display. The marker literals below are written
+/// out instead of referencing detector constants on purpose. They are the wire contract between
+/// the probe script and the branching logic, and the tests must fail if the two sides ever diverge.
 /// </summary>
 public class HeadlessServerDetectorTests
 {
@@ -158,8 +155,6 @@ public class HeadlessServerDetectorTests
   public async Task IsHeadlessServer_WhenProbeEmitsNoneMarker_ReturnsHeadless()
   {
     // The clean negative: the probe ran and found no DISPLAY anywhere, so the host is headless.
-    // The former ubuntu-server dpkg fallback could not change that outcome (every path past the
-    // none marker returned headless) and its IsSuccess check was exit-code blind, so it is gone;
     // dpkg must not be invoked at all.
     var (detector, processManager) = CreateDetectorWithProbeResult(Result.Ok("cr-display-none"));
 

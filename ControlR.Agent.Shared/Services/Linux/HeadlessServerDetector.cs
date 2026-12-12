@@ -42,7 +42,6 @@ internal class HeadlessServerDetector(
     {
         try
         {
-            // Check for X11 display server
             var x11Result = await _processManager.GetProcessOutput("pgrep", "-x Xorg", 3000);
             if (x11Result.IsSuccess && !string.IsNullOrWhiteSpace(x11Result.Value))
             {
@@ -50,7 +49,6 @@ internal class HeadlessServerDetector(
                 return false;
             }
 
-            // Check for Wayland compositor
             var waylandResult = await _processManager.GetProcessOutput("pgrep", "-f wayland", 3000);
             if (waylandResult.IsSuccess && !string.IsNullOrWhiteSpace(waylandResult.Value))
             {
@@ -60,7 +58,7 @@ internal class HeadlessServerDetector(
 
             // display-manager.service is only pulled in by graphical.target, so a multi-user
             // default cannot start a greeter at boot. graphical.target proves nothing, because
-            // hosts keep it with no display manager installed. See #154.
+            // hosts keep it with no display manager installed.
             var defaultTargetResult = await _processManager.GetProcessOutput("systemctl", "get-default", 3000);
             if (defaultTargetResult.IsSuccess &&
                 string.Equals(defaultTargetResult.Value?.Trim(), "multi-user.target", StringComparison.Ordinal))

@@ -161,7 +161,7 @@ public class ChatMessageKindIpcSerializationTests
     serializer.Serialize(value, GetShape<T>(), TestContext.Current.CancellationToken);
 
   /// <summary>
-  /// The desktop-facing message shape as it existed before the kind member was added: same keys, no Kind.
+  /// The desktop-facing message shape a peer sends when it has no Kind member. Same keys, no Kind.
   /// </summary>
   [MessagePackObject(keyAsPropertyName: true, AllowPrivate = true)]
   internal sealed record LegacyChatMessageIpcPayload(
@@ -175,7 +175,7 @@ public class ChatMessageKindIpcSerializationTests
     DateTimeOffset Timestamp);
 
   /// <summary>
-  /// The agent-facing response shape as it existed before the kind member was added: same keys, no Kind.
+  /// The agent-facing response shape a peer sends when it has no Kind member. Same keys, no Kind.
   /// </summary>
   [MessagePackObject(keyAsPropertyName: true, AllowPrivate = true)]
   internal sealed record LegacyChatResponseIpcPayload(

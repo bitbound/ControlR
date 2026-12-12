@@ -54,6 +54,8 @@ public partial class InternalV1ParityGuardrailTests
     ["POST /api/devices"] = "Legacy agent-registration alias for POST /api/agent/devices.",
     ["GET /api/agent/updates/get-bundle-metadata/{}"] = "Agent update-bundle negotiation.",
     ["GET /api/agent-update/get-bundle-metadata/{}"] = "Legacy agent update-bundle negotiation alias.",
+    ["POST /api/agent/script-results"] = "Agent-facing signed result intake, scoped to the signing device's tenant.",
+    ["GET /api/agent/script-dispatches"] = "Agent-facing signed dispatch pull, scoped to the signing device's tenant.",
 
     // Invite acceptance - an anonymous browser ceremony. The emailed token is the credential,
     // and the invitee is a person in a browser, so no API-consumer flow exists to serve.

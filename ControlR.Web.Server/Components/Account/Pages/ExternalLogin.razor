@@ -1,4 +1,5 @@
 ﻿@page "/Account/ExternalLogin"
+@using ControlR.Web.Server.Services
 @using ControlR.Web.Server.Services.Users
 
 @inject SignInManager<AppUser> SignInManager
@@ -7,6 +8,8 @@
 @inject IdentityRedirectManager RedirectManager
 @inject ILogger<ExternalLogin> Logger
 @inject IUserCreator UserCreator
+@inject ISsoStatusProvider SsoStatus
+@inject IDbContextFactory<AppDb> DbFactory
 
 <PageTitle>Register</PageTitle>
 
@@ -27,11 +30,12 @@
 
 <MudGrid>
   <MudItem md="4">
-    <EditForm Model="@Input" OnValidSubmit="OnValidSubmitAsync" FormName="confirmation">
+    <EditForm Model="@Input" OnValidSubmit="OnValidSubmit" FormName="confirmation">
       <DataAnnotationsValidator />
       <div class="mb-3">
         <MudStaticTextField @bind-Value="Input.Email" Required Label="Email" Placeholder="Please enter your email."
-                            Variant="Variant.Filled" />
+                            Variant="Variant.Filled"
+                            ReadOnly="@ProviderAssertedEmail" />
       </div>
       <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Color="Color.Primary">
         Register
@@ -64,6 +68,10 @@
 
   private string? ProviderDisplayName => _externalLoginInfo?.ProviderDisplayName;
 
+  // The provider's voucher is the only address this page trusts, so the field locks when one exists.
+  private bool ProviderAssertedEmail =>
+    !string.IsNullOrWhiteSpace(_externalLoginInfo?.Principal.FindFirstValue(ClaimTypes.Email));
+
   protected override async Task OnInitializedAsync()
   {
     Input ??= new();
@@ -73,12 +81,16 @@
     if (RemoteError is not null)
     {
       RedirectManager.RedirectToWithStatus("Account/Login", $"Error from external provider: {RemoteError}", HttpContext);
+      // Returning matters. A redirect here does not stop this method, so falling through appends a
+      // second Identity.StatusMessage cookie, and the later one replaces the refusal text in the browser.
+      return;
     }
 
     var info = await SignInManager.GetExternalLoginInfoAsync();
     if (info is null)
     {
       RedirectManager.RedirectToWithStatus("Account/Login", "Error loading external login information.", HttpContext);
+      return;
     }
 
     _externalLoginInfo = info;
@@ -87,7 +99,7 @@
     {
       if (Action == LoginCallbackAction)
       {
-        await OnLoginCallbackAsync();
+        await OnLoginCallback();
         return;
       }
 
@@ -97,7 +109,7 @@
     }
   }
 
-  private async Task OnLoginCallbackAsync()
+  private async Task OnLoginCallback()
   {
     if (_externalLoginInfo is null)
     {
@@ -148,6 +160,12 @@
       RedirectManager.RedirectTo("Account/Lockout");
     }
 
+    if (await TryClaimExistingAccount())
+    {
+      RedirectManager.RedirectTo(ReturnUrl);
+      return;
+    }
+
     // If the user does not have an account, then ask the user to create an account.
     if (_externalLoginInfo.Principal.HasClaim(c => c.Type == ClaimTypes.Email))
     {
@@ -155,7 +173,7 @@
     }
   }
 
-  private async Task OnValidSubmitAsync()
+  private async Task OnValidSubmit()
   {
     if (_externalLoginInfo is null)
     {
@@ -163,11 +181,28 @@
       return;
     }
 
+    // The provider's voucher is the only trustworthy address on this page. A typed value that
+    // differs from it would let an identity register under an address it does not hold.
+    var providerEmail = _externalLoginInfo.Principal.FindFirstValue(ClaimTypes.Email);
+    var email = string.IsNullOrWhiteSpace(providerEmail) ? Input.Email : providerEmail;
+
+    // Registration answers to the same assertion as the claim path. An authority that reports the
+    // address unverified must not be able to open a tenant-bearing account under it either.
+    var emailVerified = SsoAccountClaimRules.ParseEmailVerified(_externalLoginInfo.Principal);
+    if (SsoAccountClaimRules.ProviderRefutesAddressOwnership(emailVerified))
+    {
+      Logger.LogWarning(
+        "Refused registration for {Email} from provider {Provider}: the authority does not vouch for the address.",
+        email,
+        _externalLoginInfo.LoginProvider);
+      _message = "Error: The sign-in provider does not verify that email address, so an account cannot be created with it.";
+      return;
+    }
+
     var createUserResult = await UserCreator.CreateUser(
-      Input.Email,
+      email,
       _externalLoginInfo,
       ReturnUrl,
-      isPublicRegistration: true,
       cancellationToken: HttpContext.RequestAborted);
 
     if (!createUserResult.Succeeded)
@@ -177,10 +212,10 @@
       return;
     }
 
-    // If account confirmation is required, we need to show the link if we don't have a real email sender
+    // If account confirmation is required, send the user to the confirmation page.
     if (UserManager.Options.SignIn.RequireConfirmedAccount)
     {
-      RedirectManager.RedirectTo("Account/RegisterConfirmation", new Dictionary<string, object?> { ["email"] = Input.Email });
+      RedirectManager.RedirectTo("Account/RegisterConfirmation", new Dictionary<string, object?> { ["email"] = email });
     }
 
     var user = createUserResult.User;
@@ -201,6 +236,83 @@
     }
     await SignInManager.SignInAsync(user, false, _externalLoginInfo.LoginProvider);
     RedirectManager.RedirectTo(ReturnUrl);
+  }
+
+  // A pre-provisioned account has no password, and an invited account holds a server-generated
+  // password nobody knows. Both are unclaimed, so under single sign-on the provider's voucher
+  // can attach the login. A real password account is never claimed here.
+  private async Task<bool> TryClaimExistingAccount()
+  {
+    if (!SsoStatus.IsEnabled || _externalLoginInfo is not { } info)
+    {
+      return false;
+    }
+
+    var providerEmail = info.Principal.FindFirstValue(ClaimTypes.Email);
+    if (string.IsNullOrWhiteSpace(providerEmail))
+    {
+      return false;
+    }
+
+    var existing = await UserManager.FindByEmailAsync(providerEmail);
+    if (existing is null)
+    {
+      return false;
+    }
+
+    var hasPassword = await UserManager.HasPasswordAsync(existing);
+    var linkedLogins = await UserManager.GetLoginsAsync(existing);
+    var emailVerified = SsoAccountClaimRules.ParseEmailVerified(info.Principal);
+
+    var normalizedEmail = (existing.Email ?? string.Empty).Trim().ToLower();
+    await using var db = await DbFactory.CreateDbContextAsync();
+    var pendingInvite = await db.TenantInvites
+      .IgnoreQueryFilters()
+      .FirstOrDefaultAsync(x => x.InviteeEmail == normalizedEmail);
+
+    var decision = SsoAccountClaimRules.Decide(
+      alreadyLinked: linkedLogins.Count > 0,
+      hasPassword: hasPassword,
+      hasPendingInvite: pendingInvite is not null,
+      emailVerified: emailVerified);
+
+    if (decision != SsoClaimDecision.Claim)
+    {
+      // A returning user whose login is already attached is the normal case, not an event an
+      // operator can act on. A squatted address or an authority that disclaims the address are.
+      if (decision == SsoClaimDecision.RefusedLinked)
+      {
+        Logger.LogInformation(
+          "Account claim skipped for {Email} from provider {Provider}: the login is already attached.",
+          providerEmail,
+          info.LoginProvider);
+      }
+      else
+      {
+        Logger.LogWarning(
+          "Refused the account claim for {Email} from provider {Provider}: {Decision}.",
+          providerEmail,
+          info.LoginProvider,
+          decision);
+      }
+
+      return false;
+    }
+
+    var addLogin = await UserManager.AddLoginAsync(existing, info);
+    if (!addLogin.Succeeded)
+    {
+      return false;
+    }
+
+    if (pendingInvite is not null)
+    {
+      db.TenantInvites.Remove(pendingInvite);
+      await db.SaveChangesAsync();
+    }
+
+    await SignInManager.SignInAsync(existing, false, info.LoginProvider);
+    return true;
   }
 
   private sealed class InputModel

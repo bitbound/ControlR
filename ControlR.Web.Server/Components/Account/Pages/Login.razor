@@ -10,14 +10,21 @@
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
 @inject IPublicServerSettingsProvider ServerSettings
+@inject IOptionsMonitor<AppOptions> AppOptions
 
 <PageTitle>Log in</PageTitle>
 
 <MudText Typo="Typo.h3" GutterBottom="true">Log in</MudText>
 
 <MudGrid>
-  <MudItem md="6">
+  @* Outside the local-auth branch so an SSO-only instance still has a surface for the
+     external-provider refusal and every other status message on this page. *@
+  <MudItem xs="12">
     <StatusMessage Message="@_errorMessage" />
+  </MudItem>
+  @if (!AppOptions.CurrentValue.DisableLocalAuth)
+  {
+  <MudItem md="6">
     <EditForm EditContext="_editContext" method="post" OnSubmit="LoginUser" FormName="login">
       <DataAnnotationsValidator />
 
@@ -61,7 +68,7 @@
     <MudGrid Class="mt-4">
       <MudItem xs="12">
         <MudLink Href="Account/ForgotPassword">Forgot your password?</MudLink><br />
-        @if (_isPublicRegistrationEnabled)
+        @if (_isLocalRegistrationEnabled)
         {
           <MudLink
             Href="@(NavigationManager.GetUriWithQueryParameters("Account/Register", new Dictionary<string, object?> { ["ReturnUrl"] = ReturnUrl }))">
@@ -73,7 +80,8 @@
       </MudItem>
     </MudGrid>
   </MudItem>
-  <MudItem md="6">
+  }
+  <MudItem md="@(AppOptions.CurrentValue.DisableLocalAuth ? 12 : 6)">
     <MudText Typo="Typo.body1" Color="Color.Secondary" GutterBottom="true">
       Log in with an external provider.
     </MudText>
@@ -83,7 +91,7 @@
 
 @code {
   private string? _errorMessage;
-  private bool _isPublicRegistrationEnabled;
+  private bool _isLocalRegistrationEnabled;
   private EditContext _editContext = default!;
 
   [CascadingParameter]
@@ -106,11 +114,18 @@
       await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
     }
 
-   _isPublicRegistrationEnabled = (await ServerSettings.GetPublicServerSettings()).IsPublicRegistrationEnabled;
+   _isLocalRegistrationEnabled = (await ServerSettings.GetPublicServerSettings()).IsLocalRegistrationEnabled;
   }
 
   public async Task LoginUser()
   {
+    // The form is not rendered when local auth is off, so this refuses a hand-built post as well.
+    if (AppOptions.CurrentValue.DisableLocalAuth)
+    {
+      _errorMessage = "Error: Local sign-in is disabled on this instance.";
+      return;
+    }
+
     if (!string.IsNullOrEmpty(Input.Passkey?.Error))
     {
       _errorMessage = $"Error: {Input.Passkey.Error}";

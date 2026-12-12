@@ -19,7 +19,10 @@ public static class ServiceCollectionExtensions
 
     services.AddStronglyTypedSignalrClient<IViewerHub, IViewerHubClient, ViewerHubClient>(ServiceLifetime.Scoped);
     services.AddStronglyTypedSignalrClient<IAssistHub, IAssistHubClient, AssistHubClient>(ServiceLifetime.Scoped);
-    services.AddControlrApiClient(options => options.BaseUrl = baseUrl);
+    services.AddTransient<SignInRequiredHandler>();
+    services.AddControlrApiClient(
+      options => options.BaseUrl = baseUrl,
+      configureClient: builder => builder.AddHttpMessageHandler<SignInRequiredHandler>());
     services.AddScoped(_ => new HttpClient { BaseAddress = baseUrl });
     services.AddHttpClient<IDownloadsApi, DownloadsApi>();
 
@@ -66,6 +69,8 @@ public static class ServiceCollectionExtensions
     services.AddScoped<IStreamMetrics, StreamMetrics>();
     services.AddScoped<IDeviceStore, DeviceStore>();
     services.AddScoped<ITagStore, TagStore>();
+    services.AddScoped<IScriptStore, ScriptStore>();
+    services.AddScoped<IScriptFolderStore, ScriptFolderStore>();
     services.AddScoped<IUserStore, UserStore>();
     services.AddScoped<IInviteStore, InviteStore>();
     services.AddScoped<IPermissionCatalogStore, PermissionCatalogStore>();

@@ -88,7 +88,7 @@ public partial class DeviceGroupDetail : ComponentBase
       return;
     }
 
-    var editResult = await DialogService.ShowEditGroupDialogAsync(
+    var editResult = await DialogService.ShowEditGroupDialog(
       "Edit Device Group",
       _group.Name,
       _group.Description);

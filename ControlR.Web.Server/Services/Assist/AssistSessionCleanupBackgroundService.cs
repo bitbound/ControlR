@@ -32,73 +32,143 @@ public class AssistSessionCleanupBackgroundService(
   protected override async Task HandleElapsed(CancellationToken stoppingToken)
   {
     var now = _timeProvider.GetUtcNow();
-    var sessions = await _sessionCache.SnapshotAsync(stoppingToken);
+    var sessions = await _sessionCache.Snapshot(stoppingToken);
 
     foreach (var session in sessions)
     {
       stoppingToken.ThrowIfCancellationRequested();
-      var age = now - session.StatusChangedAt;
 
-      switch (session.Status)
-      {
-        case AssistSessionStatus.PendingConsent when age > _consentExpiry:
-          {
-            var returned = await _sessionCache.TryReturnToWaitingAsync(
-              session.SessionId,
-              session.ConsentNonce ?? Guid.Empty,
-              stoppingToken);
-            if (returned is not null &&
-                session.ViewerConnectionId is { Length: > 0 } viewerConnectionId)
-            {
-              await _assistHub.Clients
-                .Client(viewerConnectionId)
-                .AssistConsentResponded(new(session.SessionId, false, null, AssistConsentRespondedReason.TimedOut));
-              await _assistHub.Clients
-                .Client(session.AssistConnectionId)
-                .AssistConsentTimedOut(new(session.SessionId));
-            }
-            break;
-          }
-        case AssistSessionStatus.WaitingForViewer when age > _waitingExpiry:
-          {
-            if (await _sessionCache.TryRemoveAsync(
-                  session.SessionId,
-                  AssistSessionStatus.WaitingForViewer,
-                  session.StatusChangedAt,
-                  stoppingToken) is null)
-            {
-              break;
-            }
-
-            // Tell the assist app its code expired instead of dropping it silently. The app mints
-            // a fresh session on the notification so the customer is never left on a dead code.
-            await NotifyEnded(session, AssistSessionEndedReason.AccessCodeExpired);
-            break;
-          }
-        case AssistSessionStatus.Active when age > _activeExpiry:
-          {
-            if (await _sessionCache.TryRemoveAsync(
-                  session.SessionId,
-                  AssistSessionStatus.Active,
-                  session.StatusChangedAt,
-                  stoppingToken) is null)
-            {
-              break;
-            }
-
-            await NotifyEnded(session, AssistSessionEndedReason.SessionExpired);
-            break;
-          }
-      }
+      await ExpireStaleConsent(session, now, stoppingToken);
+      await ExpireStaleActiveViewers(session, now, stoppingToken);
+      await ExpireStaleSession(session, now, stoppingToken);
     }
+  }
+
+  /// <summary>
+  /// Ages each approved viewer on its own clock, counted from when that peer was activated. A
+  /// technician who joined late must not be severed because an earlier peer set the session's clock,
+  /// and one peer's expiry must not take the others down with it.
+  /// </summary>
+  private async Task ExpireStaleActiveViewers(AssistSession session, DateTimeOffset now, CancellationToken stoppingToken)
+  {
+    foreach (var viewer in session.Viewers.Where(
+               x => x.Status == AssistViewerStatus.Active &&
+                 now - x.StatusChangedAt > _activeExpiry)
+             .ToList())
+    {
+      // The worker ages sessions out of every tenant, so it passes no tenant scope.
+      var removed = await _sessionCache.TryRemoveViewer(
+        session.SessionId,
+        tenantId: null,
+        viewer.ViewerId,
+        stoppingToken);
+
+      if (removed is null)
+      {
+        continue;
+      }
+
+      await _assistHub.Clients
+        .Client(viewer.ConnectionId)
+        .AssistSessionEnded(new(session.SessionId, AssistSessionEndedReason.SessionExpired));
+
+      await _assistHub.Clients
+        .Client(session.AssistConnectionId)
+        .AssistViewerEnded(new(session.SessionId, viewer.ViewerId, AssistSessionEndedReason.SessionExpired));
+    }
+  }
+
+  /// <summary>
+  /// Ages each unanswered consent on its own clock. A session that already has an approved viewer
+  /// must not lose it because a later joiner never got an answer, and a joiner whose prompt nobody
+  /// answered must not sit in the session until the session's own expiry.
+  /// </summary>
+  private async Task ExpireStaleConsent(AssistSession session, DateTimeOffset now, CancellationToken stoppingToken)
+  {
+    foreach (var viewer in session.Viewers.Where(
+               x => x.Status == AssistViewerStatus.PendingConsent &&
+                 now - x.StatusChangedAt > _consentExpiry)
+             .ToList())
+    {
+      // The worker ages sessions out of every tenant, so it passes no tenant scope.
+      var returned = await _sessionCache.TryReturnViewerToWaiting(
+        session.SessionId,
+        tenantId: null,
+        viewer.ViewerId,
+        viewer.ConsentNonce ?? Guid.Empty,
+        stoppingToken);
+
+      if (returned is null)
+      {
+        continue;
+      }
+
+      await _assistHub.Clients
+        .Client(viewer.ConnectionId)
+        .AssistConsentResponded(new(
+          session.SessionId,
+          viewer.ViewerId,
+          false,
+          null,
+          AssistConsentRespondedReason.TimedOut));
+
+      await _assistHub.Clients
+        .Client(session.AssistConnectionId)
+        .AssistConsentTimedOut(new(session.SessionId, viewer.ViewerId));
+    }
+  }
+
+  private async Task ExpireStaleSession(AssistSession session, DateTimeOffset now, CancellationToken stoppingToken)
+  {
+    var age = now - session.StatusChangedAt;
+    var expiry = session.Status == AssistSessionStatus.Active ? _activeExpiry : _waitingExpiry;
+    if (age <= expiry)
+    {
+      return;
+    }
+
+    // The per-viewer sweeps above retire expired peers on their own clocks. Decide from the current
+    // state rather than the snapshot, so a viewer that joined or was approved after the snapshot keeps
+    // its session, and a peer just retired above does not leave a stale clock behind. This backstop
+    // only collects sessions nobody is using anymore.
+    var current = await _sessionCache.TryGet(session.SessionId, tenantId: null, stoppingToken);
+    if (current is null || current.Viewers.Count > 0)
+    {
+      return;
+    }
+
+    var currentAge = now - current.StatusChangedAt;
+    var currentExpiry = current.Status == AssistSessionStatus.Active ? _activeExpiry : _waitingExpiry;
+    if (currentAge <= currentExpiry)
+    {
+      return;
+    }
+
+    // The returned session is the current one, so it is also the list that must be notified. Guards
+    // against removing a session that transitioned between the read above and here.
+    var removedSession = await _sessionCache.TryRemove(
+      current.SessionId,
+      current.Status,
+      current.StatusChangedAt,
+      stoppingToken);
+    if (removedSession is null)
+    {
+      return;
+    }
+
+    // Tell the assist app its code expired instead of dropping it silently. The app mints a fresh
+    // session on the notification so the customer is never left on a dead code. An empty session is
+    // always waiting, because losing the last active viewer returns it to waiting, so the code is
+    // what expired.
+    await NotifyEnded(removedSession, AssistSessionEndedReason.AccessCodeExpired);
   }
 
   private async Task NotifyEnded(AssistSession session, AssistSessionEndedReason reason)
   {
-    if (session.ViewerConnectionId is { Length: > 0 } viewerConnectionId)
+    foreach (var viewer in session.Viewers)
     {
       await _assistHub.Clients
-        .Client(viewerConnectionId)
+        .Client(viewer.ConnectionId)
         .AssistSessionEnded(new(session.SessionId, reason));
     }
 

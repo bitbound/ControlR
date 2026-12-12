@@ -52,7 +52,6 @@ internal class IpcServerInitializerLinux(
 
     try
     {
-      // Check current permissions
       var currentMode = File.GetUnixFileMode(pipePath);
       var requiredMode = UnixFileMode.UserRead | UnixFileMode.UserWrite |
                         UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
@@ -65,7 +64,6 @@ internal class IpcServerInitializerLinux(
           requiredMode,
           currentMode);
 
-        // Set the required permissions
         _fileSystem.SetUnixFileMode(pipePath, requiredMode);
       }
       // In the future, we can add a user-supplied group and chown to that group.

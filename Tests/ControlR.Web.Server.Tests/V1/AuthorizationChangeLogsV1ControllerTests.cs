@@ -178,7 +178,7 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenantA, tenantB, serverAdmin, _) = await SetupTenantsWithEntries(testServer);
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, serverAdmin.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, serverAdmin.TenantId));
 
     // Server-scoped readers may inspect any tenant, including one other than their own.
     var response = await httpClient.GetAsync(
@@ -198,7 +198,7 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenantA, tenantB, _, tenantAdminA) = await SetupTenantsWithEntries(testServer);
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, tenantAdminA.Id, tenantAdminA.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, tenantAdminA.Id, tenantAdminA.TenantId));
 
     var response = await httpClient.GetAsync(
       $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantA.Id}", TestContext.Current.CancellationToken);
@@ -224,7 +224,7 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     await testServer.Services.CreateTestUser(tenant.Id, email: $"seed-{Guid.NewGuid():N}@t.local");
     var plainUser = await testServer.Services.CreateTestUser(tenant.Id, $"plain-{Guid.NewGuid():N}@t.local");
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, plainUser.Id, plainUser.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, plainUser.Id, plainUser.TenantId));
 
     var response = await httpClient.GetAsync(
       $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenant.Id}", TestContext.Current.CancellationToken);
@@ -237,7 +237,7 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenantA, _, serverAdmin, _) = await SetupTenantsWithEntries(testServer);
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, serverAdmin.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, serverAdmin.TenantId));
 
     var userResponse = await httpClient.GetAsync(
       $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantA.Id}&actorType=user",
@@ -268,7 +268,7 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
       _testOutput, useInMemoryDatabase: false);
     var (tenantA, _, serverAdmin, _) = await SetupTenantsWithEntries(testServer);
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, serverAdmin.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, serverAdmin.TenantId));
 
     // The tenant-admin assignment created in Setup creates a change-log row with a real target ID.
     var allResponse = await httpClient.GetAsync(
@@ -313,7 +313,7 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
       _testOutput, useInMemoryDatabase: false);
     var (tenantA, _, serverAdmin, _) = await SetupTenantsWithEntries(testServer);
 
-    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, serverAdmin.TenantId, "test"));
+    using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, serverAdmin.TenantId));
 
     var allResponse = await httpClient.GetAsync(
       $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantA.Id}", TestContext.Current.CancellationToken);
@@ -378,7 +378,7 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
         PermissionScopeKind.Server,
         null,
         tenantA.Id,
-        new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, tenantA.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, tenantA.Id)));
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
@@ -390,14 +390,14 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
         new InternalDtos.CreatePermissionAssignmentRequestDto(
           PermissionPrincipalKind.User, targetA.Id, PermissionNames.DeviceRead,
           PermissionEffect.Allow, PermissionScopeKind.Tenant, tenantA.Id, null),
-        tenantA.Id, new PrincipalDescriptor(PrincipalType.User, tenantAdminA.Id, tenantA.Id, "test"), TestContext.Current.CancellationToken);
+        tenantA.Id, new PrincipalDescriptor(PrincipalType.User, tenantAdminA.Id, tenantA.Id), TestContext.Current.CancellationToken);
       Assert.True(createA.IsSuccess, $"Tenant A assignment failed: {createA.Reason}");
 
       var createB = await manager.Create(
         new InternalDtos.CreatePermissionAssignmentRequestDto(
           PermissionPrincipalKind.User, targetB.Id, PermissionNames.DeviceRead,
           PermissionEffect.Allow, PermissionScopeKind.Tenant, tenantB.Id, null),
-        tenantB.Id, new PrincipalDescriptor(PrincipalType.User, tenantAdminB.Id, tenantB.Id, "test"), TestContext.Current.CancellationToken);
+        tenantB.Id, new PrincipalDescriptor(PrincipalType.User, tenantAdminB.Id, tenantB.Id), TestContext.Current.CancellationToken);
       Assert.True(createB.IsSuccess, $"Tenant B assignment failed: {createB.Reason}");
     }
 

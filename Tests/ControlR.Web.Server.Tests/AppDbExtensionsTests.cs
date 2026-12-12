@@ -274,11 +274,12 @@ public class AppDbExtensionsTests(ITestOutputHelper testOutput)
     var cancellationToken = TestContext.Current.CancellationToken;
     await using var testApp = await TestAppBuilder.CreateTestApp(
       _testOutput,
-      testDatabaseName: $"{Guid.NewGuid()}",
-      useInMemoryDatabase: false);
+      testDatabaseName: $"{Guid.NewGuid()}");
 
     var tenant = await testApp.Services.CreateTestTenant();
 
+    // The in-memory provider never runs the column default, so the fixture supplies CreatedAt itself.
+    var seededCreatedAt = new DateTimeOffset(2020, 1, 2, 3, 4, 5, TimeSpan.Zero);
     Guid settingId;
     await using (var arrangeScope = testApp.Services.CreateAsyncScope())
     {
@@ -286,6 +287,7 @@ public class AppDbExtensionsTests(ITestOutputHelper testOutput)
 
       var entity = new TenantSetting
       {
+        CreatedAt = seededCreatedAt,
         Name = "append-instance-id",
         TenantId = tenant.Id,
         Value = bool.TrueString
@@ -318,7 +320,7 @@ public class AppDbExtensionsTests(ITestOutputHelper testOutput)
       .SingleAsync(x => x.Id == settingId, cancellationToken);
 
     Assert.Equal(bool.FalseString, storedSetting.Value);
-    Assert.NotEqual(default, storedSetting.CreatedAt);
+    Assert.Equal(seededCreatedAt, storedSetting.CreatedAt);
   }
 
   [Fact]
@@ -375,6 +377,8 @@ public class AppDbExtensionsTests(ITestOutputHelper testOutput)
   public async Task AddOrUpdate_WithUserClaimsFilter_UpdatesExistingRowOwnedByAnotherUser()
   {
     var cancellationToken = TestContext.Current.CancellationToken;
+    // Relational on purpose: the claims-scoped context is built with UseNpgsql over a connection string,
+    // which only exists on a relational provider.
     await using var testApp = await TestAppBuilder.CreateTestApp(
       _testOutput,
       testDatabaseName: $"{Guid.NewGuid()}",
@@ -404,9 +408,9 @@ public class AppDbExtensionsTests(ITestOutputHelper testOutput)
     // sees the creator's own preferences, so the guest's row is invisible to queries.
     await using var creatorDb = CreateClaimsScopedAppDb(connectionString, tenant.Id, creator.Id);
 
-    // Upserting the guest's preference must update the existing row. Before the fix the
-    // claims filter hides the row from both the existence check and the conflict re-check,
-    // so this attempted a duplicate insert and threw DbUpdateException (23505).
+    // Upserting the guest's preference must update the existing row rather than insert a duplicate.
+    // AddOrUpdate ignores query filters, so the guest's row is reachable despite the creator's claims
+    // filter, and an update through this context has to survive that principal mismatch.
     var saved = await creatorDb.AddOrUpdate(
       new UserPreference
       {

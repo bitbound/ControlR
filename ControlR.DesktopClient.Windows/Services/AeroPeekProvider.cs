@@ -100,7 +100,6 @@ internal unsafe class AeroPeekProvider(ILogger<AeroPeekProvider> logger) : IAero
         if (isEnabled)
         {
           using var key = Registry.Users.OpenSubKey(userKeyPath, writable: true);
-          // Explicitly set to 1 to enable peek
           key?.SetValue(AeroPeekValueName, 1, RegistryValueKind.DWord);
         }
         else

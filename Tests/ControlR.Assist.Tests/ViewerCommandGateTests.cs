@@ -51,6 +51,7 @@ public class ViewerCommandGateTests
       RemoteControlDtoType.Ack,
       RemoteControlDtoType.BlockInputResult,
       RemoteControlDtoType.CaptureMetricsChanged,
+      RemoteControlDtoType.CommandResult,
       RemoteControlDtoType.CursorChanged,
       RemoteControlDtoType.DisplayData,
       RemoteControlDtoType.PrivacyScreenResult,
@@ -91,7 +92,8 @@ public class ViewerCommandGateTests
 
     var result = await CreateGate(inner, gate).Handle(CreateWrapper(dtoType));
 
-    Assert.True(result.IsSuccess);
+    // A dropped command has to read as dropped, because the technician awaits its answer.
+    Assert.False(result.IsSuccess);
     Assert.Empty(inner.Handled);
   }
 
@@ -127,7 +129,8 @@ public class ViewerCommandGateTests
 
     var result = await CreateGate(inner, gate).Handle(CreateWrapper(dtoType));
 
-    Assert.True(result.IsSuccess);
+    Assert.False(result.IsSuccess);
+    Assert.Equal("The customer has the session set to view only.", result.Reason);
     Assert.Empty(inner.Handled);
   }
 

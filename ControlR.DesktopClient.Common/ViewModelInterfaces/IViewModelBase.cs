@@ -9,7 +9,6 @@ public interface IViewModelBase : IDisposable, IAsyncDisposable
 
   /// <summary>
   /// This method will be called after navigating to the view model.
-  /// Override this method to perform initialization logic.
   /// </summary>
   Task Initialize();
 }

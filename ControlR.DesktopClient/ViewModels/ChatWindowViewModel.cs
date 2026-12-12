@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Windows.Input;
 using ControlR.DesktopClient.Common.ViewModels;
-using ControlR.DesktopClient.Models;
+using ControlR.DesktopClient.Services;
 using ControlR.Libraries.Api.Contracts.Enums;
 using Microsoft.Extensions.Logging;
 
@@ -58,7 +58,6 @@ public class ChatWindowViewModel(
     get => _session;
     set
     {
-      // Unsubscribe from old session's messages
       if (_session?.Messages is not null)
       {
         _session.Messages.CollectionChanged -= OnMessagesCollectionChanged;
@@ -69,13 +68,11 @@ public class ChatWindowViewModel(
         OnPropertyChanged(nameof(ChatTitle));
         OnPropertyChanged(nameof(Messages));
 
-        // Subscribe to new session's messages
         if (_session?.Messages is not null)
         {
           _session.Messages.CollectionChanged += OnMessagesCollectionChanged;
         }
 
-        // Notify that messages collection changed
         MessagesChanged?.Invoke(this, EventArgs.Empty);
       }
     }
@@ -88,7 +85,6 @@ public class ChatWindowViewModel(
       return;
     }
 
-    // Send a system message to notify the viewer that the chat window was closed
     var systemMessage = Localization.ChatWindowClosedSystemMessage;
     var success = await _chatSessionManager.SendResponse(
       Session.SessionId,
@@ -116,7 +112,6 @@ public class ChatWindowViewModel(
 
     var message = NewMessage.Trim();
 
-    // Send the response via the chat session manager
     var success = await _chatSessionManager.SendResponse(
       Session.SessionId,
       message,
@@ -142,7 +137,6 @@ public class ChatWindowViewModel(
 
   private void OnMessagesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
   {
-    // Forward the collection changed event to our MessagesChanged event
     MessagesChanged?.Invoke(this, EventArgs.Empty);
   }
 }

@@ -8,9 +8,15 @@ namespace ControlR.Web.Server.Services.DeviceManagement;
 
 public interface IDeviceAccessScopeResolver
 {
+  /// <summary>
+  /// The devices the principal reaches under one permission. The permission must accept the same
+  /// scope kinds as <see cref="PermissionNames.DeviceRead"/>, because the scope this returns is built
+  /// from device, group, customer, tenant and server ids alone.
+  /// </summary>
   Task<DeviceAccessScope> Resolve(
     ClaimsPrincipal user,
-    CancellationToken cancellationToken = default);
+    CancellationToken cancellationToken = default,
+    string permissionName = PermissionNames.DeviceRead);
 }
 
 public sealed class DeviceAccessScopeResolver(
@@ -20,7 +26,8 @@ public sealed class DeviceAccessScopeResolver(
 
   public async Task<DeviceAccessScope> Resolve(
     ClaimsPrincipal user,
-    CancellationToken cancellationToken = default)
+    CancellationToken cancellationToken = default,
+    string permissionName = PermissionNames.DeviceRead)
   {
     if (user.FindFirst(UserClaimTypes.AuthenticationMethod)?.Value ==
         PrincipalClaimValues.LogonTokenMethod &&
@@ -46,10 +53,10 @@ public sealed class DeviceAccessScopeResolver(
       return DeviceAccessScope.ServerWide();
     }
 
-    var deviceReadRules = context.EffectiveRules
-      .Where(rule => rule.PermissionName == PermissionNames.DeviceRead)
+    var permissionRules = context.EffectiveRules
+      .Where(rule => rule.PermissionName == permissionName)
       .ToList();
-    if (deviceReadRules.Count == 0)
+    if (permissionRules.Count == 0)
     {
       return DeviceAccessScope.None();
     }
@@ -61,7 +68,7 @@ public sealed class DeviceAccessScopeResolver(
         return DeviceAccessScope.None();
       }
 
-      var deviceRules = deviceReadRules
+      var deviceRules = permissionRules
         .Where(rule => rule.ScopeKind == PermissionScopeKind.Device &&
                        rule.ScopeId == principal.DeviceScopeId.Value)
         .ToList();
@@ -84,11 +91,11 @@ public sealed class DeviceAccessScopeResolver(
         []);
     }
 
-    var scope = BuildScope(deviceReadRules, principal.TenantId);
+    var scope = BuildScope(permissionRules, principal.TenantId);
     if (context.HasExplicitPatScope)
     {
       var ownerScope = BuildScope(context.OwnerRules
-        .Where(rule => rule.PermissionName == PermissionNames.DeviceRead)
+        .Where(rule => rule.PermissionName == permissionName)
         .ToList(),
         principal.TenantId);
       return scope.RequireOwnerScope(ownerScope);

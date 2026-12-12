@@ -1,5 +1,6 @@
 ﻿using System.Security.Claims;
 using ControlR.Libraries.Shared.Helpers;
+using ControlR.Web.Server.Authn;
 
 namespace ControlR.Web.Server.Startup;
 
@@ -45,16 +46,13 @@ public static class HostExtensions
         "Bootstrap admin configuration is incomplete: Both AdminEmail and AdminPassword must be configured.");
     }
 
-    // To satisfy the compiler's null tracking.
     Guard.IsNotNullOrWhiteSpace(options.AdminEmail, nameof(options.AdminEmail));
     Guard.IsNotNullOrWhiteSpace(options.AdminPassword, nameof(options.AdminPassword));
 
     await using var context = sp.GetRequiredService<AppDb>();
 
-    // SCALE-OUT: Non-transactional check-then-act. In a multi-instance deployment,
-    // two instances could both pass AnyAsync() and both attempt CreateAsync,
-    // causing a unique constraint failure on the second. Wrap in a database
-    // transaction with unique-violation handling when scale-out is needed.
+    // Two instances can both pass the AnyAsync check and race into CreateAsync, so a scale-out
+    // deployment needs a transaction with unique-violation handling here.
     if (await context.Users.AnyAsync())
     {
       logger.LogInformation("Bootstrap skipped: Users already exist.");
@@ -161,10 +159,8 @@ public static class HostExtensions
   }
 
   /// <summary>
-  /// Bootstraps the server-scoped service account described by <see cref="BootstrapOptions"/>
-  /// (ServerServiceAccountName/TokenId/TokenSecret). No-op when unconfigured; throws on partial
-  /// configuration. Safe to call on every startup: creation is skipped when the named account
-  /// already exists.
+  /// Creates the server-scoped service account named in <see cref="BootstrapOptions"/>. No-op when
+  /// unconfigured, throws on partial configuration, and skips creation when it already exists.
   /// </summary>
   public static async Task BootstrapServerServiceAccount(this IHost host, CancellationToken cancellationToken = default)
   {
@@ -187,6 +183,93 @@ public static class HostExtensions
     await using var scope = host.Services.CreateAsyncScope();
     await using var context = scope.ServiceProvider.GetRequiredService<AppDb>();
     await context.Database.EnsureCreatedAsync();
+  }
+
+  /// <summary>
+  /// Reports single sign-on misconfiguration at startup. Throws when public registration and a usable
+  /// provider are both on, and warns about unusable authorities, scopes missing openid, local sign-in
+  /// refused with no provider, and an instance left with no users and no interactive sign-in path.
+  /// </summary>
+  public static async Task LogOidcConfigurationWarnings(this IHost host)
+  {
+    var appOptions = host.Services.GetRequiredService<IOptions<AppOptions>>().Value;
+    var oidcOptions = host.Services.GetRequiredService<IOptions<OidcOptions>>().Value;
+    var logger = host.Services.GetRequiredService<ILogger<Program>>();
+
+    var ssoConfigured = OidcConfigurationRules.IsConfigured(oidcOptions);
+
+    // The raw flag is tested so first-user bootstrap, which runs with public registration off, still works.
+    if (appOptions.EnablePublicRegistration && ssoConfigured)
+    {
+      throw new InvalidOperationException(
+        "AppOptions:EnablePublicRegistration and single sign-on cannot both be enabled. With single sign-on the provider admits accounts, so public registration conflicts with it. Turn off EnablePublicRegistration or remove the Oidc configuration.");
+    }
+
+    if (appOptions.DisableLocalAuth && !ssoConfigured)
+    {
+      logger.LogWarning(
+        "DisableLocalAuth is true but no usable single sign-on provider is configured, so local sign-in is refused and no provider is available. Set DisableLocalAuth to false or complete the Oidc configuration.");
+    }
+
+    if (appOptions.DisableLocalAuth && appOptions.DisableFirstUserSelfRegistration)
+    {
+      await using var scope = host.Services.CreateAsyncScope();
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var hasUsers = await db.Users.AnyAsync();
+
+      // A provider signs users in and creates their accounts even when public registration is off.
+      var externalSignInOpen = ssoConfigured ||
+        (!string.IsNullOrWhiteSpace(appOptions.GitHubClientId) && !string.IsNullOrWhiteSpace(appOptions.GitHubClientSecret)) ||
+        (!string.IsNullOrWhiteSpace(appOptions.MicrosoftClientId) && !string.IsNullOrWhiteSpace(appOptions.MicrosoftClientSecret));
+
+      if (!hasUsers && !externalSignInOpen)
+      {
+        logger.LogWarning(
+          "DisableLocalAuth and DisableFirstUserSelfRegistration are both true and this instance has no users, so no interactive sign-in path remains. Set Bootstrap:AdminEmail and Bootstrap:AdminPassword to create an admin, or configure an external sign-in provider.");
+      }
+    }
+
+    var hasAuthority = !string.IsNullOrWhiteSpace(oidcOptions.Authority);
+    var hasClientId = !string.IsNullOrWhiteSpace(oidcOptions.ClientId);
+    var hasClientSecret = !string.IsNullOrWhiteSpace(oidcOptions.ClientSecret);
+    var setCount = (hasAuthority ? 1 : 0) + (hasClientId ? 1 : 0) + (hasClientSecret ? 1 : 0);
+
+    if (setCount == 0)
+    {
+      return;
+    }
+
+    if (setCount < 3)
+    {
+      logger.LogWarning(
+        "Single sign-on is disabled because the configuration is incomplete. Oidc:Authority set: {AuthoritySet}, Oidc:ClientId set: {ClientIdSet}, Oidc:ClientSecret set: {ClientSecretSet}. All three are required.",
+        hasAuthority, hasClientId, hasClientSecret);
+      return;
+    }
+
+    if (!OidcConfigurationRules.ResolveScopes(oidcOptions).Contains("openid", StringComparer.OrdinalIgnoreCase))
+    {
+      logger.LogWarning(
+        "Single sign-on is disabled because the scopes listed in Oidc:Scopes do not include openid. The server sends the list as-is and adds no scopes of its own.");
+      return;
+    }
+
+    if (!ssoConfigured)
+    {
+      logger.LogWarning(
+        "Single sign-on is disabled because Oidc:Authority '{Authority}' is not an absolute https URI (or http when Oidc:RequireHttpsMetadata is false).",
+        oidcOptions.Authority);
+      return;
+    }
+
+    if (!oidcOptions.RequireHttpsMetadata &&
+      Uri.TryCreate(oidcOptions.Authority, UriKind.Absolute, out var authority) &&
+      authority.Scheme == Uri.UriSchemeHttp)
+    {
+      logger.LogWarning(
+        "Single sign-on is using the plain HTTP authority '{Authority}' because Oidc:RequireHttpsMetadata is false. Sign-in traffic and tokens travel unencrypted.",
+        oidcOptions.Authority);
+    }
   }
 
   public static async Task SetAllDevicesOffline(this IHost host)

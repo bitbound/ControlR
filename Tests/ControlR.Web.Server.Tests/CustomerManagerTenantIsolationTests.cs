@@ -33,7 +33,7 @@ public class CustomerManagerTenantIsolationTests(ITestOutputHelper testOutput)
       [deviceB.Id],
       null,
       tenantA.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id),
       TestContext.Current.CancellationToken);
 
     Assert.False(result.IsSuccess);
@@ -62,7 +62,7 @@ public class CustomerManagerTenantIsolationTests(ITestOutputHelper testOutput)
     var result = await manager.Delete(
       crossTenantCustomer.Id,
       tenantA.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id),
       TestContext.Current.CancellationToken);
 
     Assert.False(result.IsSuccess);
@@ -137,7 +137,7 @@ public class CustomerManagerTenantIsolationTests(ITestOutputHelper testOutput)
       null,
       null,
       tenantA.Id,
-      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id),
       TestContext.Current.CancellationToken);
 
     Assert.False(result.IsSuccess);

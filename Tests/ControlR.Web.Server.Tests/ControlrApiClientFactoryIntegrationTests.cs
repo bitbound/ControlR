@@ -62,9 +62,7 @@ public class ControlrApiClientFactoryIntegrationTests(ITestOutputHelper testOutp
     var beforeIdle = await client.Internal.Auth.GetManageInfo(TestContext.Current.CancellationToken);
     Assert.True(beforeIdle.IsSuccess, beforeIdle.ToString());
 
-    // Nothing calls the factory from here on, so the target is idle by the factory's own definition.
-    // Its background token refresh does not count as use, which is what used to let the sweep destroy
-    // a login that was still perfectly good.
+    // Its background token refresh does not count as use, so a still-good login survives the sweep.
     testServer.TimeProvider.Advance(TimeSpan.FromMinutes(31));
     factory.SweepIdleClients();
 

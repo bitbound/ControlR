@@ -8,24 +8,30 @@ namespace ControlR.Web.Server.Options;
 public class AppOptions
 {
   /// <summary>
+  /// The default value and floor for <see cref="SignInSessionExpirationHours"/>.
+  /// </summary>
+  public const int DefaultSignInSessionExpirationHours = 12;
+
+  /// <summary>
   /// The configuration section key for AppOptions in appsettings.json.
   /// </summary>
   public const string SectionKey = "AppOptions";
 
   /// <summary>
-  /// The maximum allowed time difference between the agent's signed timestamp and the server's
-  /// current time. If the difference exceeds this value, the agent's connection request is rejected.
+  /// <para>
+  ///   Agents sign the timestamp on connection requests and on REST requests, and the server
+  ///   verifies both the signature and the timestamp.  A request whose timestamp differs from
+  ///   the server's UTC time by more than this tolerance is rejected.
+  /// </para>
+  /// <para>
+  ///   This setting controls how far the agent's clock is allowed to drift.  The recommended
+  ///   initial value is 60 seconds.
+  /// </para>
   /// </summary>
   /// <remarks>
-  /// <para>
-  /// A value of <c>null</c> disables timestamp verification entirely. This allows agents with
-  /// unbounded clock drift to connect, but also opens the door to replay attacks — signed
-  /// connection requests can be captured and reused indefinitely.
-  /// </para>
-  /// <para>
-  /// For most deployments, a tolerance of 30-60 seconds is recommended to balance between
-  /// allowing for legitimate clock skew and limiting the window for replay attacks.
-  /// </para>
+  ///   Setting this to <c>null</c> disables the timestamp check, while retaining the
+  ///   signature verification.  Disabling the tolerance can be useful for troubleshooting,
+  ///   but it's recommended that you turn it back on afterward.
   /// </remarks>
   public TimeSpan? AgentClockSkewTolerance { get; init; }
 
@@ -78,11 +84,17 @@ public class AppOptions
   /// By default, public registration is available only while the server has zero users;
   /// it is automatically disabled once the first user is created. The first user created
   /// through this flow is promoted to server administrator and first-tenant admin.
-  /// Set this to <c>true</c> to disable the bootstrap entirely. Existing installations
-  /// without this key set retain the prior behavior (self-registration enabled).
   /// Independent of <see cref="EnablePublicRegistration"/>, which controls ongoing open signup.
   /// </summary>
   public bool DisableFirstUserSelfRegistration { get; init; }
+
+  /// <summary>
+  /// Refuses local passwords, passkeys and local registration, leaving the configured external
+  /// providers as the only interactive sign-in methods. Personal access tokens, logon tokens, service
+  /// accounts and agent signatures are unaffected, and recovery from an unreachable provider is to
+  /// set this back to <c>false</c> and restart.
+  /// </summary>
+  public bool DisableLocalAuth { get; init; }
 
   /// <summary>
   /// When enabled, only the device access pages remain visible. All other UI routes, including
@@ -221,6 +233,12 @@ public class AppOptions
   public long MaxFileTransferSize { get; init; } = 100 * 1024 * 1024;// 100 MB default
 
   /// <summary>
+  /// The largest request body accepted when a device uploads a finished script result.
+  /// Set to 0 or less for no limit. Default is 100 MB (104857600 bytes).
+  /// </summary>
+  public long MaxScriptResultSize { get; init; } = 100 * 1024 * 1024;// 100 MB default
+
+  /// <summary>
   /// The client ID for Microsoft account authentication.
   /// Create an App Registration in Azure and set this value to enable Microsoft login.
   /// </summary>
@@ -246,8 +264,9 @@ public class AppOptions
   /// Used to build links that leave this server and to address the device half of a relay session.
   /// Include the scheme and, if non-standard, the port. A trailing slash is optional. Do not include
   /// a path, query, or fragment. This is the only origin used for emailed links, and it must also be
-  /// reachable from the devices that relay sessions target. Without it, those links cannot be built
-  /// and relay sessions fall back to the viewing browser's own address.
+  /// reachable from the devices that relay sessions target. Without it, those links cannot be built and
+  /// a VNC session request is refused, since the device would otherwise be aimed at an address this
+  /// server cannot vouch for.
   /// </remarks>
   public string? PublicBaseUrl { get; init; }
 
@@ -263,6 +282,12 @@ public class AppOptions
   /// Defaults to true in production, false in development.
   /// </summary>
   public bool RequireUserUniqueEmail { get; init; } = true;
+
+  /// <summary>
+  /// The number of days to retain script runs and their result rows before a background service deletes them.
+  /// Set to 0 or less to retain runs indefinitely.
+  /// </summary>
+  public int ScriptRunRetentionDays { get; init; } = 365;
 
   /// <summary>
   /// Maximum failed service-account authentication attempts allowed per limiter window.
@@ -283,6 +308,26 @@ public class AppOptions
   /// Credentials can also be deleted manually from the service accounts pages at any time.
   /// </summary>
   public int ServiceAccountCredentialCleanupAfterDays { get; init; } = 30;
+
+  /// <summary>
+  /// How long a browser sign-in stays valid, counted from the moment the user signed in.
+  /// Values below one hour use <see cref="DefaultSignInSessionExpirationHours"/>.
+  /// </summary>
+  /// <remarks>
+  /// <para>
+  /// The session is not extended by activity, so a signed-in browser has to pass the sign-in
+  /// checks again once this many hours have passed. Anything an identity provider decides about an
+  /// account, including whether the account may sign in at all, takes effect within this long
+  /// rather than waiting for the person to sign out.
+  /// </para>
+  /// <para>
+  /// A provider that still holds its own session answers that return trip without showing a login
+  /// form, so single sign-on users rarely notice it. Password users have to enter their password.
+  /// "Remember me" and <see cref="PersistPasskeyLogin"/> decide whether a session survives closing
+  /// the browser, not how long it lives.
+  /// </para>
+  /// </remarks>
+  public int SignInSessionExpirationHours { get; init; } = DefaultSignInSessionExpirationHours;
 
   /// <summary>
   /// Whether to check certificate revocation for SMTP connections.

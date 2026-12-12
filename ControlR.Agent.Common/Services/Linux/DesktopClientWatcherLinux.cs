@@ -98,7 +98,6 @@ internal class DesktopClientWatcherLinux(
       isLoginScreenRunning = false;
     }
 
-    // Launch the desktop client for the login screen if needed
     if (!isLoginScreenRunning)
     {
       var now = _timeProvider.GetUtcNow();
@@ -165,7 +164,7 @@ internal class DesktopClientWatcherLinux(
     }
   }
 
-  internal async Task StopClientsForShutdownAsync()
+  internal async Task StopClientsForShutdown()
   {
     await StopLoginScreenDesktopClient();
     await _serviceControl.StopDesktopClientService(throwOnFailure: false);
@@ -215,7 +214,7 @@ internal class DesktopClientWatcherLinux(
 
     // This agent owns the login screen client it spawned, so it takes it down on the way out. Leaving
     // it running orphans a process whose binary the next update is about to replace.
-    await StopClientsForShutdownAsync();
+    await StopClientsForShutdown();
   }
 
   private static string GetRepairKey(string uid)
@@ -227,10 +226,8 @@ internal class DesktopClientWatcherLinux(
   {
     try
     {
-      // Check for the login screen first
       await CheckLoginScreenDesktopClient(cancellationToken);
 
-      // Then check for logged-in users
       var loggedInUsers = (await _loggedInUserProvider.GetLoggedInUsers())
           .Where(user => user.IsActive)
           .Select(user => user.Uid)
@@ -405,8 +402,6 @@ internal class DesktopClientWatcherLinux(
   {
     try
     {
-      // Use systemctl to check whether the user service is running
-      // Set the XDG_RUNTIME_DIR for the user context
       var result = await _processManager.GetProcessOutput("sudo", $"-u #{uid} XDG_RUNTIME_DIR=/run/user/{uid} systemctl --user is-active {serviceName}", ProcessCommandTimeoutMs);
 
       if (!result.IsSuccess)
@@ -498,7 +493,6 @@ internal class DesktopClientWatcherLinux(
         return;
       }
 
-      // Set up the environment variables for the X11 login screen session
       var envVars = new Dictionary<string, string>
       {
         ["DOTNET_ENVIRONMENT"] = "Production",
@@ -515,7 +509,6 @@ internal class DesktopClientWatcherLinux(
         "Starting login screen desktop client. Type: X11, Display: {Display}, XAUTH: {XAuth}",
         args: [displayInfo.Display, displayInfo.XAuthPath ?? "none"]);
 
-      // Start the process with the proper environment
       var startInfo = new ProcessStartInfo
       {
         FileName = desktopClientPath,

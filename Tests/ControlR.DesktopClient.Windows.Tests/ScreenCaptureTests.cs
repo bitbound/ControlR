@@ -63,7 +63,6 @@ public class ScreenCaptureTests
   [InteractiveWindowsFact(Skip = "Remove to test.")]
   public async Task ScreenGrabber_EncodeViaCadeau()
   {
-    // Get initial capture to determine frame dimensions
     var display = await _displayManager.GetPrimaryDisplay();
     Guard.IsNotNull(display, "No primary display found.");
 
@@ -71,15 +70,12 @@ public class ScreenCaptureTests
     var frameHeight = (uint)display.CapturePixelSize.Height;
     uint frameRate = 60;
 
-    // Setup output file on desktop
     var desktopPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
     var outputFile = Path.Combine(desktopPath, "CadeauTest.webm");
 
-    // Initialize XmfRecorder
     using var recorder = new XmfRecorder();
     using var mkvStream = new XmfMkvStream();
     recorder.SetBipBuffer(mkvStream.BipBuffer);
-    //recorder.SetFileName(outputFile);
     recorder.SetVideoQuality(10);
     recorder.SetFrameSize(frameWidth, frameHeight);
     recorder.SetFrameRate(frameRate);
@@ -92,7 +88,6 @@ public class ScreenCaptureTests
       while (!cts.IsCancellationRequested)
       {
 
-        // Capture the current frame
         using var captureResult = await _screenGrabber.CaptureDisplay(display, forceKeyFrame: true);
 
         if (!captureResult.IsSuccess || captureResult.Bitmap is null)
@@ -102,10 +97,8 @@ public class ScreenCaptureTests
 
         unsafe
         {
-          // Get the pixel data from SKBitmap
           var pixelPtr = captureResult.Bitmap.GetPixels();
 
-          // Update the recorder with the frame
           recorder.UpdateFrame(
             pixelPtr,
             0,
@@ -114,7 +107,6 @@ public class ScreenCaptureTests
             frameHeight,
             frameWidth * 4); // stride = width * 4 bytes per pixel (BGRA)
 
-          // Signal timeout to encode the frame
           recorder.Timeout();
         }
       }
@@ -124,16 +116,13 @@ public class ScreenCaptureTests
       using var fs = File.Open(outputFile, FileMode.Create, FileAccess.ReadWrite);
       await mkvStream.CopyToAsync(fs);
 
-      // Verify the output file was created
       Assert.True(File.Exists(outputFile), $"Output file was not created at {outputFile}");
 
-      // Verify the file has content
       var fileInfo = new FileInfo(outputFile);
       Assert.True(fileInfo.Length > 0, "Output file is empty.");
     }
     finally
     {
-      // Cleanup recorder
       recorder.Uninit();
     }
   }
@@ -154,20 +143,16 @@ public class ScreenCaptureTests
     var frameHeight = initialCapture.Bitmap.Height;
     var frameRate = 20;
 
-    // Calculate frame interval
     var frameInterval = TimeSpan.FromMilliseconds(1000.0 / frameRate);
 
-    // Setup output file on desktop
     var desktopPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
     var outputFile = Path.Combine(desktopPath, "FfmpegTest.webm");
 
-    // Delete existing output file if it exists
     if (File.Exists(outputFile))
     {
       File.Delete(outputFile);
     }
 
-    // Configure ffmpeg process
     var ffmpegArgs = $"-y -use_wallclock_as_timestamps 1 -f rawvideo -pixel_format bgra " +
                     $"-video_size {frameWidth}x{frameHeight} -i pipe:0 " +
                     $"-c:v libvpx-vp9 -deadline realtime -cpu-used 8 -row-mt 1 " +
@@ -191,14 +176,12 @@ public class ScreenCaptureTests
     // Capture stderr output for diagnostics (read to end asynchronously)
     var stderrTask = ffmpegProcess.StandardError.ReadToEndAsync();
 
-    // Open file for writing the streamed stdout from ffmpeg
     await using var outputFs = new FileStream(
       outputFile, 
       FileMode.Create, 
       FileAccess.Write, 
       FileShare.None);
 
-    // Copy stdout bytes to file in the background while we feed FFmpeg with frames
     var stdoutCopyTask = Task.Run(async () =>
     {
       try
@@ -222,14 +205,12 @@ public class ScreenCaptureTests
       
       while (!cts.IsCancellationRequested)
       {
-        // Check if ffmpeg process has exited
         if (ffmpegProcess.HasExited)
         {
           var stderr = await stderrTask;
           Assert.Fail($"FFmpeg process exited prematurely after {framesWritten} frames. Exit code: {ffmpegProcess.ExitCode}\n\nStderr output:\n{stderr}");
         }
 
-        // Capture the current frame
         using var captureResult = await _screenGrabber.CaptureDisplay(display, forceKeyFrame: true);
 
         if (!captureResult.IsSuccess || captureResult.Bitmap is null)
@@ -246,7 +227,6 @@ public class ScreenCaptureTests
 
         try
         {
-          // Write frame to ffmpeg stdin
           await ffmpegProcess.StandardInput.BaseStream.WriteAsync(frameBuffer.AsMemory(0, frameSize));
           await ffmpegProcess.StandardInput.BaseStream.FlushAsync();
           framesWritten++;
@@ -260,7 +240,6 @@ public class ScreenCaptureTests
         await Task.Delay(frameInterval);
       }
 
-      // Close stdin to signal end of input
       await ffmpegProcess.StandardInput.BaseStream.FlushAsync();
       ffmpegProcess.StandardInput.Close();
 
@@ -269,16 +248,13 @@ public class ScreenCaptureTests
       var stderrOutput = await stderrTask;
       await stdoutCopyTask;
 
-      // Check exit code
       if (ffmpegProcess.ExitCode != 0)
       {
         Assert.Fail($"FFmpeg exited with error code {ffmpegProcess.ExitCode}.\n\nStderr output:\n{stderrOutput}");
       }
 
-      // Verify the output file was created
       Assert.True(File.Exists(outputFile), $"Output file was not created at {outputFile}");
 
-      // Verify the file has content
       var fileInfo = new FileInfo(outputFile);
       Assert.True(fileInfo.Length > 0, $"Output file is empty. Frames written: {framesWritten}\n\nFFmpeg stderr:\n{stderrOutput}");
     }
@@ -286,7 +262,6 @@ public class ScreenCaptureTests
     {
       initialCapture.Dispose();
 
-      // Ensure ffmpeg process is terminated
       if (!ffmpegProcess.HasExited)
       {
         ffmpegProcess.Kill(entireProcessTree: true);

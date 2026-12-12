@@ -8,7 +8,10 @@ public record CreateInstallerKeyResponseDto(
   DateTimeOffset CreatedAt,
   uint? AllowedUses = null,
   DateTimeOffset? Expiration = null,
-  string? FriendlyName = null)
+  string? FriendlyName = null,
+  bool RevokeBlocksAuth = false,
+  bool RevokeAutoUninstalls = false,
+  bool AutoDelete = false)
 {
   public static CreateInstallerKeyResponseDto From(InternalDtos.CreateInstallerKeyResponseDto internalDto)
   {
@@ -20,6 +23,9 @@ public record CreateInstallerKeyResponseDto(
       internalDto.CreatedAt,
       internalDto.AllowedUses,
       internalDto.Expiration,
-      internalDto.FriendlyName);
+      internalDto.FriendlyName,
+      RevokeBlocksAuth: internalDto.RevokeBlocksAuth,
+      RevokeAutoUninstalls: internalDto.RevokeAutoUninstalls,
+      AutoDelete: internalDto.AutoDelete);
   }
 }

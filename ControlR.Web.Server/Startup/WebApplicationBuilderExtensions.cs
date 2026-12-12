@@ -1,9 +1,9 @@
 ﻿using ControlR.Web.ServiceDefaults;
-using ControlR.Libraries.DataRedaction;
 using ControlR.Libraries.Shared.Services.Buffers;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.FileProviders;
 using MudBlazor.Services;
+using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Components.Account;
 using ControlR.Web.Server.Constants;
 using ControlR.Libraries.WebSocketRelay.Common.Extensions;
@@ -12,6 +12,8 @@ using ControlR.Web.Server.Services.Tenants;
 using ControlR.Web.Server.Services.LogonTokens;
 using ControlR.Web.Client.Services;
 using Microsoft.AspNetCore.Http.Features;
+using ControlR.Web.Server.Services.AgentAuthentication;
+using ControlR.Web.Server.Services.AgentHeartbeat;
 using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Services.Assist;
 using ControlR.Web.Server.Services.Authorization;
@@ -23,6 +25,7 @@ using System.Globalization;
 using System.Threading.RateLimiting;
 using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Services.Settings;
+using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.ExceptionHandlers;
 using Microsoft.AspNetCore.SignalR;
 
@@ -44,10 +47,8 @@ public static class WebApplicationBuilderExtensions
       builder.Configuration.AddInMemoryCollection(inMemoryData);
     }
 
-    // Add environment variables ton configuration.
     builder.Configuration.AddEnvironmentVariables("ControlR_");
 
-    // If enabled, add configuration provider for Docker secrets.
     var enableDockerSecrets = builder.Configuration
       .GetSection(AppOptions.SectionKey)
       .GetValue<bool>(nameof(AppOptions.EnableDockerSecrets));
@@ -69,6 +70,9 @@ public static class WebApplicationBuilderExtensions
     builder.Services.Configure<AppOptions>(
       builder.Configuration.GetSection(AppOptions.SectionKey));
 
+    builder.Services.Configure<OidcOptions>(
+      builder.Configuration.GetSection(OidcOptions.SectionKey));
+
     builder.Services.Configure<AspireDashboardOptions>(
       builder.Configuration.GetSection(AspireDashboardOptions.SectionKey));
 
@@ -78,6 +82,9 @@ public static class WebApplicationBuilderExtensions
     builder.Services.Configure<DeveloperOptions>(
       builder.Configuration.GetSection(DeveloperOptions.SectionKey));
 
+    builder.Services.Configure<ExperimentalFeatures>(
+      builder.Configuration.GetSection(ExperimentalFeatures.SectionKey));
+
     builder.Services.Configure<BootstrapOptions>(
       builder.Configuration.GetSection(BootstrapOptions.SectionKey));
 
@@ -85,15 +92,32 @@ public static class WebApplicationBuilderExtensions
       .GetSection(AppOptions.SectionKey)
       .Get<AppOptions>() ?? new AppOptions();
 
-    if (builder.Configuration
-          .GetSection(DeveloperOptions.SectionKey)
-          .Get<DeveloperOptions>()?.AllowAgentsToSelfBootstrap == true)
+    var oidcOptions = builder.Configuration
+      .GetSection(OidcOptions.SectionKey)
+      .Get<OidcOptions>() ?? new OidcOptions();
+
+    var developerOptions = builder.Configuration
+      .GetSection(DeveloperOptions.SectionKey)
+      .Get<DeveloperOptions>() ?? new DeveloperOptions();
+
+    if (developerOptions.AllowAgentsToSelfBootstrap == true)
     {
       Console.WriteLine(
         "DeveloperOptions:AllowAgentsToSelfBootstrap is enabled. Agents can register without an installer " +
         "key, which drops the requirement that a device prove it holds the key already stored for it. " +
         "This setting is for development and load testing only and must not be enabled on a server that " +
         "users can reach.");
+    }
+
+    var experimentalFeatures = builder.Configuration
+      .GetSection(ExperimentalFeatures.SectionKey)
+      .Get<ExperimentalFeatures>();
+    if (experimentalFeatures?.AnyEnabled() == true)
+    {
+      Console.WriteLine(
+        "ExperimentalFeatures: one or more incomplete features are enabled. " +
+        "Experimental features may not work yet and are not a supported production configuration. " +
+        "Enable them only to try or develop the feature.");
     }
 
     if (PublicBaseUrlValidator.TryNormalize(appOptions.PublicBaseUrl, out var publicBaseUrlRejection) is null)
@@ -104,13 +128,10 @@ public static class WebApplicationBuilderExtensions
         "refused until it is set to this server's public URL.");
     }
 
-    // Configure logging.
-    builder.Logging.AddConfiguration(builder.Configuration.GetSection("Logging"));
-    builder.Services.AddStarRedactor();
+    builder.AddControlrLogging();
 
     if (!builder.Environment.IsEnvironment("Testing"))
     {
-      // Add telemetry.
       builder.AddServiceDefaults(
         ServiceNames.Controlr, 
         useServiceDiscovery: true,
@@ -135,16 +156,13 @@ public static class WebApplicationBuilderExtensions
 
     builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
-    // Add MudBlazor services
     builder.Services.AddMudServices();
 
-    // Add components.
     builder.Services
       .AddRazorComponents()
       .AddInteractiveWebAssemblyComponents()
       .AddAuthenticationStateSerialization();
 
-    // Add API services.
     builder.Services.Configure<FormOptions>(options =>
     {
       if (appOptions.MaxFileTransferSize <= 0)
@@ -200,6 +218,10 @@ public static class WebApplicationBuilderExtensions
       options.AddPolicy(
         AnonymousAuthRateLimitPolicy.PolicyName,
         AnonymousAuthRateLimitPolicy.Create());
+
+      options.AddPolicy(
+        ScriptResultIntakeRateLimitPolicy.PolicyName,
+        ScriptResultIntakeRateLimitPolicy.Create());
     });
 
     // A hub method gets no endpoint, so the attribute-based policies above cannot reach it. Assist
@@ -207,16 +229,17 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddSingleton(
       _ => PartitionedRateLimiter.Create(AssistSessionCreateRateLimitPolicy.Create()));
 
-    // Add authn/authz services.
     // Authentication must register first. Identity replaces the application cookie's Events,
     // and the cookie event handlers in AddControlrAuthorization have to be configured after that.
-    builder.AddControlrAuthentication(appOptions);
-    builder.AddControlrAuthorization();
+    builder.AddControlrAuthentication(appOptions, oidcOptions);
+    builder.AddControlrAuthorization(appOptions);
 
-    // Configure DataProtection.
     builder.AddControlrDataProtection();
 
-    // Add SignalR.
+    // Redis is optional. Nothing at all registers when RedisOptions:Enabled is false, so the
+    // server starts with no Redis present.
+    builder.AddControlrRedis();
+
     builder.Services
       .AddSignalR(options =>
       {
@@ -228,12 +251,10 @@ public static class WebApplicationBuilderExtensions
       .AddMessagePackProtocol()
       .AddJsonProtocol(options => { options.PayloadSerializerOptions.PropertyNameCaseInsensitive = true; });
 
-    // Add forwarded headers.
     await builder.AddControlrForwardedHeaders(appOptions);
 
     builder.AddControlrHttpLogging(appOptions);
 
-    // Add other services.
 
     builder.Services.AddSingleton<IEmailSender<AppUser>, IdentityEmailSender>();
 
@@ -272,22 +293,42 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddHostedService(sp => sp.GetRequiredService<PatScopeTrimBackgroundService>());
     builder.Services.AddSingleton<ServiceAccountCredentialCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ServiceAccountCredentialCleanupBackgroundService>());
+    builder.Services.AddSingleton<ScriptRunCleanupBackgroundService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<ScriptRunCleanupBackgroundService>());
+    builder.Services.AddSingleton<ScriptScheduleBackgroundService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<ScriptScheduleBackgroundService>());
     builder.Services.AddSingleton<IAssistSessionCache, AssistSessionCache>();
+    builder.Services.AddSingleton<IAssistJoinAttemptTracker, AssistJoinAttemptTracker>();
     builder.Services.AddSingleton<AssistSessionCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<AssistSessionCleanupBackgroundService>());
     builder.Services.AddScoped<IAgentInstallerKeyManager, AgentInstallerKeyManager>();
+    builder.Services.AddScoped<IInstallerKeyUninstaller, InstallerKeyUninstaller>();
     builder.Services.AddScoped<IAgentVersionProvider, AgentVersionProvider>();
     builder.Services.AddScoped<IReleaseNotesProvider, ReleaseNotesProvider>();
     builder.Services.AddScoped<IPasswordManager, PasswordManager>();
     builder.Services.AddScoped<IPersonalAccessTokenManager, PersonalAccessTokenManager>();
     builder.Services.AddScoped<IPasswordHasher<string>, PasswordHasher<string>>();
-    builder.Services.AddSingleton<IDeviceConnectionRegistry, DeviceConnectionRegistry>();
+    builder.Services.AddHybridCache();
+    builder.Services.AddSingleton<IDeviceConnectionSource, DeviceRowConnectionSource>();
+    builder.Services.AddSingleton<IDeviceConnectionRegistry, HybridCacheDeviceConnectionRegistry>();
     builder.Services.AddScoped<IDeviceManager, DeviceManager>();
+    builder.Services.AddScoped<IAgentAuthenticationManager, AgentAuthenticationManager>();
+
+    // Both the hub and the sink take the queue, so it cannot be transient.
+    builder.Services.AddSingleton<IAgentHeartbeatQueue, AgentHeartbeatQueue>();
+    builder.Services.AddSingleton<AgentHeartbeatSink>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentHeartbeatSink>());
+
     builder.Services.AddScoped<IDeviceFileSystemService, DeviceFileSystemService>();
     builder.Services.AddScoped<IDevicePwshDispatcher, DevicePwshDispatcher>();
+    builder.Services.AddScoped<IScriptLibraryAccess, ScriptLibraryAccess>();
+    builder.Services.AddSingleton<IScriptScheduleTargetResolver, ScriptScheduleTargetResolver>();
+    builder.Services.AddSingleton<IScriptScheduleRunner, ScriptScheduleRunner>();
     builder.Services.AddScoped<IEffectiveUserPreferencesResolver, EffectiveUserPreferencesResolver>();
     builder.Services.AddScoped<IUserPreferencesManager, UserPreferencesManager>();
     builder.Services.AddScoped<ITenantSettingsManager, TenantSettingsManager>();
+    builder.Services.AddSingleton<ISsoStatusProvider>(
+      new SsoStatusProvider(OidcConfigurationRules.IsConfigured(oidcOptions)));
     builder.Services.AddScoped<ITenantProvisioningService, TenantProvisioningService>();
     builder.Services.AddScoped<IUserPreferencesProvider>(services => services.GetRequiredService<IUserPreferencesManager>());
     builder.Services.AddScoped<IUserStorageManager, UserStorageManager>();

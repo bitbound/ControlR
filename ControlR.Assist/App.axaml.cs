@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using ControlR.Assist.Services;
+using ControlR.Assist.ViewModels;
 using ControlR.Assist.Views;
 
 namespace ControlR.Assist;
@@ -27,6 +28,13 @@ public partial class App : Application
 
       desktop.MainWindow = ServiceProvider.GetRequiredService<MainWindow>();
       desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+
+      // A stack-supplied URL has nobody to confirm it, so start the handshake the entry step would have.
+      var home = ServiceProvider.GetRequiredService<HomeViewModel>();
+      if (home.HasConfiguredServerUrl)
+      {
+        _ = home.ConnectCommand.ExecuteAsync(null);
+      }
     }
     else if (!Design.IsDesignMode)
     {

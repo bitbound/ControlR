@@ -1,6 +1,4 @@
-using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Services.AgentInstaller;
-using ControlR.Web.Server.Services.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ControlR.Web.Server.Api.Internal;
@@ -9,14 +7,9 @@ namespace ControlR.Web.Server.Api.Internal;
 [ApiController]
 [Authorize]
 [EndpointGroupName(OpenApiConstants.InternalGroupName)]
-public class InstallerKeysController(
-  IAgentInstallerKeyManager installerKeyManager,
-  IPermissionEvaluator permissionEvaluator,
-  IResourceDescriptorFactory resourceFactory) : ControllerBase
+public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManager) : ControllerBase
 {
   private readonly IAgentInstallerKeyManager _installerKeyManager = installerKeyManager;
-  private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
-  private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
 
   [HttpPost]
   [Authorize(Policy = PolicyNames.RequireInstallerKeySelfWrite)]
@@ -34,7 +27,6 @@ public class InstallerKeysController(
         tenantId,
         creatorId,
         InstallerKeyCreatorKind.User,
-        request.KeyType,
         request.AllowedUses,
         request.Expiration,
         request.FriendlyName);
@@ -47,31 +39,27 @@ public class InstallerKeysController(
   [ApiDeprecated("/api/v1/installer-keys/{keyId}?tenantId=", Note = "The replacement requires tenantId as a query parameter.")]
   public async Task<IActionResult> Delete([FromRoute] Guid id)
   {
-    if (!User.TryGetTenantId(out var tenantId) ||
-        !User.TryGetUserId(out var userId))
+    if (!User.TryGetTenantId(out var tenantId))
     {
-      return BadRequest("User tenant or id not found.");
+      return BadRequest("User tenant not found.");
     }
 
-    var isAdmin = await CanManageAllKeys(HttpContext.RequestAborted);
-    var result = await _installerKeyManager.DeleteKey(id, userId, tenantId, isAdmin);
+    var result = await _installerKeyManager.DeleteKey(id, User, tenantId, HttpContext.RequestAborted);
     return result.ToActionResult();
   }
 
   [HttpGet]
   [Authorize(Policy = PolicyNames.RequireInstallerKeyAnyRead)]
   [ApiDeprecated("/api/v1/installer-keys?tenantId=", Note = "The replacement requires tenantId as a query parameter and returns an Items envelope.")]
-  public async Task<ActionResult<IEnumerable<InternalDtos.AgentInstallerKeyDto>>> GetAll()
+  public async Task<ActionResult<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>>> GetAll()
   {
-    if (!User.TryGetTenantId(out var tenantId) ||
-        !User.TryGetUserId(out var userId))
+    if (!User.TryGetTenantId(out var tenantId))
     {
-      return BadRequest("User tenant or id not found.");
+      return BadRequest("User tenant not found.");
     }
 
-    var isAdmin = await CanReadAllKeys(HttpContext.RequestAborted);
-    var keys = await _installerKeyManager.GetAllKeys(tenantId, userId, isAdmin);
-    return keys.ToList();
+    var result = await _installerKeyManager.GetAllKeys(tenantId, User, HttpContext.RequestAborted);
+    return result.ToActionResult();
   }
 
   [HttpGet("usages/{keyId:guid}")]
@@ -79,14 +67,12 @@ public class InstallerKeysController(
   [ApiDeprecated("/api/v1/installer-keys/{keyId}/usages?tenantId=", Note = "The replacement requires tenantId as a query parameter and returns an Items envelope.")]
   public async Task<ActionResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetUsages([FromRoute] Guid keyId)
   {
-    if (!User.TryGetTenantId(out var tenantId) ||
-        !User.TryGetUserId(out var userId))
+    if (!User.TryGetTenantId(out var tenantId))
     {
-      return BadRequest("User tenant or id not found.");
+      return BadRequest("User tenant not found.");
     }
 
-    var isAdmin = await CanReadAllKeys(HttpContext.RequestAborted);
-    var result = await _installerKeyManager.GetKeyUsages(keyId, userId, tenantId, isAdmin);
+    var result = await _installerKeyManager.GetKeyUsages(keyId, User, tenantId, HttpContext.RequestAborted);
     return result.ToActionResult();
   }
 
@@ -96,41 +82,12 @@ public class InstallerKeysController(
   public async Task<IActionResult> Rename(
       [FromBody] InternalDtos.RenameInstallerKeyRequestDto request)
   {
-    if (!User.TryGetTenantId(out var tenantId) ||
-        !User.TryGetUserId(out var userId))
+    if (!User.TryGetTenantId(out var tenantId))
     {
-      return BadRequest("User tenant or id not found.");
+      return BadRequest("User tenant not found.");
     }
 
-    var isAdmin = await CanManageAllKeys(HttpContext.RequestAborted);
-    var result = await _installerKeyManager.RenameKey(request.Id, request.FriendlyName, userId, tenantId, isAdmin);
+    var result = await _installerKeyManager.RenameKey(request.Id, request.FriendlyName, User, tenantId, HttpContext.RequestAborted);
     return result.ToActionResult();
   }
-
-  private async Task<bool> CanAccessAllKeys(string permissionName, CancellationToken cancellationToken)
-  {
-    var principal = User.ToPrincipalDescriptor();
-    if (principal is null)
-    {
-      return false;
-    }
-
-    if (!principal.TenantId.HasValue)
-    {
-      return false;
-    }
-
-    var result = await _permissionEvaluator.Evaluate(
-      principal,
-      permissionName,
-      _resourceFactory.CreateTenant(principal.TenantId.Value),
-      cancellationToken);
-    return result.Allowed;
-  }
-
-  private Task<bool> CanManageAllKeys(CancellationToken cancellationToken) =>
-    CanAccessAllKeys(PermissionNames.InstallerKeyOthersWrite, cancellationToken);
-
-  private Task<bool> CanReadAllKeys(CancellationToken cancellationToken) =>
-    CanAccessAllKeys(PermissionNames.InstallerKeyOthersRead, cancellationToken);
 }

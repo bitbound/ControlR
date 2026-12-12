@@ -13,7 +13,7 @@ public class LogonTokenProviderTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task CreateTokenForExternal_RepeatWithSameCorrelationId_UpdatesDisplayNamePreference()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.App.Services.CreateScope();
     var logonTokenProvider = scope.ServiceProvider.GetRequiredService<ILogonTokenProvider>();
     var preferencesManager = scope.ServiceProvider.GetRequiredService<IUserPreferencesManager>();
@@ -41,6 +41,33 @@ public class LogonTokenProviderTests(ITestOutputHelper testOutput)
       secondResult.Value.UserId, TestContext.Current.CancellationToken);
 
     Assert.Equal("Second Name", preferences.UserDisplayName);
+  }
+
+  [Fact]
+  public async Task CreateTokenForExternal_SameCorrelationIdInTwoTenants_CreatesOneGuestEach()
+  {
+    // Runs on Postgres because the constraint under test is Identity's installation-wide unique username,
+    // which the in-memory provider never enforces.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.App.Services.CreateScope();
+    var logonTokenProvider = scope.ServiceProvider.GetRequiredService<ILogonTokenProvider>();
+
+    var firstTenant = await testApp.App.Services.CreateTestTenant();
+    var secondTenant = await testApp.App.Services.CreateTestTenant();
+    var firstDevice = await testApp.App.Services.CreateTestDevice(firstTenant.Id);
+    var secondDevice = await testApp.App.Services.CreateTestDevice(secondTenant.Id);
+    var userCorrelationId = "jsmith";
+
+    var firstResult = await logonTokenProvider.CreateTokenForExternal(
+      firstDevice.Id, firstTenant.Id, userCorrelationId,
+      cancellationToken: TestContext.Current.CancellationToken);
+    var secondResult = await logonTokenProvider.CreateTokenForExternal(
+      secondDevice.Id, secondTenant.Id, userCorrelationId,
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    Assert.True(firstResult.IsSuccess);
+    Assert.True(secondResult.IsSuccess);
+    Assert.NotEqual(firstResult.Value.UserId, secondResult.Value.UserId);
   }
 
   [Fact]

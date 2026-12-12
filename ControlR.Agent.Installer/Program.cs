@@ -568,7 +568,11 @@ static IHost CreateInstallerHost(string? instanceId, Uri? serverUri)
   var builder = Host.CreateApplicationBuilder();
   builder.AddControlRInstallerServices(instanceId, serverUri, loadAppSettings: true);
   var pathProvider = GetTempPathProvider(builder);
-  builder.BootstrapSerilog(pathProvider.GetInstallerLogFilePath(), TimeSpan.FromDays(7));
+
+  builder.BootstrapSerilog(
+    pathProvider.GetInstallerLogFilePath(),
+    TimeSpan.FromDays(7));
+
   builder.Services.AddSingleton<IBundleDownloader, BundleDownloader>();
   return builder.Build();
 }
@@ -611,7 +615,8 @@ static (string Source, string Destination)? CarryStagedSettingsForward(
     return null;
   }
 
-  fileSystem.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+  fileSystem.CreateDirectory(Path.GetDirectoryName(destinationPath)
+    ?? throw new DirectoryNotFoundException($"Unable to determine the settings directory for {destinationPath}."));
 
   // The staged file already carries the restrictions the staging agent put on it, and a move keeps them.
   fileSystem.MoveFile(sourcePath, destinationPath, overwrite: false);

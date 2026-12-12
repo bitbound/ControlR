@@ -110,7 +110,6 @@ public sealed class MarkdownParser : IMarkdownParser
     if (schemeEnd < 0)
       return true; // No scheme = relative URL, OK
 
-    // Only http and https schemes are allowed
     var scheme = url[..schemeEnd];
     return scheme is "http" or "https";
   }
@@ -262,7 +261,6 @@ public sealed class MarkdownParser : IMarkdownParser
 
     var content = line.Slice(pos);
 
-    // Trim trailing spaces and hashes
     content = content.TrimEnd();
     var end = content.Length;
     while (end > 0 && content[end - 1] == '#')
@@ -564,7 +562,6 @@ public sealed class MarkdownParser : IMarkdownParser
     {
       var indent = items[j].Indent;
 
-      // Close nested lists when indentation decreases
       var hasDecreasedIndent = false;
       while (depthStack.Count > 1 && indent < depthStack[^1])
       {
@@ -572,7 +569,6 @@ public sealed class MarkdownParser : IMarkdownParser
         depthStack.RemoveAt(depthStack.Count - 1);
         // Close the deepest li (right after content, same line)
         sb.Append("</li>\n");
-        // Close the nested list
         var parentDepth = depthStack.Count;
         for (var k = 0; k < parentDepth; k++)
           sb.Append("  ");
@@ -586,11 +582,9 @@ public sealed class MarkdownParser : IMarkdownParser
         sb.Append("</li>\n");
       }
 
-      // Close previous sibling li when at the same depth
       if (j > 0 && indent == items[j - 1].Indent)
         sb.Append("</li>\n");
 
-      // Open li with proper indent
       var itemDepth = depthStack.Count;
       for (var k = 0; k < itemDepth; k++)
         sb.Append("  ");
@@ -598,7 +592,6 @@ public sealed class MarkdownParser : IMarkdownParser
 
       ParseInline(items[j].Content.AsSpan(), sb);
 
-      // Open nested list if next item is deeper
       if (j + 1 < items.Count && items[j + 1].Indent > indent)
       {
         depthStack.Add(items[j + 1].Indent);
@@ -647,7 +640,6 @@ public sealed class MarkdownParser : IMarkdownParser
       if (line.IsEmpty)
         break;
 
-      // Whitespace-only lines are treated as blank
       if (line.TrimStart().IsEmpty)
         break;
 

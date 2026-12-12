@@ -1,5 +1,3 @@
-using Microsoft.JSInterop;
-
 namespace ControlR.Web.Client.Components.Pages.DeviceAccess;
 
 public partial class VncRelay
@@ -11,32 +9,13 @@ public partial class VncRelay
   [Inject]
   public required IDeviceState DeviceAccessState { get; init; }
   [Inject]
-  public required IEffectiveUserPreferences EffectiveUserPreferences { get; init; }
-  [Inject]
   public required ILogger<VncRelay> Logger { get; init; }
   [Inject]
   public required NavigationManager NavManager { get; init; }
   [Inject]
-  public required IServerUriResolver ServerUriResolver { get; init; }
-  [Inject]
   public required ISnackbar Snackbar { get; init; }
   [Inject]
   public required IHubConnection<IViewerHub> ViewerHub { get; init; }
-
-  [JSInvokable]
-  public async Task OnVncDisconnected(bool cleanDisconnect)
-  {
-    Logger.LogInformation("VNC connection disconnected. Clean: {Clean}", cleanDisconnect);
-    
-    var message = cleanDisconnect 
-      ? "VNC connection closed" 
-      : "VNC connection lost";
-    
-    Snackbar.Add(message, cleanDisconnect ? Severity.Info : Severity.Warning);
-    
-    Disconnect();
-    await InvokeAsync(StateHasChanged);
-  }
 
   private void Disconnect()
   {
@@ -63,9 +42,9 @@ public partial class VncRelay
 
       var serverUri = new Uri(NavManager.BaseUri);
 
-      // serverUri stays on the browser origin: the Requester socket and the NoVNC page below are both
-      // opened by this browser, which already reached the server on its own address. Only the device
-      // half moves, through deviceServerUri.
+      // serverUri stays on the browser origin. The Requester socket and the NoVNC page below are both
+      // opened by this browser, which already reached the server on its own address. The device half is
+      // built by the server from its configured public URL.
       var viewerRelayUri = RelayUriBuilder.Build(
           baseUri: serverUri.ToWebsocketUri(),
           path: AppConstants.WebSocketRelayPath,
@@ -82,29 +61,13 @@ public partial class VncRelay
       Logger.LogInformation("Resolved NoVNC relay URI: {NoVncUri}", _noVncUri);
       Logger.LogInformation("Creating streaming session.");
 
-      var notifyUserPreference = await EffectiveUserPreferences.GetNotifyUserOnSessionStart();
-
-      var deviceServerUri = await ServerUriResolver.ResolveBaseUriAsync();
-
-      var deviceRelayUri = RelayUriBuilder.Build(
-          baseUri: deviceServerUri.ToWebsocketUri(),
-          path: AppConstants.WebSocketRelayPath,
-          sessionId: sessionId,
-          accessToken: accessToken,
-          role: RelayRole.Responder,
-          timeoutSeconds: 30);
-
-      Logger.LogInformation("Resolved device relay URI: {DeviceRelayUri}", deviceRelayUri);
-
-      var requestDto = new VncSessionRequestDto(
+      var requestDto = new StartVncSessionRequestDto(
           sessionId,
-          deviceRelayUri,
-          ViewerHub.ConnectionId ?? string.Empty,
+          accessToken,
           device.Id,
-          notifyUserPreference.Value,
           _port);
 
-      var sessionResult = await ViewerHub.Server.RequestVncSession2(requestDto);
+      var sessionResult = await ViewerHub.Server.RequestVncSession3(requestDto);
 
       if (!sessionResult.IsSuccess)
       {

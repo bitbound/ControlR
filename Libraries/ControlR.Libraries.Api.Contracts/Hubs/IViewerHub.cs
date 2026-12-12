@@ -30,7 +30,10 @@ public partial interface IViewerHub
 
   Task<HubResult> RequestRemoteControlSession3(RemoteControlSessionRequestDto sessionRequestDto);
 
+  [Obsolete("Use RequestVncSession3. (deprecated 2026-11-30, v0.31.x)")]
   Task<HubResult> RequestVncSession2(VncSessionRequestDto sessionRequestDto);
+
+  Task<HubResult> RequestVncSession3(StartVncSessionRequestDto request);
 
   Task<HubResult> SendAgentUpdateTrigger2(SendAgentUpdateTriggerRequestDto request);
 

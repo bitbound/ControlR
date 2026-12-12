@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 
 namespace ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 
@@ -6,10 +5,3 @@ namespace ControlR.Libraries.Api.Contracts.Dtos.RemoteControlDtos;
 public record MovePointerDto(
   double NormalizedX,
   double NormalizedY);
-
-[JsonConverter(typeof(JsonStringEnumConverter))]
-public enum MovePointerType
-{
-  Absolute,
-  Relative
-}

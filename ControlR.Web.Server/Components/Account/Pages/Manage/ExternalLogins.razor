@@ -5,6 +5,7 @@
 @inject SignInManager<AppUser> SignInManager
 @inject IUserStore<AppUser> UserStore
 @inject IdentityRedirectManager RedirectManager
+@inject IOptionsMonitor<AppOptions> AppOptions
 
 <PageTitle>Manage your external logins</PageTitle>
 
@@ -19,13 +20,13 @@
         <tr>
           <td>
             <MudText Typo="Typo.body1" Color="Color.Primary">
-              @login.LoginProvider
+              @(_providerDisplayNames.TryGetValue(login.LoginProvider, out var displayName) ? displayName : login.LoginProvider)
             </MudText>
           </td>
           <td>
             @if (_showRemoveButton)
             {
-              <form @formname="@($"remove-login-{login.LoginProvider}")" @onsubmit="OnSubmitAsync" method="post">
+              <form @formname="@($"remove-login-{login.LoginProvider}")" @onsubmit="OnSubmit" method="post">
                 <AntiforgeryToken />
                 <div>
                   <input type="hidden" name="@nameof(LoginProvider)" value="@login.LoginProvider" />
@@ -89,6 +90,7 @@
   private AppUser? _user;
   private IList<UserLoginInfo>? _currentLogins;
   private IList<AuthenticationScheme>? _otherLogins;
+  private Dictionary<string, string> _providerDisplayNames = [];
   private bool _showRemoveButton;
 
   [CascadingParameter]
@@ -114,7 +116,9 @@
     }
 
     _currentLogins = await UserManager.GetLoginsAsync(_user);
-    _otherLogins = (await SignInManager.GetExternalAuthenticationSchemesAsync())
+    var schemes = await SignInManager.GetExternalAuthenticationSchemesAsync();
+    _providerDisplayNames = schemes.ToDictionary(scheme => scheme.Name, scheme => scheme.DisplayName ?? scheme.Name);
+    _otherLogins = schemes
     .Where(auth => _currentLogins.All(ul => auth.Name != ul.LoginProvider))
     .Where(x => x.Name != CustomSchemes.Dynamic)
     .ToList();
@@ -125,19 +129,31 @@
       passwordHash = await userPasswordStore.GetPasswordHashAsync(_user, HttpContext.RequestAborted);
     }
 
-    _showRemoveButton = passwordHash is not null || _currentLogins.Count > 1;
+    // A stored hash is not a way back in while DisableLocalAuth is on, because that switch refuses
+    // local credentials at every sign-in path. Unlinking the last provider then leaves the account
+    // with no interactive sign-in method at all.
+    var hasUsableLocalCredential = passwordHash is not null && !AppOptions.CurrentValue.DisableLocalAuth;
+    _showRemoveButton = hasUsableLocalCredential || _currentLogins.Count > 1;
 
     if (HttpMethods.IsGet(HttpContext.Request.Method) && Action == LinkLoginCallbackAction)
     {
-      await OnGetLinkLoginCallbackAsync();
+      await OnGetLinkLoginCallback();
     }
   }
 
-  private async Task OnSubmitAsync()
+  private async Task OnSubmit()
   {
     if (_user is null)
     {
       RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);
+      return;
+    }
+
+    // The button is hidden by the same decision, so this refuses a hand-built post as well.
+    if (!_showRemoveButton)
+    {
+      RedirectManager.RedirectToCurrentPageWithStatus(
+        "Error: The external login was not removed. It is the only sign-in method left on this account.", HttpContext);
       return;
     }
 
@@ -151,7 +167,7 @@
     RedirectManager.RedirectToCurrentPageWithStatus("The external login was removed.", HttpContext);
   }
 
-  private async Task OnGetLinkLoginCallbackAsync()
+  private async Task OnGetLinkLoginCallback()
   {
     if (_user is null)
     {
@@ -178,5 +194,4 @@
 
     RedirectManager.RedirectToCurrentPageWithStatus("The external login was added.", HttpContext);
   }
-
 }

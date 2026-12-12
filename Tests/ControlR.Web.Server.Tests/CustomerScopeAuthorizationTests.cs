@@ -32,7 +32,7 @@ public class CustomerScopeAuthorizationTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Tenant,
         tenant.Id,
         tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id)));
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
@@ -49,7 +49,7 @@ public class CustomerScopeAuthorizationTests(ITestOutputHelper testOutput)
         null,
         null),
       tenant.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test"),
+      new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id),
       TestContext.Current.CancellationToken);
 
     Assert.False(result.IsSuccess);

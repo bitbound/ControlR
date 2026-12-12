@@ -1,4 +1,4 @@
-﻿using ControlR.Agent.Common.Models.Messages;
+using ControlR.Agent.Common.Messages;
 using ControlR.Libraries.NativeInterop.Windows;
 using ControlR.Libraries.Shared.Helpers;
 using Microsoft.Extensions.DependencyInjection;

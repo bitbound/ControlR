@@ -142,7 +142,6 @@ public class UserCreatorTests(ITestOutputHelper output)
         Assert.False(result.Succeeded);
         Assert.Contains(result.IdentityResult.Errors, e => e.Code == UserCreator.PresetsNotFoundErrorCode);
 
-        // Verify user was deleted
         var user = await appDb.Users.FirstOrDefaultAsync(u => u.Email == "fail@example.com", TestContext.Current.CancellationToken);
         Assert.Null(user);
     }
@@ -181,6 +180,162 @@ public class UserCreatorTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task CreateUser_PublicRegistrationWithLocalAuthDisabled_Fails()
+    {
+        var config = new Dictionary<string, string?>
+        {
+            ["AppOptions:DisableLocalAuth"] = "true",
+            ["AppOptions:EnablePublicRegistration"] = "true"
+        };
+
+        await using var testApp = await TestAppBuilder.CreateTestApp(output, extraConfiguration: config);
+        using var scope = testApp.CreateScope();
+        var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
+
+        var result = await userCreator.CreateUser(
+            "local-sso-only@example.com", "Password123!", null,
+            isPublicRegistration: true, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(result.IdentityResult.Errors, e => e.Code == UserCreator.RegistrationDisabledErrorCode);
+    }
+
+    [Fact]
+    public async Task CreateUser_WithExternalLoginAndLocalAuthDisabled_Succeeds()
+    {
+        var config = new Dictionary<string, string?>
+        {
+            ["AppOptions:DisableLocalAuth"] = "true",
+            ["AppOptions:EnablePublicRegistration"] = "false"
+        };
+
+        await using var testApp = await TestAppBuilder.CreateTestApp(output, extraConfiguration: config);
+        using var scope = testApp.CreateScope();
+        var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
+
+        var loginInfo = new ExternalLoginInfo(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "456")], "TestAuth")),
+            "TestProvider",
+            "456",
+            "SSO User");
+
+        var result = await userCreator.CreateUser(
+            "sso-only@example.com", loginInfo, null,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("sso-only@example.com", result.User!.Email);
+    }
+
+    [Fact]
+    public async Task CreateUser_WithExternalLogin_ExistingTenant_JoinsItWithoutCreatingAnother()
+    {
+        await using var testApp = await TestAppBuilder.CreateTestApp(output);
+        using var scope = testApp.CreateScope();
+        var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
+        await using var appDb = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+        var first = await userCreator.CreateUser("admin@example.com", "Password123!", null, cancellationToken: TestContext.Current.CancellationToken);
+        var existingTenantId = first.User!.TenantId;
+
+        var loginInfo = new ExternalLoginInfo(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "999")], "TestAuth")),
+            "TestProvider",
+            "999",
+            "SSO User");
+
+        var result = await userCreator.CreateUser("sso@example.com", loginInfo, null, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(existingTenantId, result.User!.TenantId);
+        Assert.Equal(1, await appDb.Tenants.CountAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task CreateUser_WithExternalLogin_FirstAccountSelfRegistrationDisabled_StillServerAdmin()
+    {
+        var config = new Dictionary<string, string?>
+        {
+            ["AppOptions:DisableFirstUserSelfRegistration"] = "true",
+            ["AppOptions:DisableEmailSending"] = "true"
+        };
+
+        await using var testApp = await TestAppBuilder.CreateTestApp(output, extraConfiguration: config);
+        using var scope = testApp.CreateScope();
+        var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
+        await using var appDb = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+        var loginInfo = new ExternalLoginInfo(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "first-sso")], "TestAuth")),
+            "TestProvider",
+            "first-sso",
+            "First SSO User");
+
+        var result = await userCreator.CreateUser("first-sso@example.com", loginInfo, null, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        var permissions = await appDb.PermissionAssignments
+          .Where(x => x.PrincipalId == result.User!.Id)
+          .Select(x => x.PermissionName)
+          .ToListAsync(TestContext.Current.CancellationToken);
+        Assert.Contains(PermissionNames.ServerPermissionsWrite, permissions);
+    }
+
+    [Fact]
+    public async Task CreateUser_WithExternalLogin_MultipleTenants_Fails()
+    {
+        await using var testApp = await TestAppBuilder.CreateTestApp(output);
+        using var scope = testApp.CreateScope();
+        var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
+        await using var appDb = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+        appDb.Tenants.Add(new Tenant { Name = "One" });
+        appDb.Tenants.Add(new Tenant { Name = "Two" });
+        await appDb.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var loginInfo = new ExternalLoginInfo(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "ambiguous")], "TestAuth")),
+            "TestProvider",
+            "ambiguous",
+            "Ambiguous SSO User");
+
+        var result = await userCreator.CreateUser("ambiguous@example.com", loginInfo, null, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(result.IdentityResult.Errors, e => e.Description.Contains("single tenant"));
+    }
+
+    [Fact]
+    public async Task CreateUser_WithExternalLogin_PublicRegistrationDisabled_Succeeds()
+    {
+        var config = new Dictionary<string, string?>
+        {
+            ["AppOptions:EnablePublicRegistration"] = "false"
+        };
+
+        await using var testApp = await TestAppBuilder.CreateTestApp(output, extraConfiguration: config);
+        using var scope = testApp.CreateScope();
+        var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
+
+        // An existing user closes the public registration gate. A provider-vouched identity must
+        // still create an account, which is the SSO sign-in loop this fixes.
+        await userCreator.CreateUser("existing@example.com", "Password123!", null, cancellationToken: TestContext.Current.CancellationToken);
+
+        var loginInfo = new ExternalLoginInfo(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "789")], "TestAuth")),
+            "TestProvider",
+            "789",
+            "SSO User");
+
+        var result = await userCreator.CreateUser(
+            "sso@example.com", loginInfo, null,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("sso@example.com", result.User!.Email);
+    }
+
+    [Fact]
     public async Task CreateUser_WithExternalLogin_Succeeds()
     {
         await using var testApp = await TestAppBuilder.CreateTestApp(output);
@@ -204,6 +359,7 @@ public class UserCreatorTests(ITestOutputHelper output)
         var logins = await userManager.GetLoginsAsync(result.User);
         Assert.Contains(logins, l => l.LoginProvider == "TestProvider" && l.ProviderKey == "123");
     }
+
     [Fact]
     public async Task CreateUser_WithPassword_Succeeds()
     {
@@ -228,7 +384,6 @@ public class UserCreatorTests(ITestOutputHelper output)
         var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
         await using var appDb = scope.ServiceProvider.GetRequiredService<AppDb>();
 
-        // Create tenant
         var tenant = new Tenant { Name = "Test Tenant" };
         appDb.Tenants.Add(tenant);
         await appDb.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -245,7 +400,6 @@ public class UserCreatorTests(ITestOutputHelper output)
         var user = result.User;
         Assert.NotNull(user);
 
-        // Verify the preset's permissions were assigned.
         var hasDeviceRead = await appDb.PermissionAssignments.AnyAsync(
             x => x.PrincipalId == user.Id && x.PermissionName == PermissionNames.DeviceRead,
             TestContext.Current.CancellationToken);
@@ -260,7 +414,6 @@ public class UserCreatorTests(ITestOutputHelper output)
         var userCreator = scope.ServiceProvider.GetRequiredService<IUserCreator>();
         await using var appDb = scope.ServiceProvider.GetRequiredService<AppDb>();
 
-        // Create a tenant first
         var tenant = new Tenant { Name = "Test Tenant" };
         appDb.Tenants.Add(tenant);
         await appDb.SaveChangesAsync(TestContext.Current.CancellationToken);

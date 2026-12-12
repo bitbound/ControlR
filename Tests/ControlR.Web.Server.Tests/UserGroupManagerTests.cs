@@ -11,14 +11,13 @@ public class UserGroupManagerTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task AddMembers_WithDuplicateUserIds_Succeeds()
   {
-    // Intra-request duplicates used to yield a misleading "not found in tenant"
-    // BadRequest because the validity count was compared against the un-deduped list.
+    // Duplicates inside one request are deduplicated before the validity count, so the same user listed twice is not reported as missing from the tenant.
     await using var testApp = await TestAppBuilder.CreateTestApp(testOutput);
     var tenant = await testApp.App.Services.CreateTestTenant();
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IUserGroupManager>();
-    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id, "test");
+    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id);
 
     var created = await manager.Create("Group A", null, tenant.Id, actor, TestContext.Current.CancellationToken);
     Assert.True(created.IsSuccess);
@@ -42,7 +41,7 @@ public class UserGroupManagerTests(ITestOutputHelper testOutput)
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IUserGroupManager>();
-    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id, "test");
+    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id);
 
     var first = await manager.Create("Group A", null, tenant.Id, actor, TestContext.Current.CancellationToken);
     Assert.True(first.IsSuccess);
@@ -65,7 +64,7 @@ public class UserGroupManagerTests(ITestOutputHelper testOutput)
 
     using var scope = testApp.CreateScope();
     var manager = scope.ServiceProvider.GetRequiredService<IUserGroupManager>();
-    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id, "test");
+    var actor = new PrincipalDescriptor(PrincipalType.User, Guid.NewGuid(), tenant.Id);
 
     var created = await manager.Create("Group A", null, tenant.Id, actor, TestContext.Current.CancellationToken);
     Assert.True(created.IsSuccess);

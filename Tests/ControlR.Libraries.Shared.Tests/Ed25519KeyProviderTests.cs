@@ -150,8 +150,8 @@ public class Ed25519KeyProviderTests
     var dto = new TestPayload("test", 1);
     var clockSkew = TimeSpan.FromSeconds(30);
 
-    // Create a signed DTO with a timestamp far in the past, then set clock even further back
-    // to simulate a future-dated message arriving
+    // Sign at the current clock, then move the timestamp an hour into the future so it sits
+    // outside the clock skew window.
     var signedDto = _provider.Sign(dto, keyPair.PrivateKey);
     var futureDto = signedDto with { Timestamp = signedDto.Timestamp.AddHours(1) };
 

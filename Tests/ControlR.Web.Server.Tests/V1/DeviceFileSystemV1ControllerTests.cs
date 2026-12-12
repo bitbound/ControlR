@@ -1521,7 +1521,6 @@ public class DeviceFileSystemV1ControllerTests(ITestOutputHelper testOutput)
       TestContext.Current.CancellationToken);
 
     // Nothing answered, so there is no reason to report and this is the one case that stays a 502.
-    // The deprecated endpoint called it a 500.
     var problem = AssertNoAnswerFromDevice(result);
     Assert.Equal("The device did not return a result.", problem.Detail);
   }
@@ -2543,7 +2542,7 @@ public class DeviceFileSystemV1ControllerTests(ITestOutputHelper testOutput)
   {
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var user = await testServer.Services.CreateTestUser(tenantId, $"v1-dfs-{Guid.NewGuid():N}@t.local");
-    var actor = new PrincipalDescriptor(PrincipalType.User, user.Id, tenantId, "test");
+    var actor = new PrincipalDescriptor(PrincipalType.User, user.Id, tenantId);
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto(
         "V1 DFS PAT",

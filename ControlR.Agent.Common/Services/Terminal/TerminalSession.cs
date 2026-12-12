@@ -174,7 +174,6 @@ internal class TerminalSession(
 
   public Task<Result> WriteInput(string input, CancellationToken cancellationToken)
   {
-    // Check basic conditions before proceeding
     if (_powerShell == null || _runspace?.RunspaceStateInfo.State != RunspaceState.Opened)
     {
       return Task.FromResult(Result.Fail("PowerShell session is not running."));
@@ -188,7 +187,6 @@ internal class TerminalSession(
       return Task.FromResult(Result.Ok());
     }
 
-    // Start the PowerShell execution asynchronously and return OK immediately
     ExecutePowerShellCommand(input, cancellationToken).Forget();
 
     return Result.Ok().AsTaskResult();
@@ -198,21 +196,16 @@ internal class TerminalSession(
   {
     try
     {
-      // Create custom PowerShell host for interactive scenarios
       _psHost = new TerminalPSHost(this);
 
-      // Create runspace with custom host
       _runspace = RunspaceFactory.CreateRunspace(_psHost);
       _runspace.Open();
 
-      // Set working directory
       _runspace.SessionStateProxy.Path.SetLocation(_environment.StartupDirectory);
 
-      // Create PowerShell instance
       _powerShell = PowerShell.Create();
       _powerShell.Runspace = _runspace;
 
-      // Set up event handlers
       _runspace.StateChanged += Runspace_StateChanged;
 
       if (_environment.IsWindows())
@@ -221,10 +214,8 @@ internal class TerminalSession(
         await _powerShell.InvokeAsync();
       }
 
-      // Send shell information to the viewer
       await SendOutput($"PowerShell {PSVersionInfo.PSVersion} on {Environment.OSVersion}", TerminalOutputKind.StandardOutput);
 
-      // Send initial prompt
       await SendPrompt();
     }
     catch (Exception ex)
@@ -279,14 +270,11 @@ internal class TerminalSession(
 
       if (!string.IsNullOrWhiteSpace(input))
       {
-        // Clear any previous commands and add the new input
         _powerShell.Commands.Clear();
         _powerShell.AddScript(input);
 
-        // Execute the command asynchronously
         var results = await _powerShell.InvokeAsync().WaitAsync(cancellationToken);
 
-        // Handle any errors
         if (_powerShell.HadErrors)
         {
           var errorLines = _powerShell.Streams.Error
@@ -315,7 +303,6 @@ internal class TerminalSession(
         await SendOutput(hostOutput.Split(Environment.NewLine), TerminalOutputKind.StandardOutput);
       }
 
-      // Always send a new prompt after command execution
       await SendPrompt();
     }
     catch (OperationCanceledException)

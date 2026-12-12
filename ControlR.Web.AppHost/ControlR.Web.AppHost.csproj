@@ -1,23 +1,31 @@
-<Project Sdk="Aspire.AppHost.Sdk/13.6.1">
-	<PropertyGroup>
-		<OutputType>Exe</OutputType>
-		<IsAspireHost>true</IsAspireHost>
-     <AspireUseCliBundle>true</AspireUseCliBundle>
-		<UserSecretsId>81fccb1a-eb24-4545-a8ac-430f71e5178b</UserSecretsId>
-	</PropertyGroup>
-	<ItemGroup>
-		<PackageReference Include="Aspire.Hosting.PostgreSQL" />
-		<PackageReference Update="Bitbound.Analyzers.MemberOrder">
-			<PrivateAssets>all</PrivateAssets>
-			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-		</PackageReference>
-	</ItemGroup>
-	<ItemGroup>
-		<ProjectReference Include="..\ControlR.Agent\ControlR.Agent.csproj" />
-		<ProjectReference Include="..\ControlR.DesktopClient\ControlR.DesktopClient.csproj" />
-		<ProjectReference Include="..\ControlR.Web.Server\ControlR.Web.Server.csproj" />
-	</ItemGroup>
-	<ItemGroup>
-		<ProjectReference Include="..\ControlR.Web.ServiceDefaults\ControlR.Web.ServiceDefaults.csproj" IsAspireProjectResource="false" />
-	</ItemGroup>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsAspireHost>true</IsAspireHost>
+    <AspireUseCliBundle>true</AspireUseCliBundle>
+    <UserSecretsId>81fccb1a-eb24-4545-a8ac-430f71e5178b</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
+    <PackageReference Include="Aspire.Hosting.PostgreSQL" />
+    <PackageReference Include="Aspire.Hosting.Redis" />
+    <PackageReference Update="Bitbound.Analyzers.MemberOrder">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ControlR.Web.ServiceDefaults\ControlR.Web.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\Libraries\ControlR.Libraries.Shared\ControlR.Libraries.Shared.csproj" />
+    <!-- Legacy project references are needed for hot reload for now.  Remove when Aspire 17+ supports hot reload natively. -->
+    <ProjectReference Include="..\ControlR.Web.Server\ControlR.Web.Server.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\ControlR.Agent\ControlR.Agent.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\ControlR.DesktopClient\ControlR.DesktopClient.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\ControlR.Assist\ControlR.Assist.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
 </Project>

@@ -56,21 +56,21 @@ public class DeviceEndpointParityTests(ITestOutputHelper testOutput)
       PermissionScopeKind.Tenant, tenant.Id, tenant.Id));
     await SeedAssignment(testServer, CreateGrant(tenantAllowUser.Id, PermissionNames.DeviceRead,
       PermissionScopeKind.Device, deniedDevice.Id, tenant.Id, PermissionEffect.Deny));
-    await AssertParity(testServer, new PrincipalDescriptor(PrincipalType.User, tenantAllowUser.Id, tenantAllowUser.TenantId, "test"), allDevices,
+    await AssertParity(testServer, new PrincipalDescriptor(PrincipalType.User, tenantAllowUser.Id, tenantAllowUser.TenantId), allDevices,
       expectedReadable: [deviceInGroup.Id, deviceInCustomer.Id, plainDevice.Id]);
 
     // Scenario 2: group-scoped allow only.
     var groupAllowUser = await testServer.Services.CreateTestUser(tenant.Id, $"group-allow-{Guid.NewGuid():N}@t.local");
     await SeedAssignment(testServer, CreateGrant(groupAllowUser.Id, PermissionNames.DeviceRead,
       PermissionScopeKind.DeviceGroup, groupId, tenant.Id));
-    await AssertParity(testServer, new PrincipalDescriptor(PrincipalType.User, groupAllowUser.Id, groupAllowUser.TenantId, "test"), allDevices,
+    await AssertParity(testServer, new PrincipalDescriptor(PrincipalType.User, groupAllowUser.Id, groupAllowUser.TenantId), allDevices,
       expectedReadable: [deviceInGroup.Id]);
 
     // Scenario 3: customer-scoped allow only.
     var customerAllowUser = await testServer.Services.CreateTestUser(tenant.Id, $"customer-allow-{Guid.NewGuid():N}@t.local");
     await SeedAssignment(testServer, CreateGrant(customerAllowUser.Id, PermissionNames.DeviceRead,
       PermissionScopeKind.CustomerTenant, customerId, tenant.Id));
-    await AssertParity(testServer, new PrincipalDescriptor(PrincipalType.User, customerAllowUser.Id, customerAllowUser.TenantId, "test"), allDevices,
+    await AssertParity(testServer, new PrincipalDescriptor(PrincipalType.User, customerAllowUser.Id, customerAllowUser.TenantId), allDevices,
       expectedReadable: [deviceInCustomer.Id]);
   }
 
@@ -94,7 +94,7 @@ public class DeviceEndpointParityTests(ITestOutputHelper testOutput)
     var patResult = await patManager.CreateToken(
       new InternalDtos.CreatePersonalAccessTokenRequestDto("Explicit PAT parity", PersonalAccessTokenPermissionMode.InheritOwner),
       user.Id,
-      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId, "test"));
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
     Assert.True(patResult.IsSuccess);
 
     using (var scope = testServer.Services.CreateScope())
@@ -111,7 +111,7 @@ public class DeviceEndpointParityTests(ITestOutputHelper testOutput)
         PermissionScopeKind.Device,
         deviceA.Id,
         tenant.Id,
-        new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id, "test")));
+        new PrincipalDescriptor(PrincipalType.User, user.Id, tenant.Id)));
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
@@ -153,7 +153,7 @@ public class DeviceEndpointParityTests(ITestOutputHelper testOutput)
       scopeKind,
       scopeId,
       tenantId,
-      new PrincipalDescriptor(PrincipalType.User, userId, tenantId, "parity-test"),
+      new PrincipalDescriptor(PrincipalType.User, userId, tenantId),
       effect);
 
   private static async Task SeedAssignment(TestWebServer testServer, PermissionAssignment assignment)

@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using ControlR.Agent.LoadTester;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Libraries.Api.Contracts.Hubs;
-using ControlR.Agent.LoadTester.Helpers;
 using ControlR.Libraries.Shared.Constants;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
@@ -55,7 +54,7 @@ await Parallel.ForAsync(startCount, startCount + agentCount, parallelOptions, as
       var connection = builder
         .WithUrl(
           hubUri,
-          options => ConnectionHelper.ConfigureHubConnection(i, options))
+          ConnectionHelper.ConfigureHubConnection)
         .AddMessagePackProtocol()
         .WithAutomaticReconnect(retryPolicy)
         .Build();

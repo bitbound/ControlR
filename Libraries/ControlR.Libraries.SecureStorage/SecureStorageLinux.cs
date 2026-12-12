@@ -60,7 +60,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     GC.SuppressFinalize(this);
   }
 
-  public async Task<string?> GetAsync(string key)
+  public async Task<string?> Get(string key)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
@@ -69,7 +69,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     try
     {
       _logger.LogDebug("Retrieving value for key: {Key} from {StoragePath}", key, _storagePath);
-      var storage = await ReadStorageAsync();
+      var storage = await ReadStorage();
       if (storage.TryGetValue(key, out var encryptedValue))
       {
         try
@@ -98,7 +98,40 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     }
   }
 
-  public async Task RemoveAllAsync()
+  public async Task<bool> Remove(string key)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    await _fileLock.WaitAsync(cts.Token);
+    try
+    {
+      _logger.LogDebug("Attempting to remove key: {Key} from {StoragePath}", key, _storagePath);
+      var storage = await ReadStorage();
+      var removed = storage.Remove(key);
+      if (removed)
+      {
+        await WriteStorage(storage);
+        _logger.LogInformation("Successfully removed key: {Key}", key);
+      }
+      else
+      {
+        _logger.LogDebug("Key not found for removal: {Key}", key);
+      }
+      return removed;
+    }
+    catch (OperationCanceledException ex)
+    {
+      _logger.LogError(ex, "Timeout waiting for file lock while removing key: {Key}", key);
+      throw new SecureStorageException($"Timeout waiting for file lock while removing key '{key}'.", ex);
+    }
+    finally
+    {
+      _fileLock.Release();
+    }
+  }
+
+  public async Task RemoveAll()
   {
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     await _fileLock.WaitAsync(cts.Token);
@@ -131,40 +164,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     }
   }
 
-  public async Task<bool> RemoveAsync(string key)
-  {
-    ArgumentException.ThrowIfNullOrWhiteSpace(key);
-
-    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-    await _fileLock.WaitAsync(cts.Token);
-    try
-    {
-      _logger.LogDebug("Attempting to remove key: {Key} from {StoragePath}", key, _storagePath);
-      var storage = await ReadStorageAsync();
-      var removed = storage.Remove(key);
-      if (removed)
-      {
-        await WriteStorageAsync(storage);
-        _logger.LogInformation("Successfully removed key: {Key}", key);
-      }
-      else
-      {
-        _logger.LogDebug("Key not found for removal: {Key}", key);
-      }
-      return removed;
-    }
-    catch (OperationCanceledException ex)
-    {
-      _logger.LogError(ex, "Timeout waiting for file lock while removing key: {Key}", key);
-      throw new SecureStorageException($"Timeout waiting for file lock while removing key '{key}'.", ex);
-    }
-    finally
-    {
-      _fileLock.Release();
-    }
-  }
-
-  public async Task SetAsync(string key, string value)
+  public async Task Set(string key, string value)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(key);
     ArgumentNullException.ThrowIfNull(value);
@@ -174,14 +174,14 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     try
     {
       _logger.LogDebug("Setting value for key: {Key} in {StoragePath}", key, _storagePath);
-      var storage = await ReadStorageAsync();
+      var storage = await ReadStorage();
       var valueBytes = Encoding.UTF8.GetBytes(value);
       try
       {
         var encryptedBytes = Encrypt(valueBytes);
         var isUpdate = storage.ContainsKey(key);
         storage[key] = encryptedBytes;
-        await WriteStorageAsync(storage);
+        await WriteStorage(storage);
         _logger.LogInformation("{Action} key: {Key}", isUpdate ? "Updated" : "Added", key);
       }
       catch (CryptographicException ex)
@@ -218,7 +218,6 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
 
   private byte[] Decrypt(byte[] encryptedData)
   {
-    // Use AES-GCM for authenticated encryption
     // Format: [12-byte nonce][16-byte authentication tag][ciphertext]
     const int nonceSize = 12;   // Recommended size for AES-GCM
     const int tagSize = 16;     // 128-bit authentication tag
@@ -250,7 +249,9 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
   {
     // Use a high-entropy key stored in a protected location
     // Generate and store the key on first use, or load existing key
-    var keyPath = Path.Combine(Path.GetDirectoryName(_storagePath)!, ".encryption_key");
+    var storageDirectory = Path.GetDirectoryName(_storagePath)
+      ?? throw new InvalidOperationException($"Secure storage path '{_storagePath}' has no directory.");
+    var keyPath = Path.Combine(storageDirectory, ".encryption_key");
 
     byte[] key;
     if (File.Exists(keyPath))
@@ -280,7 +281,6 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
 
   private byte[] Encrypt(byte[] plaintext)
   {
-    // Use AES-GCM for authenticated encryption to protect confidentiality and integrity
     // Format: [12-byte nonce][16-byte authentication tag][ciphertext]
     const int nonceSize = 12;   // Recommended size for AES-GCM
     const int tagSize = 16;     // 128-bit authentication tag
@@ -294,7 +294,6 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
       aesGcm.Encrypt(nonce, plaintext, ciphertext, tag);
     }
 
-    // Combine nonce, tag, and ciphertext into a single buffer
     var result = new byte[nonce.Length + tag.Length + ciphertext.Length];
     Buffer.BlockCopy(nonce, 0, result, 0, nonce.Length);
     Buffer.BlockCopy(tag, 0, result, nonce.Length, tag.Length);
@@ -314,12 +313,10 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
 
   private byte[] GenerateAndStoreKey(string keyPath)
   {
-    // Generate a cryptographically secure random key
     var key = RandomNumberGenerator.GetBytes(32); // AES-256
 
     try
     {
-      // Write key to file
       File.WriteAllBytes(keyPath, key);
 
       // Set restrictive permissions (600) on the key file immediately
@@ -336,7 +333,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     return key;
   }
 
-  private async Task<Dictionary<string, byte[]>> ReadStorageAsync()
+  private async Task<Dictionary<string, byte[]>> ReadStorage()
   {
     if (!File.Exists(_storagePath))
     {
@@ -383,7 +380,7 @@ internal class SecureStorageLinux : ISecureStorage, IDisposable
     }
   }
 
-  private async Task WriteStorageAsync(Dictionary<string, byte[]> storage)
+  private async Task WriteStorage(Dictionary<string, byte[]> storage)
   {
     try
     {

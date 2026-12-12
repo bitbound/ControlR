@@ -60,7 +60,7 @@ internal class SecureStorageMac : ISecureStorage
     GC.SuppressFinalize(this);
   }
 
-  public async Task<string?> GetAsync(string key)
+  public async Task<string?> Get(string key)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
@@ -118,7 +118,72 @@ internal class SecureStorageMac : ISecureStorage
     }
   }
 
-  public async Task RemoveAllAsync()
+  public async Task<bool> Remove(string key)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    await _operationLock.WaitAsync(cts.Token);
+    try
+    {
+      _logger.LogDebug("Attempting to remove key: {Key} from keychain", key);
+      var serviceBytes = Encoding.UTF8.GetBytes(_options.ServiceName);
+      var accountBytes = Encoding.UTF8.GetBytes(key);
+
+      var status = SecKeychainFindGenericPassword(
+          _keychain,
+          (uint)serviceBytes.Length,
+          serviceBytes,
+          (uint)accountBytes.Length,
+          accountBytes,
+          out _,
+          out _,
+          out var itemRef);
+
+      if (status == 0)
+      {
+        try
+        {
+          var deleteStatus = SecKeychainItemDelete(itemRef);
+          if (deleteStatus == 0)
+          {
+            _logger.LogInformation("Successfully removed key: {Key}", key);
+            return true;
+          }
+          else
+          {
+            _logger.LogError("Failed to delete keychain item for key: {Key}, OSStatus: {Status}", key, deleteStatus);
+            throw new SecureStorageException($"Failed to delete keychain item for key '{key}'. OSStatus: {deleteStatus}");
+          }
+        }
+        finally
+        {
+          CFRelease(itemRef);
+        }
+      }
+      else if (status == -25300)
+      {
+        _logger.LogDebug("Key not found for removal: {Key}", key);
+        return false;
+      }
+      else
+      {
+        _logger.LogError("Failed to find keychain item for key: {Key}, OSStatus: {Status}", key, status);
+        throw new SecureStorageException($"Failed to find keychain item for key '{key}'. OSStatus: {status}");
+      }
+    }
+    catch (OperationCanceledException ex)
+    {
+      _logger.LogError(ex, "Timeout waiting for operation lock while removing key: {Key}", key);
+      throw new SecureStorageException($"Timeout waiting for operation lock while removing key '{key}'.", ex);
+    }
+    finally
+    {
+      _operationLock.Release();
+    }
+  }
+
+  public async Task RemoveAll()
   {
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     await _operationLock.WaitAsync(cts.Token);
@@ -220,72 +285,7 @@ internal class SecureStorageMac : ISecureStorage
     }
   }
 
-  public async Task<bool> RemoveAsync(string key)
-  {
-    ArgumentException.ThrowIfNullOrWhiteSpace(key);
-
-    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-    await _operationLock.WaitAsync(cts.Token);
-    try
-    {
-      _logger.LogDebug("Attempting to remove key: {Key} from keychain", key);
-      var serviceBytes = Encoding.UTF8.GetBytes(_options.ServiceName);
-      var accountBytes = Encoding.UTF8.GetBytes(key);
-
-      var status = SecKeychainFindGenericPassword(
-          _keychain,
-          (uint)serviceBytes.Length,
-          serviceBytes,
-          (uint)accountBytes.Length,
-          accountBytes,
-          out _,
-          out _,
-          out var itemRef);
-
-      if (status == 0)
-      {
-        try
-        {
-          var deleteStatus = SecKeychainItemDelete(itemRef);
-          if (deleteStatus == 0)
-          {
-            _logger.LogInformation("Successfully removed key: {Key}", key);
-            return true;
-          }
-          else
-          {
-            _logger.LogError("Failed to delete keychain item for key: {Key}, OSStatus: {Status}", key, deleteStatus);
-            throw new SecureStorageException($"Failed to delete keychain item for key '{key}'. OSStatus: {deleteStatus}");
-          }
-        }
-        finally
-        {
-          CFRelease(itemRef);
-        }
-      }
-      else if (status == -25300)
-      {
-        _logger.LogDebug("Key not found for removal: {Key}", key);
-        return false;
-      }
-      else
-      {
-        _logger.LogError("Failed to find keychain item for key: {Key}, OSStatus: {Status}", key, status);
-        throw new SecureStorageException($"Failed to find keychain item for key '{key}'. OSStatus: {status}");
-      }
-    }
-    catch (OperationCanceledException ex)
-    {
-      _logger.LogError(ex, "Timeout waiting for operation lock while removing key: {Key}", key);
-      throw new SecureStorageException($"Timeout waiting for operation lock while removing key '{key}'.", ex);
-    }
-    finally
-    {
-      _operationLock.Release();
-    }
-  }
-
-  public async Task SetAsync(string key, string value)
+  public async Task Set(string key, string value)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(key);
     ArgumentNullException.ThrowIfNull(value);
@@ -454,6 +454,7 @@ internal class SecureStorageMac : ISecureStorage
     public uint Length;
     public IntPtr Data;
   }
+
   [StructLayout(LayoutKind.Sequential)]
   private struct SecKeychainAttributeList
   {

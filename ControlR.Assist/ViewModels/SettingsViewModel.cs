@@ -101,7 +101,8 @@ public sealed partial class SettingsViewModel(
 
     try
     {
-      _ = _processManager.Start(AssistSettingsService.AppDataDirectoryPath, string.Empty, true);
+      Directory.CreateDirectory(AssistSettingsService.LogDirectoryPath);
+      _ = _processManager.Start(AssistSettingsService.LogDirectoryPath, string.Empty, true);
     }
     catch (Exception ex)
     {

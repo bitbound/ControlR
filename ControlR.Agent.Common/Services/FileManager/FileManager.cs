@@ -52,13 +52,11 @@ internal class FileManager(
         return Task.FromResult(FileReferenceResult.Fail("Directory name cannot be empty", OperationFailureCode.InvalidInput));
       }
 
-      // Validate parent directory exists
       if (!_fileSystem.DirectoryExists(parentPath))
       {
         return Task.FromResult(FileReferenceResult.Fail("Parent directory does not exist", OperationFailureCode.NotFound));
       }
 
-      // Combine paths using the platform-appropriate path separator
       var directoryPath = Path.Combine(parentPath, directoryName);
 
       return CreateDirectory(directoryPath);
@@ -104,6 +102,7 @@ internal class FileManager(
 
   public async Task<FileReferenceResult> CreateDownloadArchive(string[] targetPaths, string archiveFileName)
   {
+    string? tempZipPath = null;
     try
     {
       var normalizedPaths = targetPaths
@@ -122,7 +121,7 @@ internal class FileManager(
         return FileReferenceResult.Fail("Archive file name is invalid", OperationFailureCode.InvalidInput);
       }
 
-      var tempZipPath = Path.Combine(Path.GetTempPath(), $"controlr-download-{Guid.NewGuid()}.zip");
+      tempZipPath = Path.Combine(Path.GetTempPath(), $"controlr-download-{Guid.NewGuid()}.zip");
       await using var zipStream = _fileSystem.CreateFile(tempZipPath);
       using var archive = new ZipArchive(zipStream, ZipArchiveMode.Create);
 
@@ -172,6 +171,7 @@ internal class FileManager(
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error creating download archive {ArchiveFileName}", archiveFileName);
+      TryDeleteTempZip(tempZipPath);
       return FileReferenceResult.Fail(ex.Message, OperationFailureCode.DeviceFailure);
     }
   }
@@ -218,7 +218,6 @@ internal class FileManager(
 
       var entries = new List<FileSystemEntryDto>();
 
-      // Get directories
       var directories = _fileSystem.GetDirectories(directoryPath)
         .Select(dirPath =>
         {
@@ -247,7 +246,6 @@ internal class FileManager(
 
       entries.AddRange(directories);
 
-      // Get files
       var files = _fileSystem.GetFiles(directoryPath)
         .Select(filePath =>
         {
@@ -263,7 +261,7 @@ internal class FileManager(
               IsHidden: fileInfo.Attributes.HasFlag(FileAttributes.Hidden),
               CanRead: true,
               CanWrite: !fileInfo.Attributes.HasFlag(FileAttributes.ReadOnly),
-              HasSubfolders: false); // Files don't have subfolders
+              HasSubfolders: false);
           }
           catch (Exception ex)
           {
@@ -336,21 +334,17 @@ internal class FileManager(
         });
       }
 
-      // Check if the path exists
       var pathExists = _fileSystem.DirectoryExists(targetPath);
 
-      // Split the path into segments
       var normalizedPath = Path.GetFullPath(targetPath);
       var pathSegments = new List<string>();
 
-      // Get the root (drive or root directory)
       var root = Path.GetPathRoot(normalizedPath);
       if (!string.IsNullOrEmpty(root))
       {
         pathSegments.Add(root);
       }
 
-      // Get the remaining path segments
       var relativePath = Path.GetRelativePath(root ?? string.Empty, normalizedPath);
       if (!string.IsNullOrEmpty(relativePath) && relativePath != ".")
       {
@@ -579,14 +573,13 @@ internal class FileManager(
 
   public async Task<FileReferenceResult> ResolveTargetFilePath(string filePath)
   {
+    string? tempZipPath = null;
     try
     {
       if (_fileSystem.DirectoryExists(filePath))
       {
-        // Create a temporary ZIP file for the directory
-        var tempZipPath = Path.Combine(Path.GetTempPath(), $"controlr-upload-{Guid.NewGuid()}.zip");
+        tempZipPath = Path.Combine(Path.GetTempPath(), $"controlr-upload-{Guid.NewGuid()}.zip");
 
-        // Use System.IO.Compression to create the ZIP
         await using var zipStream = _fileSystem.CreateFile(tempZipPath);
         using var archive = new ZipArchive(zipStream, ZipArchiveMode.Create);
 
@@ -601,7 +594,6 @@ internal class FileManager(
       }
       else if (_fileSystem.FileExists(filePath))
       {
-        // If it's a file, just return the original path
         return FileReferenceResult.Ok(
           fileSystemPath: filePath, 
           displayName: Path.GetFileName(filePath));
@@ -614,6 +606,7 @@ internal class FileManager(
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error resolving target file path: {FilePath}", filePath);
+      TryDeleteTempZip(tempZipPath);
       return FileReferenceResult.Fail(ex.Message, OperationFailureCode.DeviceFailure);
     }
   }
@@ -629,7 +622,6 @@ internal class FileManager(
 
       var targetFilePath = Path.Combine(targetDirectoryPath, fileName);
 
-      // Check if file already exists
       if (_fileSystem.FileExists(targetFilePath) && !overwrite)
       {
         return FileReferenceResult.Fail("File already exists", OperationFailureCode.AlreadyExists);
@@ -662,29 +654,24 @@ internal class FileManager(
         return Task.FromResult(new ValidateFilePathResponseDto(false, "File name cannot be empty"));
       }
 
-      // Check if directory exists
       if (!_fileSystem.DirectoryExists(directoryPath))
       {
         return Task.FromResult(new ValidateFilePathResponseDto(false, "Directory does not exist"));
       }
 
-      // Check for invalid characters in file name
       var invalidChars = Path.GetInvalidFileNameChars();
       if (fileName.IndexOfAny(invalidChars) >= 0)
       {
         return Task.FromResult(new ValidateFilePathResponseDto(false, "File name contains invalid characters"));
       }
 
-      // Combine paths to get full file path
       var fullPath = Path.Combine(directoryPath, fileName);
 
-      // Check if file already exists
       if (_fileSystem.FileExists(fullPath))
       {
         return Task.FromResult(new ValidateFilePathResponseDto(false, "File already exists"));
       }
 
-      // Check if a directory with the same name exists
       if (_fileSystem.DirectoryExists(fullPath))
       {
         return Task.FromResult(new ValidateFilePathResponseDto(false, "A directory with the same name already exists"));
@@ -755,19 +742,18 @@ internal class FileManager(
 
   private async Task AddDirectoryToZip(ZipArchive archive, string directoryPath, string entryPrefix)
   {
-    try
+    var files = _fileSystem.GetFiles(directoryPath);
+    var directories = _fileSystem.GetDirectories(directoryPath);
+
+    if (files.Length == 0 && directories.Length == 0 && !string.IsNullOrWhiteSpace(entryPrefix))
     {
-      // Add all files in the directory
-      var files = _fileSystem.GetFiles(directoryPath);
-      var directories = _fileSystem.GetDirectories(directoryPath);
+      archive.CreateEntry($"{entryPrefix}/");
+      return;
+    }
 
-      if (files.Length == 0 && directories.Length == 0 && !string.IsNullOrWhiteSpace(entryPrefix))
-      {
-        archive.CreateEntry($"{entryPrefix}/");
-        return;
-      }
-
-      foreach (var filePath in files)
+    foreach (var filePath in files)
+    {
+      try
       {
         var fileInfo = _fileSystem.GetFileInfo(filePath);
         var entryName = string.IsNullOrEmpty(entryPrefix)
@@ -776,30 +762,48 @@ internal class FileManager(
 
         await AddFileToZip(archive, filePath, entryName);
       }
+      catch (Exception ex)
+      {
+        _logger.LogWarning(ex, "Error adding file to ZIP: {FilePath}", filePath);
+      }
+    }
 
-      // Recursively add subdirectories
-      foreach (var subDirectoryPath in directories)
+    foreach (var subDirectoryPath in directories)
+    {
+      try
       {
         var dirInfo = _fileSystem.GetDirectoryInfo(subDirectoryPath);
+
+        // Skip link-bearing subdirectories; the attribute gate runs first because ResolveLinkTarget throws on volumes without reparse support (FAT, exFAT), and those never report the attribute.
+        if (dirInfo.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+          _fileSystem.ResolveLinkTarget(subDirectoryPath, returnFinalTarget: false) is not null)
+        {
+          _logger.LogWarning("Skipping symlinked directory while adding to ZIP: {DirectoryPath}", subDirectoryPath);
+          continue;
+        }
+
         var newEntryPrefix = string.IsNullOrEmpty(entryPrefix)
           ? dirInfo.Name
           : $"{entryPrefix}/{dirInfo.Name}";
 
         await AddDirectoryToZip(archive, subDirectoryPath, newEntryPrefix);
       }
-    }
-    catch (Exception ex)
-    {
-      _logger.LogWarning(ex, "Error adding directory to ZIP: {DirectoryPath}", directoryPath);
-      // Continue with other files/directories even if one fails
+      catch (Exception ex)
+      {
+        _logger.LogWarning(ex, "Error adding directory to ZIP: {DirectoryPath}", subDirectoryPath);
+      }
     }
   }
 
   private async Task AddFileToZip(ZipArchive archive, string filePath, string entryName)
   {
+    // These are the agent's own live log files. The writer holds the file open for write, so a
+    // reader that only grants read sharing is refused on Windows and the file is silently left out
+    // of the archive by the per-file catch in AddDirectoryToZip.
+    await using var fileStream = _fileSystem.OpenFileStream(
+      filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
     var entry = archive.CreateEntry(entryName);
     await using var entryStream = entry.Open();
-    await using var fileStream = _fileSystem.OpenFileStream(filePath, FileMode.Open, FileAccess.Read);
     await fileStream.CopyToAsync(entryStream);
   }
 
@@ -1020,7 +1024,6 @@ internal class FileManager(
         return false;
       }
 
-      // Try to get at least one subdirectory to check if any exist
       var directories = _fileSystem.GetDirectories(directoryPath);
       return directories.Length > 0;
     }
@@ -1084,6 +1087,24 @@ internal class FileManager(
       {
         _logger.LogDebug(ex, "Skipping Windows desktop client log root for {UserDir}", userDir);
       }
+    }
+  }
+
+  private void TryDeleteTempZip(string? tempZipPath)
+  {
+    // Safe because the usings already closed the zip; a mid-archive throw would otherwise strand this partial file.
+    if (tempZipPath is null)
+    {
+      return;
+    }
+
+    try
+    {
+      _fileSystem.DeleteFile(tempZipPath);
+    }
+    catch (Exception cleanupEx)
+    {
+      _logger.LogWarning(cleanupEx, "Error cleaning up temporary ZIP file after failure: {ZipPath}", tempZipPath);
     }
   }
 }

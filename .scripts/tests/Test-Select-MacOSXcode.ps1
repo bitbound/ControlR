@@ -110,7 +110,7 @@ function New-Symlink {
 
 $scriptPath = Join-Path $PSScriptRoot "../Select-MacOSXcode.ps1"
 
-# --- Relative symlink, the shape the review flagged -------------------------------------
+# --- Relative symlink ---------------------------------------------------------------------
 # Xcode_26.0.app -> Xcode_26.0.1.app, both in the same directory. Resolving the target
 # against the process working directory instead of the link's parent would miss it and
 # leave DEVELOPER_DIR pointing through the symlink.

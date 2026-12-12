@@ -18,8 +18,8 @@ public interface IPermissionAssignmentSeeder
 
   /// <summary>
   /// Seeds the default permission baseline every interactive (non-external) user receives.
-  /// Call sites must not inline the preset list. Growing the baseline is a change here plus
-  /// the unreleased-migration parity update in RoleBackfillMigrationTests.
+  /// Call sites must not inline the preset list. The released role-backfill migration carries its
+  /// own fixed set, so growing this baseline needs no migration.
   /// </summary>
   Task SeedUserBaseline(
     Guid userId,
@@ -55,7 +55,7 @@ public class PermissionAssignmentSeeder(
       permissions.AddRange(presetPermissions);
     }
 
-    await SeedPermissionsCoreAsync(userId, tenantId, permissions, appliedPresets, cancellationToken)
+    await SeedPermissionsCore(userId, tenantId, permissions, appliedPresets, cancellationToken)
       .ConfigureAwait(false);
   }
 
@@ -68,7 +68,7 @@ public class PermissionAssignmentSeeder(
     CancellationToken cancellationToken = default) =>
     SeedAssignments(userId, tenantId, [PermissionPresets.SelfService], cancellationToken);
 
-  private async Task SeedPermissionsCoreAsync(
+  private async Task SeedPermissionsCore(
     Guid userId,
     Guid tenantId,
     IReadOnlyList<string> permissions,

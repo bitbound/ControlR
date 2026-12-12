@@ -11,6 +11,38 @@ namespace ControlR.Web.Server.Tests;
 public class PublicServerSettingsProviderServerTests(ITestOutputHelper testOutput)
 {
   [Fact]
+  public async Task GetPublicServerSettings_WhenLocalAuthDisabled_KeepsPublicRegistrationButHidesLocalRegistration()
+  {
+    // On an empty SSO-only instance the first-user bootstrap still reports registration open so an
+    // external identity can onboard, but the local Register affordance must agree with the refusal.
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      testOutput,
+      extraConfiguration: new Dictionary<string, string?> { ["AppOptions:DisableLocalAuth"] = "true" });
+
+    using var scope = testApp.CreateScope();
+    var provider = scope.ServiceProvider.GetRequiredService<IPublicServerSettingsProvider>();
+
+    var settings = await provider.GetPublicServerSettings();
+
+    Assert.True(settings.IsPublicRegistrationEnabled);
+    Assert.False(settings.IsLocalRegistrationEnabled);
+  }
+
+  [Fact]
+  public async Task GetPublicServerSettings_WhenLocalAuthEnabled_EnablesLocalRegistration()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(testOutput);
+
+    using var scope = testApp.CreateScope();
+    var provider = scope.ServiceProvider.GetRequiredService<IPublicServerSettingsProvider>();
+
+    var settings = await provider.GetPublicServerSettings();
+
+    Assert.True(settings.IsPublicRegistrationEnabled);
+    Assert.True(settings.IsLocalRegistrationEnabled);
+  }
+
+  [Fact]
   public async Task GetPublicServerSettings_WhenPublicBaseUrlConfigured_PopulatesPublicBaseUrl()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(
@@ -40,5 +72,25 @@ public class PublicServerSettingsProviderServerTests(ITestOutputHelper testOutpu
     var settings = await provider.GetPublicServerSettings();
 
     Assert.Null(settings.PublicBaseUrl);
+  }
+
+  [Fact]
+  public async Task GetPublicServerSettings_WhenSsoConfigured_ReportsSsoEnabled()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      testOutput,
+      extraConfiguration: new Dictionary<string, string?>
+      {
+        ["Oidc:Authority"] = "https://idp.example.com/realms/controlr",
+        ["Oidc:ClientId"] = "controlr-client",
+        ["Oidc:ClientSecret"] = "s3cret",
+      });
+
+    using var scope = testApp.CreateScope();
+    var provider = scope.ServiceProvider.GetRequiredService<IPublicServerSettingsProvider>();
+
+    var settings = await provider.GetPublicServerSettings();
+
+    Assert.True(settings.IsSsoEnabled);
   }
 }

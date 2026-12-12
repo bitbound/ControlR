@@ -24,15 +24,23 @@ public class ExternalUserCleanupBackgroundService(
     }
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-    var expiredUserIds = await db.Users
+    var expired = await db.Users
       .Where(x => x.AccountType == AccountType.ExternalUser)
       .Where(x => x.LastLogin != null && x.LastLogin < cutoff.Value)
-      .Select(x => x.Id)
+      .Select(x => new { x.Id, x.Email })
       .ToListAsync(cancellationToken);
 
-    if (expiredUserIds.Count == 0)
+    if (expired.Count == 0)
     {
       return 0;
+    }
+
+    var expiredUserIds = expired.Select(x => x.Id).ToList();
+
+    // The cleanup helper owns the invite rule, so this route does not restate it.
+    foreach (var email in expired.Select(x => x.Email).Distinct())
+    {
+      await PendingInviteCleanup.RemoveForUser(db, email, cancellationToken);
     }
 
     if (db.Database.IsRelational())
@@ -73,18 +81,9 @@ public class ExternalUserCleanupBackgroundService(
   {
     var cleanupDays = _appOptions.Value.ExternalUserCleanupAfterDays;
 
-    // 0 or negative disables cleanup by config intent. Sub-day values are
-    // treated the same way because a half-day cutoff would mass-delete most
-    // external users on each run — almost certainly a misconfiguration.
+    // Zero or negative disables cleanup by config intent.
     if (cleanupDays < 1)
     {
-      if (cleanupDays > 0)
-      {
-        _logger.LogError(
-          "External user cleanup is disabled: ExternalUserCleanupAfterDays is {CleanupDays}, which is less than 1 day. " +
-          "Sub-day values are likely a misconfiguration.",
-          cleanupDays);
-      }
       return null;
     }
 

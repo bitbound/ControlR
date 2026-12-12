@@ -1,9 +1,12 @@
 ﻿@page "/Account/Manage/DeletePersonalData"
 
+@using ControlR.Web.Server.Services.Users
+
 @inject UserManager<AppUser> UserManager
 @inject SignInManager<AppUser> SignInManager
 @inject IdentityRedirectManager RedirectManager
 @inject ILogger<DeletePersonalData> Logger
+@inject IDbContextFactory<AppDb> DbFactory
 
 <PageTitle>Delete Personal Data</PageTitle>
 
@@ -15,7 +18,7 @@
   Deleting this data will permanently remove your account, and this cannot be recovered.
 </MudAlert>
 
-<EditForm Model="Input" FormName="delete-user" OnValidSubmit="OnValidSubmitAsync" method="post">
+<EditForm Model="Input" FormName="delete-user" OnValidSubmit="OnValidSubmit" method="post">
   <DataAnnotationsValidator />
 
   <MudGrid>
@@ -58,7 +61,7 @@
     _requirePassword = await UserManager.HasPasswordAsync(_user);
   }
 
-  private async Task OnValidSubmitAsync()
+  private async Task OnValidSubmit()
   {
     if (_user is null)
     {
@@ -69,6 +72,14 @@
     {
       _message = "Error: Incorrect password.";
       return;
+    }
+
+    // This is an erasure request, so the invite rows naming this person go with them in every tenant.
+    // A row that outlives the account also makes the next password account for the address claimable,
+    // and cancelling that stale invite deletes whoever holds the address.
+    await using (var db = await DbFactory.CreateDbContextAsync())
+    {
+      await PendingInviteCleanup.RemoveForUser(db, _user.Email, HttpContext.RequestAborted);
     }
 
     var result = await UserManager.DeleteAsync(_user);

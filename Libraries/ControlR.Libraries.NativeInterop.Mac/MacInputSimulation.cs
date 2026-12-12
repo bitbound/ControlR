@@ -154,7 +154,7 @@ public static class MacInputSimulation
   // Function keys
   public const ushort kVK_Return = 0x24;
   public const ushort kVK_RightArrow = 0x7C;
-  public const ushort kVK_RightCommand = 0x36; // Added: right Command key virtual-key code
+  public const ushort kVK_RightCommand = 0x36;
   public const ushort kVK_RightControl = 0x3E;
   public const ushort kVK_RightOption = 0x3D;
   public const ushort kVK_RightShift = 0x3C;

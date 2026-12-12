@@ -29,6 +29,18 @@
       Access Tokens
     </MudNavLink>
   </AuthorizeView>
+  <AuthorizeView Policy="@(PolicyNames.RequireScriptsAnyRead)">
+    <MudNavLink Disabled="!_isAuthenticated" Href="@(ClientRoutes.Scripts)" Match="NavLinkMatch.Prefix"
+                Icon="@Icons.Material.Filled.Terminal">
+      Scripts
+    </MudNavLink>
+  </AuthorizeView>
+  <AuthorizeView Policy="@(PolicyNames.RequireScriptSchedulesRead)">
+    <MudNavLink Disabled="!_isAuthenticated" Href="@(ClientRoutes.ScriptSchedules)" Match="NavLinkMatch.Prefix"
+                Icon="@Icons.Material.Filled.EventRepeat">
+      Script Schedules
+    </MudNavLink>
+  </AuthorizeView>
   <AuthorizeView Policy="@(PolicyNames.RequireAssistSessionsConnect)">
     <MudNavLink Disabled="!_isAuthenticated" Href="@(ClientRoutes.AssistViewer)" Match="NavLinkMatch.Prefix"
                 Icon="@Icons.Material.Filled.SupportAgent">
@@ -93,11 +105,6 @@
         <MudNavLink Href="@(ClientRoutes.TenantServiceAccounts)" Match="NavLinkMatch.Prefix"
                     Icon="@Icons.Material.Filled.Badge">
           Tenant Service Accounts
-        </MudNavLink>
-      </AuthorizeView>
-      <AuthorizeView Policy="@(PolicyNames.RequireTenantUsersWrite)">
-        <MudNavLink Href="@(ClientRoutes.Invite)" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Email">
-          Invite
         </MudNavLink>
       </AuthorizeView>
       <AuthorizeView Policy="@(PolicyNames.RequirePermissionAssignmentsRead)">
@@ -179,7 +186,7 @@
       }
     </Authorized>
     <NotAuthorized>
-      @if (_isPublicRegistrationEnabled)
+      @if (_isLocalRegistrationEnabled)
       {
         <MudNavLink Href="Account/Register" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Person">
           Register
@@ -221,7 +228,7 @@
 
   private string? _currentUrl;
   private bool _isAuthenticated;
-  private bool _isPublicRegistrationEnabled;
+  private bool _isLocalRegistrationEnabled;
   private bool _canSeeTenantAdmin;
   private bool _canSeeServerAdmin;
   private bool _canSeeServerAuthorizationLogs;
@@ -238,12 +245,12 @@
   {
     await base.OnInitializedAsync();
 
-    _isPublicRegistrationEnabled = (await PublicRegistingsProvider.GetPublicServerSettings()).IsPublicRegistrationEnabled;
+    _isLocalRegistrationEnabled = (await PublicRegistingsProvider.GetPublicServerSettings()).IsLocalRegistrationEnabled;
 
     var state = await AuthState.GetAuthenticationStateAsync();
     _isAuthenticated = state.User.IsAuthenticated();
     UpdateSectionVisibility(state.User);
-    await LoadExpandedStateAsync();
+    await LoadExpandedState();
 
     AuthState.AuthenticationStateChanged += HandleAuthStateChanged;
     _currentUrl = NavMan.ToBaseRelativePath(NavMan.Uri);
@@ -298,16 +305,16 @@
   private async Task HandleTenantAdminExpandedChanged(bool expanded)
   {
     _tenantAdminExpanded = expanded;
-    await SaveExpandedStateAsync(TenantAdminExpandedKey, expanded);
+    await SaveExpandedState(TenantAdminExpandedKey, expanded);
   }
 
   private async Task HandleServerAdminExpandedChanged(bool expanded)
   {
     _serverAdminExpanded = expanded;
-    await SaveExpandedStateAsync(ServerAdminExpandedKey, expanded);
+    await SaveExpandedState(ServerAdminExpandedKey, expanded);
   }
 
-  private async Task LoadExpandedStateAsync()
+  private async Task LoadExpandedState()
   {
     if (!RendererInfo.IsInteractive || !LocalStorage.Exists)
     {
@@ -325,7 +332,7 @@
     }
   }
 
-  private async Task SaveExpandedStateAsync(string key, bool expanded)
+  private async Task SaveExpandedState(string key, bool expanded)
   {
     if (!RendererInfo.IsInteractive || !LocalStorage.Exists)
     {

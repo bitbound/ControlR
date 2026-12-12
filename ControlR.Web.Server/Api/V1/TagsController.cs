@@ -96,7 +96,7 @@ public class TagsController : ControllerBase
       return Forbid();
     }
 
-    var response = await BuildResponseAsync(
+    var response = await BuildResponse(
       appDb, scopeResolver, tagId, resolvedTenantId, cancellationToken);
 
     if (response is null)
@@ -194,7 +194,7 @@ public class TagsController : ControllerBase
     // Build the response from a detached query. Applying the read-scope filter to the tracked
     // instance would replace its Devices collection, and EF would then delete the tag's device
     // links on the next save.
-    var response = await BuildResponseAsync(
+    var response = await BuildResponse(
       appDb, scopeResolver, tagId, resolvedTenantId, cancellationToken);
 
     if (response is null)
@@ -205,7 +205,7 @@ public class TagsController : ControllerBase
     return Ok(response);
   }
 
-  private async Task<TagResponseDto?> BuildResponseAsync(
+  private async Task<TagResponseDto?> BuildResponse(
     AppDb appDb,
     IDeviceAccessScopeResolver scopeResolver,
     Guid tagId,

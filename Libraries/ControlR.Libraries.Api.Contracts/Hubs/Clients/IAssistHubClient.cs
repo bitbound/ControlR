@@ -21,4 +21,9 @@ public interface IAssistHubClient
   Task AssistConsentTimedOut(AssistConsentTimedOutDto dto) => Task.CompletedTask;
   Task AssistSessionEnded(AssistSessionEndedDto dto);
   Task AssistSessionStarted(AssistSessionStartedDto dto);
+  /// <summary>
+  /// Sent to the assist app when one viewer leaves a session that keeps running, so it retires that
+  /// row and not the whole session. Browser clients never receive it, so it is a no-op default.
+  /// </summary>
+  Task AssistViewerEnded(AssistViewerEndedDto dto) => Task.CompletedTask;
 }

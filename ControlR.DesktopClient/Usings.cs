@@ -4,7 +4,6 @@ global using ControlR.DesktopClient.Common.ServiceInterfaces.Toaster;
 global using Avalonia.Threading;
 global using ControlR.DesktopClient.Extensions;
 global using ControlR.DesktopClient.ViewModels;
-global using ControlR.DesktopClient.ViewModels.Internals;
 global using ControlR.Libraries.Shared.Extensions;
 global using ControlR.DesktopClient.Views;
 global using CommunityToolkit.Mvvm.Input;
@@ -23,6 +22,7 @@ global using ControlR.Libraries.NativeInterop.Windows;
 
 #if IS_MACOS
 global using ControlR.DesktopClient.Mac;
+global using ControlR.DesktopClient.Mac.RenderReadiness;
 #endif
 
 #if IS_LINUX

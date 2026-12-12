@@ -26,7 +26,7 @@ public class AuthorizationChangeLogCleanupBackgroundService(
     var query = db.AuthorizationChangeLogs
       .Where(x => x.CreatedAt < cutoff.Value);
 
-    var removedCount = await query.ExecuteDeleteCompatAsync(db, cancellationToken);
+    var removedCount = await query.ExecuteDeleteCompat(db, cancellationToken);
 
     if (removedCount > 0)
     {

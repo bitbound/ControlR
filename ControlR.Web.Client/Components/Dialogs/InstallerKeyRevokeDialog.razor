@@ -1,0 +1,71 @@
+@using ControlR.Libraries.Api.Contracts.Enums
+@using MudBlazor
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Revoke Installer Key</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText>
+            Are you sure you want to revoke key "@KeyLabel"? Revoking stops it from installing
+            any more agents.
+        </MudText>
+
+        <MudSelect T="InstallerKeyRevokedReason"
+                   @bind-Value="_reason"
+                   Label="Reason"
+                   Dense="true"
+                   Margin="Margin.Dense"
+                   Class="mt-4">
+            <MudSelectItem T="InstallerKeyRevokedReason" Value="InstallerKeyRevokedReason.Retired">Retired</MudSelectItem>
+            <MudSelectItem T="InstallerKeyRevokedReason" Value="InstallerKeyRevokedReason.Compromised">Compromised</MudSelectItem>
+            <MudSelectItem T="InstallerKeyRevokedReason" Value="InstallerKeyRevokedReason.Other">Other</MudSelectItem>
+        </MudSelect>
+
+        @if (_uninstalls)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mt-3">
+                Agents already installed with this key will be uninstalled. Devices that are
+                offline will uninstall the agent the next time they check in.
+            </MudAlert>
+        }
+        else if (BlocksAuth)
+        {
+            <MudText Class="mt-3">Agents already installed with it keep running, but are refused at their next connection.</MudText>
+        }
+        else
+        {
+            <MudText Class="mt-3">Agents already installed with it keep running.</MudText>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" OnClick="Submit">Revoke</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private InstallerKeyRevokedReason _reason = InstallerKeyRevokedReason.Retired;
+
+    [CascadingParameter]
+    public required IMudDialogInstance MudDialog { get; set; }
+
+    [Parameter]
+    public string KeyLabel { get; set; } = "";
+
+    // The key's own policy can order the uninstall no matter which reason is picked, so the warning
+    // has to appear before anyone picks one.
+    [Parameter]
+    public bool UninstallsAgents { get; set; }
+
+    // A key whose revoke blocks auth refuses enrolled agents at their next handshake even though live
+    // connections keep running, so the plain "keep running" line would understate what the revoke does.
+    [Parameter]
+    public bool BlocksAuth { get; set; }
+
+    private bool _uninstalls => UninstallsAgents || _reason == InstallerKeyRevokedReason.Compromised;
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Submit() => MudDialog.Close(DialogResult.Ok(_reason));
+}

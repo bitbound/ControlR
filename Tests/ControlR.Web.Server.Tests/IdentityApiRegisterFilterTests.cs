@@ -122,7 +122,6 @@ public class IdentityApiRegisterFilterTests(ITestOutputHelper testOutput)
         ["AppOptions:DisableEmailSending"] = "true",
       });
 
-    // First call succeeds.
     using var httpClient = await testServer.GetHttpClient();
     var request = new RegisterRequest { Email = "dupe@test.local", Password = "T3stP@ssw0rd!" };
     var firstResponse = await httpClient.PostAsJsonAsync(
@@ -131,7 +130,6 @@ public class IdentityApiRegisterFilterTests(ITestOutputHelper testOutput)
       TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
 
-    // Second call with same email should fail.
     var secondResponse = await httpClient.PostAsJsonAsync(
       $"{HttpConstants.Internal.AuthEndpoint}/register",
       request,
