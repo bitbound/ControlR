@@ -15,7 +15,7 @@ public interface IScriptReachGate
   /// Returns <c>null</c> when the actor may run scripts on every device, or the problem to answer
   /// with when the change would expose a device the actor cannot run scripts on.
   /// </summary>
-  Task<IActionResult?> RequireReach(
+  Task<ObjectResult?> RequireReach(
     PrincipalDescriptor actor,
     Guid tenantId,
     IReadOnlyList<Guid> deviceIds,
@@ -31,7 +31,7 @@ public sealed class ScriptReachGate(
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
 
-  public async Task<IActionResult?> RequireReach(
+  public async Task<ObjectResult?> RequireReach(
     PrincipalDescriptor actor,
     Guid tenantId,
     IReadOnlyList<Guid> deviceIds,
@@ -47,7 +47,7 @@ public sealed class ScriptReachGate(
     {
       Status = StatusCodes.Status403Forbidden,
       Title = V1ProblemTitles.Forbidden,
-      Detail = $"This change would expose {unreachable.Count} device(s) to a script schedule, and you do not have permission to run scripts on them.",
+      Detail = "You do not have permission to run scripts on every device this change affects.",
     })
     {
       StatusCode = StatusCodes.Status403Forbidden,

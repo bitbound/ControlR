@@ -5,6 +5,9 @@ using ControlR.Web.Server.Services.Scripts;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
 
+using ControlR.Web.Server.Services.Authorization.Capabilities;
+using ControlR.Web.Server.Authz.Permissions;
+using ControlR.Web.Server.Constants;
 namespace ControlR.Web.Server.Api.V1;
 
 /// <summary>
@@ -22,6 +25,7 @@ public class ScriptsController(
   IScriptLibraryAccess libraryAccess) : ControllerBase
 {
   internal const string ScriptDeletedReason = "The script was deleted before this device ran it.";
+
   private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
   private readonly TimeProvider _timeProvider = timeProvider;
 
@@ -449,6 +453,8 @@ public class ScriptsController(
   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status412PreconditionFailed, "application/problem+json")]
   public async Task<ActionResult<ScriptResponseDto>> Update(
     [FromServices] AppDb appDb,
+    [FromServices] IScriptReachGate scriptReach,
+    [FromServices] IScriptScheduleTargetResolver targetResolver,
     [FromRoute] Guid scriptId,
     [FromQuery] Guid tenantId,
     [FromBody] ScriptUpdateRequestDto request,
@@ -475,6 +481,13 @@ public class ScriptsController(
     if (!await _libraryAccess.CanMutate(User, resolvedTenantId, script.OwnerUserId, PermissionNames.TenantScriptsWrite, cancellationToken))
     {
       return Forbid();
+    }
+
+    if ((request.Content != script.Content || request.TimeoutSeconds != script.TimeoutSeconds) &&
+      await RequireDependentScheduleReach(
+        appDb, scriptReach, targetResolver, resolvedTenantId, scriptId, cancellationToken) is { } reachProblem)
+    {
+      return reachProblem;
     }
 
     var (folder, folderProblem) = await LoadFolder(appDb, resolvedTenantId, request.FolderId, cancellationToken);
@@ -607,6 +620,42 @@ public class ScriptsController(
       title: "Invalid library",
       statusCode: StatusCodes.Status400BadRequest);
 
+  /// <summary>
+  /// Refuses a body or timeout rewrite when a schedule bound to the script targets a device the
+  /// caller cannot run scripts on. The schedule would run the new body under its creator's reach.
+  /// </summary>
+  private async Task<ActionResult?> RequireDependentScheduleReach(
+    AppDb appDb,
+    IScriptReachGate scriptReach,
+    IScriptScheduleTargetResolver targetResolver,
+    Guid tenantId,
+    Guid scriptId,
+    CancellationToken cancellationToken)
+  {
+    if (User.ToPrincipalDescriptor() is not { } actor)
+    {
+      return Problem(
+        detail: "User ID not found.",
+        statusCode: StatusCodes.Status400BadRequest,
+        title: V1ProblemTitles.InvalidRequest);
+    }
+
+    var schedules = await appDb.ScriptSchedules
+      .AsNoTracking()
+      .Include(x => x.Targets)
+      .Where(x => x.ScriptId == scriptId && x.TenantId == tenantId)
+      .ToListAsync(cancellationToken);
+
+    var deviceIds = new HashSet<Guid>();
+    foreach (var schedule in schedules)
+    {
+      deviceIds.UnionWith(await targetResolver.ResolveDeviceIds(
+        appDb, tenantId, schedule.Targets, schedule.TargetFilterMatchMode, cancellationToken));
+    }
+
+    return await scriptReach.RequireReach(actor, tenantId, [.. deviceIds], cancellationToken);
+  }
+
   private ObjectResult? Validate(string name, string? description, string content, int timeoutSeconds)
   {
     if (string.IsNullOrWhiteSpace(name))
@@ -668,4 +717,5 @@ public class ScriptsController(
 
     return null;
   }
+
 }
