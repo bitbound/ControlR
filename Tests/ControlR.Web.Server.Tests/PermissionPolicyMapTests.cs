@@ -28,7 +28,7 @@ public class PermissionPolicyMapTests
     var clientGlobalPolicies = new[]
     {
       PolicyNames.RequireAgentInstall,
-      PolicyNames.RequireAuthorizationLogsRead,
+      PolicyNames.RequireAuditLogsRead,
       PolicyNames.RequireCustomersRead,
       PolicyNames.RequireCustomersWrite,
       PolicyNames.RequireDeviceGroupsRead,
@@ -42,7 +42,7 @@ public class PermissionPolicyMapTests
       PolicyNames.RequireScriptSchedulesWrite,
       PolicyNames.RequireScriptsRead,
       PolicyNames.RequireScriptsWrite,
-      PolicyNames.RequireServerAuthorizationLogsRead,
+      PolicyNames.RequireServerAuditLogsRead,
       PolicyNames.RequireServerPermissionsWrite,
       PolicyNames.RequireServerServiceAccountsRead,
       PolicyNames.RequireServerServiceAccountsRotateCredentials,

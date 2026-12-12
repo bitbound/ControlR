@@ -15,9 +15,9 @@ using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuditLogs;
 namespace ControlR.Web.Server.Tests.V1;
 
 /// <summary>
-/// V1 authorization change log endpoint audience scoping: holders of server.authorization-logs.read
+/// V1 authorization change log endpoint audience scoping: holders of server.audit-logs.read
 /// inspect the tenant the required tenantId query parameter selects (any tenant), holders of
-/// tenant.authorization-logs.read see only their own tenant, and other principals are forbidden.
+/// tenant.audit-logs.read see only their own tenant, and other principals are forbidden.
 /// </summary>
 public class AuditLogsV1ControllerTests(ITestOutputHelper testOutput)
 {
@@ -65,7 +65,7 @@ public class AuditLogsV1ControllerTests(ITestOutputHelper testOutput)
 
     using var scope = testServer.Services.CreateScope();
 
-    // The Server Administrator holds server.authorization-logs.read at Server scope, whose catalog
+    // The Server Administrator holds server.audit-logs.read at Server scope, whose catalog
     // description covers server-scoped entries. Carrying a tenant claim must not hide them.
     var controller = await scope.CreateControllerWithUser<AuditLogsController>(serverAdmin);
 
@@ -120,7 +120,7 @@ public class AuditLogsV1ControllerTests(ITestOutputHelper testOutput)
       db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
         PermissionPrincipalKind.ServiceAccount,
         account.Id,
-        PermissionNames.ServerAuthorizationLogsRead,
+        PermissionNames.ServerAuditLogsRead,
         PermissionScopeKind.Server,
         scopeId: null,
         owningTenantId: null,
@@ -374,7 +374,7 @@ public class AuditLogsV1ControllerTests(ITestOutputHelper testOutput)
       db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
         PermissionPrincipalKind.User,
         serverAdmin.Id,
-        PermissionNames.ServerAuthorizationLogsRead,
+        PermissionNames.ServerAuditLogsRead,
         PermissionScopeKind.Server,
         null,
         tenantA.Id,

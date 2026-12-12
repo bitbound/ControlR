@@ -29,7 +29,7 @@ public class RoleBackfillMigrationTests(ITestOutputHelper output)
   /// <summary>
   /// Regression guard: the role→permission backfill must be a complete,
   /// correctly-scoped superset of every preset. TenantPermissionsRead and
-  /// TenantAuthorizationLogsRead must also be backfilled to Tenant scope (not Server), matching
+  /// TenantAuditLogsRead must also be backfilled to Tenant scope (not Server), matching
   /// PermissionCatalog.
   /// </summary>
   [Fact]
@@ -84,7 +84,7 @@ public class RoleBackfillMigrationTests(ITestOutputHelper output)
     // Server-scoped subset of the Server Administrator preset (server-only permissions).
     var expectedServer = new[]
     {
-      PermissionNames.ServerAuthorizationLogsRead,
+      PermissionNames.ServerAuditLogsRead,
       PermissionNames.ServerPermissionsRead,
       PermissionNames.ServerPermissionsWrite,
       PermissionNames.ServerSettingsWrite,
@@ -101,7 +101,7 @@ public class RoleBackfillMigrationTests(ITestOutputHelper output)
     var expectedTenant = new[]
     {
       PermissionNames.TenantPermissionsRead,
-      PermissionNames.TenantAuthorizationLogsRead,
+      PermissionNames.TenantAuditLogsRead,
       PermissionNames.TenantPermissionsWrite,
       PermissionNames.TenantPermissionsDeny,
       PermissionNames.TenantUsersWrite,

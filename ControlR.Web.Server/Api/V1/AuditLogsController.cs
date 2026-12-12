@@ -43,12 +43,12 @@ public class AuditLogsController(
 
     var serverResource = new ResourceDescriptor(PermissionScopeKind.Server);
     var requestServer = new PermissionEvaluationRequest(
-      PermissionNames.ServerAuthorizationLogsRead,
+      PermissionNames.ServerAuditLogsRead,
       serverResource);
 
     var requestTenant = principal.TenantId.HasValue
       ? new PermissionEvaluationRequest(
-          PermissionNames.TenantAuthorizationLogsRead,
+          PermissionNames.TenantAuditLogsRead,
           new ResourceDescriptor(
             PermissionScopeKind.Tenant,
             principal.TenantId.Value,
@@ -75,7 +75,7 @@ public class AuditLogsController(
     Guid scopedTenantId;
     if (canReadServer)
     {
-      // Server-scoped readers hold server.authorization-logs.read, which authorizes inspecting
+      // Server-scoped readers hold server.audit-logs.read, which authorizes inspecting
       // any tenant. The required tenantId query parameter is the tenant they select.
       scopedTenantId = tenantId;
     }
@@ -101,7 +101,7 @@ public class AuditLogsController(
   /// Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,
   /// server administrator grants, and other changes that belong to no tenant. The route takes no
   /// tenantId, because the rows it serves have no tenant. It requires
-  /// server.authorization-logs.read, the Server-scope grant the catalog describes as covering all
+  /// server.audit-logs.read, the Server-scope grant the catalog describes as covering all
   /// tenants including server-scoped entries, so both server service accounts and Server
   /// Administrator users reach it.
   /// </summary>
@@ -128,7 +128,7 @@ public class AuditLogsController(
     // must still read the server-scoped rows it is documented to cover. A principal without the
     // permission is refused here, before any query runs.
     var requestServer = new PermissionEvaluationRequest(
-      PermissionNames.ServerAuthorizationLogsRead,
+      PermissionNames.ServerAuditLogsRead,
       new ResourceDescriptor(PermissionScopeKind.Server));
 
     var decisions = await _permissionEvaluator.EvaluateBatch(

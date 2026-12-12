@@ -48,7 +48,7 @@ public static class PermissionPolicies
     {
       [PolicyNames.RequireAgentInstall] = new(PermissionNames.AgentInstall, PermissionScopeKind.Tenant),
       [PolicyNames.RequireAssistSessionsConnect] = new(PermissionNames.AssistSessionsConnect, PermissionScopeKind.Tenant),
-      [PolicyNames.RequireAuthorizationLogsRead] = new(PermissionNames.TenantAuthorizationLogsRead, PermissionScopeKind.Tenant),
+      [PolicyNames.RequireAuditLogsRead] = new(PermissionNames.TenantAuditLogsRead, PermissionScopeKind.Tenant),
       [PolicyNames.RequireCustomersRead] = new(PermissionNames.TenantCustomersRead, PermissionScopeKind.Tenant),
       [PolicyNames.RequireCustomersWrite] = new(PermissionNames.TenantCustomersWrite, PermissionScopeKind.Tenant),
       [PolicyNames.RequireDeviceGroupAssignDevices] = new(PermissionNames.DeviceGroupAssignDevices, PermissionScopeKind.DeviceGroup),
@@ -68,7 +68,7 @@ public static class PermissionPolicies
       [PolicyNames.RequirePersonalAccessTokenSelfWrite] = new(PermissionNames.PersonalAccessTokenSelfWrite, PermissionScopeKind.Tenant),
       [PolicyNames.RequirePersonalAccessTokensOthersRead] = new(PermissionNames.PersonalAccessTokenOthersRead, PermissionScopeKind.Tenant),
       [PolicyNames.RequirePersonalAccessTokensOthersWrite] = new(PermissionNames.PersonalAccessTokenOthersWrite, PermissionScopeKind.Tenant),
-      [PolicyNames.RequireServerAuthorizationLogsRead] = new(PermissionNames.ServerAuthorizationLogsRead, PermissionScopeKind.Server),
+      [PolicyNames.RequireServerAuditLogsRead] = new(PermissionNames.ServerAuditLogsRead, PermissionScopeKind.Server),
       [PolicyNames.RequireServerPermissionsRead] = new(PermissionNames.ServerPermissionsRead, PermissionScopeKind.Server),
       [PolicyNames.RequireServerPermissionsWrite] = new(PermissionNames.ServerPermissionsWrite, PermissionScopeKind.Server),
       [PolicyNames.RequireServerSettingsWrite] = new(PermissionNames.ServerSettingsWrite, PermissionScopeKind.Server),

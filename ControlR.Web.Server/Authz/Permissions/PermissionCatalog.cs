@@ -77,7 +77,7 @@ public static class PermissionCatalog
     var deviceGroup = ImmutableArray.Create(PermissionScopeKind.DeviceGroup, PermissionScopeKind.Tenant);
     var userGroup = ImmutableArray.Create(PermissionScopeKind.UserGroup, PermissionScopeKind.Tenant);
 
-    Add(PermissionNames.ServerAuthorizationLogsRead, PermissionCategories.Servers, "Read Server Authorization Logs", "View authorization change logs across all tenants, including server-scoped entries.", server);
+    Add(PermissionNames.ServerAuditLogsRead, PermissionCategories.Servers, "Read Server Audit Logs", "View audit logs across all tenants, including server-scoped entries.", server);
     Add(PermissionNames.ServerPermissionsRead, PermissionCategories.Servers, "Read Server Permission Assignments", "View server-scoped permission assignments.", server);
     Add(PermissionNames.ServerPermissionsWrite, PermissionCategories.Servers, "Manage Server Permission Assignments", "Create, update, and delete server-scoped permission assignments.", server, selfRemovable: false);
     Add(PermissionNames.ServerSettingsWrite, PermissionCategories.Servers, "Manage Server Settings", "Configure server settings: the server-wide alert and SMTP test email.", server);
@@ -110,7 +110,7 @@ public static class PermissionCatalog
     Add(PermissionNames.TenantScriptSchedulesWrite, PermissionCategories.Scripts, "Manage Script Schedules", "Create, update, and start script schedules whose targets are within the caller's own device access. A run executes the script on devices as its creator, re-checked before each dispatch.", tenant);
     Add(PermissionNames.TenantScriptSchedulesDelete, PermissionCategories.Scripts, "Delete Script Schedules", "Delete script schedules.", tenant);
     Add(PermissionNames.TenantPermissionsRead, PermissionCategories.Tenants, "Read Permissions", "View permission assignments within the tenant.", tenant);
-    Add(PermissionNames.TenantAuthorizationLogsRead, PermissionCategories.Tenants, "Read Authorization Logs", "View the tenant's authorization change log.", tenant);
+    Add(PermissionNames.TenantAuditLogsRead, PermissionCategories.Tenants, "Read Audit Logs", "View the tenant's audit log.", tenant);
     Add(PermissionNames.TenantPermissionsWrite, PermissionCategories.Tenants, "Manage Permissions", "Create and update allow permission assignments within the tenant.", tenant, selfRemovable: false);
     Add(PermissionNames.TenantPermissionsDeny, PermissionCategories.Tenants, "Manage Deny Permissions", "Create and update deny permission assignments. Required for deny-effect assignments at any scope, including server scope.", tenant, selfRemovable: false);
 
