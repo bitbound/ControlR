@@ -7,7 +7,7 @@ public static class PolicyNames
 {
   public const string RequireAgentInstall = "RequireAgentInstall";
   public const string RequireAssistSessionsConnect = "RequireAssistSessionsConnect";
-  public const string RequireAuthorizationLogsRead = "RequireAuthorizationLogsRead";
+  public const string RequireAuditLogsRead = "RequireAuditLogsRead";
   public const string RequireCustomersRead = "RequireCustomersRead";
   public const string RequireCustomersWrite = "RequireCustomersWrite";
   public const string RequireDeviceGroupAssignDevices = "RequireDeviceGroupAssignDevices";
@@ -34,7 +34,7 @@ public static class PolicyNames
   public const string RequireScriptsRead = "RequireScriptsRead";
   public const string RequireScriptsSelfWrite = "RequireScriptsSelfWrite";
   public const string RequireScriptsWrite = "RequireScriptsWrite";
-  public const string RequireServerAuthorizationLogsRead = "RequireServerAuthorizationLogsRead";
+  public const string RequireServerAuditLogsRead = "RequireServerAuditLogsRead";
   public const string RequireServerPermissionsRead = "RequireServerPermissionsRead";
   public const string RequireServerPermissionsWrite = "RequireServerPermissionsWrite";
   public const string RequireServerServiceAccountsRead = "RequireServerServiceAccountsRead";

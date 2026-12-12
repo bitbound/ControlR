@@ -2,7 +2,7 @@ using ControlR.Libraries.Hosting;
 
 namespace ControlR.Web.Server.Services.Authorization;
 
-public class AuthorizationChangeLogCleanupBackgroundService(
+public class AuditLogCleanupBackgroundService(
   IDbContextFactory<AppDb> dbContextFactory,
   IOptions<AppOptions> appOptions,
   TimeProvider timeProvider,
@@ -23,7 +23,7 @@ public class AuthorizationChangeLogCleanupBackgroundService(
     }
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-    var query = db.AuthorizationChangeLogs
+    var query = db.AuditLogs
       .Where(x => x.CreatedAt < cutoff.Value);
 
     var removedCount = await query.ExecuteDeleteCompat(db, cancellationToken);
@@ -51,7 +51,7 @@ public class AuthorizationChangeLogCleanupBackgroundService(
 
   private DateTimeOffset? GetRetentionCutoff()
   {
-    var retentionDays = _appOptions.Value.AuthorizationChangeLogRetentionDays;
+    var retentionDays = _appOptions.Value.AuditLogRetentionDays;
     if (retentionDays <= 0)
     {
       return null;

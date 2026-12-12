@@ -2,9 +2,9 @@ using System.ComponentModel.DataAnnotations;
 
 using ControlR.Libraries.Api.Contracts.Constants;
 
-namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuthorizationChangeLogs;
+namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuditLogs;
 
-public class AuthorizationChangeLogSearchQueryDto
+public class AuditLogSearchQueryDto
 {
   public string? ActionType { get; set; }
 
@@ -16,7 +16,7 @@ public class AuthorizationChangeLogSearchQueryDto
 
   public int PageSize { get; set; } = 50;
 
-  [MaxLength(DtoLimits.AuthorizationChangeLogSearchTextMaxLength)]
+  [MaxLength(DtoLimits.AuditLogSearchTextMaxLength)]
   public string? SearchText { get; set; }
 
   public string? TargetType { get; set; }

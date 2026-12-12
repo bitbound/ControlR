@@ -2,13 +2,13 @@ using System.Net.Http.Json;
 using ControlR.ApiClient.Interfaces.V1;
 using ControlR.Libraries.Api.Contracts.Constants;
 using ControlR.Libraries.Api.Contracts.Dtos;
-using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuthorizationChangeLogs;
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuditLogs;
 
 namespace ControlR.ApiClient;
 
 internal partial class V1Api
 {
-  private static string BuildAuthorizationChangeLogsQuery(
+  private static string BuildAuditLogsQuery(
     Guid? tenantId,
     int page,
     int pageSize,
@@ -63,7 +63,7 @@ internal partial class V1Api
     return $"?{string.Join("&", parameters)}";
   }
 
-  async Task<ApiResult<AuthorizationChangeLogsResponseDto>> IAuthorizationChangeLogsApi.GetAuthorizationChangeLogs(
+  async Task<ApiResult<AuditLogsResponseDto>> IAuditLogsApi.GetAuditLogs(
     Guid tenantId,
     int page,
     int pageSize,
@@ -77,16 +77,16 @@ internal partial class V1Api
   {
     return await _client.ExecuteApiCall(async () =>
     {
-      var query = BuildAuthorizationChangeLogsQuery(
+      var query = BuildAuditLogsQuery(
         tenantId, page, pageSize, actionType, actorType, targetType, searchText, from, to);
 
-      return await _client.HttpClient.GetFromJsonAsync<AuthorizationChangeLogsResponseDto>(
-        $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}{query}", cancellationToken)
+      return await _client.HttpClient.GetFromJsonAsync<AuditLogsResponseDto>(
+        $"{HttpConstants.V1.AuditLogsEndpoint}{query}", cancellationToken)
         ?? throw new InvalidOperationException("Empty response from authorization change logs endpoint.");
     });
   }
 
-  async Task<ApiResult<AuthorizationChangeLogsResponseDto>> IAuthorizationChangeLogsApi.GetServerAuthorizationChangeLogs(
+  async Task<ApiResult<AuditLogsResponseDto>> IAuditLogsApi.GetServerAuditLogs(
     int page,
     int pageSize,
     string? actionType,
@@ -99,11 +99,11 @@ internal partial class V1Api
   {
     return await _client.ExecuteApiCall(async () =>
     {
-      var query = BuildAuthorizationChangeLogsQuery(
+      var query = BuildAuditLogsQuery(
         null, page, pageSize, actionType, actorType, targetType, searchText, from, to);
 
-      return await _client.HttpClient.GetFromJsonAsync<AuthorizationChangeLogsResponseDto>(
-        $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}/server{query}", cancellationToken)
+      return await _client.HttpClient.GetFromJsonAsync<AuditLogsResponseDto>(
+        $"{HttpConstants.V1.AuditLogsEndpoint}/server{query}", cancellationToken)
         ?? throw new InvalidOperationException("Empty response from server authorization change logs endpoint.");
     });
   }

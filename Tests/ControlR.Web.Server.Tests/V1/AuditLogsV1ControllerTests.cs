@@ -10,16 +10,16 @@ using ControlR.Web.Server.Services.PermissionAssignments;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuthorizationChangeLogs;
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuditLogs;
 
 namespace ControlR.Web.Server.Tests.V1;
 
 /// <summary>
-/// V1 authorization change log endpoint audience scoping: holders of server.authorization-logs.read
+/// V1 authorization change log endpoint audience scoping: holders of server.audit-logs.read
 /// inspect the tenant the required tenantId query parameter selects (any tenant), holders of
-/// tenant.authorization-logs.read see only their own tenant, and other principals are forbidden.
+/// tenant.audit-logs.read see only their own tenant, and other principals are forbidden.
 /// </summary>
-public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutput)
+public class AuditLogsV1ControllerTests(ITestOutputHelper testOutput)
 {
   private readonly ITestOutputHelper _testOutput = testOutput;
 
@@ -36,28 +36,28 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     {
       await using var db = setupScope.ServiceProvider.GetRequiredService<ControlR.Web.Server.Data.AppDb>();
 
-      db.AuthorizationChangeLogs.AddRange(
-        new AuthorizationChangeLog
+      db.AuditLogs.AddRange(
+        new AuditLog
         {
-          ActionType = AuthorizationChangeLogActions.ServiceAccountCreated,
+          ActionType = AuditLogActions.ServiceAccountCreated,
           ActorPrincipalId = null,
-          ActorPrincipalType = AuthorizationChangeLogActorTypes.System,
+          ActorPrincipalType = AuditLogActorTypes.System,
           CreatedAt = DateTimeOffset.UtcNow,
           Id = serverEntryId,
           OwningTenantId = null,
           TargetId = Guid.NewGuid(),
-          TargetType = AuthorizationChangeLogTargetTypes.ServiceAccount
+          TargetType = AuditLogTargetTypes.ServiceAccount
         },
-        new AuthorizationChangeLog
+        new AuditLog
         {
-          ActionType = AuthorizationChangeLogActions.PermissionAssignmentCreated,
+          ActionType = AuditLogActions.PermissionAssignmentCreated,
           ActorPrincipalId = Guid.NewGuid(),
-          ActorPrincipalType = AuthorizationChangeLogActorTypes.User,
+          ActorPrincipalType = AuditLogActorTypes.User,
           CreatedAt = DateTimeOffset.UtcNow,
           Id = tenantEntryId,
           OwningTenantId = tenantA.Id,
           TargetId = Guid.NewGuid(),
-          TargetType = AuthorizationChangeLogTargetTypes.PermissionAssignment
+          TargetType = AuditLogTargetTypes.PermissionAssignment
         });
 
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -65,14 +65,14 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
 
     using var scope = testServer.Services.CreateScope();
 
-    // The Server Administrator holds server.authorization-logs.read at Server scope, whose catalog
+    // The Server Administrator holds server.audit-logs.read at Server scope, whose catalog
     // description covers server-scoped entries. Carrying a tenant claim must not hide them.
-    var controller = await scope.CreateControllerWithUser<AuthorizationChangeLogsController>(serverAdmin);
+    var controller = await scope.CreateControllerWithUser<AuditLogsController>(serverAdmin);
 
     var result = await controller.GetServerScoped(
-      new AuthorizationChangeLogSearchQueryDto(), TestContext.Current.CancellationToken);
+      new AuditLogSearchQueryDto(), TestContext.Current.CancellationToken);
 
-    var response = Assert.IsType<AuthorizationChangeLogsResponseDto>(
+    var response = Assert.IsType<AuditLogsResponseDto>(
       Assert.IsType<OkObjectResult>(result.Result).Value);
     Assert.Contains(response.Items, x => x.Id == serverEntryId);
     Assert.DoesNotContain(response.Items, x => x.Id == tenantEntryId);
@@ -86,10 +86,10 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     var (_, _, _, tenantAdminA) = await SetupTenantsWithEntries(testServer);
 
     using var scope = testServer.Services.CreateScope();
-    var controller = await scope.CreateControllerWithUser<AuthorizationChangeLogsController>(tenantAdminA);
+    var controller = await scope.CreateControllerWithUser<AuditLogsController>(tenantAdminA);
 
     var result = await controller.GetServerScoped(
-      new AuthorizationChangeLogSearchQueryDto(), TestContext.Current.CancellationToken);
+      new AuditLogSearchQueryDto(), TestContext.Current.CancellationToken);
 
     Assert.IsType<ForbidResult>(result.Result);
   }
@@ -120,7 +120,7 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
       db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
         PermissionPrincipalKind.ServiceAccount,
         account.Id,
-        PermissionNames.ServerAuthorizationLogsRead,
+        PermissionNames.ServerAuditLogsRead,
         PermissionScopeKind.Server,
         scopeId: null,
         owningTenantId: null,
@@ -128,28 +128,28 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
 
       // One row belonging to no tenant (the only kind this route serves) and one tenant-owned row
       // the route must hide.
-      db.AuthorizationChangeLogs.AddRange(
-        new AuthorizationChangeLog
+      db.AuditLogs.AddRange(
+        new AuditLog
         {
-          ActionType = AuthorizationChangeLogActions.ServiceAccountCreated,
+          ActionType = AuditLogActions.ServiceAccountCreated,
           ActorPrincipalId = null,
-          ActorPrincipalType = AuthorizationChangeLogActorTypes.System,
+          ActorPrincipalType = AuditLogActorTypes.System,
           CreatedAt = DateTimeOffset.UtcNow,
           Id = serverEntryId,
           OwningTenantId = null,
           TargetId = Guid.NewGuid(),
-          TargetType = AuthorizationChangeLogTargetTypes.ServiceAccount
+          TargetType = AuditLogTargetTypes.ServiceAccount
         },
-        new AuthorizationChangeLog
+        new AuditLog
         {
-          ActionType = AuthorizationChangeLogActions.PermissionAssignmentCreated,
+          ActionType = AuditLogActions.PermissionAssignmentCreated,
           ActorPrincipalId = Guid.NewGuid(),
-          ActorPrincipalType = AuthorizationChangeLogActorTypes.User,
+          ActorPrincipalType = AuditLogActorTypes.User,
           CreatedAt = DateTimeOffset.UtcNow,
           Id = tenantEntryId,
           OwningTenantId = tenantA.Id,
           TargetId = Guid.NewGuid(),
-          TargetType = AuthorizationChangeLogTargetTypes.PermissionAssignment
+          TargetType = AuditLogTargetTypes.PermissionAssignment
         });
 
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -157,14 +157,14 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
 
     using (var scope = testServer.Services.CreateScope())
     {
-      var controller = scope.CreateController<AuthorizationChangeLogsController>();
+      var controller = scope.CreateController<AuditLogsController>();
       controller.ControllerContext.HttpContext.User = principal;
 
       var result = await controller.GetServerScoped(
-        new AuthorizationChangeLogSearchQueryDto(), TestContext.Current.CancellationToken);
+        new AuditLogSearchQueryDto(), TestContext.Current.CancellationToken);
 
       var okResult = Assert.IsType<OkObjectResult>(result.Result);
-      var response = Assert.IsType<AuthorizationChangeLogsResponseDto>(okResult.Value);
+      var response = Assert.IsType<AuditLogsResponseDto>(okResult.Value);
       Assert.NotEmpty(response.Items);
       Assert.Contains(response.Items, x => x.Id == serverEntryId);
       Assert.DoesNotContain(response.Items, x => x.Id == tenantEntryId);
@@ -182,10 +182,10 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
 
     // Server-scoped readers may inspect any tenant, including one other than their own.
     var response = await httpClient.GetAsync(
-      $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantB.Id}", TestContext.Current.CancellationToken);
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantB.Id}", TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-    var result = await response.Content.ReadFromJsonAsync<AuthorizationChangeLogsResponseDto>(
+    var result = await response.Content.ReadFromJsonAsync<AuditLogsResponseDto>(
       TestContext.Current.CancellationToken);
     Assert.NotNull(result);
     Assert.NotEmpty(result.Items);
@@ -201,17 +201,17 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, tenantAdminA.Id, tenantAdminA.TenantId));
 
     var response = await httpClient.GetAsync(
-      $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantA.Id}", TestContext.Current.CancellationToken);
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantA.Id}", TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-    var result = await response.Content.ReadFromJsonAsync<AuthorizationChangeLogsResponseDto>(
+    var result = await response.Content.ReadFromJsonAsync<AuditLogsResponseDto>(
       TestContext.Current.CancellationToken);
     Assert.NotNull(result);
     Assert.NotEmpty(result.Items);
     Assert.All(result.Items, x => Assert.Equal(tenantA.Id, x.OwningTenantId));
 
     var crossTenantResponse = await httpClient.GetAsync(
-      $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantB.Id}",
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantB.Id}",
       TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.Forbidden, crossTenantResponse.StatusCode);
   }
@@ -227,7 +227,7 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, plainUser.Id, plainUser.TenantId));
 
     var response = await httpClient.GetAsync(
-      $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenant.Id}", TestContext.Current.CancellationToken);
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenant.Id}", TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
   }
 
@@ -240,21 +240,21 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, serverAdmin.TenantId));
 
     var userResponse = await httpClient.GetAsync(
-      $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantA.Id}&actorType=user",
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantA.Id}&actorType=user",
       TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, userResponse.StatusCode);
-    var userResult = await userResponse.Content.ReadFromJsonAsync<AuthorizationChangeLogsResponseDto>(
+    var userResult = await userResponse.Content.ReadFromJsonAsync<AuditLogsResponseDto>(
       TestContext.Current.CancellationToken);
     Assert.NotNull(userResult);
     Assert.NotEmpty(userResult.Items);
-    Assert.All(userResult.Items, x => Assert.Equal(AuthorizationChangeLogActorTypes.User, x.ActorPrincipalType));
+    Assert.All(userResult.Items, x => Assert.Equal(AuditLogActorTypes.User, x.ActorPrincipalType));
 
     // The setup has no service-account actors; the filtered result must be empty.
     var saResponse = await httpClient.GetAsync(
-      $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantA.Id}&actorType=service-account",
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantA.Id}&actorType=service-account",
       TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, saResponse.StatusCode);
-    var saResult = await saResponse.Content.ReadFromJsonAsync<AuthorizationChangeLogsResponseDto>(
+    var saResult = await saResponse.Content.ReadFromJsonAsync<AuditLogsResponseDto>(
       TestContext.Current.CancellationToken);
     Assert.NotNull(saResult);
     Assert.Empty(saResult.Items);
@@ -272,9 +272,9 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
 
     // The tenant-admin assignment created in Setup creates a change-log row with a real target ID.
     var allResponse = await httpClient.GetAsync(
-      $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantA.Id}", TestContext.Current.CancellationToken);
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantA.Id}", TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, allResponse.StatusCode);
-    var allResult = await allResponse.Content.ReadFromJsonAsync<AuthorizationChangeLogsResponseDto>(
+    var allResult = await allResponse.Content.ReadFromJsonAsync<AuditLogsResponseDto>(
       TestContext.Current.CancellationToken);
     Assert.NotNull(allResult);
     Assert.NotEmpty(allResult.Items);
@@ -284,10 +284,10 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
 
     // Exact GUID match.
     var exactResponse = await httpClient.GetAsync(
-      $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantA.Id}&searchText={Uri.EscapeDataString(targetId.Value.ToString())}",
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantA.Id}&searchText={Uri.EscapeDataString(targetId.Value.ToString())}",
       TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, exactResponse.StatusCode);
-    var exactResult = await exactResponse.Content.ReadFromJsonAsync<AuthorizationChangeLogsResponseDto>(
+    var exactResult = await exactResponse.Content.ReadFromJsonAsync<AuditLogsResponseDto>(
       TestContext.Current.CancellationToken);
     Assert.NotNull(exactResult);
     Assert.NotEmpty(exactResult.Items);
@@ -296,10 +296,10 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     // Partial GUID match (first 8 hex chars).
     var partial = targetId.Value.ToString("D")[..8];
     var partialResponse = await httpClient.GetAsync(
-      $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantA.Id}&searchText={partial}",
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantA.Id}&searchText={partial}",
       TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, partialResponse.StatusCode);
-    var partialResult = await partialResponse.Content.ReadFromJsonAsync<AuthorizationChangeLogsResponseDto>(
+    var partialResult = await partialResponse.Content.ReadFromJsonAsync<AuditLogsResponseDto>(
       TestContext.Current.CancellationToken);
     Assert.NotNull(partialResult);
     Assert.NotEmpty(partialResult.Items);
@@ -316,9 +316,9 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     using var httpClient = await CreatePatClient(testServer, new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, serverAdmin.TenantId));
 
     var allResponse = await httpClient.GetAsync(
-      $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantA.Id}", TestContext.Current.CancellationToken);
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantA.Id}", TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, allResponse.StatusCode);
-    var allResult = await allResponse.Content.ReadFromJsonAsync<AuthorizationChangeLogsResponseDto>(
+    var allResult = await allResponse.Content.ReadFromJsonAsync<AuditLogsResponseDto>(
       TestContext.Current.CancellationToken);
     Assert.NotNull(allResult);
     Assert.NotEmpty(allResult.Items);
@@ -329,10 +329,10 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
     // Uppercase partial GUID must still match (case-insensitive ILIKE).
     var partialUpper = targetId.Value.ToString("D")[..8].ToUpperInvariant();
     var response = await httpClient.GetAsync(
-      $"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={tenantA.Id}&searchText={partialUpper}",
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantA.Id}&searchText={partialUpper}",
       TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    var result = await response.Content.ReadFromJsonAsync<AuthorizationChangeLogsResponseDto>(
+    var result = await response.Content.ReadFromJsonAsync<AuditLogsResponseDto>(
       TestContext.Current.CancellationToken);
     Assert.NotNull(result);
     Assert.NotEmpty(result.Items);
@@ -374,7 +374,7 @@ public class AuthorizationChangeLogsV1ControllerTests(ITestOutputHelper testOutp
       db.PermissionAssignments.Add(PermissionAssignment.CreateGrant(
         PermissionPrincipalKind.User,
         serverAdmin.Id,
-        PermissionNames.ServerAuthorizationLogsRead,
+        PermissionNames.ServerAuditLogsRead,
         PermissionScopeKind.Server,
         null,
         tenantA.Id,

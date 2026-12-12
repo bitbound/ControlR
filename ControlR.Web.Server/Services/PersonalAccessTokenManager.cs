@@ -39,10 +39,10 @@ public class PersonalAccessTokenManager(
   TimeProvider timeProvider,
   IPasswordHasher<string> passwordHasher,
   ICredentialScopeManager credentialScopeManager,
-  IAuthorizationChangeLogFactory changeLogFactory) : IPersonalAccessTokenManager
+  IAuditLogFactory changeLogFactory) : IPersonalAccessTokenManager
 {
   private readonly AppDb _appDb = appDb;
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
   private readonly ICredentialScopeManager _credentialScopeService = credentialScopeManager;
   private readonly IPasswordHasher<string> _passwordHasher = passwordHasher;
   private readonly TimeProvider _timeProvider = timeProvider;
@@ -145,10 +145,10 @@ public class PersonalAccessTokenManager(
             actor));
         }
 
-        _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-          AuthorizationChangeLogActions.CredentialScopeSet,
+        _appDb.AuditLogs.Add(_changeLogFactory.Create(
+          AuditLogActions.CredentialScopeSet,
           actor,
-          AuthorizationChangeLogTargetTypes.PersonalAccessToken,
+          AuditLogTargetTypes.PersonalAccessToken,
           personalAccessToken.Id,
           scopeTenantId,
           after: new CredentialScopeSetSummary(nonNullScopes.Count)));

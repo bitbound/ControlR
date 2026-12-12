@@ -14,13 +14,13 @@ public interface ILogonTokenScopeService
 
 public class LogonTokenScopeService(
   AppDb appDb,
-  IAuthorizationChangeLogFactory changeLogFactory,
+  IAuditLogFactory changeLogFactory,
   ICredentialScopeManager credentialScopeManager,
   ILogonTokenProvider logonTokenProvider,
   ILogger<LogonTokenScopeService> logger) : ILogonTokenScopeService
 {
   private readonly AppDb _appDb = appDb;
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
   private readonly ICredentialScopeManager _credentialScopeService = credentialScopeManager;
   private readonly ILogger<LogonTokenScopeService> _logger = logger;
   private readonly ILogonTokenProvider _logonTokenProvider = logonTokenProvider;
@@ -62,10 +62,10 @@ public class LogonTokenScopeService(
         return;
       }
 
-      _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-        AuthorizationChangeLogActions.CredentialScopeSetFailed,
+      _appDb.AuditLogs.Add(_changeLogFactory.Create(
+        AuditLogActions.CredentialScopeSetFailed,
         actor: null,
-        AuthorizationChangeLogTargetTypes.LogonToken,
+        AuditLogTargetTypes.LogonToken,
         tokenId,
         orphaned.TenantId,
         after: new CredentialScopeSetFailureSummary(attemptedScopeCount, "scope-write-failed")));

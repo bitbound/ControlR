@@ -1,4 +1,4 @@
-@using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuthorizationChangeLogs
+@using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuditLogs
 <MudCard Class="mb-4">
   <MudCardContent>
     <MudGrid>
@@ -51,7 +51,7 @@
   </MudCardContent>
 </MudCard>
 
-<MudTable T="AuthorizationChangeLogDto" ServerData="LoadTableData" @ref="_table"
+<MudTable T="AuditLogDto" ServerData="LoadTableData" @ref="_table"
           Hover="true" Dense="true" Striped="true" Loading="_isLoading"
           RowsPerPage="25">
   <ToolBarContent>

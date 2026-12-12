@@ -43,16 +43,16 @@ public class AppOptions
   public int AgentInstallerKeyHistoryDays { get; init; } = 90;
 
   /// <summary>
-  /// The name that appears in TOTP authenticator apps when users set up two-factor authentication.
-  /// </summary>
-  public string? AuthenticatorIssuerName { get; init; }
-
-  /// <summary>
   /// The number of days to retain authorization change log entries.
   /// Entries older than this are pruned by a background service.
   /// Set to 0 or less to disable pruning and retain entries indefinitely.
   /// </summary>
-  public int AuthorizationChangeLogRetentionDays { get; init; } = 365;
+  public int AuditLogRetentionDays { get; init; } = 365;
+
+  /// <summary>
+  /// The name that appears in TOTP authenticator apps when users set up two-factor authentication.
+  /// </summary>
+  public string? AuthenticatorIssuerName { get; init; }
 
   /// <summary>
   /// Array of allowed origins for CORS.

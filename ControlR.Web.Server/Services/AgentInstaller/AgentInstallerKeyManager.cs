@@ -44,7 +44,7 @@ public class AgentInstallerKeyManager(
     TimeProvider timeProvider,
     IDbContextFactory<AppDb> dbContextFactory,
     IPasswordHasher<string> passwordHasher,
-    IAuthorizationChangeLogFactory changeLogFactory,
+    IAuditLogFactory changeLogFactory,
     IOptions<AppOptions> appOptions,
     ILogger<AgentInstallerKeyManager> logger,
     IAsyncLock asyncLock,
@@ -58,7 +58,7 @@ public class AgentInstallerKeyManager(
 
   private readonly IOptions<AppOptions> _appOptions = appOptions;
   private readonly IAsyncLock _asyncLock = asyncLock;
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<AgentInstallerKeyManager> _logger = logger;
   private readonly IPasswordHasher<string> _passwordHasher = passwordHasher;
@@ -344,10 +344,10 @@ public class AgentInstallerKeyManager(
 
         key.RevokedReason = reason;
 
-        db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-          AuthorizationChangeLogActions.InstallerKeyRevoked,
+        db.AuditLogs.Add(_changeLogFactory.Create(
+          AuditLogActions.InstallerKeyRevoked,
           actor,
-          AuthorizationChangeLogTargetTypes.AgentInstallerKey,
+          AuditLogTargetTypes.AgentInstallerKey,
           key.Id,
           key.TenantId,
           before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, previousReason, previousRevokedAt,
@@ -366,10 +366,10 @@ public class AgentInstallerKeyManager(
         key.RevokedAt = _timeProvider.GetUtcNow();
         key.RevokedReason = reason;
 
-        db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-          AuthorizationChangeLogActions.InstallerKeyRevoked,
+        db.AuditLogs.Add(_changeLogFactory.Create(
+          AuditLogActions.InstallerKeyRevoked,
           actor,
-          AuthorizationChangeLogTargetTypes.AgentInstallerKey,
+          AuditLogTargetTypes.AgentInstallerKey,
           key.Id,
           key.TenantId,
           before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null, null,
@@ -480,10 +480,10 @@ public class AgentInstallerKeyManager(
         "An expired or spent key cannot be restored. Delete it instead.");
     }
 
-    db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.InstallerKeyUnrevoked,
+    db.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.InstallerKeyUnrevoked,
       actor,
-      AuthorizationChangeLogTargetTypes.AgentInstallerKey,
+      AuditLogTargetTypes.AgentInstallerKey,
       key.Id,
       key.TenantId,
       before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, key.RevokedReason, key.RevokedAt,

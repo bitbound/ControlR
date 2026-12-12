@@ -41,13 +41,13 @@ public class ServiceAccountCredentialPurgeTests(ITestOutputHelper testOutput)
       .AnyAsync(x => x.Id == credentialId, TestContext.Current.CancellationToken);
     Assert.False(stillExists);
 
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
       .SingleAsync(
-        x => x.ActionType == AuthorizationChangeLogActions.ServiceAccountCredentialDeleted &&
+        x => x.ActionType == AuditLogActions.ServiceAccountCredentialDeleted &&
              x.TargetId == credentialId,
         TestContext.Current.CancellationToken);
-    Assert.Equal(AuthorizationChangeLogTargetTypes.ServiceAccountCredential, log.TargetType);
+    Assert.Equal(AuditLogTargetTypes.ServiceAccountCredential, log.TargetType);
   }
 
   [Fact]
@@ -124,10 +124,10 @@ public class ServiceAccountCredentialPurgeTests(ITestOutputHelper testOutput)
 
     using var verifyScope = testApp.CreateScope();
     await using var db = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
       .SingleAsync(
-        x => x.ActionType == AuthorizationChangeLogActions.ServiceAccountCredentialDeleted &&
+        x => x.ActionType == AuditLogActions.ServiceAccountCredentialDeleted &&
              x.TargetId == credResult.Value.Credential.Id,
         TestContext.Current.CancellationToken);
     Assert.Equal(tenant.Id, log.OwningTenantId);

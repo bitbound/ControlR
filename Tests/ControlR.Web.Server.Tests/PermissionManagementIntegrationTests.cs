@@ -525,16 +525,16 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
     using (var scope = services.CreateScope())
     {
       await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-      var log = await db.AuthorizationChangeLogs
+      var log = await db.AuditLogs
         .IgnoreQueryFilters()
-        .SingleAsync(x => x.ActionType == AuthorizationChangeLogActions.PermissionAssignmentCreated &&
+        .SingleAsync(x => x.ActionType == AuditLogActions.PermissionAssignmentCreated &&
                           x.TargetId == created.Id, TestContext.Current.CancellationToken);
-      Assert.Equal(AuthorizationChangeLogActorTypes.ServiceAccount, log.ActorPrincipalType);
+      Assert.Equal(AuditLogActorTypes.ServiceAccount, log.ActorPrincipalType);
 
       var assignment = await db.PermissionAssignments
         .IgnoreQueryFilters()
         .SingleAsync(x => x.Id == created.Id, TestContext.Current.CancellationToken);
-      Assert.Equal(AuthorizationChangeLogActorTypes.ServiceAccount, assignment.CreatedByPrincipalType);
+      Assert.Equal(AuditLogActorTypes.ServiceAccount, assignment.CreatedByPrincipalType);
     }
   }
 
@@ -566,16 +566,16 @@ public class PermissionManagementIntegrationTests(ITestOutputHelper testOutput)
     using (var scope = testServer.Services.CreateScope())
     {
       await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-      var log = await db.AuthorizationChangeLogs
+      var log = await db.AuditLogs
         .IgnoreQueryFilters()
-        .SingleAsync(x => x.ActionType == AuthorizationChangeLogActions.PermissionAssignmentCreated &&
+        .SingleAsync(x => x.ActionType == AuditLogActions.PermissionAssignmentCreated &&
                           x.TargetId == created.Id, TestContext.Current.CancellationToken);
-      Assert.Equal(AuthorizationChangeLogActorTypes.User, log.ActorPrincipalType);
+      Assert.Equal(AuditLogActorTypes.User, log.ActorPrincipalType);
 
       var assignment = await db.PermissionAssignments
         .IgnoreQueryFilters()
         .SingleAsync(x => x.Id == created.Id, TestContext.Current.CancellationToken);
-      Assert.Equal(AuthorizationChangeLogActorTypes.User, assignment.CreatedByPrincipalType);
+      Assert.Equal(AuditLogActorTypes.User, assignment.CreatedByPrincipalType);
     }
   }
 

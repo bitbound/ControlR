@@ -41,7 +41,7 @@ public static class PermissionNames
   public const string PersonalAccessTokenOthersWrite = "personal-access-token.others.write";
   public const string PersonalAccessTokenSelfRead = "personal-access-token.self.read";
   public const string PersonalAccessTokenSelfWrite = "personal-access-token.self.write";
-  public const string ServerAuthorizationLogsRead = "server.authorization-logs.read";
+  public const string ServerAuditLogsRead = "server.audit-logs.read";
   public const string ServerPermissionsRead = "server.permissions.read";
   public const string ServerPermissionsWrite = "server.permissions.write";
   public const string ServerServiceAccountsRead = "server.service-accounts.read";
@@ -55,7 +55,7 @@ public static class PermissionNames
   public const string ServiceAccountRead = "service-account.read";
   public const string ServiceAccountRotateCredentials = "service-account.rotate-credentials";
   public const string ServiceAccountWrite = "service-account.write";
-  public const string TenantAuthorizationLogsRead = "tenant.authorization-logs.read";
+  public const string TenantAuditLogsRead = "tenant.audit-logs.read";
   public const string TenantCustomersRead = "tenant.customers.read";
   public const string TenantCustomersWrite = "tenant.customers.write";
   public const string TenantDeviceGroupsRead = "tenant.device-groups.read";

@@ -28,7 +28,7 @@ public static class PermissionPresets
     {
       [ServerAdministrator] =
       [
-        PermissionNames.ServerAuthorizationLogsRead,
+        PermissionNames.ServerAuditLogsRead,
         PermissionNames.ServerTenantsDelete,
         PermissionNames.ServerTenantsRead,
         PermissionNames.ServerTenantsWrite,
@@ -41,7 +41,7 @@ public static class PermissionPresets
         PermissionNames.ServerPermissionsWrite,
         PermissionNames.TenantPermissionsRead,
         PermissionNames.TenantPermissionsDeny,
-        PermissionNames.TenantAuthorizationLogsRead,
+        PermissionNames.TenantAuditLogsRead,
         PermissionNames.AssistSessionsConnect,
       ],
 
@@ -71,7 +71,7 @@ public static class PermissionPresets
         PermissionNames.TenantScriptSchedulesDelete,
         PermissionNames.DeviceScriptExecute,
         PermissionNames.TenantPermissionsRead,
-        PermissionNames.TenantAuthorizationLogsRead,
+        PermissionNames.TenantAuditLogsRead,
         PermissionNames.TenantPermissionsWrite,
         PermissionNames.TenantPermissionsDeny,
         PermissionNames.PersonalAccessTokenSelfRead,

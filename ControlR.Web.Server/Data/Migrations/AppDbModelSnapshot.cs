@@ -203,7 +203,7 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
-            modelBuilder.Entity("ControlR.Web.Server.Data.Entities.AuthorizationChangeLog", b =>
+            modelBuilder.Entity("ControlR.Web.Server.Data.Entities.AuditLog", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -263,7 +263,7 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.HasIndex("TargetId");
 
-                    b.ToTable("AuthorizationChangeLogs");
+                    b.ToTable("AuditLogs");
                 });
 
             modelBuilder.Entity("ControlR.Web.Server.Data.Entities.Customer", b =>
@@ -815,9 +815,9 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId");
-
                     b.HasIndex("ScriptId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("ScheduleId", "StartedAt");
 

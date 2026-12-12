@@ -57,14 +57,14 @@ public class LogonTokenGrantCleanupTests(ITestOutputHelper testOutput)
 
     using var verifyScope = testApp.CreateScope();
     var db2 = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    var changeLog = await db2.AuthorizationChangeLogs
-      .Where(x => x.ActionType == AuthorizationChangeLogActions.CredentialScopeRemoved &&
-                  x.TargetType == AuthorizationChangeLogTargetTypes.LogonToken &&
+    var changeLog = await db2.AuditLogs
+      .Where(x => x.ActionType == AuditLogActions.CredentialScopeRemoved &&
+                  x.TargetType == AuditLogTargetTypes.LogonToken &&
                   x.TargetId == tokenId)
       .FirstOrDefaultAsync(TestContext.Current.CancellationToken);
 
     Assert.NotNull(changeLog);
-    Assert.Equal(AuthorizationChangeLogActorTypes.System, changeLog.ActorPrincipalType);
+    Assert.Equal(AuditLogActorTypes.System, changeLog.ActorPrincipalType);
     Assert.Null(changeLog.ActorPrincipalId);
     Assert.Contains("\"scopeCount\":2", changeLog.BeforeJson);
   }

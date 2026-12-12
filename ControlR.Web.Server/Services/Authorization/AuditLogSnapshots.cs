@@ -19,7 +19,7 @@ public sealed record CredentialScopeSetSummary(int ScopeCount);
 
 /// <summary>
 /// Written before orphan-token cleanup so a failed creation attempt leaves a trail in
-/// <see cref="AuthorizationChangeLog"/>.
+/// <see cref="AuditLog"/>.
 /// </summary>
 public sealed record CredentialScopeSetFailureSummary(int ScopeCount, string Reason);
 

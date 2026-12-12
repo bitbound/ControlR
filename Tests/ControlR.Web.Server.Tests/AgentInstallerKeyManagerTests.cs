@@ -604,10 +604,10 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     using var scope = _testApp.Services.CreateScope();
     await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-    var auditRows = await db.AuthorizationChangeLogs
+    var auditRows = await db.AuditLogs
       .IgnoreQueryFilters()
       .CountAsync(
-        x => x.ActionType == AuthorizationChangeLogActions.InstallerKeyRevoked && x.TargetId == dto.Id,
+        x => x.ActionType == AuditLogActions.InstallerKeyRevoked && x.TargetId == dto.Id,
         TestContext.Current.CancellationToken);
 
     Assert.Equal(2, auditRows);
@@ -652,10 +652,10 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     using var scope = _testApp.Services.CreateScope();
     await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-    var auditRows = await db.AuthorizationChangeLogs
+    var auditRows = await db.AuditLogs
       .IgnoreQueryFilters()
       .CountAsync(
-        x => x.ActionType == AuthorizationChangeLogActions.InstallerKeyRevoked && x.TargetId == dto.Id,
+        x => x.ActionType == AuditLogActions.InstallerKeyRevoked && x.TargetId == dto.Id,
         TestContext.Current.CancellationToken);
 
     Assert.Equal(1, auditRows);
@@ -717,10 +717,10 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     using var scope = testApp.CreateScope();
     await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-    var auditRows = await db.AuthorizationChangeLogs
+    var auditRows = await db.AuditLogs
       .IgnoreQueryFilters()
       .CountAsync(
-        x => x.ActionType == AuthorizationChangeLogActions.InstallerKeyRevoked && x.TargetId == dto.Id,
+        x => x.ActionType == AuditLogActions.InstallerKeyRevoked && x.TargetId == dto.Id,
         TestContext.Current.CancellationToken);
 
     Assert.Equal(1, auditRows);
@@ -840,16 +840,16 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     using var scope = _testApp.Services.CreateScope();
     await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
       .SingleAsync(x =>
-        x.ActionType == AuthorizationChangeLogActions.InstallerKeyRevoked &&
+        x.ActionType == AuditLogActions.InstallerKeyRevoked &&
         x.TargetId == dto.Id,
         TestContext.Current.CancellationToken);
 
     Assert.Equal(_creatorId, log.ActorPrincipalId);
     Assert.Equal(_tenantId, log.OwningTenantId);
-    Assert.Equal(AuthorizationChangeLogTargetTypes.AgentInstallerKey, log.TargetType);
+    Assert.Equal(AuditLogTargetTypes.AgentInstallerKey, log.TargetType);
     Assert.Contains("Compromised", log.AfterJson);
     Assert.Contains("\"revokeBlocksAuth\":true", log.AfterJson);
   }
@@ -872,15 +872,15 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     using var scope = _testApp.Services.CreateScope();
     await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
       .SingleAsync(x =>
-        x.ActionType == AuthorizationChangeLogActions.InstallerKeyUnrevoked &&
+        x.ActionType == AuditLogActions.InstallerKeyUnrevoked &&
         x.TargetId == dto.Id,
         TestContext.Current.CancellationToken);
 
     Assert.Equal(_creatorId, log.ActorPrincipalId);
-    Assert.Equal(AuthorizationChangeLogTargetTypes.AgentInstallerKey, log.TargetType);
+    Assert.Equal(AuditLogTargetTypes.AgentInstallerKey, log.TargetType);
     Assert.Contains("Retired", log.BeforeJson);
   }
 
@@ -1018,7 +1018,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     using var scope = _testApp.Services.CreateScope();
     await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-    var count = await db.AuthorizationChangeLogs
+    var count = await db.AuditLogs
       .IgnoreQueryFilters()
       .CountAsync(x => x.TargetId == dto.Id, TestContext.Current.CancellationToken);
     Assert.Equal(0, count);
@@ -1556,7 +1556,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
       _testApp.Services.GetRequiredService<TimeProvider>(),
       _testApp.Services.GetRequiredService<IDbContextFactory<AppDb>>(),
       _testApp.Services.GetRequiredService<IPasswordHasher<string>>(),
-      _testApp.Services.GetRequiredService<IAuthorizationChangeLogFactory>(),
+      _testApp.Services.GetRequiredService<IAuditLogFactory>(),
       _testApp.Services.GetRequiredService<IOptions<AppOptions>>(),
       _testApp.Services.GetRequiredService<ILogger<AgentInstallerKeyManager>>(),
       _testApp.Services.GetRequiredService<IAsyncLock>(),

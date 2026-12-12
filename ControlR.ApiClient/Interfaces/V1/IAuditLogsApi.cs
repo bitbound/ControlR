@@ -1,13 +1,13 @@
 using ControlR.Libraries.Api.Contracts.Constants;
 using ControlR.Libraries.Api.Contracts.Dtos;
-using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuthorizationChangeLogs;
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuditLogs;
 
 namespace ControlR.ApiClient.Interfaces.V1;
 
-public interface IAuthorizationChangeLogsApi
+public interface IAuditLogsApi
 {
-  [ApiRoute($"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}?tenantId={{tenantId}}", "GET")]
-  Task<ApiResult<AuthorizationChangeLogsResponseDto>> GetAuthorizationChangeLogs(
+  [ApiRoute($"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={{tenantId}}", "GET")]
+  Task<ApiResult<AuditLogsResponseDto>> GetAuditLogs(
     Guid tenantId,
     int page = 0,
     int pageSize = 50,
@@ -19,11 +19,11 @@ public interface IAuthorizationChangeLogsApi
     DateTimeOffset? to = null,
     CancellationToken cancellationToken = default);
 
-  // Sub-route of the authorization-change-logs resource, so it composes from the parent
+  // Sub-route of the audit-logs resource, so it composes from the parent
   // endpoint rather than carrying its own HttpConstants entry (an extra *Endpoint constant must
   // map to an IControlrApi sub-client property, which a sub-route cannot).
-  [ApiRoute($"{HttpConstants.V1.AuthorizationChangeLogsEndpoint}/server", "GET")]
-  Task<ApiResult<AuthorizationChangeLogsResponseDto>> GetServerAuthorizationChangeLogs(
+  [ApiRoute($"{HttpConstants.V1.AuditLogsEndpoint}/server", "GET")]
+  Task<ApiResult<AuditLogsResponseDto>> GetServerAuditLogs(
     int page = 0,
     int pageSize = 50,
     string? actionType = null,

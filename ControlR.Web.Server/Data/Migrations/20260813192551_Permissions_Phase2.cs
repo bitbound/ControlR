@@ -192,7 +192,7 @@ public partial class Permissions_Phase2 : Migration
               INNER JOIN "AspNetUsers" u ON ur."UserId" = u."Id"
               INNER JOIN (
                 VALUES
-                  ('Server Administrator', '{PermissionNames.ServerAuthorizationLogsRead}', '{PermissionScopeKind.Server}'),
+                  ('Server Administrator', 'server.authorization-logs.read', '{PermissionScopeKind.Server}'),
                   ('Server Administrator', '{PermissionNames.ServerPermissionsRead}', '{PermissionScopeKind.Server}'),
                   ('Server Administrator', '{PermissionNames.ServerPermissionsWrite}', '{PermissionScopeKind.Server}'),
                   ('Server Administrator', '{PermissionNames.ServerSettingsWrite}', '{PermissionScopeKind.Server}'),
@@ -205,7 +205,7 @@ public partial class Permissions_Phase2 : Migration
                   ('Server Administrator', '{PermissionNames.ServerServiceAccountsRotateCredentials}', '{PermissionScopeKind.Server}'),
                   ('Server Administrator', '{PermissionNames.TenantPermissionsRead}', '{PermissionScopeKind.Tenant}'),
                   ('Server Administrator', '{PermissionNames.TenantPermissionsDeny}', '{PermissionScopeKind.Tenant}'),
-                  ('Server Administrator', '{PermissionNames.TenantAuthorizationLogsRead}', '{PermissionScopeKind.Tenant}'),
+                  ('Server Administrator', 'tenant.authorization-logs.read', '{PermissionScopeKind.Tenant}'),
                   ('Tenant Administrator', '{PermissionNames.TenantSettingsRead}', '{PermissionScopeKind.Tenant}'),
                   ('Tenant Administrator', '{PermissionNames.TenantSettingsWrite}', '{PermissionScopeKind.Tenant}'),
                   ('Tenant Administrator', '{PermissionNames.TenantUsersRead}', '{PermissionScopeKind.Tenant}'),
@@ -221,7 +221,7 @@ public partial class Permissions_Phase2 : Migration
                   ('Tenant Administrator', '{PermissionNames.TenantCustomersWrite}', '{PermissionScopeKind.Tenant}'),
                   ('Tenant Administrator', '{PermissionNames.TenantTagsWrite}', '{PermissionScopeKind.Tenant}'),
                   ('Tenant Administrator', '{PermissionNames.TenantPermissionsRead}', '{PermissionScopeKind.Tenant}'),
-                  ('Tenant Administrator', '{PermissionNames.TenantAuthorizationLogsRead}', '{PermissionScopeKind.Tenant}'),
+                  ('Tenant Administrator', 'tenant.authorization-logs.read', '{PermissionScopeKind.Tenant}'),
                   ('Tenant Administrator', '{PermissionNames.TenantPermissionsWrite}', '{PermissionScopeKind.Tenant}'),
                   ('Tenant Administrator', '{PermissionNames.TenantPermissionsDeny}', '{PermissionScopeKind.Tenant}'),
                   ('Tenant Administrator', '{PermissionNames.PersonalAccessTokenSelfRead}', '{PermissionScopeKind.Tenant}'),

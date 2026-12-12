@@ -89,7 +89,7 @@
       *@
       @if (!_canSeeServerAuthorizationLogs)
       {
-        <AuthorizeView Policy="@(PolicyNames.RequireAuthorizationLogsRead)">
+        <AuthorizeView Policy="@(PolicyNames.RequireAuditLogsRead)">
           <MudNavLink Href="@(ClientRoutes.AuthorizationLogs)" Match="NavLinkMatch.Prefix"
                       Icon="@Icons.Material.Filled.History">
             Authorization Logs
@@ -132,7 +132,7 @@
           Server Service Accounts
         </MudNavLink>
       </AuthorizeView>
-      <AuthorizeView Policy="@(PolicyNames.RequireServerAuthorizationLogsRead)">
+      <AuthorizeView Policy="@(PolicyNames.RequireServerAuditLogsRead)">
         <MudNavLink Href="@(ClientRoutes.ServerAuthorizationLogs)" Match="NavLinkMatch.Prefix"
                     Icon="@Icons.Material.Filled.History">
           Authorization Logs
@@ -212,14 +212,14 @@
     PolicyNames.RequireTagsWrite,
     PolicyNames.RequireServiceAccountRead,
     PolicyNames.RequireTenantSettingsRead,
-    PolicyNames.RequireAuthorizationLogsRead,
+    PolicyNames.RequireAuditLogsRead,
   ];
 
   private static readonly string[] ServerAdminSectionPolicies =
   [
     PolicyNames.RequireServerServiceAccountsRead,
     PolicyNames.RequireServerSettingsWrite,
-    PolicyNames.RequireServerAuthorizationLogsRead,
+    PolicyNames.RequireServerAuditLogsRead,
     PolicyNames.RequireServerTelemetryRead,
   ];
 
@@ -299,7 +299,7 @@
   {
     _canSeeTenantAdmin = HasAnyPolicy(user, TenantAdminSectionPolicies);
     _canSeeServerAdmin = HasAnyPolicy(user, ServerAdminSectionPolicies);
-    _canSeeServerAuthorizationLogs = user.HasClientPolicy(PolicyNames.RequireServerAuthorizationLogsRead);
+    _canSeeServerAuthorizationLogs = user.HasClientPolicy(PolicyNames.RequireServerAuditLogsRead);
   }
 
   private async Task HandleTenantAdminExpandedChanged(bool expanded)

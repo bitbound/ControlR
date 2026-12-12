@@ -1,6 +1,6 @@
-namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuthorizationChangeLogs;
+namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuditLogs;
 
-public record AuthorizationChangeLogDto(
+public record AuditLogDto(
   Guid Id,
   string ActionType,
   string ActorPrincipalType,

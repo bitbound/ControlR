@@ -6,17 +6,17 @@ namespace ControlR.Web.Server.Services.Authorization;
 /// <summary>
 /// Periodically trims PAT scope rows that exceed the owner's current effective permissions.
 /// Excess rows are already inert at evaluation time, so this is storage hygiene, not a
-/// security boundary; each trim is recorded in the <see cref="AuthorizationChangeLog"/>.
+/// security boundary; each trim is recorded in the <see cref="AuditLog"/>.
 /// </summary>
 public class PatScopeTrimBackgroundService(
   IDbContextFactory<AppDb> dbContextFactory,
-  IAuthorizationChangeLogFactory changeLogFactory,
+  IAuditLogFactory changeLogFactory,
   IServiceScopeFactory scopeFactory,
   TimeProvider timeProvider,
   ILogger<PeriodicBackgroundService> logger)
   : PeriodicBackgroundService(TimeSpan.FromMinutes(15), true, timeProvider, logger)
 {
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
 
@@ -151,10 +151,10 @@ public class PatScopeTrimBackgroundService(
 
     foreach (var row in excessRows)
     {
-      db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-        AuthorizationChangeLogActions.CredentialScopeTrim,
+      db.AuditLogs.Add(_changeLogFactory.Create(
+        AuditLogActions.CredentialScopeTrim,
         actor: null,
-        AuthorizationChangeLogTargetTypes.PermissionAssignment,
+        AuditLogTargetTypes.PermissionAssignment,
         row.Id,
         row.OwningTenantId,
         before: new CredentialScopeSnapshot(

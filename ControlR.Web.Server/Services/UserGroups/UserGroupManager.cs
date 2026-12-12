@@ -31,10 +31,10 @@ public interface IUserGroupManager
     Guid userGroupId, string name, string? description, Guid tenantId, PrincipalDescriptor actor, CancellationToken cancellationToken = default);
 }
 
-public class UserGroupManager(AppDb appDb, IAuthorizationChangeLogFactory changeLogFactory) : IUserGroupManager
+public class UserGroupManager(AppDb appDb, IAuditLogFactory changeLogFactory) : IUserGroupManager
 {
   private readonly AppDb _appDb = appDb;
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
 
   public async Task<HttpResult> AddMembers(
     Guid userGroupId, IReadOnlyList<Guid> userIds, Guid tenantId, PrincipalDescriptor actor, CancellationToken cancellationToken = default)
@@ -78,10 +78,10 @@ public class UserGroupManager(AppDb appDb, IAuthorizationChangeLogFactory change
       });
     }
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.UserGroupMembersAdded,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.UserGroupMembersAdded,
       actor,
-      AuthorizationChangeLogTargetTypes.UserGroup,
+      AuditLogTargetTypes.UserGroup,
       userGroupId,
       tenantId,
       after: new UserGroupMembershipChange(newUserIds.Count)));
@@ -119,10 +119,10 @@ public class UserGroupManager(AppDb appDb, IAuthorizationChangeLogFactory change
 
     await _appDb.SaveChangesAsync(cancellationToken);
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.UserGroupCreated,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.UserGroupCreated,
       actor,
-      AuthorizationChangeLogTargetTypes.UserGroup,
+      AuditLogTargetTypes.UserGroup,
       group.Id,
       tenantId,
       after: new UserGroupSnapshot(name, description)));
@@ -154,10 +154,10 @@ public class UserGroupManager(AppDb appDb, IAuthorizationChangeLogFactory change
 
     _appDb.UserGroupMembers.RemoveRange(group.Members ?? []);
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.UserGroupDeleted,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.UserGroupDeleted,
       actor,
-      AuthorizationChangeLogTargetTypes.UserGroup,
+      AuditLogTargetTypes.UserGroup,
       userGroupId,
       tenantId,
       before: new UserGroupSnapshot(group.Name, group.Description)));
@@ -220,10 +220,10 @@ public class UserGroupManager(AppDb appDb, IAuthorizationChangeLogFactory change
 
     _appDb.UserGroupMembers.RemoveRange(membersToRemove);
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.UserGroupMembersRemoved,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.UserGroupMembersRemoved,
       actor,
-      AuthorizationChangeLogTargetTypes.UserGroup,
+      AuditLogTargetTypes.UserGroup,
       userGroupId,
       tenantId,
       after: new UserGroupMembershipChange(membersToRemove.Count)));
@@ -264,10 +264,10 @@ public class UserGroupManager(AppDb appDb, IAuthorizationChangeLogFactory change
     group.Name = name;
     group.Description = description;
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.UserGroupUpdated,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.UserGroupUpdated,
       actor,
-      AuthorizationChangeLogTargetTypes.UserGroup,
+      AuditLogTargetTypes.UserGroup,
       userGroupId,
       tenantId,
       before: before,

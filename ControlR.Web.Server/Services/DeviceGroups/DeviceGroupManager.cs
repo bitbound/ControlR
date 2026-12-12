@@ -25,10 +25,10 @@ public interface IDeviceGroupManager
     Guid deviceGroupId, string name, string? description, Guid tenantId, PrincipalDescriptor actor, CancellationToken cancellationToken = default);
 }
 
-public class DeviceGroupManager(AppDb appDb, IAuthorizationChangeLogFactory changeLogFactory) : IDeviceGroupManager
+public class DeviceGroupManager(AppDb appDb, IAuditLogFactory changeLogFactory) : IDeviceGroupManager
 {
   private readonly AppDb _appDb = appDb;
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
 
   public async Task<HttpResult> AddMembers(
     Guid deviceGroupId, IReadOnlyList<Guid> deviceIds, Guid tenantId, PrincipalDescriptor actor, CancellationToken cancellationToken = default)
@@ -72,10 +72,10 @@ public class DeviceGroupManager(AppDb appDb, IAuthorizationChangeLogFactory chan
       });
     }
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.DeviceGroupMembersAdded,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.DeviceGroupMembersAdded,
       actor,
-      AuthorizationChangeLogTargetTypes.DeviceGroup,
+      AuditLogTargetTypes.DeviceGroup,
       deviceGroupId,
       tenantId,
       after: new DeviceGroupMembershipChange(newDeviceIds.Count)));
@@ -115,10 +115,10 @@ public class DeviceGroupManager(AppDb appDb, IAuthorizationChangeLogFactory chan
     {
       await _appDb.SaveChangesAsync(cancellationToken);
 
-      _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-        AuthorizationChangeLogActions.DeviceGroupCreated,
+      _appDb.AuditLogs.Add(_changeLogFactory.Create(
+        AuditLogActions.DeviceGroupCreated,
         actor,
-        AuthorizationChangeLogTargetTypes.DeviceGroup,
+        AuditLogTargetTypes.DeviceGroup,
         group.Id,
         tenantId,
         after: new DeviceGroupSnapshot(name, description)));
@@ -151,10 +151,10 @@ public class DeviceGroupManager(AppDb appDb, IAuthorizationChangeLogFactory chan
 
     _appDb.DeviceGroupMembers.RemoveRange(group.Members ?? []);
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.DeviceGroupDeleted,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.DeviceGroupDeleted,
       actor,
-      AuthorizationChangeLogTargetTypes.DeviceGroup,
+      AuditLogTargetTypes.DeviceGroup,
       deviceGroupId,
       tenantId,
       before: new DeviceGroupSnapshot(group.Name, group.Description)));
@@ -218,10 +218,10 @@ public class DeviceGroupManager(AppDb appDb, IAuthorizationChangeLogFactory chan
 
     _appDb.DeviceGroupMembers.RemoveRange(membersToRemove);
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.DeviceGroupMembersRemoved,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.DeviceGroupMembersRemoved,
       actor,
-      AuthorizationChangeLogTargetTypes.DeviceGroup,
+      AuditLogTargetTypes.DeviceGroup,
       deviceGroupId,
       tenantId,
       after: new DeviceGroupMembershipChange(membersToRemove.Count)));
@@ -263,10 +263,10 @@ public class DeviceGroupManager(AppDb appDb, IAuthorizationChangeLogFactory chan
     group.Name = name;
     group.Description = description;
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.DeviceGroupUpdated,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.DeviceGroupUpdated,
       actor,
-      AuthorizationChangeLogTargetTypes.DeviceGroup,
+      AuditLogTargetTypes.DeviceGroup,
       deviceGroupId,
       tenantId,
       before: before,

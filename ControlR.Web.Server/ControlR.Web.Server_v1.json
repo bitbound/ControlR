@@ -6,10 +6,10 @@
     "version": "v1"
   },
   "paths": {
-    "/api/v1/authorization-change-logs": {
+    "/api/v1/audit-logs": {
       "get": {
         "tags": [
-          "AuthorizationChangeLogs"
+          "AuditLogs"
         ],
         "parameters": [
           {
@@ -100,17 +100,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthorizationChangeLogsResponseDto"
+                  "$ref": "#/components/schemas/AuditLogsResponseDto"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthorizationChangeLogsResponseDto"
+                  "$ref": "#/components/schemas/AuditLogsResponseDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthorizationChangeLogsResponseDto"
+                  "$ref": "#/components/schemas/AuditLogsResponseDto"
                 }
               }
             }
@@ -169,17 +169,17 @@
         ]
       }
     },
-    "/api/v1/authorization-change-logs/server": {
+    "/api/v1/audit-logs/server": {
       "get": {
         "tags": [
-          "AuthorizationChangeLogs"
+          "AuditLogs"
         ],
-        "summary": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.authorization-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
+        "summary": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.audit-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
         "parameters": [
           {
             "name": "ActionType",
             "in": "query",
-            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.authorization-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
+            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.audit-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
             "schema": {
               "type": "string"
             }
@@ -187,7 +187,7 @@
           {
             "name": "ActorType",
             "in": "query",
-            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.authorization-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
+            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.audit-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
             "schema": {
               "type": "string"
             }
@@ -195,7 +195,7 @@
           {
             "name": "From",
             "in": "query",
-            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.authorization-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
+            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.audit-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -204,7 +204,7 @@
           {
             "name": "Page",
             "in": "query",
-            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.authorization-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
+            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.audit-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
             "schema": {
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer",
@@ -214,7 +214,7 @@
           {
             "name": "PageSize",
             "in": "query",
-            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.authorization-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
+            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.audit-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
             "schema": {
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer",
@@ -224,7 +224,7 @@
           {
             "name": "SearchText",
             "in": "query",
-            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.authorization-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
+            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.audit-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
             "schema": {
               "type": "string"
             }
@@ -232,7 +232,7 @@
           {
             "name": "TargetType",
             "in": "query",
-            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.authorization-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
+            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.audit-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
             "schema": {
               "type": "string"
             }
@@ -240,7 +240,7 @@
           {
             "name": "To",
             "in": "query",
-            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.authorization-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
+            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.audit-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -264,17 +264,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthorizationChangeLogsResponseDto"
+                  "$ref": "#/components/schemas/AuditLogsResponseDto"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthorizationChangeLogsResponseDto"
+                  "$ref": "#/components/schemas/AuditLogsResponseDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthorizationChangeLogsResponseDto"
+                  "$ref": "#/components/schemas/AuditLogsResponseDto"
                 }
               }
             }
@@ -18225,7 +18225,7 @@
           }
         }
       },
-      "AuthorizationChangeLogDto": {
+      "AuditLogDto": {
         "required": [
           "id",
           "actionType",
@@ -18299,13 +18299,13 @@
           }
         }
       },
-      "AuthorizationChangeLogsResponseDto": {
+      "AuditLogsResponseDto": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AuthorizationChangeLogDto"
+              "$ref": "#/components/schemas/AuditLogDto"
             }
           },
           "totalItems": {
@@ -22989,7 +22989,7 @@
   },
   "tags": [
     {
-      "name": "AuthorizationChangeLogs"
+      "name": "AuditLogs"
     },
     {
       "name": "Customers"

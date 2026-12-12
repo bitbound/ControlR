@@ -31,7 +31,7 @@ public class TenantInvitesProvider(
   IUserCreator userCreator,
   ISsoStatusProvider ssoStatus,
   IPublicUrlProvider publicUrlProvider,
-  IAuthorizationChangeLogFactory changeLogFactory,
+  IAuditLogFactory changeLogFactory,
   IPermissionAssignmentSeeder assignmentSeeder,
   ILogger<TenantInvitesProvider> logger) : ITenantInvitesProvider
 {
@@ -40,7 +40,7 @@ public class TenantInvitesProvider(
     "Set AppOptions:PublicBaseUrl to this server's public URL.";
 
   private readonly IPermissionAssignmentSeeder _assignmentSeeder = assignmentSeeder;
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<TenantInvitesProvider> _logger = logger;
   private readonly IPublicUrlProvider _publicUrlProvider = publicUrlProvider;
@@ -112,10 +112,10 @@ public class TenantInvitesProvider(
 
     foreach (var assignment in staleAssignments)
     {
-      appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-        AuthorizationChangeLogActions.PermissionAssignmentDeleted,
+      appDb.AuditLogs.Add(_changeLogFactory.Create(
+        AuditLogActions.PermissionAssignmentDeleted,
         actor: null,
-        AuthorizationChangeLogTargetTypes.PermissionAssignment,
+        AuditLogTargetTypes.PermissionAssignment,
         assignment.Id,
         assignment.OwningTenantId,
         before: new PermissionAssignmentSnapshot(
@@ -144,10 +144,10 @@ public class TenantInvitesProvider(
 
     foreach (var assignment in stalePatScopeRows)
     {
-      appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-        AuthorizationChangeLogActions.PermissionAssignmentDeleted,
+      appDb.AuditLogs.Add(_changeLogFactory.Create(
+        AuditLogActions.PermissionAssignmentDeleted,
         actor: null,
-        AuthorizationChangeLogTargetTypes.PermissionAssignment,
+        AuditLogTargetTypes.PermissionAssignment,
         assignment.Id,
         assignment.OwningTenantId,
         before: new PermissionAssignmentSnapshot(

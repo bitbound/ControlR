@@ -372,7 +372,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
     Assert.Equal(device.Id, row.ScopeId);
     Assert.Equal(tenant.Id, row.OwningTenantId);
 
-    var changeLogCount = await db.AuthorizationChangeLogs
+    var changeLogCount = await db.AuditLogs
       .IgnoreQueryFilters()
       .CountAsync(x => x.TargetId == tokenId, TestContext.Current.CancellationToken);
     Assert.Equal(1, changeLogCount);
@@ -414,7 +414,7 @@ public class PersonalAccessTokenScopeTests(ITestOutputHelper testOutput)
     Assert.Equal(device.Id, row.ScopeId);
     Assert.Equal(tenant.Id, row.OwningTenantId);
 
-    var changeLogCount = await db.AuthorizationChangeLogs
+    var changeLogCount = await db.AuditLogs
       .IgnoreQueryFilters()
       .CountAsync(x => x.TargetId == tokenId, TestContext.Current.CancellationToken);
     Assert.Equal(1, changeLogCount);

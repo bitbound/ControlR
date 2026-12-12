@@ -8,13 +8,13 @@ namespace ControlR.Web.Server.Services.ServiceAccounts;
 /// Periodically deletes service account credentials that were revoked or expired longer ago
 /// than <see cref="AppOptions.ServiceAccountCredentialCleanupAfterDays"/>. Applies to both
 /// server-scoped and tenant-scoped credentials. Each deletion is recorded in the
-/// <see cref="AuthorizationChangeLog"/> with a system actor. Rows are removed in batches,
+/// <see cref="AuditLog"/> with a system actor. Rows are removed in batches,
 /// each with a fresh <see cref="AppDb"/> so the change tracker stays bounded regardless of
 /// backlog size.
 /// </summary>
 public class ServiceAccountCredentialCleanupBackgroundService(
   IDbContextFactory<AppDb> dbContextFactory,
-  IAuthorizationChangeLogFactory changeLogFactory,
+  IAuditLogFactory changeLogFactory,
   IMemoryCache memoryCache,
   IOptions<AppOptions> appOptions,
   TimeProvider timeProvider,
@@ -24,7 +24,7 @@ public class ServiceAccountCredentialCleanupBackgroundService(
   private const int CleanupBatchSize = 200;
 
   private readonly IOptions<AppOptions> _appOptions = appOptions;
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger _logger = logger;
   private readonly IMemoryCache _memoryCache = memoryCache;
@@ -103,10 +103,10 @@ public class ServiceAccountCredentialCleanupBackgroundService(
 
     foreach (var credential in batch)
     {
-      db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-        AuthorizationChangeLogActions.ServiceAccountCredentialDeleted,
+      db.AuditLogs.Add(_changeLogFactory.Create(
+        AuditLogActions.ServiceAccountCredentialDeleted,
         actor: null,
-        AuthorizationChangeLogTargetTypes.ServiceAccountCredential,
+        AuditLogTargetTypes.ServiceAccountCredential,
         credential.Id,
         credential.ServiceAccount?.TenantId,
         before: new ServiceAccountCredentialSnapshot(credential.Name, credential.ServiceAccountId)));

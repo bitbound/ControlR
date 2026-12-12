@@ -42,12 +42,12 @@ public interface ICredentialScopeManager
 
 public class CredentialScopeManager(
   AppDb appDb,
-  IAuthorizationChangeLogFactory changeLogFactory,
+  IAuditLogFactory changeLogFactory,
   IPermissionEvaluator permissionEvaluator,
   IResourceDescriptorFactory resourceFactory) : ICredentialScopeManager
 {
   private readonly AppDb _appDb = appDb;
-  private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
 
@@ -149,10 +149,10 @@ public class CredentialScopeManager(
         actor));
     }
 
-    _appDb.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-      AuthorizationChangeLogActions.CredentialScopeSet,
+    _appDb.AuditLogs.Add(_changeLogFactory.Create(
+      AuditLogActions.CredentialScopeSet,
       actor,
-      AuthorizationChangeLogTargetTypes.LogonToken,
+      AuditLogTargetTypes.LogonToken,
       tokenId,
       tenantId,
       after: new CredentialScopeSetSummary(scopes.Count)));

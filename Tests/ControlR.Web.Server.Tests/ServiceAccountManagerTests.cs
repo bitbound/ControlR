@@ -42,13 +42,13 @@ public class ServiceAccountManagerTests(ITestOutputHelper testOutput)
 
     using var verifyScope = testApp.CreateScope();
     await using var db = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
-      .SingleAsync(x => x.ActionType == AuthorizationChangeLogActions.ServiceAccountCredentialCreated &&
+      .SingleAsync(x => x.ActionType == AuditLogActions.ServiceAccountCredentialCreated &&
                         x.TargetId == credResult.Value.Credential.Id,
         TestContext.Current.CancellationToken);
 
-    Assert.Equal(AuthorizationChangeLogActorTypes.ServiceAccount, log.ActorPrincipalType);
+    Assert.Equal(AuditLogActorTypes.ServiceAccount, log.ActorPrincipalType);
     Assert.Equal(actorId, log.ActorPrincipalId);
   }
 
@@ -145,13 +145,13 @@ public class ServiceAccountManagerTests(ITestOutputHelper testOutput)
 
     using var verifyScope = testApp.CreateScope();
     await using var db = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
-      .SingleAsync(x => x.ActionType == AuthorizationChangeLogActions.ServiceAccountCreated &&
+      .SingleAsync(x => x.ActionType == AuditLogActions.ServiceAccountCreated &&
                         x.TargetId == createResult.Value.Id,
         TestContext.Current.CancellationToken);
 
-    Assert.Equal(AuthorizationChangeLogActorTypes.ServiceAccount, log.ActorPrincipalType);
+    Assert.Equal(AuditLogActorTypes.ServiceAccount, log.ActorPrincipalType);
     Assert.Equal(actorId, log.ActorPrincipalId);
   }
 
@@ -171,13 +171,13 @@ public class ServiceAccountManagerTests(ITestOutputHelper testOutput)
 
     using var verifyScope = testApp.CreateScope();
     await using var db = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
-      .SingleAsync(x => x.ActionType == AuthorizationChangeLogActions.ServiceAccountCreated &&
+      .SingleAsync(x => x.ActionType == AuditLogActions.ServiceAccountCreated &&
                         x.TargetId == createResult.Value.Id,
         TestContext.Current.CancellationToken);
 
-    Assert.Equal(AuthorizationChangeLogActorTypes.User, log.ActorPrincipalType);
+    Assert.Equal(AuditLogActorTypes.User, log.ActorPrincipalType);
     Assert.Equal(actorId, log.ActorPrincipalId);
   }
 
@@ -195,13 +195,13 @@ public class ServiceAccountManagerTests(ITestOutputHelper testOutput)
 
     using var verifyScope = testApp.CreateScope();
     await using var db = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
-      .SingleAsync(x => x.ActionType == AuthorizationChangeLogActions.ServiceAccountCreated &&
+      .SingleAsync(x => x.ActionType == AuditLogActions.ServiceAccountCreated &&
                         x.TargetId == createResult.Value.Id,
         TestContext.Current.CancellationToken);
 
-    Assert.Equal(AuthorizationChangeLogActorTypes.System, log.ActorPrincipalType);
+    Assert.Equal(AuditLogActorTypes.System, log.ActorPrincipalType);
     Assert.Null(log.ActorPrincipalId);
   }
 
@@ -253,13 +253,13 @@ public class ServiceAccountManagerTests(ITestOutputHelper testOutput)
 
     using var verifyScope = testApp.CreateScope();
     await using var db = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
-      .SingleAsync(x => x.ActionType == AuthorizationChangeLogActions.ServiceAccountDeleted &&
+      .SingleAsync(x => x.ActionType == AuditLogActions.ServiceAccountDeleted &&
                         x.TargetId == createResult.Value.Id,
         TestContext.Current.CancellationToken);
 
-    Assert.Equal(AuthorizationChangeLogActorTypes.ServiceAccount, log.ActorPrincipalType);
+    Assert.Equal(AuditLogActorTypes.ServiceAccount, log.ActorPrincipalType);
     Assert.Equal(actorId, log.ActorPrincipalId);
   }
 
@@ -390,13 +390,13 @@ public class ServiceAccountManagerTests(ITestOutputHelper testOutput)
 
     using var verifyScope = testApp.CreateScope();
     await using var db = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
-      .SingleAsync(x => x.ActionType == AuthorizationChangeLogActions.ServiceAccountUpdated &&
+      .SingleAsync(x => x.ActionType == AuditLogActions.ServiceAccountUpdated &&
                         x.TargetId == createResult.Value.Id,
         TestContext.Current.CancellationToken);
 
-    Assert.Equal(AuthorizationChangeLogActorTypes.ServiceAccount, log.ActorPrincipalType);
+    Assert.Equal(AuditLogActorTypes.ServiceAccount, log.ActorPrincipalType);
     Assert.Equal(actorId, log.ActorPrincipalId);
   }
 
@@ -422,9 +422,9 @@ public class ServiceAccountManagerTests(ITestOutputHelper testOutput)
 
     using var verifyScope = testApp.CreateScope();
     await using var db = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
-      .SingleAsync(x => x.ActionType == AuthorizationChangeLogActions.ServiceAccountUpdated &&
+      .SingleAsync(x => x.ActionType == AuditLogActions.ServiceAccountUpdated &&
                         x.TargetId == accountId,
         TestContext.Current.CancellationToken);
 
@@ -460,9 +460,9 @@ public class ServiceAccountManagerTests(ITestOutputHelper testOutput)
 
     using var verifyScope = testApp.CreateScope();
     await using var db = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
-    var log = await db.AuthorizationChangeLogs
+    var log = await db.AuditLogs
       .IgnoreQueryFilters()
-      .SingleAsync(x => x.ActionType == AuthorizationChangeLogActions.ServiceAccountUpdated &&
+      .SingleAsync(x => x.ActionType == AuditLogActions.ServiceAccountUpdated &&
                         x.TargetId == accountId,
         TestContext.Current.CancellationToken);
 
