@@ -84,12 +84,14 @@ internal sealed class LegacyPathMigrationWindows(
     // The brand and instance come from the registration itself, and the vendor from what the resident
     // install reported, so this names the directory that install was written into by formula rather than
     // by guessing at whatever precedes the brand segment. A layout no identity produces is not moved.
-    var previousDirectory = _pathProvider.GetAgentInstallDirectoryFor(
-      publisherName: previousPublisher,
-      brandName: BrandingConstants.BrandName,
-      instanceId: instanceId);
+    var previousDirectory = previousPublisher is null
+      ? GetVendorlessInstallDirectory(registeredDirectory, instanceId)
+      : _pathProvider.GetAgentInstallDirectoryFor(
+          publisherName: previousPublisher,
+          brandName: BrandingConstants.BrandName,
+          instanceId: instanceId);
 
-    if (!SameDirectory(previousDirectory, registeredDirectory))
+    if (previousDirectory is null || !SameDirectory(previousDirectory, registeredDirectory))
     {
       _logger.LogInformation(
         "The service is registered at {RegisteredDirectory}, which is not the path brand {BrandName} would " +
@@ -181,6 +183,29 @@ internal sealed class LegacyPathMigrationWindows(
     var trimmed = TrimEnd(directoryPath);
     var lastSeparator = trimmed.LastIndexOf('\\');
     return lastSeparator < 0 ? trimmed : trimmed[(lastSeparator + 1)..];
+  }
+
+  private static string? GetVendorlessInstallDirectory(string registeredDirectory, string? instanceId)
+  {
+    // The released layout wrote the install under a drive's literal Program Files folder. The current
+    // formula resolves the known folder, which answers Program Files (x86) to a 32-bit process on 64-bit
+    // Windows and a relocated drive elsewhere, so the shape is read from the registration instead. The
+    // path is joined by hand because it names a Windows path even on a build host where Path does not
+    // treat a backslash as a separator.
+    if (registeredDirectory.Length < 3 ||
+        !char.IsLetter(registeredDirectory[0]) ||
+        registeredDirectory[1] is not ':' ||
+        registeredDirectory[2] is not '\\')
+    {
+      return null;
+    }
+
+    var brandDirectory = InstallPathNames.Directories(publisherName: null, BrandingConstants.BrandName)[0];
+    var resolvedInstanceId = string.IsNullOrWhiteSpace(instanceId)
+      ? AppConstants.DefaultInstanceId
+      : instanceId;
+
+    return $"{registeredDirectory[..3]}Program Files\\{brandDirectory}\\{resolvedInstanceId}";
   }
 
   private static bool SameDirectory(string first, string second)

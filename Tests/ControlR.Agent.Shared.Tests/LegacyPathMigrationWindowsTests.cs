@@ -13,6 +13,27 @@ namespace ControlR.Agent.Shared.Tests;
 public class LegacyPathMigrationWindowsTests
 {
   [Fact]
+  public void Plan_WhenTheCurrentFormulaAnswersAnotherProgramFilesFolder_StillNamesTheVendorlessInstall()
+  {
+    var pathProvider = CreatePathProvider();
+
+    // A 32-bit process on 64-bit Windows resolves the known folder to Program Files (x86), which is not
+    // where the released layout wrote the install. Naming the old directory by that answer would refuse
+    // the machine forever, so the vendorless case uses the released formula instead.
+    pathProvider
+      .Setup(x => x.GetAgentInstallDirectoryFor(null, It.IsAny<string>(), It.IsAny<string?>()))
+      .Returns(@"C:\Program Files (x86)\ControlR\default");
+
+    var sut = CreateSut(pathProvider);
+    const string registeredDirectory = @"C:\Program Files\ControlR\default";
+
+    var relocation = sut.Plan(previousPublisher: null, registeredDirectory: registeredDirectory);
+
+    Assert.NotNull(relocation);
+    Assert.Equal(registeredDirectory, relocation.InstallDirectory);
+  }
+
+  [Fact]
   public void Plan_WhenTheRegisteredDirectoryMatchesNoIdentity_ReportsNothingToMove()
   {
     var pathProvider = CreatePathProvider();
@@ -55,6 +76,21 @@ public class LegacyPathMigrationWindowsTests
     Assert.NotNull(relocation);
     Assert.Equal(@"C:\Program Files\Acme_Corp\ControlR\instance-1", relocation.InstallDirectory);
     Assert.Equal(@"C:\ProgramData\Acme_Corp\ControlR\instance-1", relocation.SettingsDirectory);
+  }
+
+  [Fact]
+  public void Plan_WhenTheVendorlessRegistrationIsNotTheReleasedShape_ReportsNothingToMove()
+  {
+    var pathProvider = CreatePathProvider();
+    var sut = CreateSut(pathProvider);
+
+    // The released formula wrote under the literal Program Files folder, so a vendorless registration
+    // anywhere else is a layout this build did not write and must not move.
+    var relocation = sut.Plan(
+      previousPublisher: null,
+      registeredDirectory: @"C:\Program Files (x86)\ControlR\default");
+
+    Assert.Null(relocation);
   }
 
   [Fact]
