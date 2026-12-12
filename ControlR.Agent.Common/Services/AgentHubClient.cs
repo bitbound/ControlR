@@ -572,7 +572,7 @@ internal class AgentHubClient(
 
     try
     {
-      await _authenticator.SendHeartbeat(timeoutCts.Token, force: true);
+      await _authenticator.SendHeartbeat(force: true, timeoutCts.Token);
     }
     catch (OperationCanceledException)
     {

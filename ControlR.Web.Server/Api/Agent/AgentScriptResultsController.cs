@@ -73,7 +73,7 @@ public class AgentScriptResultsController(
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
     // The signature proves the device, not its installer key, so a device whose key was revoked under a
-    // blocking rule is refused here too; otherwise it could overwrite the rows the pull already closed.
+    // blocking rule is refused here too. Otherwise it could overwrite the rows the pull already closed.
     var installerKeyId = await db.Devices
       .IgnoreQueryFilters()
       .AsNoTracking()

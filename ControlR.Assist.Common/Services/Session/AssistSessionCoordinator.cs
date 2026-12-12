@@ -436,7 +436,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
   private async Task EndSessionCore()
   {
-    // Gate on a live responder, not State: a queued joiner's prompt moves State to PendingConsent while
+    // Gate on a live responder, not State. A queued joiner's prompt moves State to PendingConsent while
     // a session is still up, and the customer's explicit End must still end it.
     if (_sessionHosts.IsEmpty)
     {

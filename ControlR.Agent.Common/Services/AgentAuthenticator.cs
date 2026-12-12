@@ -19,7 +19,7 @@ internal interface IAgentAuthenticator
   /// <summary>
   ///   Reports telemetry for the current connection. Cheap enough to run on the heartbeat timer.
   /// </summary>
-  Task SendHeartbeat(CancellationToken cancellationToken = default, bool force = false);
+  Task SendHeartbeat(bool force = false, CancellationToken cancellationToken = default);
 }
 
 internal class AgentAuthenticator(
@@ -90,7 +90,7 @@ internal class AgentAuthenticator(
     }
   }
 
-  public async Task SendHeartbeat(CancellationToken cancellationToken = default, bool force = false)
+  public async Task SendHeartbeat(bool force = false, CancellationToken cancellationToken = default)
   {
     try
     {

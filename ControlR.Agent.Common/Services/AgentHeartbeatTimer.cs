@@ -26,7 +26,7 @@ internal class AgentHeartbeatTimer(
       {
         try
         {
-          await _authenticator.SendHeartbeat(stoppingToken);
+          await _authenticator.SendHeartbeat(cancellationToken: stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
