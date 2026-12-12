@@ -67,14 +67,14 @@ public interface IPermissionAssignmentManager
 public class PermissionAssignmentManager(
   AppDb appDb,
   IPermissionEvaluator permissionEvaluator,
-  ICredentialScopeService credentialScopeService,
+  ICredentialScopeManager credentialScopeManager,
   IAuthorizationChangeLogFactory changeLogFactory,
   IAsyncLock asyncLock) : IPermissionAssignmentManager
 {
   private readonly AppDb _appDb = appDb;
   private readonly IAsyncLock _asyncLock = asyncLock;
   private readonly IAuthorizationChangeLogFactory _changeLogFactory = changeLogFactory;
-  private readonly ICredentialScopeService _credentialScopeService = credentialScopeService;
+  private readonly ICredentialScopeManager _credentialScopeService = credentialScopeManager;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
 
   public async Task<HttpResult<int>> ApplyPresets(

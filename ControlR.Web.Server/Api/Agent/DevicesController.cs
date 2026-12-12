@@ -25,7 +25,7 @@ public class DevicesController : ControllerBase
     [FromServices] IAgentVersionProvider agentVersionProvider,
     [FromServices] ILogger<DevicesController> logger,
     [FromServices] IEd25519KeyProvider keyProvider,
-    [FromServices] IDeviceAuthorizationService deviceAuthorizationService,
+    [FromServices] IDeviceAuthorizer deviceAuthorizer,
     CancellationToken cancellationToken)
   {
     using var logScope = logger.BeginScope(requestDto);
@@ -85,7 +85,7 @@ public class DevicesController : ControllerBase
             return BadRequest();
           }
 
-          var authResult = await deviceAuthorizationService.CanInstallAgentOnDevice(keyCreator, existingDevice);
+          var authResult = await deviceAuthorizer.CanInstallAgentOnDevice(keyCreator, existingDevice);
 
           if (!authResult)
           {
@@ -103,7 +103,7 @@ public class DevicesController : ControllerBase
             return BadRequest();
           }
 
-          var accountAuthResult = await deviceAuthorizationService.CanInstallAgentOnDevice(serviceAccount, existingDevice);
+          var accountAuthResult = await deviceAuthorizer.CanInstallAgentOnDevice(serviceAccount, existingDevice);
 
           if (!accountAuthResult)
           {
@@ -165,8 +165,8 @@ public class DevicesController : ControllerBase
       var canAssignTags = installerKey.CreatorKind switch
       {
         InstallerKeyCreatorKind.ServerServiceAccount => serverSaValidated || await ValidateServerSa(installerKey.CreatorId, appDb),
-        InstallerKeyCreatorKind.User => await CanAssignTagsForUser(installerKey.CreatorId, tagTarget, userManager, deviceAuthorizationService),
-        InstallerKeyCreatorKind.TenantServiceAccount => await CanAssignTagsForServiceAccount(installerKey.CreatorId, tenantId, tagTarget, appDb, deviceAuthorizationService),
+        InstallerKeyCreatorKind.User => await CanAssignTagsForUser(installerKey.CreatorId, tagTarget, userManager, deviceAuthorizer),
+        InstallerKeyCreatorKind.TenantServiceAccount => await CanAssignTagsForServiceAccount(installerKey.CreatorId, tenantId, tagTarget, appDb, deviceAuthorizer),
         _ => false,
       };
 
@@ -207,21 +207,21 @@ public class DevicesController : ControllerBase
     Guid tenantId,
     Device device,
     AppDb appDb,
-    IDeviceAuthorizationService deviceAuthorizationService)
+    IDeviceAuthorizer deviceAuthorizer)
   {
     var serviceAccount = await appDb.ServiceAccounts
       .FirstOrDefaultAsync(x => x.Id == creatorId && x.TenantId == tenantId && x.IsEnabled);
-    return serviceAccount is not null && await deviceAuthorizationService.CanAssignTagOnDevice(serviceAccount, device);
+    return serviceAccount is not null && await deviceAuthorizer.CanAssignTagOnDevice(serviceAccount, device);
   }
 
   private static async Task<bool> CanAssignTagsForUser(
     Guid creatorId,
     Device device,
     UserManager<AppUser> userManager,
-    IDeviceAuthorizationService deviceAuthorizationService)
+    IDeviceAuthorizer deviceAuthorizer)
   {
     var user = await userManager.FindByIdAsync($"{creatorId}");
-    return user is not null && await deviceAuthorizationService.CanAssignTagOnDevice(user, device);
+    return user is not null && await deviceAuthorizer.CanAssignTagOnDevice(user, device);
   }
 
   private static async Task<bool> ValidateServerSa(Guid creatorId, AppDb appDb)

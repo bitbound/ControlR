@@ -94,7 +94,7 @@ public class AgentScriptDispatchesController(
     }
 
     using var scope = _scopeFactory.CreateScope();
-    var deviceAuthorization = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizationService>();
+    var deviceAuthorizer = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizer>();
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
 
     var served = new List<(ScriptRunResult Row, Guid ScheduleId, string Content, int TimeoutSeconds)>();
@@ -105,7 +105,7 @@ public class AgentScriptDispatchesController(
       // Each creator check reads the database and Identity, and a device's schedules share few creators.
       if (!creatorDenials.TryGetValue(schedule.CreatedById, out var denial))
       {
-        denial = await AuthorizeCreator(db, schedule, device, deviceAuthorization, userManager, cancellationToken);
+        denial = await AuthorizeCreator(db, schedule, device, deviceAuthorizer, userManager, cancellationToken);
         creatorDenials[schedule.CreatedById] = denial;
       }
 
@@ -221,7 +221,7 @@ public class AgentScriptDispatchesController(
     AppDb db,
     ScriptSchedule schedule,
     Device device,
-    IDeviceAuthorizationService deviceAuthorization,
+    IDeviceAuthorizer deviceAuthorizer,
     UserManager<AppUser> userManager,
     CancellationToken cancellationToken)
   {
@@ -240,7 +240,7 @@ public class AgentScriptDispatchesController(
 
     async Task<CreatorDenial?> EvaluateDevicePermission(AppUser creator)
     {
-      var decision = (await deviceAuthorization.EvaluateScriptExecuteBatch(creator, [device], cancellationToken))[device.Id];
+      var decision = (await deviceAuthorizer.EvaluateScriptExecuteBatch(creator, [device], cancellationToken))[device.Id];
       if (decision.Allowed)
       {
         return null;

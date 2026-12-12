@@ -117,13 +117,13 @@ public sealed class ScriptScheduleRunner(
     var rows = new List<ScriptRunResult>();
 
     using var scope = _scopeFactory.CreateScope();
-    var deviceAuthorization = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizationService>();
+    var deviceAuthorizer = scope.ServiceProvider.GetRequiredService<IDeviceAuthorizer>();
 
     // One batch for the whole device list. The creator is the same principal for every device, so a
     // per-device call reloaded its assignments and groups once per device.
     IReadOnlyDictionary<Guid, PermissionEvaluationResult> decisions =
       context.Creator is not null && context.Script is not null
-        ? await deviceAuthorization.EvaluateScriptExecuteBatch(context.Creator, context.Devices, cancellationToken)
+        ? await deviceAuthorizer.EvaluateScriptExecuteBatch(context.Creator, context.Devices, cancellationToken)
         : new Dictionary<Guid, PermissionEvaluationResult>();
 
     foreach (var device in context.Devices)

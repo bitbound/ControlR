@@ -8,7 +8,7 @@ namespace ControlR.Web.Server.Services.Authorization.Capabilities;
 /// so that all device-scoped permission decisions live in one place instead of accumulating as
 /// methods on a data manager.
 /// </summary>
-public interface IDeviceAuthorizationService
+public interface IDeviceAuthorizer
 {
   /// <summary>
   /// Determines whether the specified user is authorized to assign tags on the given device.
@@ -62,11 +62,11 @@ public interface IDeviceAuthorizationService
     CancellationToken cancellationToken);
 }
 
-/// <inheritdoc cref="IDeviceAuthorizationService"/>
-public sealed class DeviceAuthorizationService(
+/// <inheritdoc cref="IDeviceAuthorizer"/>
+public sealed class DeviceAuthorizer(
   AppDb appDb,
   IResourceDescriptorFactory resourceFactory,
-  IPermissionEvaluator permissionEvaluator) : IDeviceAuthorizationService
+  IPermissionEvaluator permissionEvaluator) : IDeviceAuthorizer
 {
   private readonly AppDb _appDb = appDb;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;

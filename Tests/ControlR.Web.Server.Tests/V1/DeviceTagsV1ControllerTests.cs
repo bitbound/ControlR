@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.DeviceTags;
 
+using ControlR.Web.Server.Services.Authorization.Capabilities;
 namespace ControlR.Web.Server.Tests.V1;
 
 /// <summary>
@@ -36,6 +37,7 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
     var addResult = await controller.Add(
       services.GetRequiredService<AppDb>(),
       authorizationService,
+      services.GetRequiredService<IScriptReachGate>(),
       tenant.Id,
       new DeviceTagAddRequestDto(device.Id, tag.Id),
       TestContext.Current.CancellationToken);
@@ -84,6 +86,7 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
     var result = await controller.Add(
       services.GetRequiredService<AppDb>(),
       services.GetRequiredService<IAuthorizationService>(),
+      services.GetRequiredService<IScriptReachGate>(),
       tenantA.Id,
       new DeviceTagAddRequestDto(foreignDevice.Id, tag.Id),
       TestContext.Current.CancellationToken);
@@ -95,6 +98,42 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
 
     // The collapse to a uniform 404 keeps the endpoint from confirming which half of the pair exists.
     Assert.Null(problem.Detail);
+  }
+
+  [Fact]
+  public async Task Add_WhenTheCallerCannotRunScriptsOnTheDevice_ReturnsForbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<DeviceTagsController>(
+      userEmail: "devicetags-noreach@test.local",
+      presets: []);
+
+    // Tags-write without script execution. The mutation is allowed on its own, and the reach it
+    // would hand a schedule is not.
+    await services.GrantTenantPermissions(tenant.Id, user.Id, PermissionNames.DeviceTagsWrite);
+
+    var device = await services.CreateTestDevice(tenant.Id);
+    var tag = await CreateTagAsync(testApp, tenant.Id, "noreach");
+
+    var result = await controller.Add(
+      services.GetRequiredService<AppDb>(),
+      services.GetRequiredService<IAuthorizationService>(),
+      services.GetRequiredService<IScriptReachGate>(),
+      tenant.Id,
+      new DeviceTagAddRequestDto(device.Id, tag.Id),
+      TestContext.Current.CancellationToken);
+
+    ProblemDetailsAsserts.AssertProblem(result, StatusCodes.Status403Forbidden, "Forbidden.");
+
+    await using (var appDb = services.GetRequiredService<AppDb>())
+    {
+      var reloaded = await appDb.Devices
+        .Include(x => x.Tags)
+        .FirstAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+      Assert.DoesNotContain(reloaded.Tags ?? [], x => x.Id == tag.Id);
+    }
   }
 
   [Fact]
@@ -113,6 +152,7 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
     var result = await controller.Add(
       services.GetRequiredService<AppDb>(),
       services.GetRequiredService<IAuthorizationService>(),
+      services.GetRequiredService<IScriptReachGate>(),
       tenant.Id,
       new DeviceTagAddRequestDto(device.Id, tag.Id),
       TestContext.Current.CancellationToken);

@@ -3,7 +3,9 @@ using ControlR.Web.Server.Api.V1;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 
+using ControlR.Web.Server.Services.Authorization.Capabilities;
 namespace ControlR.Web.Server.Tests.V1;
 
 /// <summary>
@@ -36,6 +38,7 @@ public class CustomersV1ControllerTests(ITestOutputHelper testOutput)
       customerId,
       tenant.Id,
       new AssignCustomerDevicesRequestDto([device1.Id, device2.Id], []),
+      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
 
     Assert.IsType<NoContentResult>(result);
