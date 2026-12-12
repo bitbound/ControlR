@@ -47,7 +47,7 @@ public sealed class ScriptReachGate(
     {
       Status = StatusCodes.Status403Forbidden,
       Title = V1ProblemTitles.Forbidden,
-      Detail = $"This change would expose {unreachable.Count} device(s) to a script schedule, and you do not have permission to run scripts on them.",
+      Detail = "You do not have permission to run scripts on every device this change affects.",
     })
     {
       StatusCode = StatusCodes.Status403Forbidden,
