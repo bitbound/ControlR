@@ -15,7 +15,7 @@ public interface IScriptReachGate
   /// Returns <c>null</c> when the actor may run scripts on every device, or the problem to answer
   /// with when the change would expose a device the actor cannot run scripts on.
   /// </summary>
-  Task<IActionResult?> RequireReach(
+  Task<ObjectResult?> RequireReach(
     PrincipalDescriptor actor,
     Guid tenantId,
     IReadOnlyList<Guid> deviceIds,
@@ -31,7 +31,7 @@ public sealed class ScriptReachGate(
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
 
-  public async Task<IActionResult?> RequireReach(
+  public async Task<ObjectResult?> RequireReach(
     PrincipalDescriptor actor,
     Guid tenantId,
     IReadOnlyList<Guid> deviceIds,

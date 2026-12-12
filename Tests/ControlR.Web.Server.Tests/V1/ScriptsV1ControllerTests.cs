@@ -10,6 +10,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using ControlR.Web.Server.Services.Authorization.Capabilities;
+using ControlR.Web.Server.Services.Scripts;
 namespace ControlR.Web.Server.Tests.V1;
 
 /// <summary>
@@ -477,6 +479,8 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var update = await controller.Update(
       db,
+      scope.ServiceProvider.GetRequiredService<IScriptReachGate>(),
+      scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>(),
       script.Id,
       tenant.Id,
       new ScriptUpdateRequestDto("Mine.ps1", null, "Write-Host 'hi'", otherFolder.Id, 120, null),
@@ -551,6 +555,8 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var saved = await scriptController.Update(
       db,
+      scope.ServiceProvider.GetRequiredService<IScriptReachGate>(),
+      scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>(),
       scriptId,
       tenant.Id,
       new ScriptUpdateRequestDto("Run.ps1", null, "edited after the move", folderId, 60, movedVersion.UpdatedAt),
@@ -786,6 +792,50 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task UpdateScript_WhenAScheduleTargetsADeviceTheCallerCannotRunScriptsOn_ReturnsForbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
+      userEmail: "script-reach@test.local",
+      presets: []);
+
+    // Script write alone. The device reach that would let the schedule's targets run is not granted.
+    await SeedTenantGrantAsync(scope, user.Id, tenant.Id, PermissionNames.TenantScriptsWrite);
+
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Scheduled.ps1", null);
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var schedule = NewSchedule(tenant.Id, user.Id, scriptId, "Uses the script");
+    schedule.Targets.Add(new ScriptScheduleTarget
+    {
+      TenantId = tenant.Id,
+      Kind = ScriptScheduleTargetKind.Device,
+      DeviceId = device.Id,
+    });
+    db.ScriptSchedules.Add(schedule);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.Update(
+      db,
+      scope.ServiceProvider.GetRequiredService<IScriptReachGate>(),
+      scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>(),
+      scriptId,
+      tenant.Id,
+      new ScriptUpdateRequestDto("Scheduled.ps1", null, "Write-Host 'rewritten'", null, 60, null),
+      TestContext.Current.CancellationToken);
+
+    ProblemDetailsAsserts.AssertProblem(result.Result, StatusCodes.Status403Forbidden, "Forbidden.");
+
+    var stored = await db.ScriptDefinitions
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken);
+    Assert.Equal("Write-Host 'hi'", stored.Content);
+  }
+
+  [Fact]
   public async Task UpdateScript_WhenTheEchoedVersionIsStale_ReturnsConflict()
   {
     // The relational path is the only one that proves the echo predicate's SQL, including the null
@@ -803,6 +853,8 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     // The first save wins and stamps the row; the second editor still holds the pre-edit version.
     var first = await controller.Update(
       db,
+      scope.ServiceProvider.GetRequiredService<IScriptReachGate>(),
+      scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>(),
       scriptId,
       tenant.Id,
       new ScriptUpdateRequestDto("Run.ps1", null, "first edit", null, 60, null),
@@ -811,6 +863,8 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var second = await controller.Update(
       db,
+      scope.ServiceProvider.GetRequiredService<IScriptReachGate>(),
+      scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>(),
       scriptId,
       tenant.Id,
       new ScriptUpdateRequestDto("Run.ps1", null, "second edit", null, 60, null),
@@ -840,6 +894,8 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var result = await controller.Update(
       db,
+      scope.ServiceProvider.GetRequiredService<IScriptReachGate>(),
+      scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>(),
       scriptId,
       tenant.Id,
       new ScriptUpdateRequestDto("Run.ps1", null, "edited", null, 60, null),
@@ -871,6 +927,8 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var result = await controller.Update(
       db,
+      scope.ServiceProvider.GetRequiredService<IScriptReachGate>(),
+      scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>(),
       scriptId,
       tenant.Id,
       new ScriptUpdateRequestDto("Run.ps1", null, "Write-Host 'hi'", null, 4321, null),
