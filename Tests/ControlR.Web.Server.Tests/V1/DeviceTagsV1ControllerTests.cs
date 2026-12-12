@@ -101,6 +101,42 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Add_WhenTheCallerCannotRunScriptsOnTheDevice_ReturnsForbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<DeviceTagsController>(
+      userEmail: "devicetags-noreach@test.local",
+      presets: []);
+
+    // Tags-write without script execution. The mutation is allowed on its own, and the reach it
+    // would hand a schedule is not.
+    await services.GrantTenantPermissions(tenant.Id, user.Id, PermissionNames.DeviceTagsWrite);
+
+    var device = await services.CreateTestDevice(tenant.Id);
+    var tag = await CreateTagAsync(testApp, tenant.Id, "noreach");
+
+    var result = await controller.Add(
+      services.GetRequiredService<AppDb>(),
+      services.GetRequiredService<IAuthorizationService>(),
+      services.GetRequiredService<IScriptReachService>(),
+      tenant.Id,
+      new DeviceTagAddRequestDto(device.Id, tag.Id),
+      TestContext.Current.CancellationToken);
+
+    ProblemDetailsAsserts.AssertProblem(result, StatusCodes.Status403Forbidden, "Forbidden.");
+
+    await using (var appDb = services.GetRequiredService<AppDb>())
+    {
+      var reloaded = await appDb.Devices
+        .Include(x => x.Tags)
+        .FirstAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+      Assert.DoesNotContain(reloaded.Tags ?? [], x => x.Id == tag.Id);
+    }
+  }
+
+  [Fact]
   public async Task Add_WithoutTagsWritePolicy_Forbids()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);

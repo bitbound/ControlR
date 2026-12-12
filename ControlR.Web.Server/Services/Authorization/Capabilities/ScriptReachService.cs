@@ -50,6 +50,7 @@ public sealed class ScriptReachService(
       Detail = $"This change would expose {unreachable.Count} device(s) to a script schedule, and you do not have permission to run scripts on them.",
     })
     {
+      StatusCode = StatusCodes.Status403Forbidden,
       ContentTypes = { "application/problem+json" },
     };
   }
