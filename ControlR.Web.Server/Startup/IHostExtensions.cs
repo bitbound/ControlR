@@ -1,7 +1,6 @@
 ﻿using System.Security.Claims;
 using ControlR.Libraries.Shared.Helpers;
 using ControlR.Web.Server.Authn;
-using StackExchange.Redis;
 
 namespace ControlR.Web.Server.Startup;
 
@@ -270,40 +269,6 @@ public static class HostExtensions
       logger.LogWarning(
         "Single sign-on is using the plain HTTP authority '{Authority}' because Oidc:RequireHttpsMetadata is false. Sign-in traffic and tokens travel unencrypted.",
         oidcOptions.Authority);
-    }
-  }
-
-  /// <summary>
-  /// Warns when Redis is disabled, which leaves the device connection registry node-local, and when an
-  /// enabled connection string is password-less or unencrypted over a network.
-  /// </summary>
-  public static void LogRedisConfigurationWarnings(this IHost host)
-  {
-    var redisOptions = host.Services.GetRequiredService<IOptions<RedisOptions>>().Value;
-    var logger = host.Services.GetRequiredService<ILogger<Program>>();
-
-    if (!redisOptions.Enabled)
-    {
-      logger.LogWarning(
-        "RedisOptions:Enabled is false. The device connection registry is in-process only; running more than one server node in this shape splits device ownership per node.");
-      return;
-    }
-
-    ConfigurationOptions configurationOptions;
-    try
-    {
-      configurationOptions = ConfigurationOptions.Parse(redisOptions.ConnectionString ?? string.Empty);
-    }
-    catch (ArgumentException)
-    {
-      // Registration already rejects a connection string that does not parse, so this only guards a direct call.
-      return;
-    }
-
-    if (configurationOptions.EndPoints.Count > 0 &&
-      RedisRegistrationExtensions.GetInsecureConfigurationWarning(configurationOptions) is string warning)
-    {
-      logger.LogWarning("{Warning}", warning);
     }
   }
 
