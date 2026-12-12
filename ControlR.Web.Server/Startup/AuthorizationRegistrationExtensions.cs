@@ -113,7 +113,7 @@ public static class AuthorizationRegistrationExtensions
     hostBuilder.Services.AddScoped<IPermissionEvaluationContextLoader, PermissionEvaluationContextLoader>();
     hostBuilder.Services.AddScoped<IPermissionEvaluator, PermissionEvaluator>();
     hostBuilder.Services.AddScoped<IDeviceAuthorizationService, DeviceAuthorizationService>();
-    hostBuilder.Services.AddScoped<IScriptReachService, ScriptReachService>();
+    hostBuilder.Services.AddScoped<IScriptReachGate, ScriptReachGate>();
     hostBuilder.Services.AddScoped<ICredentialScopeService, CredentialScopeService>();
     hostBuilder.Services.AddSingleton<IAuthorizationChangeLogFactory, AuthorizationChangeLogFactory>();
   }

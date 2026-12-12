@@ -38,7 +38,7 @@ public class CustomersV1ControllerTests(ITestOutputHelper testOutput)
       customerId,
       tenant.Id,
       new AssignCustomerDevicesRequestDto([device1.Id, device2.Id], []),
-      services.GetRequiredService<IScriptReachService>(),
+      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
 
     Assert.IsType<NoContentResult>(result);

@@ -9,7 +9,7 @@ namespace ControlR.Web.Server.Services.Authorization.Capabilities;
 /// must leave the caller holding <see cref="PermissionNames.DeviceScriptExecute"/> over every device
 /// it newly exposes. The dispatch-time check in the schedule runner is the backstop behind this.
 /// </summary>
-public interface IScriptReachService
+public interface IScriptReachGate
 {
   /// <summary>
   /// Returns <c>null</c> when the actor may run scripts on every device, or the problem to answer
@@ -22,10 +22,10 @@ public interface IScriptReachService
     CancellationToken cancellationToken);
 }
 
-public sealed class ScriptReachService(
+public sealed class ScriptReachGate(
   AppDb appDb,
   IResourceDescriptorFactory resourceFactory,
-  IPermissionEvaluator permissionEvaluator) : IScriptReachService
+  IPermissionEvaluator permissionEvaluator) : IScriptReachGate
 {
   private readonly AppDb _appDb = appDb;
   private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;

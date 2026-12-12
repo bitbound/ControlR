@@ -32,7 +32,7 @@ public class DeviceGroupsController(
     [FromQuery] Guid tenantId,
     [FromBody] AddDeviceGroupMembersRequestDto request,
     [FromServices] IAuthorizationService authorizationService,
-    [FromServices] IScriptReachService scriptReach,
+    [FromServices] IScriptReachGate scriptReach,
     CancellationToken cancellationToken)
   {
     if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))

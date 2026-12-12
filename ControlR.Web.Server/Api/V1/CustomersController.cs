@@ -31,7 +31,7 @@ public class CustomersController(ICustomerManager customerManager) : ControllerB
     [FromRoute] Guid customerId,
     [FromQuery] Guid tenantId,
     [FromBody] AssignCustomerDevicesRequestDto request,
-    [FromServices] IScriptReachService scriptReach,
+    [FromServices] IScriptReachGate scriptReach,
     CancellationToken cancellationToken)
   {
     if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))

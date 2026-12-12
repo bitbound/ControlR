@@ -25,7 +25,7 @@ public class DeviceTagsController : ControllerBase
   public async Task<IActionResult> Add(
     [FromServices] AppDb appDb,
     [FromServices] IAuthorizationService authorizationService,
-    [FromServices] IScriptReachService scriptReach,
+    [FromServices] IScriptReachGate scriptReach,
     [FromQuery] Guid tenantId,
     [FromBody] DeviceTagAddRequestDto request,
     CancellationToken cancellationToken)

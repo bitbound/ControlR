@@ -43,7 +43,7 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
-      services.GetRequiredService<IScriptReachService>(),
+      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
     Assert.IsType<NoContentResult>(addResult);
 
@@ -91,14 +91,14 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
-      services.GetRequiredService<IScriptReachService>(),
+      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
     var unauthorizedResult = await controller.AddMembers(
       unauthorizedGroupId,
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
-      services.GetRequiredService<IScriptReachService>(),
+      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
 
     Assert.IsType<NoContentResult>(authorizedResult);

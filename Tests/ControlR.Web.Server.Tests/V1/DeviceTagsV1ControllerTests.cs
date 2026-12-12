@@ -37,7 +37,7 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
     var addResult = await controller.Add(
       services.GetRequiredService<AppDb>(),
       authorizationService,
-      services.GetRequiredService<IScriptReachService>(),
+      services.GetRequiredService<IScriptReachGate>(),
       tenant.Id,
       new DeviceTagAddRequestDto(device.Id, tag.Id),
       TestContext.Current.CancellationToken);
@@ -86,7 +86,7 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
     var result = await controller.Add(
       services.GetRequiredService<AppDb>(),
       services.GetRequiredService<IAuthorizationService>(),
-      services.GetRequiredService<IScriptReachService>(),
+      services.GetRequiredService<IScriptReachGate>(),
       tenantA.Id,
       new DeviceTagAddRequestDto(foreignDevice.Id, tag.Id),
       TestContext.Current.CancellationToken);
@@ -120,7 +120,7 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
     var result = await controller.Add(
       services.GetRequiredService<AppDb>(),
       services.GetRequiredService<IAuthorizationService>(),
-      services.GetRequiredService<IScriptReachService>(),
+      services.GetRequiredService<IScriptReachGate>(),
       tenant.Id,
       new DeviceTagAddRequestDto(device.Id, tag.Id),
       TestContext.Current.CancellationToken);
@@ -152,7 +152,7 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
     var result = await controller.Add(
       services.GetRequiredService<AppDb>(),
       services.GetRequiredService<IAuthorizationService>(),
-      services.GetRequiredService<IScriptReachService>(),
+      services.GetRequiredService<IScriptReachGate>(),
       tenant.Id,
       new DeviceTagAddRequestDto(device.Id, tag.Id),
       TestContext.Current.CancellationToken);
