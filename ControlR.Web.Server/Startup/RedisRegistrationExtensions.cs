@@ -49,9 +49,7 @@ public static class RedisRegistrationExtensions
       // (both levels in memory) and lets the server boot in every environment.
       builder.Services.AddDistributedMemoryCache();
 
-      // Without a shared L2 the connection registry is node-local. A scale-out deployment that
-      // forgets to enable Redis would silently split ownership per node, so
-      // LogRedisConfigurationWarnings surfaces the shape at startup rather than fail quietly.
+      // Without a shared L2 the device connection registry is node-local.
       return builder;
     }
 
