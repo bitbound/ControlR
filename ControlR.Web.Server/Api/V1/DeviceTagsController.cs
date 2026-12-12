@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.DeviceTags;
 using ControlR.Web.Server.Constants;
 
+using ControlR.Web.Server.Authz.Permissions;
+using ControlR.Web.Server.Services.Authorization.Capabilities;
 namespace ControlR.Web.Server.Api.V1;
 
 /// <summary>
@@ -23,6 +25,7 @@ public class DeviceTagsController : ControllerBase
   public async Task<IActionResult> Add(
     [FromServices] AppDb appDb,
     [FromServices] IAuthorizationService authorizationService,
+    [FromServices] IScriptReachService scriptReach,
     [FromQuery] Guid tenantId,
     [FromBody] DeviceTagAddRequestDto request,
     CancellationToken cancellationToken)
@@ -53,6 +56,19 @@ public class DeviceTagsController : ControllerBase
     if (tag is null)
     {
       return Problem(statusCode: StatusCodes.Status404NotFound, title: V1ProblemTitles.NotFound);
+    }
+
+    if (User.ToPrincipalDescriptor() is not { } actor)
+    {
+      return Problem(
+        detail: "User ID not found.",
+        statusCode: StatusCodes.Status400BadRequest,
+        title: V1ProblemTitles.InvalidRequest);
+    }
+
+    if (await scriptReach.RequireReach(actor, resolvedTenantId, [device.Id], cancellationToken) is { } reachProblem)
+    {
+      return reachProblem;
     }
 
     device.Tags ??= [];

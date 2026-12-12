@@ -5,6 +5,7 @@ using ControlR.Web.Server.Primitives;
 using Microsoft.AspNetCore.Mvc;
 using ControlR.Web.Server.Constants;
 
+using ControlR.Web.Server.Services.Authorization.Capabilities;
 namespace ControlR.Web.Server.Api.V1;
 
 /// <summary>
@@ -31,6 +32,7 @@ public class DeviceGroupsController(
     [FromQuery] Guid tenantId,
     [FromBody] AddDeviceGroupMembersRequestDto request,
     [FromServices] IAuthorizationService authorizationService,
+    [FromServices] IScriptReachService scriptReach,
     CancellationToken cancellationToken)
   {
     if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
@@ -53,6 +55,11 @@ public class DeviceGroupsController(
     if (!authorizationResult.Succeeded)
     {
       return Forbid();
+    }
+
+    if (await scriptReach.RequireReach(actor, resolvedTenantId, request.DeviceIds, cancellationToken) is { } reachProblem)
+    {
+      return reachProblem;
     }
 
     var result = await _deviceGroupManager.AddMembers(

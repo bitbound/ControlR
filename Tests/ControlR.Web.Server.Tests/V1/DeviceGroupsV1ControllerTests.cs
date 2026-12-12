@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using ControlR.Web.Server.Services.Authorization.Capabilities;
 namespace ControlR.Web.Server.Tests.V1;
 
 /// <summary>
@@ -42,6 +43,7 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
+      services.GetRequiredService<IScriptReachService>(),
       TestContext.Current.CancellationToken);
     Assert.IsType<NoContentResult>(addResult);
 
@@ -89,12 +91,14 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
+      services.GetRequiredService<IScriptReachService>(),
       TestContext.Current.CancellationToken);
     var unauthorizedResult = await controller.AddMembers(
       unauthorizedGroupId,
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
+      services.GetRequiredService<IScriptReachService>(),
       TestContext.Current.CancellationToken);
 
     Assert.IsType<NoContentResult>(authorizedResult);

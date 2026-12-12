@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.DeviceTags;
 
+using ControlR.Web.Server.Services.Authorization.Capabilities;
 namespace ControlR.Web.Server.Tests.V1;
 
 /// <summary>
@@ -36,6 +37,7 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
     var addResult = await controller.Add(
       services.GetRequiredService<AppDb>(),
       authorizationService,
+      services.GetRequiredService<IScriptReachService>(),
       tenant.Id,
       new DeviceTagAddRequestDto(device.Id, tag.Id),
       TestContext.Current.CancellationToken);
@@ -84,6 +86,7 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
     var result = await controller.Add(
       services.GetRequiredService<AppDb>(),
       services.GetRequiredService<IAuthorizationService>(),
+      services.GetRequiredService<IScriptReachService>(),
       tenantA.Id,
       new DeviceTagAddRequestDto(foreignDevice.Id, tag.Id),
       TestContext.Current.CancellationToken);
@@ -113,6 +116,7 @@ public class DeviceTagsV1ControllerTests(ITestOutputHelper testOutput)
     var result = await controller.Add(
       services.GetRequiredService<AppDb>(),
       services.GetRequiredService<IAuthorizationService>(),
+      services.GetRequiredService<IScriptReachService>(),
       tenant.Id,
       new DeviceTagAddRequestDto(device.Id, tag.Id),
       TestContext.Current.CancellationToken);
