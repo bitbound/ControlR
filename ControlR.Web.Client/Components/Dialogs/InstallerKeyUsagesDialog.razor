@@ -12,6 +12,8 @@
                      Hover="true"
                      Breakpoint="Breakpoint.Sm">
             <Columns>
+                <PropertyColumn Property="@(x => x.DeviceName)" Title="Device Name" />
+                <PropertyColumn Property="@(x => x.DeviceAlias)" Title="Device Alias" />
                 <PropertyColumn Property="@(x => x.DeviceId)" Title="Device ID" />
                 <PropertyColumn Property="@(x => x.RemoteIpAddress)" Title="Remote IP" />
                 <PropertyColumn Property="@(x => x.Timestamp)" Title="Timestamp">

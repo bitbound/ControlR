@@ -250,7 +250,17 @@ public class AgentInstallerKeyManager(
         .AsNoTracking()
         .Where(x => x.AgentInstallerKeyId == keyId && x.TenantId == tenantId)
         .Where(x => !cutoff.HasValue || x.CreatedAt >= cutoff.Value)
-        .Select(x => new InternalDtos.AgentInstallerKeyUsageDto(x.Id, x.DeviceId, x.CreatedAt, x.RemoteIpAddress))
+        .LeftJoin(
+            db.Devices,
+            usage => usage.DeviceId,
+            device => device.Id,
+            (usage, device) => new InternalDtos.AgentInstallerKeyUsageDto(
+                usage.Id,
+                usage.DeviceId,
+                device!.Name,
+                device!.Alias,
+                usage.CreatedAt,
+                usage.RemoteIpAddress))
       .ToListAsync(cancellationToken);
 
     return HttpResult.Ok<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>(usages);

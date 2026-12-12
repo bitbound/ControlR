@@ -238,6 +238,8 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
     return new InstallerKeyUsageDto(
       source.Id,
       source.DeviceId,
+      source.DeviceName,
+      source.DeviceAlias,
       source.Timestamp,
       source.RemoteIpAddress);
   }

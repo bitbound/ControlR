@@ -489,14 +489,24 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Test Key");
 
-    var deviceId = Guid.NewGuid();
-    await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, deviceId, "1.2.3.4", cancellationToken: TestContext.Current.CancellationToken);
+    var device = await _testApp.Services.CreateTestDevice(_tenantId);
+    var missingDeviceId = Guid.NewGuid();
+    await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, device.Id, "1.2.3.4", cancellationToken: TestContext.Current.CancellationToken);
+    await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, missingDeviceId, "5.6.7.8", cancellationToken: TestContext.Current.CancellationToken);
 
     var result = await _keyManager.GetKeyUsages(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess);
-    Assert.Single(result.Value);
-    Assert.Equal(deviceId, result.Value[0].DeviceId);
-    Assert.Equal("1.2.3.4", result.Value[0].RemoteIpAddress);
+    Assert.Equal(2, result.Value.Count);
+
+    var matched = result.Value.Single(x => x.DeviceId == device.Id);
+    Assert.Equal("1.2.3.4", matched.RemoteIpAddress);
+    Assert.Equal(device.Name, matched.DeviceName);
+    Assert.Equal(device.Alias, matched.DeviceAlias);
+
+    var unmatched = result.Value.Single(x => x.DeviceId == missingDeviceId);
+    Assert.Equal("5.6.7.8", unmatched.RemoteIpAddress);
+    Assert.Null(unmatched.DeviceName);
+    Assert.Null(unmatched.DeviceAlias);
   }
 
   public async ValueTask InitializeAsync()
