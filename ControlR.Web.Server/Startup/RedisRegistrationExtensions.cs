@@ -49,12 +49,7 @@ public static class RedisRegistrationExtensions
       // (both levels in memory) and lets the server boot in every environment.
       builder.Services.AddDistributedMemoryCache();
 
-      // Without a shared L2 the connection registry is node-local. That is the supported
-      // single-instance shape, but a scale-out deployment that forgets to enable Redis would silently
-      // split ownership per node, so make the shape observable at startup rather than fail quietly.
-      Console.WriteLine(
-        "RedisOptions:Enabled is false. The device connection registry is in-process only; " +
-        "running more than one server node in this shape splits device ownership per node.");
+      // Without a shared L2 the device connection registry is node-local.
       return builder;
     }
 
@@ -99,11 +94,6 @@ public static class RedisRegistrationExtensions
     configurationOptions.ConnectTimeout = ConnectTimeoutMilliseconds;
     configurationOptions.ConnectRetry = ConnectRetryCount;
     configurationOptions.AsyncTimeout = AsyncTimeoutMilliseconds;
-
-    if (GetInsecureConfigurationWarning(configurationOptions) is string warning)
-    {
-      Console.WriteLine(warning);
-    }
 
     // One multiplexer per node. It is thread safe and reconnects without help, so every consumer
     // shares this instance rather than opening a pool of its own.

@@ -21,8 +21,9 @@
   <Grid>
     <ContentControl Content="{Binding CurrentViewModel}" Padding="24" />
 
-    <!-- Modal confirmation prompt (End session / Disconnect). -->
+    <!-- Modal confirmation prompt (End session / Disconnect). ZIndex keeps it above the consent modal, so closing the window during a consent prompt shows the confirmation instead of appearing dead. -->
     <Grid Classes="DialogOverlay"
+          Panel.ZIndex="1"
           IsVisible="{Binding IsConfirmOpen}">
       <Border Classes="Card"
               MaxWidth="420"

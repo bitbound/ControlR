@@ -26,7 +26,12 @@ internal class AgentHeartbeatTimer(
       {
         try
         {
-          await _authenticator.SendHeartbeat(stoppingToken);
+          await _authenticator.SendHeartbeat(cancellationToken: stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+          // The outer catch reports shutdown cancellation as the clean shutdown it is.
+          throw;
         }
         catch (Exception ex)
         {

@@ -55,7 +55,7 @@ public class LogonTokenEndToEndTests(ITestOutputHelper testOutput)
 
     var logonToken = logonTokenResult.Token;
 
-    using var newClient = testServer.TestServer.CreateClient();
+    using var newClient = testServer.CreateClient();
 
     var device2DetailsResponse = await newClient.GetAsync(
       $"/device-access?deviceId={deviceId2}&logonToken={logonToken}",
@@ -112,7 +112,7 @@ public class LogonTokenEndToEndTests(ITestOutputHelper testOutput)
     // Phase 3: Use the logon token to access the device-access page (first time - should succeed)
     var deviceAccessUri = logonTokenResult.DeviceAccessUrl;
 
-    using var newClient = testServer.TestServer.CreateClient();
+    using var newClient = testServer.CreateClient();
 
     var firstAccessResponse = await newClient.GetAsync(deviceAccessUri, TestContext.Current.CancellationToken);
 

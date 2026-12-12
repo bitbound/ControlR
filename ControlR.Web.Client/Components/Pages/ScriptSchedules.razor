@@ -16,7 +16,7 @@
       <MudText Typo="Typo.h6">Schedules</MudText>
       <MudTooltip Text="New schedule">
         <MudIconButton Icon="@Icons.Material.Filled.AddAlarm" Color="Color.Secondary" Size="Size.Small"
-          OnClick="CreateSchedule" Disabled="@IsBusy" />
+          OnClick="CreateSchedule" Disabled="@(IsBusy || !_canWriteTenant)" />
       </MudTooltip>
     </div>
 
@@ -75,7 +75,7 @@
           <div class="d-flex align-center gap-1 ms-auto">
             <MudTooltip Text="@(SelectedSchedule.Targets.Count == 0 ? "Add a target and save before running." : "Run now")">
               <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Color="Color.Info"
-                OnClick="RunNow" Disabled="@(IsBusy || SelectedSchedule.Targets.Count == 0)" />
+                OnClick="RunNow" Disabled="@(IsBusy || !_canWriteTenant || SelectedSchedule.Targets.Count == 0)" />
             </MudTooltip>
             <MudTooltip Text="@(SaveBlockedReason ?? "Save")">
               <MudIconButton Icon="@Icons.Material.Filled.Save" Color="Color.Primary"
@@ -83,7 +83,7 @@
             </MudTooltip>
             <MudTooltip Text="Delete">
               <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
-                OnClick="DeleteSchedule" Disabled="@IsBusy" />
+                OnClick="DeleteSchedule" Disabled="@(IsBusy || !_canDeleteSchedules)" />
             </MudTooltip>
           </div>
         </div>

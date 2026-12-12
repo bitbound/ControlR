@@ -46,16 +46,13 @@ public static class HostExtensions
         "Bootstrap admin configuration is incomplete: Both AdminEmail and AdminPassword must be configured.");
     }
 
-    // To satisfy the compiler's null tracking.
     Guard.IsNotNullOrWhiteSpace(options.AdminEmail, nameof(options.AdminEmail));
     Guard.IsNotNullOrWhiteSpace(options.AdminPassword, nameof(options.AdminPassword));
 
     await using var context = sp.GetRequiredService<AppDb>();
 
-    // SCALE-OUT: Non-transactional check-then-act. In a multi-instance deployment,
-    // two instances could both pass AnyAsync() and both attempt CreateAsync,
-    // causing a unique constraint failure on the second. Wrap in a database
-    // transaction with unique-violation handling when scale-out is needed.
+    // Two instances can both pass the AnyAsync check and race into CreateAsync, so a scale-out
+    // deployment needs a transaction with unique-violation handling here.
     if (await context.Users.AnyAsync())
     {
       logger.LogInformation("Bootstrap skipped: Users already exist.");
@@ -162,10 +159,8 @@ public static class HostExtensions
   }
 
   /// <summary>
-  /// Bootstraps the server-scoped service account described by <see cref="BootstrapOptions"/>
-  /// (ServerServiceAccountName/TokenId/TokenSecret). No-op when unconfigured; throws on partial
-  /// configuration. Safe to call on every startup: creation is skipped when the named account
-  /// already exists.
+  /// Creates the server-scoped service account named in <see cref="BootstrapOptions"/>. No-op when
+  /// unconfigured, throws on partial configuration, and skips creation when it already exists.
   /// </summary>
   public static async Task BootstrapServerServiceAccount(this IHost host, CancellationToken cancellationToken = default)
   {
@@ -191,14 +186,9 @@ public static class HostExtensions
   }
 
   /// <summary>
-  /// Surfaces single sign-on misconfiguration at startup instead of at first sign-in. Throws when
-  /// <c>AppOptions:EnablePublicRegistration</c> is on while a usable provider is configured, because the
-  /// two are mutually exclusive. Warns when the three authority settings are only partially set, when the
-  /// authority is not a usable absolute URI, when a plain HTTP authority was accepted because
-  /// <c>Oidc:RequireHttpsMetadata</c> is false, and when the configured scopes omit openid. Also warns when
-  /// DisableLocalAuth refuses local sign-in while no usable provider is configured, and when DisableLocalAuth
-  /// together with DisableFirstUserSelfRegistration leaves an instance with no users and no interactive
-  /// sign-in path.
+  /// Reports single sign-on misconfiguration at startup. Throws when public registration and a usable
+  /// provider are both on, and warns about unusable authorities, scopes missing openid, local sign-in
+  /// refused with no provider, and an instance left with no users and no interactive sign-in path.
   /// </summary>
   public static async Task LogOidcConfigurationWarnings(this IHost host)
   {
@@ -208,8 +198,7 @@ public static class HostExtensions
 
     var ssoConfigured = OidcConfigurationRules.IsConfigured(oidcOptions);
 
-    // Public registration and single sign-on are mutually exclusive. The raw flag is tested so the
-    // first-user bootstrap, which works with the flag off, is unaffected.
+    // The raw flag is tested so first-user bootstrap, which runs with public registration off, still works.
     if (appOptions.EnablePublicRegistration && ssoConfigured)
     {
       throw new InvalidOperationException(
@@ -228,8 +217,7 @@ public static class HostExtensions
       await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
       var hasUsers = await db.Users.AnyAsync();
 
-      // An external provider signs identities in and creates their accounts regardless of the public
-      // registration flag, so any configured provider is an interactive path.
+      // A provider signs users in and creates their accounts even when public registration is off.
       var externalSignInOpen = ssoConfigured ||
         (!string.IsNullOrWhiteSpace(appOptions.GitHubClientId) && !string.IsNullOrWhiteSpace(appOptions.GitHubClientSecret)) ||
         (!string.IsNullOrWhiteSpace(appOptions.MicrosoftClientId) && !string.IsNullOrWhiteSpace(appOptions.MicrosoftClientSecret));

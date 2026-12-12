@@ -110,9 +110,18 @@ internal class ScriptResultSpool(
     // mistaken for a corrupt result and quarantined. The lock is applied before the move, because the
     // retry pass reads by the final name.
     var stagingPath = path + ".tmp";
-    await _fileSystem.WriteAllTextAsync(stagingPath, JsonSerializer.Serialize(result), flushToDisk: true);
-    _optionsAccessor.RestrictAccess(stagingPath);
-    _fileSystem.MoveFile(stagingPath, path, overwrite: true);
+    try
+    {
+      await _fileSystem.WriteAllTextAsync(stagingPath, JsonSerializer.Serialize(result), flushToDisk: true);
+      _optionsAccessor.RestrictAccess(stagingPath);
+      _fileSystem.MoveFile(stagingPath, path, overwrite: true);
+    }
+    catch
+    {
+      // A throw after the staging write would strand the .tmp, so remove it before the rethrow.
+      TryDeleteStagingFile(stagingPath);
+      throw;
+    }
   }
 
   private string PathFor(Guid runId)
@@ -121,6 +130,21 @@ internal class ScriptResultSpool(
       Path.DirectorySeparatorChar,
       _pathProvider.GetScriptResultSpoolDirectory(),
       $"{runId}.json");
+  }
+
+  private void TryDeleteStagingFile(string stagingPath)
+  {
+    try
+    {
+      if (_fileSystem.FileExists(stagingPath))
+      {
+        _fileSystem.DeleteFile(stagingPath);
+      }
+    }
+    catch (Exception ex)
+    {
+      _logger.LogWarning(ex, "Could not clean up the spooled script result staging file {File}.", stagingPath);
+    }
   }
 
   private void TryQuarantine(string file)

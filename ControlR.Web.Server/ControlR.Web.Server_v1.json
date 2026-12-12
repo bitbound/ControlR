@@ -6200,16 +6200,6 @@
               }
             }
           },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "500": {
             "description": "Internal Server Error",
             "content": {
@@ -11131,6 +11121,16 @@
               }
             }
           },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal Server Error",
             "content": {
@@ -11283,12 +11283,12 @@
         "tags": [
           "Scripts"
         ],
-        "summary": "Moves a script between folders without rewriting its body. The list endpoints omit script\ncontent, so a move through the full update would first fetch the body and then write it back,\noverwriting any edit saved in between. The response is empty on purpose: this endpoint is\ngated on scripts write alone, and returning the full script DTO would hand the body to a\ncaller who was never granted scripts read.",
+        "summary": "Moves a script between folders without rewriting its body. The list endpoints omit script\ncontent, so a move through the full update would first fetch the body and then write it back,\noverwriting any edit saved in between. The response carries only the version the move stamped:\nthis endpoint is gated on scripts write alone, and returning the full script DTO would hand the\nbody to a caller who was never granted scripts read.",
         "parameters": [
           {
             "name": "scriptId",
             "in": "path",
-            "description": "Moves a script between folders without rewriting its body. The list endpoints omit script\ncontent, so a move through the full update would first fetch the body and then write it back,\noverwriting any edit saved in between. The response is empty on purpose: this endpoint is\ngated on scripts write alone, and returning the full script DTO would hand the body to a\ncaller who was never granted scripts read.",
+            "description": "Moves a script between folders without rewriting its body. The list endpoints omit script\ncontent, so a move through the full update would first fetch the body and then write it back,\noverwriting any edit saved in between. The response carries only the version the move stamped:\nthis endpoint is gated on scripts write alone, and returning the full script DTO would hand the\nbody to a caller who was never granted scripts read.",
             "required": true,
             "schema": {
               "type": "string",
@@ -11298,7 +11298,7 @@
           {
             "name": "tenantId",
             "in": "query",
-            "description": "Moves a script between folders without rewriting its body. The list endpoints omit script\ncontent, so a move through the full update would first fetch the body and then write it back,\noverwriting any edit saved in between. The response is empty on purpose: this endpoint is\ngated on scripts write alone, and returning the full script DTO would hand the body to a\ncaller who was never granted scripts read.",
+            "description": "Moves a script between folders without rewriting its body. The list endpoints omit script\ncontent, so a move through the full update would first fetch the body and then write it back,\noverwriting any edit saved in between. The response carries only the version the move stamped:\nthis endpoint is gated on scripts write alone, and returning the full script DTO would hand the\nbody to a caller who was never granted scripts read.",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -11337,8 +11337,25 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptMoveResponseDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptMoveResponseDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptMoveResponseDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized",
@@ -21110,6 +21127,19 @@
         },
         "description": "Moves a script into another folder. A null FolderId moves it to the tree root."
       },
+      "ScriptMoveResponseDto": {
+        "required": [
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "The version a move stamped. The mover adopts it so the next save echoes the version the move\nsuperseded; the body never travels, because a move is gated on scripts write alone."
+      },
       "ScriptRepeatInterval": {
         "type": "integer",
         "description": "The calendar unit a script schedule repeats on. The anchor supplies the minute, hour, weekday or\nday of month, so the unit alone does not say when a run happens."
@@ -21887,7 +21917,8 @@
           "description",
           "content",
           "folderId",
-          "timeoutSeconds"
+          "timeoutSeconds",
+          "updatedAt"
         ],
         "type": "object",
         "properties": {
@@ -21922,6 +21953,13 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": "integer",
             "format": "int32"
+          },
+          "updatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

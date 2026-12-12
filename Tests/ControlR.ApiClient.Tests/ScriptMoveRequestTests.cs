@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using ControlR.ApiClient.Tests.Helpers;
 using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
@@ -10,7 +11,8 @@ namespace ControlR.ApiClient.Tests;
 /// The [ApiRoute] attribute is metadata only tests read; the runtime URL is the hand-built string
 /// in V1Api.Scripts.MoveScript. If that string's verb or path drifts from the controller route, the
 /// contract-sync test stays green while every "Move to folder" in the UI 404s. These pin the actual
-/// wire request, including the null-for-root body shape the server reads as "move to the tree root".
+/// wire request, including the null-for-root body shape the server reads as "move to the tree root",
+/// and the stamped-version body the mover adopts.
 /// </summary>
 public sealed class ScriptMoveRequestTests
 {
@@ -23,7 +25,7 @@ public sealed class ScriptMoveRequestTests
     var folderId = Guid.Parse("22222222-2222-2222-2222-222222222222");
     var tenantId = Guid.Parse("33333333-3333-3333-3333-333333333333");
 
-    var handler = new RecordingHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
+    var handler = new RecordingHttpMessageHandler(_ => MoveResponse());
 
     var (result, request) = await RunAsync(handler, scriptId, folderId, tenantId);
 
@@ -40,7 +42,7 @@ public sealed class ScriptMoveRequestTests
     var scriptId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     var tenantId = Guid.Parse("33333333-3333-3333-3333-333333333333");
 
-    var handler = new RecordingHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
+    var handler = new RecordingHttpMessageHandler(_ => MoveResponse());
 
     var (result, request) = await RunAsync(handler, scriptId, null, tenantId);
 
@@ -48,7 +50,16 @@ public sealed class ScriptMoveRequestTests
     Assert.Equal("""{"folderId":null}""", await request.Content!.ReadAsStringAsync(TestContext.Current.CancellationToken));
   }
 
-  private static async Task<(ApiResult Result, HttpRequestMessage Request)> RunAsync(
+  private static HttpResponseMessage MoveResponse() =>
+    new(HttpStatusCode.OK)
+    {
+      Content = new StringContent(
+        """{"updatedAt":"2026-01-01T00:00:00Z"}""",
+        Encoding.UTF8,
+        "application/json"),
+    };
+
+  private static async Task<(ApiResult<ScriptMoveResponseDto> Result, HttpRequestMessage Request)> RunAsync(
     RecordingHttpMessageHandler handler,
     Guid scriptId,
     Guid? folderId,

@@ -220,7 +220,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   }
 
   [Fact]
-  public async Task V1Revoke_WhenEscalatingAnExistingRevokeToCompromised_ReturnsConflict()
+  public async Task V1Revoke_WhenEscalatingAnExistingRevokeToCompromised_UpdatesTheReason()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
     var (tenant, _, keyManager, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
@@ -235,10 +235,12 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
     var response = await httpClient.PostAsJsonAsync(url, new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Compromised),
       TestContext.Current.CancellationToken);
 
-    Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    // Escalating to Compromised updates the reason in place instead of refusing, so the operator can
+    // command the uninstall the first revoke could not.
+    Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
     var keys = await ReadKeysAsync(testServer, tenant.Id);
-    Assert.Equal(InstallerKeyRevokedReason.Retired, keys.Single(x => x.Id == keyOfA).RevokedReason);
+    Assert.Equal(InstallerKeyRevokedReason.Compromised, keys.Single(x => x.Id == keyOfA).RevokedReason);
   }
 
   [Fact]

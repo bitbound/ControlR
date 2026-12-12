@@ -1055,6 +1055,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 RUN apt update
 RUN apt -y install curl
 
+RUN mkdir -p /app/logs && chown `$APP_UID:`$APP_UID /app/logs
 USER `$APP_UID
 WORKDIR /app
 EXPOSE 8080

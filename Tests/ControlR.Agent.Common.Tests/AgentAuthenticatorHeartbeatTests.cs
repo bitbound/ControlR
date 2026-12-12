@@ -69,7 +69,7 @@ public class AgentAuthenticatorHeartbeatTests
     var server = CreateServer(HubResult.Ok());
     var sut = CreateSut(server.Object);
 
-    await sut.SendHeartbeat(TestContext.Current.CancellationToken);
+    await sut.SendHeartbeat(cancellationToken: TestContext.Current.CancellationToken);
 
     server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()), Times.Once);
     server.Verify(
@@ -86,7 +86,7 @@ public class AgentAuthenticatorHeartbeatTests
     var server = CreateServer(HubResult.Fail(reason));
     var sut = CreateSut(server.Object);
 
-    await sut.SendHeartbeat(TestContext.Current.CancellationToken);
+    await sut.SendHeartbeat(cancellationToken: TestContext.Current.CancellationToken);
 
     // Pin the beat itself, not just the absence of a handshake: an empty SendHeartbeat body would
     // otherwise satisfy a Times.Never assertion without ever reporting telemetry.
@@ -102,11 +102,11 @@ public class AgentAuthenticatorHeartbeatTests
     // A saturated code must not re-handshake even if the sentence looks recoverable, and a recoverable
     // code must re-handshake even if the sentence was reworded by a newer server.
     var superseded = CreateServer(HubResult.Fail(AgentHubRejectionReasons.NotAuthenticated, OperationFailureCode.HeartbeatServerSaturated));
-    await CreateSut(superseded.Object).SendHeartbeat(TestContext.Current.CancellationToken);
+    await CreateSut(superseded.Object).SendHeartbeat(cancellationToken: TestContext.Current.CancellationToken);
     superseded.Verify(x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()), Times.Never);
 
     var recoverable = CreateServer(HubResult.Fail("some reworded sentence", OperationFailureCode.HeartbeatNotAuthenticated));
-    await CreateSut(recoverable.Object).SendHeartbeat(TestContext.Current.CancellationToken);
+    await CreateSut(recoverable.Object).SendHeartbeat(cancellationToken: TestContext.Current.CancellationToken);
     recoverable.Verify(x => x.AuthenticateAgent(It.IsAny<SignedDto<DeviceUpdateRequestDto>>()), Times.Once);
   }
 
@@ -116,9 +116,27 @@ public class AgentAuthenticatorHeartbeatTests
     var server = CreateServer(HubResult.Ok());
     var sut = CreateSut(server.Object, connected: false);
 
-    await sut.SendHeartbeat(TestContext.Current.CancellationToken);
+    await sut.SendHeartbeat(cancellationToken: TestContext.Current.CancellationToken);
 
     server.Verify(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task SendHeartbeat_WhenTheServerStalls_TheCallerTokenBoundsTheBeatAwait()
+  {
+    var stalled = new TaskCompletionSource<HubResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var server = new Mock<IAgentHub>();
+    server
+      .Setup(x => x.SendDeviceHeartbeat(It.IsAny<DeviceUpdateRequestDto>()))
+      .Returns(stalled.Task);
+    var sut = CreateSut(server.Object);
+
+    using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+    var call = sut.SendHeartbeat(force: true, cts.Token);
+
+    await RunWithinTimeout(call);
+
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
   }
 
   private static DeviceUpdateRequestDto CreateDeviceDto(Guid deviceId)
@@ -186,5 +204,13 @@ public class AgentAuthenticatorHeartbeatTests
       keyProvider.Object,
       TimeProvider.System,
       NullLogger<AgentAuthenticator>.Instance);
+  }
+
+  // The stalled server is the state under test, and a build without the WaitAsync bound never
+  // completes. The guard turns that hang into a failure instead of a test timeout.
+  private static async Task RunWithinTimeout(Task task)
+  {
+    var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(5)));
+    Assert.True(ReferenceEquals(completed, task), "The stalled beat await did not complete within the guard.");
   }
 }

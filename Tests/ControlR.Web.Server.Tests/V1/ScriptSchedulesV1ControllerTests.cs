@@ -1472,6 +1472,49 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task UpdateSchedule_WhenATargetCarriesAnotherKindId_StoresOnlyTheMatchingId()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Stray Id Tenant",
+      "stray-id@test.local",
+      PermissionPresets.ScriptsManager);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Stray");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+    await SeedDeviceGrant(scope, user.Id, tenant.Id, device.Id, PermissionNames.DeviceScriptExecute);
+
+    // Validation checks only the id the kind names, so a stray id from another kind would reach the
+    // foreign keys unvalidated.
+    var strayTagId = Guid.NewGuid();
+    var result = await controller.Update(
+      db,
+      scheduleId,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Stray",
+        scriptId,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
+        true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, strayTagId)]),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<OkObjectResult>(result.Result);
+
+    var stored = await db.ScriptSchedules
+      .Include(x => x.Targets)
+      .FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+    var target = Assert.Single(stored.Targets);
+    Assert.Equal(device.Id, target.DeviceId);
+    Assert.Null(target.TagId);
+  }
+
+  [Fact]
   public async Task UpdateSchedule_WhenATargetDeviceIsOutOfReach_ReturnsForbidden()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -1502,6 +1545,44 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
 
     var problem = Assert.IsType<ObjectResult>(result.Result);
     Assert.Equal(StatusCodes.Status403Forbidden, problem.StatusCode);
+  }
+
+  // The stranded owner: a grant revoked after the schedule was created must not leave them unable to
+  // stop or rename it. A disabled schedule runs nothing, and every save that enables it re-checks reach.
+  [Fact]
+  public async Task UpdateSchedule_WhenDisabling_TheReachCheckIsSkipped()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Disable Reach Tenant",
+      "disable-reach@test.local",
+      PermissionPresets.ScriptsManager);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Disable");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var result = await controller.Update(
+      db,
+      scheduleId,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Disable",
+        scriptId,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
+        false,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<OkObjectResult>(result.Result);
+
+    var stored = await db.ScriptSchedules
+      .FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+    Assert.False(stored.IsEnabled);
   }
 
   [Fact]

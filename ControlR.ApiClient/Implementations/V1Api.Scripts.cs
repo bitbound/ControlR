@@ -63,13 +63,14 @@ internal partial class V1Api
         cancellationToken));
   }
 
-  async Task<ApiResult> IScriptsApi.MoveScript(Guid scriptId, Guid tenantId, ScriptMoveRequestDto request, CancellationToken cancellationToken)
+  async Task<ApiResult<ScriptMoveResponseDto>> IScriptsApi.MoveScript(Guid scriptId, Guid tenantId, ScriptMoveRequestDto request, CancellationToken cancellationToken)
   {
     return await _client.ExecuteApiCall(async () =>
     {
       using var response = await _client.HttpClient.PutAsJsonAsync(
         $"{HttpConstants.V1.ScriptsEndpoint}/{scriptId}/folder?tenantId={tenantId}", request, cancellationToken);
       await response.EnsureSuccessStatusCodeWithDetails();
+      return await response.Content.ReadFromJsonAsync<ScriptMoveResponseDto>(cancellationToken);
     });
   }
 

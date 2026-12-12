@@ -308,8 +308,8 @@ public class AgentInstallerKeyManager(
 
     var canManageAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersWrite, tenantId, cancellationToken);
 
-    // The boundary enrollment uses, so a second revoke waits and finds the key already revoked
-    // instead of writing another audit row or commanding the uninstall again.
+    // The sweep runs after the lock releases, so the flag carries that decision; a repeat revoke that
+    // is not an escalation leaves it false and commands nothing a second time.
     var uninstalls = false;
 
     await using (var lockHandle = await _asyncLock.Acquire(LockKeys.GetInstallerKey(keyId), cancellationToken))
@@ -330,43 +330,69 @@ public class AgentInstallerKeyManager(
 
       if (key.RevokedAt is not null)
       {
-        // The recorded revoke stands, and one that commanded no uninstall cannot be escalated in
-        // place. Refusing tells the caller the uninstall they asked for did not happen.
-        return reason == InstallerKeyRevokedReason.Compromised && !InstallerKeyRevocationPolicy.Uninstalls(key)
-          ? HttpResult.Fail(
-            HttpResultErrorCode.Conflict,
-            "Key is already revoked without an uninstall. Unrevoke it, then revoke it again as compromised.")
-          : HttpResult.Ok();
+        if (reason != InstallerKeyRevokedReason.Compromised || InstallerKeyRevocationPolicy.Uninstalls(key))
+        {
+          // The recorded revoke stands: a repeat with the same or a lesser reason, or one whose uninstall
+          // the key's own policy already commands, changes nothing.
+          return HttpResult.Ok();
+        }
+
+        // Escalating to Compromised updates the reason in place and commands the uninstall the first
+        // revoke could not, keeping the original revoke time as the record of when the key stopped working.
+        var previousReason = key.RevokedReason;
+        var previousRevokedAt = key.RevokedAt;
+
+        key.RevokedReason = reason;
+
+        db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
+          AuthorizationChangeLogActions.InstallerKeyRevoked,
+          actor,
+          AuthorizationChangeLogTargetTypes.AgentInstallerKey,
+          key.Id,
+          key.TenantId,
+          before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, previousReason, previousRevokedAt,
+            RevokeBlocksAuth: key.RevokeBlocksAuth,
+            RevokeAutoUninstalls: key.RevokeAutoUninstalls),
+          after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, reason, key.RevokedAt,
+            RevokeBlocksAuth: key.RevokeBlocksAuth,
+            RevokeAutoUninstalls: key.RevokeAutoUninstalls)));
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        uninstalls = InstallerKeyRevocationPolicy.Uninstalls(key);
       }
+      else
+      {
+        key.RevokedAt = _timeProvider.GetUtcNow();
+        key.RevokedReason = reason;
 
-      key.RevokedAt = _timeProvider.GetUtcNow();
-      key.RevokedReason = reason;
+        db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
+          AuthorizationChangeLogActions.InstallerKeyRevoked,
+          actor,
+          AuthorizationChangeLogTargetTypes.AgentInstallerKey,
+          key.Id,
+          key.TenantId,
+          before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null, null,
+            RevokeBlocksAuth: key.RevokeBlocksAuth,
+            RevokeAutoUninstalls: key.RevokeAutoUninstalls),
+          after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, reason, key.RevokedAt,
+            RevokeBlocksAuth: key.RevokeBlocksAuth,
+            RevokeAutoUninstalls: key.RevokeAutoUninstalls)));
 
-      db.AuthorizationChangeLogs.Add(_changeLogFactory.Create(
-        AuthorizationChangeLogActions.InstallerKeyRevoked,
-        actor,
-        AuthorizationChangeLogTargetTypes.AgentInstallerKey,
-        key.Id,
-        key.TenantId,
-        before: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, null, null,
-          RevokeBlocksAuth: key.RevokeBlocksAuth,
-          RevokeAutoUninstalls: key.RevokeAutoUninstalls),
-        after: new InstallerKeySnapshot(key.FriendlyName, key.KeyType, reason, key.RevokedAt,
-          RevokeBlocksAuth: key.RevokeBlocksAuth,
-          RevokeAutoUninstalls: key.RevokeAutoUninstalls)));
+        await db.SaveChangesAsync(cancellationToken);
 
-      await db.SaveChangesAsync(cancellationToken);
-
-      uninstalls = InstallerKeyRevocationPolicy.Uninstalls(key);
+        uninstalls = InstallerKeyRevocationPolicy.Uninstalls(key);
+      }
     }
 
     if (uninstalls)
     {
       // The revoke is committed, so a failed broadcast must not fail the request. The handshake guard
-      // refuses the agent's next connect either way.
+      // refuses the agent's next connect either way. The sweep detaches from the request token so a client
+      // disconnect cannot kill it mid-way and leave devices installed with a revoked key.
       try
       {
-        await _uninstaller.UninstallOnlineDevices(keyId, tenantId, cancellationToken);
+        await _uninstaller.UninstallOnlineDevices(keyId, tenantId, CancellationToken.None);
       }
       catch (Exception ex)
       {

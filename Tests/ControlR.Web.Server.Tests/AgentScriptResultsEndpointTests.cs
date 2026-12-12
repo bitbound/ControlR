@@ -6,6 +6,7 @@ using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Extensions.Database;
+using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,6 +22,55 @@ namespace ControlR.Web.Server.Tests;
 public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
 {
   private readonly ITestOutputHelper _testOutput = testOutput;
+
+  [Fact]
+  public async Task Upload_WhenAStreamCarriesANulByte_IsStoredOnPostgres()
+  {
+    // The relational path is the only one that reproduces the failure: Postgres rejects NUL in text with
+    // SQLSTATE 22021, and the in-memory provider stores the character without complaint.
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput, useInMemoryDatabase: false);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "out\u0000put", false, "err\u0000or", false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal("output", row.Stdout);
+    Assert.Equal("error", row.Stderr);
+  }
+
+  [Fact]
+  public async Task Upload_WhenAStreamCarriesANulByte_StoresTheStreamWithoutIt()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    // A script printing U+0000 is ordinary, for example Get-Content of a UTF-16 file with no BOM.
+    var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "out\u0000put", false, "err\u0000or", false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+
+    Assert.Equal("output", row.Stdout);
+    Assert.Equal("error", row.Stderr);
+  }
 
   [Theory]
   [InlineData("stdout")]
@@ -89,6 +139,44 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
 
     Assert.Equal(ScriptRunResultStatus.Created, row.Status);
     Assert.Null(row.ExitCode);
+  }
+
+  [Fact]
+  public async Task Upload_WhenTheDevicesInstallerKeyIsRevokedBlocking_IsForbidden()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (client, tenantId, deviceId, keyProvider, keyPair) = await SetupTenantAndDevice(testServer);
+    var runId = await SeedWaitingRow(testServer, tenantId, deviceId);
+
+    // A key whose revocation blocks auth, linked to the calling device.
+    using (var scope = testServer.TestServer.Services.CreateScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var creator = await scope.ServiceProvider.CreateTestUser(tenantId, $"creator-{Guid.NewGuid():N}@test.local", PermissionPresets.TenantAdministrator);
+      var keyManager = scope.ServiceProvider.GetRequiredService<IAgentInstallerKeyManager>();
+      var key = await keyManager.CreateKey(tenantId, creator.Id, InstallerKeyCreatorKind.User, null, null, "Blocked Key", revokeBlocksAuth: true);
+      await keyManager.RevokeKey(key.Id, InstallerKeyRevokedReason.Retired, TestActors.UserPrincipal(creator.Id, tenantId), tenantId, TestContext.Current.CancellationToken);
+
+      var device = await db.Devices.IgnoreQueryFilters()
+        .SingleAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
+      device.AgentInstallerKeyId = key.Id;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var body = new ScriptResultRequestDto(deviceId, runId, ScriptRunResultStatus.Succeeded, 0, "ok", false, string.Empty, false);
+    using var request = CreateSignedPost(keyProvider, keyPair, deviceId, body);
+    var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+    // The signature proves the device, not its key, so without this check a revoked device could still
+    // report; the upload refuses it and the waiting row stays unwritten.
+    Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+    using var verifyScope = testServer.TestServer.Services.CreateScope();
+    var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDb>();
+    var row = await verifyDb.ScriptRunResults
+      .IgnoreQueryFilters()
+      .SingleAsync(x => x.RunId == runId && x.DeviceId == deviceId, TestContext.Current.CancellationToken);
+    Assert.Equal(ScriptRunResultStatus.Created, row.Status);
   }
 
   [Fact]
@@ -438,6 +526,6 @@ public class AgentScriptResultsEndpointTests(ITestOutputHelper testOutput)
       tenant.Id,
       publicKeyBase64: Convert.ToBase64String(keyPair.PublicKey));
 
-    return (testServer.TestServer.CreateClient(), tenant.Id, device.Id, keyProvider, keyPair);
+    return (testServer.CreateClient(), tenant.Id, device.Id, keyProvider, keyPair);
   }
 }

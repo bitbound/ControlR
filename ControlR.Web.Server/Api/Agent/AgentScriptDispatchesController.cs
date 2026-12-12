@@ -70,15 +70,14 @@ public class AgentScriptDispatchesController(
       return Ok(new ScriptDispatchesResponseDto([]));
     }
 
-    // The hub handshake refuses a device whose installer key was revoked under a blocking rule
-    // (Uninstalls or RevokeBlocksAuth), so the pull refuses the same device and closes its rows.
+    // The hub handshake refuses a device whose installer key was revoked under a blocking rule, so the
+    // pull refuses the same device and closes its rows.
     if (device.AgentInstallerKeyId is { } revokedCheckId &&
       await db.AgentInstallerKeys
         .IgnoreQueryFilters()
         .AsNoTracking()
         .FirstOrDefaultAsync(x => x.Id == revokedCheckId, cancellationToken) is { } installerKey &&
-      installerKey.RevokedAt is not null &&
-      (InstallerKeyRevocationPolicy.Uninstalls(installerKey) || installerKey.RevokeBlocksAuth))
+      InstallerKeyRevocationPolicy.BlocksAgents(installerKey))
     {
       _logger.LogInformation(
         "Pull on device {DeviceId} denied: installer key {KeyId} is revoked.",

@@ -29,6 +29,10 @@
                 offline will uninstall the agent the next time they check in.
             </MudAlert>
         }
+        else if (BlocksAuth)
+        {
+            <MudText Class="mt-3">Agents already installed with it keep running, but are refused at their next connection.</MudText>
+        }
         else
         {
             <MudText Class="mt-3">Agents already installed with it keep running.</MudText>
@@ -53,6 +57,11 @@
     // has to appear before anyone picks one.
     [Parameter]
     public bool UninstallsAgents { get; set; }
+
+    // A key whose revoke blocks auth refuses enrolled agents at their next handshake even though live
+    // connections keep running, so the plain "keep running" line would understate what the revoke does.
+    [Parameter]
+    public bool BlocksAuth { get; set; }
 
     private bool _uninstalls => UninstallsAgents || _reason == InstallerKeyRevokedReason.Compromised;
 

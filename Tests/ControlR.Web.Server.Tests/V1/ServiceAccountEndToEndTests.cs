@@ -112,7 +112,7 @@ public class ServiceAccountEndToEndTests(ITestOutputHelper testOutput)
       keyResult.Id,
       keyResult.KeySecret);
 
-    using var anonClient = testServer.TestServer.CreateClient();
+    using var anonClient = testServer.CreateClient();
 
     var deviceResponse = await anonClient.PostAsJsonAsync(
       HttpConstants.Agent.DevicesEndpoint,

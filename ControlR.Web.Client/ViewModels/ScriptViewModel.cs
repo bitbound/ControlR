@@ -22,5 +22,5 @@ public class ScriptViewModel(ScriptsDtos.ScriptSummaryDto dto)
   /// default, because only the author knows how long the work should take.
   /// </summary>
   public int? TimeoutSeconds { get; set; }
-  public DateTimeOffset? UpdatedAt { get; } = dto.UpdatedAt;
+  public DateTimeOffset? UpdatedAt { get; set; } = dto.UpdatedAt;
 }

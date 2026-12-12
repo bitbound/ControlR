@@ -49,6 +49,10 @@ internal class AgentHubClient(
   IRetryer retryer,
   ILogger<AgentHubClient> logger) : IAgentHubClient
 {
+  // The forced beat's hub call carries no cancellation token, so a stalled server would hold this
+  // handler open indefinitely. The bound matches the authenticator's gate wait.
+  private static readonly TimeSpan _refreshTimeout = TimeSpan.FromSeconds(60);
+
   private readonly IAgentMaintenanceService _agentUpdater = agentUpdater;
   private readonly IHostApplicationLifetime _appLifetime = appLifetime;
   private readonly IAgentAuthenticator _authenticator = authenticator;
@@ -563,7 +567,19 @@ internal class AgentHubClient(
   {
     // A forced beat, not a handshake. The sink only announces a beat that moved something, so a refresh
     // of unchanged metrics would reach the viewer as silence without the force flag.
-    await _authenticator.SendHeartbeat(force: true);
+    using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_appLifetime.ApplicationStopping);
+    timeoutCts.CancelAfter(_refreshTimeout);
+
+    try
+    {
+      await _authenticator.SendHeartbeat(force: true, timeoutCts.Token);
+    }
+    catch (OperationCanceledException)
+    {
+      // A timeout or a shutdown is an expected outcome here, not a failure. The viewer gets no refreshed
+      // beat, which is what it would have gotten from a hung call anyway.
+      _logger.LogWarning("The forced heartbeat refresh timed out or was cancelled during shutdown.");
+    }
   }
 
   public async Task<HubResult> RequestDesktopPreview(DesktopPreviewRequestDto dto)

@@ -366,16 +366,25 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
 
-    var (_, _, _, scheduleId, deviceId) = await CreateScheduleAsync(
+    var (tenant, _, _, scheduleId, _) = await CreateScheduleAsync(
       scope,
       "Empty Tenant",
       "empty@test.local",
       PermissionPresets.TenantAdministrator);
 
-    // Unenrolling the only target leaves the schedule with nothing to reach. A green Completed run
-    // would hide that it stopped reaching anything.
-    var device = await db.Devices.FirstAsync(x => x.Id == deviceId, TestContext.Current.CancellationToken);
-    db.Devices.Remove(device);
+    // An empty group or tag is a target row that exists and resolves to no devices; deleting the only device instead would make the shape provider-dependent, because the database cascades the target row away while the in-memory tracker keeps the orphan.
+    var schedule = await db.ScriptSchedules
+      .Include(x => x.Targets)
+      .FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+    var emptyTag = new Tag { Id = Guid.NewGuid(), Name = "Empty Tag", TenantId = tenant.Id };
+    db.Tags.Add(emptyTag);
+    db.ScriptScheduleTargets.RemoveRange(schedule.Targets);
+    schedule.Targets.Add(new ScriptScheduleTarget
+    {
+      TenantId = tenant.Id,
+      Kind = ScriptScheduleTargetKind.Tag,
+      TagId = emptyTag.Id,
+    });
     await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
     var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
@@ -586,6 +595,42 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     // The push completed, so the row records that the server dispatched it.
     Assert.Equal(ScriptRunResultStatus.Dispatched, row.Status);
+  }
+
+  [Fact]
+  public async Task RunAsync_WhenTheScheduleHasNoTargetRows_DisablesTheSchedule()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (_, _, _, scheduleId, _) = await CreateScheduleAsync(
+      scope,
+      "No Target Rows Tenant",
+      "no-target-rows@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    // Deleting a device, group, tag, or customer cascades its target row, so an enabled schedule can
+    // end up with nothing to run against.
+    var targets = await db.ScriptScheduleTargets.ToListAsync(TestContext.Current.CancellationToken);
+    db.ScriptScheduleTargets.RemoveRange(targets);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
+    var run = await runner.Run(scheduleId, TestContext.Current.CancellationToken);
+
+    // A run with zero results reads as a failed run every interval, so the schedule stops instead.
+    Assert.Null(run);
+    Assert.Empty(await db.ScriptRuns
+      .IgnoreQueryFilters()
+      .ToListAsync(TestContext.Current.CancellationToken));
+
+    var schedule = await db.ScriptSchedules
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.False(schedule.IsEnabled);
+    Assert.Null(schedule.NextRunAt);
   }
 
   [Fact]

@@ -120,6 +120,24 @@ public class RedisRegistrationTests
   }
 
   [Fact]
+  public void AddControlrRedis_WritesNothingToTheConsole()
+  {
+    // The startup warnings belong to the logging pipeline (HostExtensions.LogRedisConfigurationWarnings),
+    // which a deployed server's log aggregator reads, not to stdout.
+    var disabled = CaptureRegistrationOutput(
+      Pair("RedisOptions:Enabled", "false"),
+      Pair("RedisOptions:ConnectionString", ConnectionString));
+
+    // A password-less endpoint is what trips the insecure-connection warning.
+    var enabled = CaptureRegistrationOutput(
+      Pair("RedisOptions:Enabled", "true"),
+      Pair("RedisOptions:ConnectionString", "127.0.0.1:6379"));
+
+    Assert.DoesNotContain("RedisOptions", disabled);
+    Assert.DoesNotContain("RedisOptions", enabled);
+  }
+
+  [Fact]
   public void GetInsecureConfigurationWarning_StaysSilentForAPasswordProtectedLoopbackConnection()
   {
     var warning = RedisRegistrationExtensions.GetInsecureConfigurationWarning(
@@ -251,6 +269,25 @@ public class RedisRegistrationTests
 
     using var provider = services.BuildServiceProvider();
     Assert.Empty(RedisRegistrations(provider));
+  }
+
+  private static string CaptureRegistrationOutput(params KeyValuePair<string, string?>[] settings)
+  {
+    var builder = CreateBuilder(settings);
+    var originalOut = Console.Out;
+    var captured = new StringWriter();
+
+    try
+    {
+      Console.SetOut(captured);
+      builder.AddControlrRedis();
+    }
+    finally
+    {
+      Console.SetOut(originalOut);
+    }
+
+    return captured.ToString();
   }
 
   private static WebApplicationBuilder CreateBuilder(params KeyValuePair<string, string?>[] settings)

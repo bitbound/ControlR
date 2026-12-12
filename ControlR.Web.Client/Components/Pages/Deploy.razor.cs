@@ -259,7 +259,16 @@ public partial class Deploy
       return;
     }
 
-    await Clipboard.SetText(_installerKeySecret);
+    try
+    {
+      await Clipboard.SetText(_installerKeySecret);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not copy to clipboard. {ex.Message}", Severity.Error);
+      return;
+    }
+
     Snackbar.Add("Installer key copied to clipboard", Severity.Success);
   }
 
@@ -271,19 +280,46 @@ public partial class Deploy
       return;
     }
 
-    await Clipboard.SetText(LinuxDeployScript);
+    try
+    {
+      await Clipboard.SetText(LinuxDeployScript);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not copy to clipboard. {ex.Message}", Severity.Error);
+      return;
+    }
+
     Snackbar.Add("Install script copied to clipboard", Severity.Success);
   }
 
   private async Task CopyMacArm64Script()
   {
-    await Clipboard.SetText(MacArm64DeployScript);
+    try
+    {
+      await Clipboard.SetText(MacArm64DeployScript);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not copy to clipboard. {ex.Message}", Severity.Error);
+      return;
+    }
+
     Snackbar.Add("Install script copied to clipboard", Severity.Success);
   }
 
   private async Task CopyMacX64Script()
   {
-    await Clipboard.SetText(MacX64DeployScript);
+    try
+    {
+      await Clipboard.SetText(MacX64DeployScript);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not copy to clipboard. {ex.Message}", Severity.Error);
+      return;
+    }
+
     Snackbar.Add("Install script copied to clipboard", Severity.Success);
   }
 
@@ -295,7 +331,16 @@ public partial class Deploy
       return;
     }
 
-    await Clipboard.SetText(WindowsX64DeployScript);
+    try
+    {
+      await Clipboard.SetText(WindowsX64DeployScript);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not copy to clipboard. {ex.Message}", Severity.Error);
+      return;
+    }
+
     Snackbar.Add("Install script copied to clipboard", Severity.Success);
   }
 
@@ -307,7 +352,16 @@ public partial class Deploy
       return;
     }
 
-    await Clipboard.SetText(WindowsX86DeployScript);
+    try
+    {
+      await Clipboard.SetText(WindowsX86DeployScript);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Could not copy to clipboard. {ex.Message}", Severity.Error);
+      return;
+    }
+
     Snackbar.Add("Install script copied to clipboard", Severity.Success);
   }
 

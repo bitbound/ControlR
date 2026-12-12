@@ -69,7 +69,6 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     [.. _sessionHosts.Select(x => new AssistViewerInfo(
       x.Key,
       x.Value.ViewerName,
-      x.Value.Email,
       x.Value.Host.Services.GetService<AssistInputGate>() is { } gate && gate.IsViewOnly))];
   public string? Code { get; private set; }
 
@@ -82,7 +81,6 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   /// The consent prompt the customer is looking at. Prompts queue, because the customer approves
   /// every joiner in their own round trip, so these describe the front entry rather than the only one.
   /// </summary>
-  public string? PendingConsentEmail { get; private set; }
   public Guid? PendingConsentNonce { get; private set; }
   public Guid? PendingConsentViewerId { get; private set; }
   public string? PendingConsentViewerName { get; private set; }
@@ -235,18 +233,18 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   public Task RemoveViewer(Guid viewerId) => Enqueue(() => RemoveViewerCore(viewerId));
 
   /// <summary>
-  /// Answers the consent prompt the customer is looking at, which is the one at the front of the
-  /// queue. Everyone else keeps waiting for their own round trip.
+  /// Answers the consent prompt for the viewer the customer chose, routing to that viewer's prompt even
+  /// if the front of the queue has moved on; a viewer with no pending prompt is ignored.
   /// </summary>
-  public Task RespondToConsent(bool approved) => Enqueue(() =>
+  public Task RespondToConsent(Guid viewerId, bool approved) => Enqueue(() =>
   {
-    if (_consentPrompts.FirstOrDefault() is not { } prompt)
+    if (_consentPrompts.FirstOrDefault(x => x.ViewerId == viewerId) is null)
     {
-      _logger.LogWarning("Ignoring the consent response because no consent is pending.");
+      _logger.LogWarning("Ignoring the consent response for viewer {ViewerId} because no consent is pending for them.", viewerId);
       return Task.CompletedTask;
     }
 
-    return RespondToConsentCore(prompt.ViewerId, approved);
+    return RespondToConsentCore(viewerId, approved);
   });
 
   public void SetViewOnly(Guid viewerId, bool enabled)
@@ -438,7 +436,9 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
   private async Task EndSessionCore()
   {
-    if (State != AssistSessionState.Active)
+    // Gate on a live responder, not State. A queued joiner's prompt moves State to PendingConsent while
+    // a session is still up, and the customer's explicit End must still end it.
+    if (_sessionHosts.IsEmpty)
     {
       return;
     }
@@ -561,7 +561,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       return Task.CompletedTask;
     }
 
-    _consentPrompts.Add(new(dto.ViewerId, dto.ConsentNonce, dto.ViewerDisplayName, dto.ViewerEmail));
+    _consentPrompts.Add(new(dto.ViewerId, dto.ConsentNonce, dto.ViewerDisplayName));
     PromoteFrontPrompt();
     StatusMessage = null;
     SetState(AssistSessionState.PendingConsent);
@@ -683,7 +683,6 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
     await StartSessionHost(
       dto.ViewerId,
-      dto.ViewerEmail,
       new AssistSessionRequest(
         serverUri,
         dto.ViewerId,
@@ -769,7 +768,6 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
       PendingSessionId = _activeSessionId;
       PendingConsentViewerId = front.ViewerId;
       PendingConsentViewerName = front.ViewerName;
-      PendingConsentEmail = front.ViewerEmail;
       PendingConsentNonce = front.ConsentNonce;
       return;
     }
@@ -777,7 +775,6 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     PendingSessionId = null;
     PendingConsentViewerId = null;
     PendingConsentViewerName = null;
-    PendingConsentEmail = null;
     PendingConsentNonce = null;
   }
 
@@ -871,7 +868,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
     SetState(_sessionHosts.IsEmpty ? AssistSessionState.Ready : AssistSessionState.Active);
   }
 
-  private async Task StartSessionHost(Guid viewerId, string? viewerEmail, AssistSessionRequest request)
+  private async Task StartSessionHost(Guid viewerId, AssistSessionRequest request)
   {
     try
     {
@@ -904,7 +901,7 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
 
       // Publish the host before starting it. If the host faults during StartAsync, the stopped
       // watcher still recognizes it and tears the session down instead of stranding it active.
-      _sessionHosts[viewerId] = new SessionResponder(host, request.ViewerDisplayName, viewerEmail);
+      _sessionHosts[viewerId] = new SessionResponder(host, request.ViewerDisplayName);
       await host.StartAsync().ConfigureAwait(false);
     }
     catch (Exception ex)
@@ -993,11 +990,10 @@ public sealed class AssistSessionCoordinator : IAsyncDisposable
   private sealed record PendingConsentPrompt(
     Guid ViewerId,
     Guid ConsentNonce,
-    string? ViewerName,
-    string? ViewerEmail);
+    string? ViewerName);
 
   /// <summary>
   /// The responder host running for one viewer, plus what to show the customer about them.
   /// </summary>
-  private sealed record SessionResponder(IHost Host, string? ViewerName, string? Email);
+  private sealed record SessionResponder(IHost Host, string? ViewerName);
 }

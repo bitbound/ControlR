@@ -17,6 +17,15 @@ internal class TestWebServer(
 
   public FakeTimeProvider TimeProvider { get; } = timeProvider;
 
+  public HttpClient CreateClient()
+  {
+    var client = TestServer.CreateClient();
+    // In-process server, no network to protect: a finite timeout only fires on slow-under-load
+    // requests and trips TestHost's abort path. Same policy as TestWebApplicationFactory.
+    client.Timeout = Timeout.InfiniteTimeSpan;
+    return client;
+  }
+
   public void Dispose()
   {
     _httpClient?.Dispose();
@@ -38,7 +47,7 @@ internal class TestWebServer(
 
   public async Task<HttpClient> GetHttpClient()
   {
-    _httpClient ??= TestServer.CreateClient();
+    _httpClient ??= CreateClient();
     try
     {
       using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
