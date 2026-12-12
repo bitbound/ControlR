@@ -4,7 +4,7 @@ using ControlR.Libraries.Api.Contracts.FilterSort;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data.Entities.Bases;
 using ControlR.Web.Server.Extensions.Dtos.V1;
-using ControlR.Web.Server.Services.Authorization;
+using ControlR.Web.Server.Services.Authorization.Capabilities;
 using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Services.Scripts;
 using Microsoft.AspNetCore.Mvc;
@@ -22,14 +22,12 @@ namespace ControlR.Web.Server.Api.V1;
 [ApiVersion(ApiVersions.V1)]
 public class ScriptSchedulesController(
   TimeProvider timeProvider,
-  IPermissionEvaluator permissionEvaluator,
-  IResourceDescriptorFactory resourceFactory,
+  IDeviceAuthorizer deviceAuthorizer,
   IScriptLibraryAccess libraryAccess,
   IScriptScheduleTargetResolver targetResolver) : ControllerBase
 {
+  private readonly IDeviceAuthorizer _deviceAuthorizer = deviceAuthorizer;
   private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
-  private readonly IPermissionEvaluator _permissionEvaluator = permissionEvaluator;
-  private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
   private readonly IScriptScheduleTargetResolver _targetResolver = targetResolver;
   private readonly TimeProvider _timeProvider = timeProvider;
 
@@ -680,19 +678,9 @@ public class ScriptSchedulesController(
       .Where(x => x.TenantId == tenantId && deviceIds.Contains(x.Id))
       .ToListAsync(cancellationToken);
 
-    var requests = new List<(Device Device, PermissionEvaluationRequest Request)>();
-    foreach (var device in devices)
-    {
-      var resource = await _resourceFactory.CreateDevice(device, cancellationToken);
-      requests.Add((device, new PermissionEvaluationRequest(PermissionNames.DeviceScriptExecute, resource)));
-    }
+    var decisions = await _deviceAuthorizer.EvaluateScriptExecuteBatch(principal, devices, cancellationToken);
 
-    var decisions = await _permissionEvaluator.EvaluateBatch(
-      principal,
-      [.. requests.Select(entry => entry.Request)],
-      cancellationToken);
-
-    return [.. requests.Where(entry => decisions[entry.Request].Allowed).Select(entry => entry.Device)];
+    return [.. devices.Where(x => decisions[x.Id].Allowed)];
   }
 
   private ObjectResult NameConflict(string name) =>
