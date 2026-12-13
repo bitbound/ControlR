@@ -40,6 +40,7 @@
 - Deleting a user now clears their pending invitations. Invitations left from before the upgrade can still delete an account that later took the same address, so check an old invitation's address before cancelling it.
 - A viewer can no longer choose the address a device connects to for a VNC session.
 - A device download that fails partway through no longer leaves its temporary archive behind.
+- The Delete option in an installer key's menu now fills the menu like the other options, and confirming a delete uses the same red button as Revoke.
 
 ## Removals
 

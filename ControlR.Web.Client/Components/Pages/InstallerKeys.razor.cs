@@ -106,16 +106,19 @@ public partial class InstallerKeys
 
     try
     {
-      var confirmed = await DialogService.ShowMessageBoxAsync(
-          "Confirm Delete",
-          $"Are you sure you want to delete the key \"{key.FriendlyName ?? key.Id.ToString()}\"?",
-          yesText: "Delete",
-          cancelText: "Cancel");
+      var parameters = new DialogParameters
+      {
+        { nameof(InstallerKeyDeleteDialog.KeyLabel), key.FriendlyName ?? key.Id.ToString() }
+      };
 
-      if (confirmed != true)
+      var dialog = await DialogService.ShowAsync<InstallerKeyDeleteDialog>("Confirm Delete", parameters);
+
+      var result = await dialog.Result;
+      if (result is null || result.Canceled || result.Data is not true)
       {
         return;
       }
+
       var apiResult = await ControlrApi.V1.InstallerKeys.DeleteInstallerKey(key.Id, _tenantId);
       if (apiResult.IsSuccess)
       {
