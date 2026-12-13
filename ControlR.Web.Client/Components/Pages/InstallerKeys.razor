@@ -118,7 +118,8 @@
                     }
                     @if (CanManageKey(keyItem))
                     {
-                        <MudTooltip Text="@DeleteTooltip(keyItem)" Placement="Placement.Left">
+                        @* Inline is off so the item spans the menu's full width like its siblings. *@
+                        <MudTooltip Text="@DeleteTooltip(keyItem)" Placement="Placement.Left" Inline="false">
                             <MudMenuItem Icon="@Icons.Material.Filled.Delete"
                                          IconColor="Color.Error"
                                          Class="@(keyItem.DeviceCount > 0 ? "delete-blocked" : null)"
