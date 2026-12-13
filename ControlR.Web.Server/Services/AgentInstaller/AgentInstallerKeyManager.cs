@@ -137,9 +137,7 @@ public class AgentInstallerKeyManager(
     var deviceCount = await CountDeviceReferences(db, key, cancellationToken);
     if (deviceCount > 0)
     {
-      return HttpResult.Fail(
-        HttpResultErrorCode.Conflict,
-        $"Key is in use by {deviceCount} device{(deviceCount == 1 ? string.Empty : "s")}. Revoke it instead.");
+      return HttpResult.Fail(HttpResultErrorCode.Conflict, GetDeleteBlockedReason(deviceCount)!);
     }
 
     db.AgentInstallerKeys.Remove(key);
@@ -158,9 +156,7 @@ public class AgentInstallerKeyManager(
         .IgnoreQueryFilters()
         .CountAsync(x => x.AgentInstallerKeyId == key.Id, cancellationToken);
 
-      return HttpResult.Fail(
-        HttpResultErrorCode.Conflict,
-        $"Key is in use by {conflictingDevices} device{(conflictingDevices == 1 ? string.Empty : "s")}. Revoke it instead.");
+      return HttpResult.Fail(HttpResultErrorCode.Conflict, GetDeleteBlockedReason(conflictingDevices)!);
     }
 
     return HttpResult.Ok();
@@ -187,16 +183,16 @@ public class AgentInstallerKeyManager(
     }
 
     var cutoff = GetUsageHistoryCutoff();
+    var now = _timeProvider.GetUtcNow();
 
     var keyData = await query
-        .Select(x => new
-        {
+        .Select(x => new KeyRow(
             x.Id,
             x.CreatorId,
-          CreatorName = db.Users
-            .Where(u => u.Id == x.CreatorId)
-            .Select(u => u.UserName)
-            .FirstOrDefault(),
+            db.Users
+              .Where(u => u.Id == x.CreatorId)
+              .Select(u => u.UserName)
+              .FirstOrDefault(),
             x.CreatedAt,
             x.AllowedUses,
             x.Expiration,
@@ -206,17 +202,16 @@ public class AgentInstallerKeyManager(
             x.RevokeBlocksAuth,
             x.RevokeAutoUninstalls,
             x.AutoDelete,
-            UsageCount = db.AgentInstallerKeyUsages.Count(u =>
+            db.AgentInstallerKeyUsages.Count(u =>
                 u.AgentInstallerKeyId == x.Id &&
                 u.TenantId == x.TenantId &&
                 (!cutoff.HasValue || u.CreatedAt >= cutoff.Value)),
-            TotalUsageCount = db.AgentInstallerKeyUsages.Count(u =>
+            db.AgentInstallerKeyUsages.Count(u =>
                 u.AgentInstallerKeyId == x.Id &&
                 u.TenantId == x.TenantId),
-            DeviceCount = db.Devices.Count(d =>
+            db.Devices.Count(d =>
                 d.AgentInstallerKeyId == x.Id &&
-                d.TenantId == x.TenantId)
-        })
+                d.TenantId == x.TenantId)))
         .ToListAsync(cancellationToken);
 
       return HttpResult.Ok<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>>([.. keyData.Select(x => new InternalDtos.AgentInstallerKeyDto(
@@ -235,7 +230,11 @@ public class AgentInstallerKeyManager(
         RevokeAutoUninstalls: x.RevokeAutoUninstalls,
         AutoDelete: x.AutoDelete,
         TotalUsageCount: x.TotalUsageCount,
-        DeviceCount: x.DeviceCount))]);
+        DeviceCount: x.DeviceCount,
+        Status: GetStatus(x, now),
+        CanDelete: x.DeviceCount == 0,
+        DeleteBlockedReason: GetDeleteBlockedReason(x.DeviceCount),
+        CanRestore: CanRestore(x, now)))]);
   }
 
   public async Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken)
@@ -614,8 +613,18 @@ public class AgentInstallerKeyManager(
     return result;
   }
 
+  private static bool CanRestore(KeyRow row, DateTimeOffset now) =>
+    row.RevokedAt is not null &&
+    !InstallerKeyRevocationPolicy.Uninstalls(row.RevokeAutoUninstalls, row.RevokedReason) &&
+    IsValid(row.AllowedUses, row.Expiration, row.TotalUsageCount, now);
+
   private static async Task<int> CountDeviceReferences(AppDb db, AgentInstallerKey key, CancellationToken cancellationToken) =>
     await db.Devices.CountAsync(x => x.AgentInstallerKeyId == key.Id && x.TenantId == key.TenantId, cancellationToken);
+
+  private static string? GetDeleteBlockedReason(int deviceCount) =>
+    deviceCount > 0
+      ? $"Key is in use by {deviceCount} device{(deviceCount == 1 ? string.Empty : "s")}. Revoke it instead."
+      : null;
 
   // A key that ran out of installs is exhausted whether or not its window has also closed.
   private static string GetInvalidityReason(AgentInstallerKey key, int usageCount) =>
@@ -623,9 +632,31 @@ public class AgentInstallerKeyManager(
       ? "Key has no allowed installs remaining"
       : "Key has expired";
 
+  private static InstallerKeyStatus GetStatus(KeyRow row, DateTimeOffset now)
+  {
+    if (row.RevokedAt is not null)
+    {
+      return InstallerKeyRevocationPolicy.Uninstalls(row.RevokeAutoUninstalls, row.RevokedReason)
+        ? InstallerKeyStatus.AutoUninstalls
+        : InstallerKeyStatus.Revoked;
+    }
+
+    if (row.AllowedUses is { } allowedUses && row.TotalUsageCount >= allowedUses)
+    {
+      return InstallerKeyStatus.Exhausted;
+    }
+
+    return row.Expiration is { } expiration && expiration < now
+      ? InstallerKeyStatus.Expired
+      : InstallerKeyStatus.Active;
+  }
+
   private static bool IsValid(AgentInstallerKey key, int usageCount, DateTimeOffset now) =>
-    (!key.Expiration.HasValue || key.Expiration.Value >= now) &&
-    (!key.AllowedUses.HasValue || usageCount < key.AllowedUses.Value);
+    IsValid(key.AllowedUses, key.Expiration, usageCount, now);
+
+  private static bool IsValid(uint? allowedUses, DateTimeOffset? expiration, int usageCount, DateTimeOffset now) =>
+    (!expiration.HasValue || expiration.Value >= now) &&
+    (!allowedUses.HasValue || usageCount < allowedUses.Value);
 
   // Enrollment never removes the key. The device row that will reference it is written after this
   // save, so any reference count taken here misses it.
@@ -747,4 +778,21 @@ public class AgentInstallerKeyManager(
 
     return HttpResult.Ok(installerKey);
   }
+
+  private sealed record KeyRow(
+    Guid Id,
+    Guid CreatorId,
+    string? CreatorName,
+    DateTimeOffset CreatedAt,
+    uint? AllowedUses,
+    DateTimeOffset? Expiration,
+    string? FriendlyName,
+    DateTimeOffset? RevokedAt,
+    InstallerKeyRevokedReason? RevokedReason,
+    bool RevokeBlocksAuth,
+    bool RevokeAutoUninstalls,
+    bool AutoDelete,
+    int UsageCount,
+    int TotalUsageCount,
+    int DeviceCount);
 }

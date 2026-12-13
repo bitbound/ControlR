@@ -16,5 +16,8 @@ public static class InstallerKeyRevocationPolicy
     key.RevokedAt is not null && (Uninstalls(key) || key.RevokeBlocksAuth);
 
   public static bool Uninstalls(AgentInstallerKey key) =>
-    key.RevokeAutoUninstalls || key.RevokedReason == InstallerKeyRevokedReason.Compromised;
+    Uninstalls(key.RevokeAutoUninstalls, key.RevokedReason);
+
+  public static bool Uninstalls(bool revokeAutoUninstalls, InstallerKeyRevokedReason? revokedReason) =>
+    revokeAutoUninstalls || revokedReason == InstallerKeyRevokedReason.Compromised;
 }

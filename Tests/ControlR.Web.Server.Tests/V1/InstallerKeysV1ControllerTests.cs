@@ -3,8 +3,10 @@ using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.InstallerKeys;
 using ControlR.Web.Server.Api.V1;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
+using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ControlR.Web.Server.Tests.V1;
@@ -177,6 +179,63 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task GetAll_WhenADeviceReferencesTheKey_ReportsTheBlockedDeleteReason()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Blocked Delete Tenant",
+      "blockedowner@test.local");
+    var keyId = await CreateKeyAsync(controller, tenant.Id);
+
+    var device = await services.CreateTestDevice(tenant.Id);
+    await using (var db = scope.ServiceProvider.GetRequiredService<AppDb>())
+    {
+      var storedDevice = await db.Devices.SingleAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+      storedDevice.AgentInstallerKeyId = keyId;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var key = await GetKeyAsync(controller, tenant.Id, keyId);
+
+    Assert.False(key.CanDelete);
+    Assert.Contains("1 device", key.DeleteBlockedReason);
+    Assert.Equal(1, key.DeviceCount);
+  }
+
+  [Fact]
+  public async Task GetAll_WhenAllowedUsesAreSpent_ReportsExhausted()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Spent Tenant",
+      "spentowner@test.local");
+
+    var created = Assert.IsType<V1Dtos.CreateInstallerKeyResponseDto>(
+      Assert.IsType<OkObjectResult>((await controller.Create(new CreateInstallerKeyRequestDto(
+        tenant.Id,
+        InstallerKeyType.UsageBased,
+        AllowedUses: 1))).Result!).Value);
+
+    var keyManager = scope.ServiceProvider.GetRequiredService<IAgentInstallerKeyManager>();
+    var consumed = await keyManager.ValidateAndConsumeKey(
+      created.Id,
+      created.KeySecret,
+      Guid.NewGuid(),
+      cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(consumed.IsSuccess, consumed.Reason);
+
+    var key = await GetKeyAsync(controller, tenant.Id, created.Id);
+
+    Assert.Equal(InstallerKeyStatus.Exhausted, key.Status);
+    Assert.False(key.CanRestore);
+  }
+
+  [Fact]
   public async Task GetAll_WhenCallerAsksForAnotherTenant_Forbids()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -238,6 +297,102 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
     var response = Assert.IsType<InstallerKeysResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
     Assert.Single(response.Items);
     Assert.Equal(ownKey, response.Items[0].Id);
+  }
+
+  [Fact]
+  public async Task GetAll_WhenKeyIsActive_ReportsActiveAndDeletable()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Active Tenant",
+      "activeowner@test.local");
+    var keyId = await CreateKeyAsync(controller, tenant.Id);
+
+    var key = await GetKeyAsync(controller, tenant.Id, keyId);
+
+    Assert.Equal(InstallerKeyStatus.Active, key.Status);
+    Assert.True(key.CanDelete);
+    Assert.Null(key.DeleteBlockedReason);
+    Assert.False(key.CanRestore);
+  }
+
+  [Fact]
+  public async Task GetAll_WhenKeyIsExpiredOnTheServerClock_ReportsExpired()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Expiring Tenant",
+      "expiringowner@test.local");
+
+    var created = Assert.IsType<V1Dtos.CreateInstallerKeyResponseDto>(
+      Assert.IsType<OkObjectResult>((await controller.Create(new CreateInstallerKeyRequestDto(
+        tenant.Id,
+        InstallerKeyType.TimeBased,
+        Expiration: testApp.TimeProvider.GetUtcNow().AddHours(1)))).Result!).Value);
+
+    Assert.Equal(InstallerKeyStatus.Active, (await GetKeyAsync(controller, tenant.Id, created.Id)).Status);
+
+    testApp.TimeProvider.Advance(TimeSpan.FromHours(2));
+
+    Assert.Equal(InstallerKeyStatus.Expired, (await GetKeyAsync(controller, tenant.Id, created.Id)).Status);
+  }
+
+  [Fact]
+  public async Task GetAll_WhenRevocationCommandsAnUninstall_ReportsAutoUninstallsAndNoRestore()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Uninstall Tenant",
+      "uninstallowner@test.local");
+
+    var created = await CreateKeyWithPolicyAsync(
+      controller,
+      tenant.Id,
+      revokeBlocksAuth: false,
+      revokeAutoUninstalls: true,
+      autoDelete: false);
+
+    var revokeResult = await controller.Revoke(
+      created.Id,
+      tenant.Id,
+      new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Retired),
+      TestContext.Current.CancellationToken);
+    Assert.IsType<NoContentResult>(revokeResult);
+
+    var key = await GetKeyAsync(controller, tenant.Id, created.Id);
+
+    Assert.Equal(InstallerKeyStatus.AutoUninstalls, key.Status);
+    Assert.False(key.CanRestore);
+  }
+
+  [Fact]
+  public async Task GetAll_WhenRevocationDoesNotCommandAnUninstall_ReportsRevokedAndRestore()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Revoked Tenant",
+      "revokedowner@test.local");
+    var keyId = await CreateKeyAsync(controller, tenant.Id);
+
+    var revokeResult = await controller.Revoke(
+      keyId,
+      tenant.Id,
+      new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Retired),
+      TestContext.Current.CancellationToken);
+    Assert.IsType<NoContentResult>(revokeResult);
+
+    var key = await GetKeyAsync(controller, tenant.Id, keyId);
+
+    Assert.Equal(InstallerKeyStatus.Revoked, key.Status);
+    Assert.True(key.CanRestore);
   }
 
   [Fact]
@@ -369,6 +524,14 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
     });
 
     return Assert.IsType<V1Dtos.CreateInstallerKeyResponseDto>(Assert.IsType<OkObjectResult>(result.Result!).Value);
+  }
+
+  private static async Task<InstallerKeyDto> GetKeyAsync(InstallerKeysController controller, Guid tenantId, Guid keyId)
+  {
+    var listResult = await controller.GetAll(tenantId, TestContext.Current.CancellationToken);
+    var items = Assert.IsType<InstallerKeysResponseDto>(Assert.IsType<OkObjectResult>(listResult.Result!).Value).Items;
+
+    return Assert.Single(items, x => x.Id == keyId);
   }
 
   private static async Task GrantTenantPermissions(

@@ -6962,6 +6962,23 @@
             "type": "integer",
             "format": "int32",
             "default": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/InstallerKeyStatus"
+          },
+          "canDelete": {
+            "type": "boolean",
+            "default": true
+          },
+          "deleteBlockedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canRestore": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -8258,6 +8275,17 @@
           "Other",
           null
         ]
+      },
+      "InstallerKeyStatus": {
+        "enum": [
+          "Active",
+          "AutoUninstalls",
+          "Expired",
+          "Exhausted",
+          "Revoked"
+        ],
+        "description": "What an installer key can still do, computed by the server when it lists keys. A revoked key\nreports InstallerKeyStatus.AutoUninstalls when its revocation commands an uninstall of the agents\ninstalled with it, and InstallerKeyStatus.Revoked when it does not.",
+        "default": "Active"
       },
       "InstallerKeyType": {
         "enum": [

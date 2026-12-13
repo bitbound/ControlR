@@ -112,7 +112,7 @@
                     {
                         <MudMenuItem Icon="@Icons.Material.Filled.Block" IconColor="Color.Warning" OnClick="@(() => RevokeKey(keyItem))">Revoke</MudMenuItem>
                     }
-                    @if (CanManageKey(keyItem) && keyItem.RevokedAt is not null && CanRestoreKey(keyItem))
+                    @if (CanManageKey(keyItem) && keyItem.RevokedAt is not null && keyItem.CanRestore)
                     {
                         <MudMenuItem Icon="@Icons.Material.Filled.Restore" IconColor="Color.Info" OnClick="@(() => RestoreKey(keyItem))">Restore</MudMenuItem>
                     }
@@ -121,7 +121,7 @@
                         <MudTooltip Text="@DeleteTooltip(keyItem)" Placement="Placement.Left">
                             <MudMenuItem Icon="@Icons.Material.Filled.Delete"
                                          IconColor="Color.Error"
-                                         Class="@(keyItem.DeviceCount > 0 ? "delete-blocked" : null)"
+                                         Class="@(!keyItem.CanDelete ? "delete-blocked" : null)"
                                          OnClick="@(() => DeleteKey(keyItem))">Delete</MudMenuItem>
                         </MudTooltip>
                     }

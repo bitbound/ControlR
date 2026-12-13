@@ -27,9 +27,6 @@ public partial class InstallerKeys
   [Inject]
   public required ISnackbar Snackbar { get; init; }
 
-  [Inject]
-  public required TimeProvider TimeProvider { get; init; }
-
   private Func<InstallerKeyDto, bool> QuickFilter => key =>
   {
     if (string.IsNullOrWhiteSpace(_searchString))
@@ -88,17 +85,10 @@ public partial class InstallerKeys
     return _hasSelfWrite && _currentUserId == key.CreatorId;
   }
 
-  // Mirrors the server's restore guards, so the menu entry only appears when the call will succeed.
-  private bool CanRestoreKey(InstallerKeyDto key) =>
-    key.RevokedReason != InstallerKeyRevokedReason.Compromised &&
-    !key.RevokeAutoUninstalls &&
-    !(key.Expiration is { } expiration && expiration < TimeProvider.GetUtcNow()) &&
-    !(key.AllowedUses is { } allowedUses && key.TotalUsageCount >= allowedUses);
-
   private async Task DeleteKey(InstallerKeyDto key)
   {
     // A dimmed-but-hoverable row keeps the tooltip reachable, so the block is enforced here too.
-    if (key.DeviceCount > 0)
+    if (!key.CanDelete)
     {
       Snackbar.Add(DeleteTooltip(key), Severity.Info);
       return;
@@ -135,29 +125,7 @@ public partial class InstallerKeys
   }
 
   private string DeleteTooltip(InstallerKeyDto key) =>
-    key.DeviceCount > 0
-      ? $"Installed on {key.DeviceCount} device{(key.DeviceCount == 1 ? string.Empty : "s")}. Revoke it instead."
-      : "Delete this key";
-
-  // This is a display reading of the key's facts. The server still decides whether an install succeeds.
-  private KeyStatus GetStatus(InstallerKeyDto key)
-  {
-    if (key.RevokedAt is not null)
-    {
-      return key.RevokeAutoUninstalls || key.RevokedReason == InstallerKeyRevokedReason.Compromised
-        ? KeyStatus.AutoUninstalls
-        : KeyStatus.Revoked;
-    }
-
-    if (key.AllowedUses is { } allowedUses && key.TotalUsageCount >= allowedUses)
-    {
-      return KeyStatus.Exhausted;
-    }
-
-    return key.Expiration is { } expiration && expiration < TimeProvider.GetUtcNow()
-      ? KeyStatus.Expired
-      : KeyStatus.Active;
-  }
+    key.DeleteBlockedReason ?? "Delete this key";
 
   private async Task<bool> LoadKeys()
   {
@@ -352,32 +320,22 @@ public partial class InstallerKeys
   }
 
   private Color StatusColor(InstallerKeyDto key) =>
-    GetStatus(key) switch
+    key.Status switch
     {
-      KeyStatus.Active => Color.Success,
-      KeyStatus.Exhausted => Color.Warning,
-      KeyStatus.AutoUninstalls => Color.Error,
-      KeyStatus.Revoked => Color.Secondary,
+      InstallerKeyStatus.Active => Color.Success,
+      InstallerKeyStatus.Exhausted => Color.Warning,
+      InstallerKeyStatus.AutoUninstalls => Color.Error,
+      InstallerKeyStatus.Revoked => Color.Secondary,
       _ => Color.Default
     };
 
   private string StatusText(InstallerKeyDto key)
   {
-    var status = GetStatus(key);
-    var statusText = status == KeyStatus.AutoUninstalls ? "Auto-Uninstalls" : status.ToString();
-    var revoked = status is KeyStatus.AutoUninstalls or KeyStatus.Revoked;
+    var statusText = key.Status == InstallerKeyStatus.AutoUninstalls ? "Auto-Uninstalls" : key.Status.ToString();
+    var revoked = key.Status is InstallerKeyStatus.AutoUninstalls or InstallerKeyStatus.Revoked;
 
     return revoked && key.RevokedReason is { } reason
       ? $"{statusText} - {reason}"
       : statusText;
-  }
-
-  private enum KeyStatus
-  {
-    Active,
-    AutoUninstalls,
-    Expired,
-    Exhausted,
-    Revoked
   }
 }
