@@ -303,6 +303,7 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddHostedService(sp => sp.GetRequiredService<AssistSessionCleanupBackgroundService>());
     builder.Services.AddScoped<IAppDbSession, AppDbSession>();
     builder.Services.AddScoped<IAgentInstallerKeyManager, AgentInstallerKeyManager>();
+    builder.Services.AddScoped<IAgentEnrollmentCoordinator, AgentEnrollmentCoordinator>();
     builder.Services.AddScoped<IInstallerKeyUninstaller, InstallerKeyUninstaller>();
     builder.Services.AddScoped<IAgentVersionProvider, AgentVersionProvider>();
     builder.Services.AddScoped<IReleaseNotesProvider, ReleaseNotesProvider>();

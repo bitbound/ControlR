@@ -34,6 +34,17 @@ public interface IAgentInstallerKeyManager
   /// </summary>
   Task<HttpResult<AgentInstallerKey>> ValidateAndConsumeKey(Guid keyId, string keySecret, Guid deviceId, string? remoteIpAddress = null, CancellationToken cancellationToken = default);
   /// <summary>
+  /// Validates the key and consumes a usage on the supplied context, which the caller owns and may
+  /// have a transaction open on. The caller must already hold the installer-key lock.
+  /// </summary>
+  Task<HttpResult<AgentInstallerKey>> ValidateAndConsumeKey(
+    AppDb db,
+    Guid keyId,
+    string keySecret,
+    Guid deviceId,
+    string? remoteIpAddress,
+    CancellationToken cancellationToken);
+  /// <summary>
   /// Validates the key without consuming a usage. Returns the key if valid.
   /// Use this when you need to check key validity before performing other operations.
   /// </summary>
@@ -127,7 +138,7 @@ public class AgentInstallerKeyManager(
       return HttpResult.Fail(HttpResultErrorCode.Forbidden, "Permission denied");
     }
 
-    var deviceCount = await CountDeviceReferences(db, key);
+    var deviceCount = await CountDeviceReferences(db, key, cancellationToken);
     if (deviceCount > 0)
     {
       return HttpResult.Fail(
@@ -143,7 +154,22 @@ public class AgentInstallerKeyManager(
     }
 
     db.AgentInstallerKeys.Remove(key);
-    await db.SaveChangesAsync(cancellationToken);
+
+    try
+    {
+      await db.SaveChangesAsync(cancellationToken);
+    }
+    catch (DbUpdateException ex) when (ex.IsForeignKeyViolation())
+    {
+      // A device row written by an enrollment that did not wait for this lock took the reference
+      // after the count above, and the database refused the delete. Report it the way that count does.
+      _logger.LogWarning(ex, "Installer key {KeyId} could not be deleted because a device references it.", keyId);
+
+      var conflictingDevices = await CountDeviceReferences(db, key, cancellationToken);
+      return HttpResult.Fail(
+        HttpResultErrorCode.Conflict,
+        $"Key is in use by {conflictingDevices} device{(conflictingDevices == 1 ? string.Empty : "s")}. Revoke it instead.");
+    }
 
     return HttpResult.Ok();
   }
@@ -522,7 +548,46 @@ public class AgentInstallerKeyManager(
     // instance. The wait honors the caller's token so a disconnected client can abandon it.
     await using var lockHandle = await _asyncLock.Acquire(LockKeys.GetInstallerKey(keyId), cancellationToken);
 
-    var result = await ValidateKeyImpl(keyId, keySecret, consumeUsage: true, deviceId, remoteIpAddress);
+    await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+    var result = await ValidateKeyImpl(
+      db,
+      keyId,
+      keySecret,
+      consumeUsage: true,
+      deviceId,
+      remoteIpAddress,
+      autoDeleteWhenInvalid: true,
+      cancellationToken);
+
+    if (!result.IsSuccess)
+    {
+      _logger.LogError("Installer key validation and consume failed.  Key ID: {KeyId}", keyId);
+    }
+
+    return result;
+  }
+
+  public async Task<HttpResult<AgentInstallerKey>> ValidateAndConsumeKey(
+    AppDb db,
+    Guid keyId,
+    string keySecret,
+    Guid deviceId,
+    string? remoteIpAddress,
+    CancellationToken cancellationToken)
+  {
+    // No auto-delete: the caller rolls this context back when validation fails, and the non-consuming
+    // check that runs before this one is what removes a spent key.
+    var result = await ValidateKeyImpl(
+      db,
+      keyId,
+      keySecret,
+      consumeUsage: true,
+      deviceId,
+      remoteIpAddress,
+      autoDeleteWhenInvalid: false,
+      cancellationToken);
+
     if (!result.IsSuccess)
     {
       _logger.LogError("Installer key validation and consume failed.  Key ID: {KeyId}", keyId);
@@ -537,7 +602,18 @@ public class AgentInstallerKeyManager(
     // from landing between another request's committed usage and its device row.
     await using var lockHandle = await _asyncLock.Acquire(LockKeys.GetInstallerKey(keyId), CancellationToken.None);
 
-    var result = await ValidateKeyImpl(keyId, keySecret, consumeUsage: false, deviceId: null, remoteIpAddress: null);
+    await using var db = await _dbContextFactory.CreateDbContextAsync();
+
+    var result = await ValidateKeyImpl(
+      db,
+      keyId,
+      keySecret,
+      consumeUsage: false,
+      deviceId: null,
+      remoteIpAddress: null,
+      autoDeleteWhenInvalid: true,
+      CancellationToken.None);
+
     if (!result.IsSuccess)
     {
       _logger.LogError("Installer key validation failed.  Key ID: {KeyId}", keyId);
@@ -546,8 +622,8 @@ public class AgentInstallerKeyManager(
     return result;
   }
 
-  private static async Task<int> CountDeviceReferences(AppDb db, AgentInstallerKey key) =>
-    await db.Devices.CountAsync(x => x.AgentInstallerKeyId == key.Id && x.TenantId == key.TenantId);
+  private static async Task<int> CountDeviceReferences(AppDb db, AgentInstallerKey key, CancellationToken cancellationToken) =>
+    await db.Devices.CountAsync(x => x.AgentInstallerKeyId == key.Id && x.TenantId == key.TenantId, cancellationToken);
 
   // A key that ran out of installs is exhausted whether or not its window has also closed.
   private static string GetInvalidityReason(AgentInstallerKey key, int usageCount) =>
@@ -565,7 +641,8 @@ public class AgentInstallerKeyManager(
     AppDb db,
     AgentInstallerKey installerKey,
     Guid? deviceId,
-    string? remoteIpAddress)
+    string? remoteIpAddress,
+    CancellationToken cancellationToken)
   {
     db.AgentInstallerKeyUsages.Add(new AgentInstallerKeyUsage
     {
@@ -576,7 +653,7 @@ public class AgentInstallerKeyManager(
       RemoteIpAddress = remoteIpAddress
     });
 
-    await db.SaveChangesAsync();
+    await db.SaveChangesAsync(cancellationToken);
   }
 
   // Server principals reach every key by definition of their cross-tenant access mode. A tenant
@@ -628,20 +705,22 @@ public class AgentInstallerKeyManager(
   }
 
   private async Task<HttpResult<AgentInstallerKey>> ValidateKeyImpl(
+    AppDb db,
     Guid keyId,
     string keySecret,
     bool consumeUsage,
     Guid? deviceId,
-    string? remoteIpAddress)
+    string? remoteIpAddress,
+    bool autoDeleteWhenInvalid,
+    CancellationToken cancellationToken)
   {
     if (keyId == Guid.Empty)
     {
       return HttpResult.Fail<AgentInstallerKey>(HttpResultErrorCode.BadRequest, "Key ID is empty");
     }
 
-    await using var db = await _dbContextFactory.CreateDbContextAsync();
     var installerKey = await db.AgentInstallerKeys
-      .FirstOrDefaultAsync(x => x.Id == keyId);
+      .FirstOrDefaultAsync(x => x.Id == keyId, cancellationToken);
 
     if (installerKey is null)
     {
@@ -668,19 +747,20 @@ public class AgentInstallerKeyManager(
     if (installerKey.AllowedUses.HasValue)
     {
       usageCount = await db.AgentInstallerKeyUsages
-          .CountAsync(u => u.AgentInstallerKeyId == keyId);
+          .CountAsync(u => u.AgentInstallerKeyId == keyId, cancellationToken);
     }
 
     if (!IsValid(installerKey, usageCount, now))
     {
       // A row that installed devices keeps itself so revocation can still reach those devices.
-      if (installerKey.AutoDelete &&
-          await CountDeviceReferences(db, installerKey) == 0 &&
+      if (autoDeleteWhenInvalid &&
+          installerKey.AutoDelete &&
+          await CountDeviceReferences(db, installerKey, cancellationToken) == 0 &&
           !await db.AgentInstallerKeyUsages.AnyAsync(
-            u => u.AgentInstallerKeyId == keyId && u.CreatedAt > now - _enrollmentGracePeriod))
+            u => u.AgentInstallerKeyId == keyId && u.CreatedAt > now - _enrollmentGracePeriod, cancellationToken))
       {
         db.AgentInstallerKeys.Remove(installerKey);
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(cancellationToken);
       }
 
       return HttpResult.Fail<AgentInstallerKey>(
@@ -690,7 +770,7 @@ public class AgentInstallerKeyManager(
 
     if (consumeUsage)
     {
-      await AddUsage(db, installerKey, deviceId, remoteIpAddress);
+      await AddUsage(db, installerKey, deviceId, remoteIpAddress, cancellationToken);
     }
 
     return HttpResult.Ok(installerKey);
