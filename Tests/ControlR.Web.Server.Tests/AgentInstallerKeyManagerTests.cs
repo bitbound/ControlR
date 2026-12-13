@@ -34,6 +34,37 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task ConsumeKey_WhenAllowedUsesAreSpent_RefusesWithoutAddingAUsage()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: 1,
+        expiration: null,
+        friendlyName: "Spent Consume Key");
+
+    var first = await _keyManager.ValidateAndConsumeKey(
+      dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(first.IsSuccess, first.Reason);
+
+    // The per-key lock serializes enrollments, so the recount inside ConsumeKey is only reachable
+    // by calling it directly on a key that is already spent.
+    using var scope = _testApp.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var key = await db.AgentInstallerKeys.SingleAsync(x => x.Id == dto.Id, TestContext.Current.CancellationToken);
+
+    var result = await _keyManager.ConsumeKey(db, key, Guid.NewGuid(), null, null, null, TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.BadRequest, result.ErrorCode);
+    Assert.Equal("Key has no allowed installs remaining", result.Reason);
+    Assert.Equal(
+      1,
+      await db.AgentInstallerKeyUsages.CountAsync(x => x.AgentInstallerKeyId == dto.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task CreateKey_WhenBothLimitsGiven_KeepsBothAndReportsLimited()
   {
     var expiration = _timeProvider.GetUtcNow() + TimeSpan.FromDays(7);
@@ -537,6 +568,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.True(result.IsSuccess, result.Reason);
 
     var key = Assert.Single(result.Value);
+    Assert.Equal(2, key.UsageCount);
     Assert.Equal(2, key.TotalUsageCount);
     Assert.Equal(InstallerKeyStatus.Exhausted, key.Status);
   }

@@ -170,7 +170,7 @@ public class AgentInstallerKeyManager(
     var deviceCount = await CountDeviceReferences(db, key, cancellationToken);
     if (deviceCount > 0)
     {
-      return HttpResult.Fail(HttpResultErrorCode.Conflict, GetDeleteBlockedReason(deviceCount)!);
+      return HttpResult.Fail(HttpResultErrorCode.Conflict, GetDeleteBlockedReason(deviceCount) ?? "Key is in use by a device. Revoke it instead.");
     }
 
     db.AgentInstallerKeys.Remove(key);
@@ -189,7 +189,7 @@ public class AgentInstallerKeyManager(
         .IgnoreQueryFilters()
         .CountAsync(x => x.AgentInstallerKeyId == key.Id, cancellationToken);
 
-      return HttpResult.Fail(HttpResultErrorCode.Conflict, GetDeleteBlockedReason(conflictingDevices)!);
+      return HttpResult.Fail(HttpResultErrorCode.Conflict, GetDeleteBlockedReason(conflictingDevices) ?? "Key is in use by a device. Revoke it instead.");
     }
 
     return HttpResult.Ok();
@@ -235,10 +235,11 @@ public class AgentInstallerKeyManager(
             x.RevokeBlocksAuth,
             x.RevokeAutoUninstalls,
             x.AutoDelete,
+            // A use-limited key's usage rows are never purged, so its count ignores the history window.
             db.AgentInstallerKeyUsages.Count(u =>
                 u.AgentInstallerKeyId == x.Id &&
                 u.TenantId == x.TenantId &&
-                (!cutoff.HasValue || u.CreatedAt >= cutoff.Value)),
+                (x.AllowedUses.HasValue || !cutoff.HasValue || u.CreatedAt >= cutoff.Value)),
             db.AgentInstallerKeyUsages.Count(u =>
                 u.AgentInstallerKeyId == x.Id &&
                 u.TenantId == x.TenantId),

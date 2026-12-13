@@ -98,7 +98,7 @@ public partial class Deploy
 
       if (_autoDelete)
       {
-        limits.Add("remove itself once it can no longer install");
+        limits.Add("remove itself the next time it is checked after it expires or runs out of uses");
       }
 
       return limits.Count == 0
