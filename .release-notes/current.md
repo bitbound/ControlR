@@ -7,6 +7,7 @@
 - The audit log permissions are now `tenant.audit-logs.read` and `server.audit-logs.read`, and the `PermissionNames` and `PolicyNames` constants in the shared contracts package are renamed to match. Existing grants carry over on upgrade, but automation that passes the old permission names must be updated.
 - The server setting `AppOptions:AuthorizationChangeLogRetentionDays` is now `AppOptions:AuditLogRetentionDays`, and the default is unchanged at 365 days. A deployment that sets the old key must update it.
 - The audit log list endpoint no longer returns each entry's before and after snapshots, and the `AuditLogDto` type no longer carries them. Read them from the new per-entry route, `/api/v1/audit-logs/{auditLogId}`.
+- The Authorization Logs pages are now called Audit Logs, and their addresses are `/audit-logs` and `/server-audit-logs`. Bookmarks to the old addresses must be updated.
 
 ## Enhancements
 

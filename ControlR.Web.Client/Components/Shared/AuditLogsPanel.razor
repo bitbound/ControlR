@@ -17,7 +17,7 @@
       }
       <MudItem xs="12" sm="6" md="3">
         <MudSelect T="string" @bind-Value="_actorTypeFilter" Label="Actor Type" Clearable="true" Dense="true">
-          @foreach (var actorType in ChangeLogVocabulary.ActorTypes)
+          @foreach (var actorType in AuditLogVocabulary.ActorTypes)
           {
             <MudSelectItem T="string" Value="actorType">@actorType</MudSelectItem>
           }
@@ -61,7 +61,7 @@
           Hover="true" Dense="true" Striped="true" Loading="_isLoading"
           RowsPerPage="25">
   <ToolBarContent>
-    <MudText Typo="Typo.h6">@(TargetId is null ? "Authorization Change Log" : "History")</MudText>
+    <MudText Typo="Typo.h6">@(TargetId is null ? "Audit Log" : "History")</MudText>
     <MudSpacer />
     <MudTooltip Text="Refresh">
       <MudIconButton Variant="Variant.Outlined" Color="Color.Info"

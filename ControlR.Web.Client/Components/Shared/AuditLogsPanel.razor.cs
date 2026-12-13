@@ -4,7 +4,7 @@ using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuditLogs;
 
 namespace ControlR.Web.Client.Components.Shared;
 
-public partial class AuthorizationLogsPanel
+public partial class AuditLogsPanel
 {
   private string? _actionTypeFilter;
   private string? _actorTypeFilter;
@@ -29,7 +29,7 @@ public partial class AuthorizationLogsPanel
   public required IDialogService DialogService { get; init; }
 
   [Inject]
-  public required ILogger<AuthorizationLogsPanel> Logger { get; init; }
+  public required ILogger<AuditLogsPanel> Logger { get; init; }
 
   [Parameter]
   public bool ShowTenantFilter { get; set; }
@@ -117,7 +117,7 @@ public partial class AuthorizationLogsPanel
 
       if (!result.IsSuccess)
       {
-        Snackbar.Add($"Failed to load authorization logs: {result.Reason}", Severity.Error);
+        Snackbar.Add($"Failed to load audit logs: {result.Reason}", Severity.Error);
         return new TableData<AuditLogDto> { Items = [], TotalItems = 0 };
       }
 
@@ -129,8 +129,8 @@ public partial class AuthorizationLogsPanel
     }
     catch (Exception ex)
     {
-      Logger.LogError(ex, "Error loading authorization logs.");
-      Snackbar.Add($"Error loading authorization logs: {ex.Message}", Severity.Error);
+      Logger.LogError(ex, "Error loading audit logs.");
+      Snackbar.Add($"Error loading audit logs: {ex.Message}", Severity.Error);
       return new TableData<AuditLogDto> { Items = [], TotalItems = 0 };
     }
     finally
@@ -163,14 +163,14 @@ public partial class AuthorizationLogsPanel
     }
 
     await _table.ReloadServerData();
-    Snackbar.Add("Authorization logs refreshed", Severity.Success);
+    Snackbar.Add("Audit logs refreshed", Severity.Success);
   }
 
   private Task<IEnumerable<string>> SearchActionTypes(string query, CancellationToken cancellationToken) =>
-    Task.FromResult(SearchVocabulary(ChangeLogVocabulary.ActionTypes, query));
+    Task.FromResult(SearchVocabulary(AuditLogVocabulary.ActionTypes, query));
 
   private Task<IEnumerable<string>> SearchTargetTypes(string query, CancellationToken cancellationToken) =>
-    Task.FromResult(SearchVocabulary(ChangeLogVocabulary.TargetTypes, query));
+    Task.FromResult(SearchVocabulary(AuditLogVocabulary.TargetTypes, query));
 
   private async Task ShowDetail(AuditLogDto item)
   {

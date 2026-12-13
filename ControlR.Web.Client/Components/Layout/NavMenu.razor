@@ -84,15 +84,15 @@
       </AuthorizeView>
       @*
         This tenant link is suppressed for users who already hold the server-scoped
-        Authorization Logs permission, so they don't see the same link in both the
+        Audit Logs permission, so they don't see the same link in both the
         Tenant Admin and Server Admin sections.
       *@
-      @if (!_canSeeServerAuthorizationLogs)
+      @if (!_canSeeServerAuditLogs)
       {
         <AuthorizeView Policy="@(PolicyNames.RequireAuditLogsRead)">
-          <MudNavLink Href="@(ClientRoutes.AuthorizationLogs)" Match="NavLinkMatch.Prefix"
+          <MudNavLink Href="@(ClientRoutes.AuditLogs)" Match="NavLinkMatch.Prefix"
                       Icon="@Icons.Material.Filled.History">
-            Authorization Logs
+            Audit Logs
           </MudNavLink>
         </AuthorizeView>
       }
@@ -133,9 +133,9 @@
         </MudNavLink>
       </AuthorizeView>
       <AuthorizeView Policy="@(PolicyNames.RequireServerAuditLogsRead)">
-        <MudNavLink Href="@(ClientRoutes.ServerAuthorizationLogs)" Match="NavLinkMatch.Prefix"
+        <MudNavLink Href="@(ClientRoutes.ServerAuditLogs)" Match="NavLinkMatch.Prefix"
                     Icon="@Icons.Material.Filled.History">
-          Authorization Logs
+          Audit Logs
         </MudNavLink>
       </AuthorizeView>
       <AuthorizeView Policy="@(PolicyNames.RequireServerSettingsWrite)">
@@ -231,7 +231,7 @@
   private bool _isLocalRegistrationEnabled;
   private bool _canSeeTenantAdmin;
   private bool _canSeeServerAdmin;
-  private bool _canSeeServerAuthorizationLogs;
+  private bool _canSeeServerAuditLogs;
   private bool _serverAdminExpanded;
   private bool _tenantAdminExpanded;
 
@@ -299,7 +299,7 @@
   {
     _canSeeTenantAdmin = HasAnyPolicy(user, TenantAdminSectionPolicies);
     _canSeeServerAdmin = HasAnyPolicy(user, ServerAdminSectionPolicies);
-    _canSeeServerAuthorizationLogs = user.HasClientPolicy(PolicyNames.RequireServerAuditLogsRead);
+    _canSeeServerAuditLogs = user.HasClientPolicy(PolicyNames.RequireServerAuditLogsRead);
   }
 
   private async Task HandleTenantAdminExpandedChanged(bool expanded)
