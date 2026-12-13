@@ -168,16 +168,31 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   public async Task V1GetUsages_WhenCallerHasOthersReadOnly_ReturnsOk()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
-    var (tenant, _, auditor, keyOfA, _) = await SeedTenantWithKeysAsync(testServer);
+    var (tenant, ownerA, auditor, _, _) = await SeedTenantWithKeysAsync(testServer);
     await testServer.Services.GrantTenantPermissions(tenant.Id, auditor.Id,
       PermissionNames.InstallerKeyOthersRead);
 
+    var device = await testServer.Services.CreateTestDevice(tenant.Id);
+    var keyManager = testServer.Services.GetRequiredService<IAgentInstallerKeyManager>();
+    var key = await keyManager.CreateKey(
+      tenant.Id, ownerA.Id, InstallerKeyCreatorKind.User,
+      allowedUses: null, expiration: null, friendlyName: "usages of A");
+    await keyManager.ValidateAndConsumeKey(key.Id, key.KeySecret, device.Id,
+      cancellationToken: TestContext.Current.CancellationToken);
+
     using var httpClient = await CreatePatClient(testServer, auditor);
     var response = await httpClient.GetAsync(
-      $"{HttpConstants.V1.InstallerKeysEndpoint}/{keyOfA}/usages?tenantId={tenant.Id}",
+      $"{HttpConstants.V1.InstallerKeysEndpoint}/{key.Id}/usages?tenantId={tenant.Id}",
       TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    var body = await response.Content.ReadFromJsonAsync<InstallerKeyUsagesResponseDto>(
+      TestContext.Current.CancellationToken);
+    Assert.NotNull(body);
+    var usage = Assert.Single(body.Items);
+    Assert.Equal(device.Id, usage.DeviceId);
+    Assert.Equal(device.Name, usage.DeviceName);
+    Assert.Equal(device.Alias, usage.DeviceAlias);
   }
 
   [Fact]

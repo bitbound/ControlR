@@ -20406,6 +20406,8 @@
         "required": [
           "id",
           "deviceId",
+          "deviceName",
+          "deviceAlias",
           "timestamp",
           "remoteIpAddress"
         ],
@@ -20418,6 +20420,18 @@
           "deviceId": {
             "type": "string",
             "format": "uuid"
+          },
+          "deviceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deviceAlias": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "timestamp": {
             "type": "string",
