@@ -14,6 +14,16 @@ namespace ControlR.Web.Client.Tests;
 public class InstallerKeyDeleteDialogTests
 {
   [Fact]
+  public async Task ConfirmButton_IsErrorAndFilled()
+  {
+    await using var ctx = CreateContext();
+    var provider = ctx.Render<MudDialogProvider>();
+    await ShowDeleteDialog(ctx);
+
+    Assert.Contains("mud-button-filled-error", FindDeleteButton(provider).ClassName);
+  }
+
+  [Fact]
   public async Task Confirm_ReturnsAnUncanceledResult()
   {
     await using var ctx = CreateContext();
@@ -25,16 +35,6 @@ public class InstallerKeyDeleteDialogTests
     var result = await dialogRef.Result;
     Assert.NotNull(result);
     Assert.False(result.Canceled);
-  }
-
-  [Fact]
-  public async Task ConfirmButton_IsErrorAndFilled()
-  {
-    await using var ctx = CreateContext();
-    var provider = ctx.Render<MudDialogProvider>();
-    await ShowDeleteDialog(ctx);
-
-    Assert.Contains("mud-button-filled-error", FindDeleteButton(provider).ClassName);
   }
 
   private static BunitContext CreateContext()
