@@ -17,6 +17,9 @@ public partial class PersonalAccessTokens
   public required AuthenticationStateProvider AuthState { get; init; }
 
   [Inject]
+  public required IClipboardManager ClipboardManager { get; init; }
+
+  [Inject]
   public required IControlrApi ControlrApi { get; init; }
 
   [Inject]
@@ -35,6 +38,24 @@ public partial class PersonalAccessTokens
   protected override async Task OnInitializedAsync()
   {
     await LoadPersonalAccessTokens();
+  }
+
+  private static string TruncateId(Guid id)
+  {
+    return $"{id.ToString()[..8]}...";
+  }
+
+  private async Task CopyId(Guid id)
+  {
+    try
+    {
+      await ClipboardManager.SetText(id.ToString());
+      Snackbar.Add("Copied to clipboard", Severity.Success);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Error copying ID: {ex.Message}", Severity.Error);
+    }
   }
 
   private async Task CreatePersonalAccessToken()

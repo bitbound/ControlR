@@ -55,6 +55,16 @@
     </ToolBarContent>
     <Columns>
       <PropertyColumn Property="x => x.Name" Title="Name" />
+      <TemplateColumn Title="ID" Sortable="false" Filterable="false">
+        <CellTemplate>
+          <MudStack Row="true" Spacing="0" AlignItems="AlignItems.Center">
+            <MudText Typo="Typo.body2">@(TruncateId(context.Item.Id))</MudText>
+            <MudIconButton Icon="@Icons.Material.Filled.ContentCopy"
+                           Size="Size.Small"
+                           OnClick="@(() => CopyId(context.Item.Id))" />
+          </MudStack>
+        </CellTemplate>
+      </TemplateColumn>
       <TemplateColumn Title="Status" Sortable="false">
         <CellTemplate>
           @if (context.Item.RevokedAt is not null)
