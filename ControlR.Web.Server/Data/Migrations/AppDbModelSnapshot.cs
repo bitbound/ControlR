@@ -87,7 +87,7 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
-                    b.Property<Guid>("AgentInstallerKeyId")
+                    b.Property<Guid?>("AgentInstallerKeyId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -95,8 +95,16 @@ namespace ControlR.Web.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<string>("DeviceAlias")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<Guid>("DeviceId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("DeviceName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("RemoteIpAddress")
                         .HasColumnType("text");
@@ -1554,8 +1562,7 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.HasOne("ControlR.Web.Server.Data.Entities.AgentInstallerKey", "AgentInstallerKey")
                         .WithMany("Usages")
                         .HasForeignKey("AgentInstallerKeyId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("ControlR.Web.Server.Data.Entities.Tenant", "Tenant")
                         .WithMany()

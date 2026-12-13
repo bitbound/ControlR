@@ -229,12 +229,14 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasConversion<string>()
       .HasMaxLength(64);
 
+    // Usage rows are audit history, so deleting the key nulls the link instead of taking the rows
+    // with it. The rows are still purged by age once they pass the history window.
     builder
       .Entity<AgentInstallerKey>()
       .HasMany(x => x.Usages)
       .WithOne(x => x.AgentInstallerKey)
       .HasForeignKey(x => x.AgentInstallerKeyId)
-      .OnDelete(DeleteBehavior.Cascade);
+      .OnDelete(DeleteBehavior.SetNull);
 
     // NoAction instead of Restrict, so deleting a tenant cascades to devices and keys in one
     // statement without a per-row check aborting it on deletion order.

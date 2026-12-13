@@ -192,6 +192,66 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task DeleteKey_KeepsItsUsageRowsAsAuditHistory()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var keyManager = (AgentInstallerKeyManager)testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"audit-delete-{Guid.NewGuid():N}@test.local");
+
+    var dto = await keyManager.CreateKey(
+        tenantId: tenant.Id,
+        creatorId: user.Id,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "Audit Key");
+
+    var deviceDto = TestDeviceDtos.Create(tenant.Id);
+
+    using (var scope = testApp.CreateScope())
+    {
+      var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+      var enrolled = await coordinator.Enroll(
+        dto.Id,
+        dto.KeySecret,
+        deviceDto,
+        tagIds: null,
+        publicKeyBase64: null,
+        customerId: null,
+        remoteIpAddress: null,
+        TestContext.Current.CancellationToken);
+      Assert.True(enrolled.IsSuccess, enrolled.Reason);
+    }
+
+    using (var scope = testApp.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var storedDevice = await db.Devices.SingleAsync(x => x.Id == deviceDto.Id, TestContext.Current.CancellationToken);
+      db.Devices.Remove(storedDevice);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var result = await keyManager.DeleteKey(
+      dto.Id,
+      TestActors.UserPrincipal(user.Id, tenant.Id),
+      tenant.Id,
+      TestContext.Current.CancellationToken);
+    Assert.True(result.IsSuccess, result.Reason);
+
+    using (var scope = testApp.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var usage = await db.AgentInstallerKeyUsages.SingleAsync(
+        x => x.DeviceId == deviceDto.Id,
+        TestContext.Current.CancellationToken);
+
+      Assert.Null(usage.AgentInstallerKeyId);
+      Assert.Equal(deviceDto.Name, usage.DeviceName);
+    }
+  }
+
+  [Fact]
   public async Task DeleteKey_KeyNotFound_Fails()
   {
     var result = await _keyManager.DeleteKey(Guid.NewGuid(), _creator, _tenantId, TestContext.Current.CancellationToken);
@@ -629,6 +689,59 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     Assert.True(result.IsSuccess, result.Reason);
     Assert.Equal(2, result.Value.Items.Count);
     Assert.Null(result.Value.HistoryDays);
+  }
+
+  [Fact]
+  public async Task GetKeyUsages_WhenTheDeviceWasDeleted_StillNamesTheDevice()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var keyManager = (AgentInstallerKeyManager)testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"deleted-device-{Guid.NewGuid():N}@test.local");
+
+    var dto = await keyManager.CreateKey(
+        tenantId: tenant.Id,
+        creatorId: user.Id,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "Deleted Device Key");
+
+    var deviceDto = TestDeviceDtos.Create(tenant.Id);
+
+    using (var scope = testApp.CreateScope())
+    {
+      var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+      var enrolled = await coordinator.Enroll(
+        dto.Id,
+        dto.KeySecret,
+        deviceDto,
+        tagIds: null,
+        publicKeyBase64: null,
+        customerId: null,
+        remoteIpAddress: null,
+        TestContext.Current.CancellationToken);
+      Assert.True(enrolled.IsSuccess, enrolled.Reason);
+    }
+
+    using (var scope = testApp.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var storedDevice = await db.Devices.SingleAsync(x => x.Id == deviceDto.Id, TestContext.Current.CancellationToken);
+      db.Devices.Remove(storedDevice);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var result = await keyManager.GetKeyUsages(
+      dto.Id,
+      TestActors.UserPrincipal(user.Id, tenant.Id),
+      tenant.Id,
+      TestContext.Current.CancellationToken);
+
+    Assert.True(result.IsSuccess, result.Reason);
+    var usage = Assert.Single(result.Value.Items);
+    Assert.Equal(deviceDto.Id, usage.DeviceId);
+    Assert.Equal(deviceDto.Name, usage.DeviceName);
   }
 
   public async ValueTask InitializeAsync()

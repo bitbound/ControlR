@@ -66,19 +66,14 @@ public class AgentEnrollmentCoordinator(
     {
       await using var transaction = await db.BeginTransactionIfRelational(cancellationToken);
 
-      var consumeResult = await _keyManager.ValidateAndConsumeKey(
-        db,
-        installerKeyId,
-        installerKeySecret,
-        deviceDto.Id,
-        remoteIpAddress?.ToString(),
-        cancellationToken);
-
-      if (!consumeResult.IsSuccess)
+      var keyResult = await _keyManager.ValidateKey(db, installerKeyId, installerKeySecret, cancellationToken);
+      if (!keyResult.IsSuccess)
       {
-        return HttpResult.Fail<Device>(consumeResult.ErrorCode, consumeResult.Reason);
+        return HttpResult.Fail<Device>(keyResult.ErrorCode, keyResult.Reason);
       }
 
+      // The device row is written before the usage row so the usage can record what the device was
+      // called, which is what identifies it once the device is deleted.
       device = await _deviceManager.AddOrUpdateOnContext(
         db,
         deviceDto,
@@ -86,8 +81,22 @@ public class AgentEnrollmentCoordinator(
         tagIds,
         publicKeyBase64,
         customerId,
-        installerKeyId: consumeResult.Value.Id,
+        installerKeyId: keyResult.Value.Id,
         cancellationToken);
+
+      var consumeResult = await _keyManager.ConsumeKey(
+        db,
+        keyResult.Value,
+        device.Id,
+        device.Name,
+        device.Alias,
+        remoteIpAddress?.ToString(),
+        cancellationToken);
+
+      if (!consumeResult.IsSuccess)
+      {
+        return HttpResult.Fail<Device>(consumeResult.ErrorCode, consumeResult.Reason);
+      }
 
       if (transaction is not null)
       {

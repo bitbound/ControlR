@@ -11,6 +11,18 @@ namespace ControlR.Web.Server.Services.AgentInstaller;
 
 public interface IAgentInstallerKeyManager
 {
+  /// <summary>
+  /// Records one use of an already validated key against the device that enrolled with it, on the
+  /// supplied context. The caller owns the context and must already hold the installer-key lock.
+  /// </summary>
+  Task<HttpResult> ConsumeKey(
+    AppDb db,
+    AgentInstallerKey key,
+    Guid deviceId,
+    string? deviceName,
+    string? deviceAlias,
+    string? remoteIpAddress,
+    CancellationToken cancellationToken);
   Task<InternalDtos.CreateInstallerKeyResponseDto> CreateKey(
       Guid tenantId,
       Guid creatorId,
@@ -34,16 +46,10 @@ public interface IAgentInstallerKeyManager
   /// </summary>
   Task<HttpResult<AgentInstallerKey>> ValidateAndConsumeKey(Guid keyId, string keySecret, Guid deviceId, string? remoteIpAddress = null, CancellationToken cancellationToken = default);
   /// <summary>
-  /// Validates the key and consumes a usage on the supplied context, which the caller owns and may
-  /// have a transaction open on. The caller must already hold the installer-key lock.
+  /// Validates the key on the supplied context, which the caller owns and may have a transaction
+  /// open on. The caller must already hold the installer-key lock.
   /// </summary>
-  Task<HttpResult<AgentInstallerKey>> ValidateAndConsumeKey(
-    AppDb db,
-    Guid keyId,
-    string keySecret,
-    Guid deviceId,
-    string? remoteIpAddress,
-    CancellationToken cancellationToken);
+  Task<HttpResult<AgentInstallerKey>> ValidateKey(AppDb db, Guid keyId, string keySecret, CancellationToken cancellationToken);
   /// <summary>
   /// Validates the key without consuming a usage. Returns the key if valid.
   /// Use this when you need to check key validity before performing other operations.
@@ -73,6 +79,33 @@ public class AgentInstallerKeyManager(
   private readonly IResourceDescriptorFactory _resourceFactory = resourceFactory;
   private readonly TimeProvider _timeProvider = timeProvider;
   private readonly IInstallerKeyUninstaller _uninstaller = uninstaller;
+
+  public async Task<HttpResult> ConsumeKey(
+    AppDb db,
+    AgentInstallerKey key,
+    Guid deviceId,
+    string? deviceName,
+    string? deviceAlias,
+    string? remoteIpAddress,
+    CancellationToken cancellationToken)
+  {
+    if (key.AllowedUses is { } allowedUses)
+    {
+      // The count is taken again here so the last allowed use cannot be spent twice, even when the
+      // caller validated the key on this context a moment ago.
+      var usageCount = await db.AgentInstallerKeyUsages
+        .CountAsync(u => u.AgentInstallerKeyId == key.Id, cancellationToken);
+
+      if (usageCount >= allowedUses)
+      {
+        return HttpResult.Fail(HttpResultErrorCode.BadRequest, GetInvalidityReason(key, usageCount));
+      }
+    }
+
+    await AddUsage(db, key, deviceId, deviceName, deviceAlias, remoteIpAddress, cancellationToken);
+
+    return HttpResult.Ok();
+  }
 
   public async Task<InternalDtos.CreateInstallerKeyResponseDto> CreateKey(
       Guid tenantId,
@@ -276,8 +309,10 @@ public class AgentInstallerKeyManager(
             (usage, device) => new InternalDtos.AgentInstallerKeyUsageDto(
                 usage.Id,
                 usage.DeviceId,
-                device!.Name,
-                device!.Alias,
+                // A device that still exists reports its current name; one that was deleted falls
+                // back to what it was called when it enrolled.
+                device!.Name ?? usage.DeviceName,
+                device!.Alias ?? usage.DeviceAlias,
                 usage.CreatedAt,
                 usage.RemoteIpAddress))
       .ToListAsync(cancellationToken);
@@ -545,47 +580,31 @@ public class AgentInstallerKeyManager(
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-    var result = await ValidateKeyImpl(
-      db,
-      keyId,
-      keySecret,
-      consumeUsage: true,
-      deviceId,
-      remoteIpAddress,
-      autoDeleteWhenInvalid: true,
-      cancellationToken);
-
+    var result = await ValidateKeyImpl(db, keyId, keySecret, autoDeleteWhenInvalid: true, cancellationToken);
     if (!result.IsSuccess)
     {
       _logger.LogError("Installer key validation and consume failed.  Key ID: {KeyId}", keyId);
+      return result;
     }
 
-    return result;
-  }
+    var device = await db.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .FirstOrDefaultAsync(x => x.Id == deviceId, cancellationToken);
 
-  public async Task<HttpResult<AgentInstallerKey>> ValidateAndConsumeKey(
-    AppDb db,
-    Guid keyId,
-    string keySecret,
-    Guid deviceId,
-    string? remoteIpAddress,
-    CancellationToken cancellationToken)
-  {
-    // No auto-delete: the caller rolls this context back when validation fails, and the non-consuming
-    // check that runs before this one is what removes a spent key.
-    var result = await ValidateKeyImpl(
+    var consumeResult = await ConsumeKey(
       db,
-      keyId,
-      keySecret,
-      consumeUsage: true,
+      result.Value,
       deviceId,
+      device?.Name,
+      device?.Alias,
       remoteIpAddress,
-      autoDeleteWhenInvalid: false,
       cancellationToken);
 
-    if (!result.IsSuccess)
+    if (!consumeResult.IsSuccess)
     {
       _logger.LogError("Installer key validation and consume failed.  Key ID: {KeyId}", keyId);
+      return HttpResult.Fail<AgentInstallerKey>(consumeResult.ErrorCode, consumeResult.Reason);
     }
 
     return result;
@@ -599,15 +618,25 @@ public class AgentInstallerKeyManager(
 
     await using var db = await _dbContextFactory.CreateDbContextAsync();
 
-    var result = await ValidateKeyImpl(
-      db,
-      keyId,
-      keySecret,
-      consumeUsage: false,
-      deviceId: null,
-      remoteIpAddress: null,
-      autoDeleteWhenInvalid: true,
-      CancellationToken.None);
+    var result = await ValidateKeyImpl(db, keyId, keySecret, autoDeleteWhenInvalid: true, CancellationToken.None);
+
+    if (!result.IsSuccess)
+    {
+      _logger.LogError("Installer key validation failed.  Key ID: {KeyId}", keyId);
+    }
+
+    return result;
+  }
+
+  public async Task<HttpResult<AgentInstallerKey>> ValidateKey(
+    AppDb db,
+    Guid keyId,
+    string keySecret,
+    CancellationToken cancellationToken)
+  {
+    // No auto-delete: the caller rolls this context back when validation fails, and the non-consuming
+    // check that runs before this one is what removes a spent key.
+    var result = await ValidateKeyImpl(db, keyId, keySecret, autoDeleteWhenInvalid: false, cancellationToken);
 
     if (!result.IsSuccess)
     {
@@ -662,12 +691,12 @@ public class AgentInstallerKeyManager(
     (!expiration.HasValue || expiration.Value >= now) &&
     (!allowedUses.HasValue || usageCount < allowedUses.Value);
 
-  // Enrollment never removes the key. The device row that will reference it is written after this
-  // save, so any reference count taken here misses it.
   private async Task AddUsage(
     AppDb db,
     AgentInstallerKey installerKey,
-    Guid? deviceId,
+    Guid deviceId,
+    string? deviceName,
+    string? deviceAlias,
     string? remoteIpAddress,
     CancellationToken cancellationToken)
   {
@@ -676,7 +705,9 @@ public class AgentInstallerKeyManager(
       AgentInstallerKeyId = installerKey.Id,
       CreatedAt = _timeProvider.GetUtcNow(),
       TenantId = installerKey.TenantId,
-      DeviceId = deviceId ?? Guid.Empty,
+      DeviceId = deviceId,
+      DeviceName = deviceName,
+      DeviceAlias = deviceAlias,
       RemoteIpAddress = remoteIpAddress
     });
 
@@ -715,9 +746,6 @@ public class AgentInstallerKeyManager(
     AppDb db,
     Guid keyId,
     string keySecret,
-    bool consumeUsage,
-    Guid? deviceId,
-    string? remoteIpAddress,
     bool autoDeleteWhenInvalid,
     CancellationToken cancellationToken)
   {
@@ -773,11 +801,6 @@ public class AgentInstallerKeyManager(
       return HttpResult.Fail<AgentInstallerKey>(
         HttpResultErrorCode.BadRequest,
         GetInvalidityReason(installerKey, usageCount));
-    }
-
-    if (consumeUsage)
-    {
-      await AddUsage(db, installerKey, deviceId, remoteIpAddress, cancellationToken);
     }
 
     return HttpResult.Ok(installerKey);
