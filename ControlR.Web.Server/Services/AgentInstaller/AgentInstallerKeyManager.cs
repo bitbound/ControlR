@@ -251,7 +251,7 @@ public class AgentInstallerKeyManager(
         .Where(x => x.AgentInstallerKeyId == keyId && x.TenantId == tenantId)
         .Where(x => !cutoff.HasValue || x.CreatedAt >= cutoff.Value)
         .LeftJoin(
-            db.Devices,
+            db.Devices.Where(d => d.TenantId == tenantId),
             usage => usage.DeviceId,
             device => device.Id,
             (usage, device) => new InternalDtos.AgentInstallerKeyUsageDto(
