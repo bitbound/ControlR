@@ -15,7 +15,7 @@
     <ul class="ms-4">
         <li>B = Block device sign-in when revoked</li>
         <li>U = Uninstall its agents when revoked</li>
-        <li>R = Remove the key once it is spent</li>
+        <li>R = Remove the key the next time it is checked after it expires or runs out of uses</li>
     </ul>
 </MudAlert>
 
@@ -79,7 +79,7 @@
                         }
                         @if (context.Item.AutoDelete)
                         {
-                            <MudTooltip Text="Remove the key once it is spent">
+                            <MudTooltip Text="Remove the key the next time it is checked after it expires or runs out of uses">
                                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">R</MudChip>
                             </MudTooltip>
                         }
