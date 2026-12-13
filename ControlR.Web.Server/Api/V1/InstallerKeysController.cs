@@ -125,7 +125,8 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
 
     return Ok(new InstallerKeyUsagesResponseDto
     {
-      Items = [.. result.Value.Select(ToV1Dto)]
+      Items = [.. result.Value.Items.Select(ToV1Dto)],
+      HistoryDays = result.Value.HistoryDays
     });
   }
 

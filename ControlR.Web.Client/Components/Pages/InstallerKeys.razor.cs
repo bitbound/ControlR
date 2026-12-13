@@ -300,7 +300,8 @@ public partial class InstallerKeys
 
       var parameters = new DialogParameters
         {
-            { "Usages", result.Value.Items }
+            { "Usages", result.Value.Items },
+            { "HistoryDays", result.Value.HistoryDays }
         };
 
       var options = new DialogOptions

@@ -20476,6 +20476,15 @@
       "InstallerKeyUsagesResponseDto": {
         "type": "object",
         "properties": {
+          "historyDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The number of days of usage history the server returned. Null means every usage the server\nstill stores is included, which is the case for a key limited by uses.",
+            "format": "int32"
+          },
           "items": {
             "type": "array",
             "items": {

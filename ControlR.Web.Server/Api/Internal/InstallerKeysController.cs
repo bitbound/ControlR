@@ -73,7 +73,12 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
     }
 
     var result = await _installerKeyManager.GetKeyUsages(keyId, User, tenantId, HttpContext.RequestAborted);
-    return result.ToActionResult();
+    if (!result.IsSuccess)
+    {
+      return result.ToHttpResult().ToActionResult();
+    }
+
+    return Ok(result.Value.Items);
   }
 
   [HttpPut("rename")]

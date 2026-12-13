@@ -88,7 +88,7 @@
             </CellTemplate>
         </TemplateColumn>
         <PropertyColumn Property="@(x => x.AllowedUses)" Title="Allowed Uses" />
-        <PropertyColumn Property="@(x => x.UsageCount)" Title="Times Used" />
+        <PropertyColumn Property="@(x => x.TotalUsageCount)" Title="Times Used" />
         <PropertyColumn Property="@(x => x.Expiration)" Title="Expiration">
             <CellTemplate>
                 @context.Item.Expiration?.ToLocalTime()

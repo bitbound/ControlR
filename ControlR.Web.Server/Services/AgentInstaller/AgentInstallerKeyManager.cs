@@ -23,7 +23,7 @@ public interface IAgentInstallerKeyManager
       bool autoDelete = false);
   Task<HttpResult> DeleteKey(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default);
   Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>>> GetAllKeys(Guid tenantId, ClaimsPrincipal user, CancellationToken cancellationToken = default);
-  Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default);
+  Task<HttpResult<InternalDtos.AgentInstallerKeyUsagesDto>> GetKeyUsages(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default);
   Task<HttpResult> RenameKey(Guid keyId, string friendlyName, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default);
   Task<HttpResult> RevokeKey(Guid keyId, InstallerKeyRevokedReason reason, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default);
   Task<HttpResult<AgentInstallerKey>> TryGetKey(Guid keyId, Guid tenantId);
@@ -237,11 +237,11 @@ public class AgentInstallerKeyManager(
         CanRestore: CanRestore(x, now)))]);
   }
 
-  public async Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetKeyUsages(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken)
+  public async Task<HttpResult<InternalDtos.AgentInstallerKeyUsagesDto>> GetKeyUsages(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken)
   {
     if (user.ToPrincipalDescriptor() is not { } actor)
     {
-      return HttpResult.Fail<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>(HttpResultErrorCode.Unauthorized, "Caller is not authenticated");
+      return HttpResult.Fail<InternalDtos.AgentInstallerKeyUsagesDto>(HttpResultErrorCode.Unauthorized, "Caller is not authenticated");
     }
 
     var canReadAllKeys = await CanAccessAllKeys(actor, PermissionNames.InstallerKeyOthersRead, tenantId, cancellationToken);
@@ -253,15 +253,17 @@ public class AgentInstallerKeyManager(
 
     if (key is null)
     {
-      return HttpResult.Fail<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>(HttpResultErrorCode.NotFound, "Key not found");
+      return HttpResult.Fail<InternalDtos.AgentInstallerKeyUsagesDto>(HttpResultErrorCode.NotFound, "Key not found");
     }
 
     if (!canReadAllKeys && key.CreatorId != actor.PrincipalId)
     {
-      return HttpResult.Fail<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>(HttpResultErrorCode.Forbidden, "Permission denied");
+      return HttpResult.Fail<InternalDtos.AgentInstallerKeyUsagesDto>(HttpResultErrorCode.Forbidden, "Permission denied");
     }
 
-    var cutoff = GetUsageHistoryCutoff();
+    // A use-limited key's usage rows are its permanent consumption record and are never purged, so
+    // the history window would hide rows the key still counts against its allowance.
+    var cutoff = key.AllowedUses.HasValue ? null : GetUsageHistoryCutoff();
 
     var usages = await db.AgentInstallerKeyUsages
         .AsNoTracking()
@@ -280,7 +282,9 @@ public class AgentInstallerKeyManager(
                 usage.RemoteIpAddress))
       .ToListAsync(cancellationToken);
 
-    return HttpResult.Ok<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>(usages);
+    return HttpResult.Ok(new InternalDtos.AgentInstallerKeyUsagesDto(
+      usages,
+      cutoff.HasValue ? _appOptions.Value.AgentInstallerKeyHistoryDays : null));
   }
 
   public async Task<HttpResult> RenameKey(Guid keyId, string friendlyName, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken)
