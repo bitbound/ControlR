@@ -145,7 +145,7 @@ public partial class InstallerKeys
     if (key.RevokedAt is not null)
     {
       return key.RevokeAutoUninstalls || key.RevokedReason == InstallerKeyRevokedReason.Compromised
-        ? KeyStatus.Removing
+        ? KeyStatus.AutoUninstalls
         : KeyStatus.Revoked;
     }
 
@@ -356,7 +356,7 @@ public partial class InstallerKeys
     {
       KeyStatus.Active => Color.Success,
       KeyStatus.Exhausted => Color.Warning,
-      KeyStatus.Removing => Color.Error,
+      KeyStatus.AutoUninstalls => Color.Error,
       KeyStatus.Revoked => Color.Secondary,
       _ => Color.Default
     };
@@ -364,19 +364,20 @@ public partial class InstallerKeys
   private string StatusText(InstallerKeyDto key)
   {
     var status = GetStatus(key);
-    var revoked = status is KeyStatus.Removing or KeyStatus.Revoked;
+    var statusText = status == KeyStatus.AutoUninstalls ? "Auto-Uninstalls" : status.ToString();
+    var revoked = status is KeyStatus.AutoUninstalls or KeyStatus.Revoked;
 
     return revoked && key.RevokedReason is { } reason
-      ? $"{status} - {reason}"
-      : status.ToString();
+      ? $"{statusText} - {reason}"
+      : statusText;
   }
 
   private enum KeyStatus
   {
     Active,
+    AutoUninstalls,
     Expired,
     Exhausted,
-    Removing,
     Revoked
   }
 }
