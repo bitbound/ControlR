@@ -188,32 +188,37 @@ public sealed class ScriptScheduleRunner(
     ScriptSchedule schedule,
     CancellationToken cancellationToken)
   {
-    await db.ScriptSchedules
-      .IgnoreQueryFilters()
-      .Where(x => x.Id == schedule.Id)
-      .ExecuteUpdateCompat(
-        db,
-        query => query.ExecuteUpdateAsync(
-          setters => setters
-            .SetProperty(x => x.IsEnabled, false)
-            .SetProperty(x => x.NextRunAt, (DateTimeOffset?)null),
-          cancellationToken),
-        entity =>
-        {
-          entity.IsEnabled = false;
-          entity.NextRunAt = null;
-        },
-        cancellationToken);
+    await db.ExecuteInTransaction(
+      async () =>
+      {
+        await db.ScriptSchedules
+          .IgnoreQueryFilters()
+          .Where(x => x.Id == schedule.Id)
+          .ExecuteUpdateCompat(
+            db,
+            query => query.ExecuteUpdateAsync(
+              setters => setters
+                .SetProperty(x => x.IsEnabled, false)
+                .SetProperty(x => x.NextRunAt, (DateTimeOffset?)null),
+              cancellationToken),
+            entity =>
+            {
+              entity.IsEnabled = false;
+              entity.NextRunAt = null;
+            },
+            cancellationToken);
 
-    // A background tick has no HTTP context and no principal, so the entry is attributed to the system.
-    db.AuditLogs.Add(_auditLogFactory.Create(
-      AuditLogActions.ScriptScheduleAutoDisabled,
-      actor: null,
-      AuditLogTargetTypes.ScriptSchedule,
-      schedule.Id,
-      schedule.TenantId));
+        // A background tick has no HTTP context and no principal, so the entry is attributed to the system.
+        db.AuditLogs.Add(_auditLogFactory.Create(
+          AuditLogActions.ScriptScheduleAutoDisabled,
+          actor: null,
+          AuditLogTargetTypes.ScriptSchedule,
+          schedule.Id,
+          schedule.TenantId));
 
-    await db.SaveChangesAsync(cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+      },
+      cancellationToken);
   }
 
   /// <summary>

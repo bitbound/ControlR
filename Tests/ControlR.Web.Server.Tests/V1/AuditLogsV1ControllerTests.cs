@@ -65,6 +65,25 @@ public class AuditLogsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task GetDetail_AsUnauthorizedUser_ReturnsForbidden()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var tenant = await testServer.Services.CreateTestTenant();
+    await testServer.Services.CreateTestUser(tenant.Id, email: $"seed-{Guid.NewGuid():N}@t.local");
+    var plainUser = await testServer.Services.CreateTestUser(tenant.Id, $"plain-{Guid.NewGuid():N}@t.local");
+
+    var entryId = await SeedEntry(testServer, tenant.Id, AuditLogTargetTypes.ScriptDefinition);
+
+    using var httpClient = await CreatePatClient(
+      testServer, new PrincipalDescriptor(PrincipalType.User, plainUser.Id, plainUser.TenantId));
+
+    var response = await httpClient.GetAsync(
+      $"{HttpConstants.V1.AuditLogsEndpoint}/{entryId}", TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+  }
+
+  [Fact]
   public async Task GetServerScoped_AsServerAdmin_ReturnsOnlyServerScopedEntries()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);

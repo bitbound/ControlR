@@ -8,8 +8,11 @@ namespace ControlR.Web.Client.Components.Dialogs;
 /// </summary>
 public partial class AuditLogDetailDialog : ComponentBase
 {
+  private const int MaxRenderedDiffLines = 1000;
+
   private IReadOnlyList<LineDiff.Line> _diff = [];
   private AuditLogDetailDto? _entry;
+  private int _hiddenDiffLines;
   private bool _loading = true;
 
   [Parameter]
@@ -38,6 +41,14 @@ public partial class AuditLogDetailDialog : ComponentBase
 
       _entry = result.Value;
       _diff = LineDiff.Compute(ReadContent(_entry.BeforeJson), ReadContent(_entry.AfterJson));
+
+      // One element per line is expensive to render, and a script body can be 256 KB, so the dialog
+      // shows the head of a very long diff and says how much it left out.
+      if (_diff.Count > MaxRenderedDiffLines)
+      {
+        _hiddenDiffLines = _diff.Count - MaxRenderedDiffLines;
+        _diff = [.. _diff.Take(MaxRenderedDiffLines)];
+      }
     }
     catch (Exception ex)
     {

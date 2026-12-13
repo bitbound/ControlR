@@ -74,6 +74,39 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task CreateSchedule_RecordsTheNewScheduleInTheAuditLog()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Create History Tenant",
+      "create-history@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+
+    var created = await controller.Create(
+      db,
+      tenant.Id,
+      new ScriptScheduleCreateRequestDto(
+        "Nightly", scriptId, ScriptRepeatInterval.Daily, _anchor, "UTC", false, []),
+      TestContext.Current.CancellationToken);
+
+    var dto = Assert.IsType<ScriptScheduleDto>(Assert.IsType<CreatedAtActionResult>(created.Result).Value);
+
+    var entry = await db.AuditLogs.AsNoTracking().SingleAsync(
+      x => x.TargetId == dto.Id && x.ActionType == AuditLogActions.ScriptScheduleCreated,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(AuditLogTargetTypes.ScriptSchedule, entry.TargetType);
+    Assert.Equal(tenant.Id, entry.OwningTenantId);
+    Assert.Equal(user.Id, entry.ActorPrincipalId);
+    Assert.Contains("Nightly", entry.AfterJson);
+    Assert.Null(entry.BeforeJson);
+  }
+
+  [Fact]
   public async Task CreateSchedule_WhenATargetDeviceIsOutOfReach_ReturnsForbidden()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);

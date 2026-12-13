@@ -632,6 +632,16 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     Assert.False(schedule.IsEnabled);
     Assert.Null(schedule.NextRunAt);
+
+    var entry = await db.AuditLogs
+      .AsNoTracking()
+      .SingleAsync(
+        x => x.TargetId == scheduleId && x.ActionType == AuditLogActions.ScriptScheduleAutoDisabled,
+        TestContext.Current.CancellationToken);
+
+    Assert.Equal(AuditLogActorTypes.System, entry.ActorPrincipalType);
+    Assert.Null(entry.ActorPrincipalId);
+    Assert.Equal(schedule.TenantId, entry.OwningTenantId);
   }
 
   [Fact]

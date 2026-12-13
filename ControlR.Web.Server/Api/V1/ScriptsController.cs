@@ -109,25 +109,37 @@ public class ScriptsController(
     await appDb.ScriptDefinitions.AddAsync(script, cancellationToken);
 
     // The name pre-check and the save are not atomic; the unique index turns a lost race into a
-    // DbUpdateException. Confirm it as a conflict rather than leaking a 500.
-    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
-      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == ownerId && x.Name == request.Name,
-      cancellationToken);
-
-    if (saveResult == SaveChangesResult.ConflictDetected)
+    // DbUpdateException. The save and the history row share one transaction, so a rejected insert
+    // leaves no history row behind, and the confirmation query runs after the rollback rather than
+    // inside the aborted transaction.
+    try
     {
+      await appDb.ExecuteInTransaction(
+        async () =>
+        {
+          await appDb.SaveChangesAsync(cancellationToken);
+
+          appDb.AuditLogs.Add(_auditLogFactory.Create(
+            AuditLogActions.ScriptCreated,
+            User.ToPrincipalDescriptor(),
+            AuditLogTargetTypes.ScriptDefinition,
+            script.Id,
+            resolvedTenantId,
+            after: Snapshot(script)));
+
+          await appDb.SaveChangesAsync(cancellationToken);
+        },
+        cancellationToken);
+    }
+    catch (DbUpdateException)
+    {
+      if (!await IsNameTaken(appDb, resolvedTenantId, request.FolderId, ownerId, request.Name, null, cancellationToken))
+      {
+        throw;
+      }
+
       return NameConflict(request.Name);
     }
-
-    appDb.AuditLogs.Add(_auditLogFactory.Create(
-      AuditLogActions.ScriptCreated,
-      User.ToPrincipalDescriptor(),
-      AuditLogTargetTypes.ScriptDefinition,
-      script.Id,
-      resolvedTenantId,
-      after: Snapshot(script)));
-
-    await appDb.SaveChangesAsync(cancellationToken);
 
     return CreatedAtAction(
       nameof(Get),
@@ -460,15 +472,7 @@ public class ScriptsController(
       script.OwnerUserId,
       script.TimeoutSeconds);
 
-    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
-      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == script.Name && x.Id != scriptId,
-      cancellationToken);
-
-    if (saveResult == SaveChangesResult.ConflictDetected)
-    {
-      return NameConflict(script.Name);
-    }
-
+    // The history row joins the move's own save, so a name that loses the race leaves no row behind.
     appDb.AuditLogs.Add(_auditLogFactory.Create(
       AuditLogActions.ScriptMoved,
       User.ToPrincipalDescriptor(),
@@ -478,7 +482,14 @@ public class ScriptsController(
       before: beforeMove,
       after: Snapshot(script)));
 
-    await appDb.SaveChangesAsync(cancellationToken);
+    var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
+      x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == script.Name && x.Id != scriptId,
+      cancellationToken);
+
+    if (saveResult == SaveChangesResult.ConflictDetected)
+    {
+      return NameConflict(script.Name);
+    }
 
     // The move stamps the version the next save must echo, and a bodyless answer would leave the mover
     // echoing a version the move already superseded, so the stamped version travels and nothing else does.
@@ -551,45 +562,67 @@ public class ScriptsController(
 
     var updatedAt = _timeProvider.GetUtcNow();
     var before = Snapshot(script);
+    var rows = 0;
 
     // The echoed version makes the write conditional, so a save on a stale read conflicts instead of silently overwriting the other editor.
+    // The bulk update bypasses the change tracker, so its history row cannot ride the same save; one transaction covers both.
     try
     {
-      var rows = await appDb.ScriptDefinitions
-        .Where(x => x.Id == scriptId && x.TenantId == resolvedTenantId && x.UpdatedAt == request.UpdatedAt)
-        .ExecuteUpdateCompat(
-          appDb,
-          query => query.ExecuteUpdateAsync(
-            setters => setters
-              .SetProperty(x => x.Name, request.Name)
-              .SetProperty(x => x.Description, request.Description)
-              .SetProperty(x => x.Content, request.Content)
-              .SetProperty(x => x.FolderId, request.FolderId)
-              .SetProperty(x => x.TimeoutSeconds, request.TimeoutSeconds)
-              .SetProperty(x => x.UpdatedAt, updatedAt),
-            cancellationToken),
-          entity =>
-          {
-            entity.Name = request.Name;
-            entity.Description = request.Description;
-            entity.Content = request.Content;
-            entity.FolderId = request.FolderId;
-            entity.TimeoutSeconds = request.TimeoutSeconds;
-            entity.UpdatedAt = updatedAt;
-          },
-          cancellationToken);
+      await appDb.ExecuteInTransaction(
+        async () =>
+        {
+          rows = await appDb.ScriptDefinitions
+            .Where(x => x.Id == scriptId && x.TenantId == resolvedTenantId && x.UpdatedAt == request.UpdatedAt)
+            .ExecuteUpdateCompat(
+              appDb,
+              query => query.ExecuteUpdateAsync(
+                setters => setters
+                  .SetProperty(x => x.Name, request.Name)
+                  .SetProperty(x => x.Description, request.Description)
+                  .SetProperty(x => x.Content, request.Content)
+                  .SetProperty(x => x.FolderId, request.FolderId)
+                  .SetProperty(x => x.TimeoutSeconds, request.TimeoutSeconds)
+                  .SetProperty(x => x.UpdatedAt, updatedAt),
+                cancellationToken),
+              entity =>
+              {
+                entity.Name = request.Name;
+                entity.Description = request.Description;
+                entity.Content = request.Content;
+                entity.FolderId = request.FolderId;
+                entity.TimeoutSeconds = request.TimeoutSeconds;
+                entity.UpdatedAt = updatedAt;
+              },
+              cancellationToken);
 
-      if (rows == 0)
-      {
-        return Problem(
-          detail: "This script changed since you loaded it. Reload it before saving your edits.",
-          title: "Conflict",
-          statusCode: StatusCodes.Status412PreconditionFailed);
-      }
+          if (rows == 0)
+          {
+            return;
+          }
+
+          appDb.AuditLogs.Add(_auditLogFactory.Create(
+            AuditLogActions.ScriptUpdated,
+            User.ToPrincipalDescriptor(),
+            AuditLogTargetTypes.ScriptDefinition,
+            scriptId,
+            resolvedTenantId,
+            before: before,
+            after: new ScriptSnapshot(
+              request.Name,
+              request.Description,
+              request.Content,
+              request.FolderId,
+              script.OwnerUserId,
+              request.TimeoutSeconds)));
+
+          await appDb.SaveChangesAsync(cancellationToken);
+        },
+        cancellationToken);
     }
     catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
     {
       // The bulk update throws the provider exception unwrapped, so a concurrent rename that hits the unique index arrives raw; confirm the name and map it to the same 409 the tracked save produced.
+      // The transaction has already rolled back, so this query runs outside it.
       if (await IsNameTaken(appDb, resolvedTenantId, request.FolderId, script.OwnerUserId, request.Name, scriptId, cancellationToken))
       {
         return NameConflict(request.Name);
@@ -598,24 +631,13 @@ public class ScriptsController(
       throw;
     }
 
-    // The bulk update bypasses the change tracker, so the history row is written in its own save
-    // rather than alongside the mutation it records.
-    appDb.AuditLogs.Add(_auditLogFactory.Create(
-      AuditLogActions.ScriptUpdated,
-      User.ToPrincipalDescriptor(),
-      AuditLogTargetTypes.ScriptDefinition,
-      scriptId,
-      resolvedTenantId,
-      before: before,
-      after: new ScriptSnapshot(
-        request.Name,
-        request.Description,
-        request.Content,
-        request.FolderId,
-        script.OwnerUserId,
-        request.TimeoutSeconds)));
-
-    await appDb.SaveChangesAsync(cancellationToken);
+    if (rows == 0)
+    {
+      return Problem(
+        detail: "This script changed since you loaded it. Reload it before saving your edits.",
+        title: "Conflict",
+        statusCode: StatusCodes.Status412PreconditionFailed);
+    }
 
     var updated = await appDb.ScriptDefinitions
       .AsNoTracking()

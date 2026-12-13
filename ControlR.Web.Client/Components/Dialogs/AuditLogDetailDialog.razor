@@ -52,6 +52,12 @@
             <div class="@LineClass(line.Kind)">@line.Text</div>
           }
         </div>
+        @if (_hiddenDiffLines > 0)
+        {
+          <MudText Typo="Typo.caption" Class="mb-3">
+            @_hiddenDiffLines more lines are not shown. The full before and after are below.
+          </MudText>
+        }
       }
 
       <MudGrid>

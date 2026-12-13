@@ -122,17 +122,23 @@ public class ScriptSchedulesController(
       : null;
 
     appDb.ScriptSchedules.Add(schedule);
-    await appDb.SaveChangesAsync(cancellationToken);
 
-    appDb.AuditLogs.Add(_auditLogFactory.Create(
-      AuditLogActions.ScriptScheduleCreated,
-      User.ToPrincipalDescriptor(),
-      AuditLogTargetTypes.ScriptSchedule,
-      schedule.Id,
-      resolvedTenantId,
-      after: Snapshot(schedule)));
+    await appDb.ExecuteInTransaction(
+      async () =>
+      {
+        await appDb.SaveChangesAsync(cancellationToken);
 
-    await appDb.SaveChangesAsync(cancellationToken);
+        appDb.AuditLogs.Add(_auditLogFactory.Create(
+          AuditLogActions.ScriptScheduleCreated,
+          User.ToPrincipalDescriptor(),
+          AuditLogTargetTypes.ScriptSchedule,
+          schedule.Id,
+          resolvedTenantId,
+          after: Snapshot(schedule)));
+
+        await appDb.SaveChangesAsync(cancellationToken);
+      },
+      cancellationToken);
 
     return CreatedAtAction(
       nameof(Get),
