@@ -231,26 +231,79 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task DeleteKey_WhenEnrollmentIsInProgress_ReturnsConflict()
+  public async Task DeleteKey_WhenTheDatabaseRefusesTheDelete_ReturnsConflict()
   {
-    var dto = await CreateRevokeSubject("In-Progress Key");
-    var consume = await _keyManager.ValidateAndConsumeKey(
-      dto.Id,
-      dto.KeySecret,
-      Guid.NewGuid(),
-      cancellationToken: TestContext.Current.CancellationToken);
-    Assert.True(consume.IsSuccess, consume.Reason);
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var keyManager = (AgentInstallerKeyManager)testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+    var tenant = await testApp.Services.CreateTestTenant();
+    var otherTenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"fk-delete-{Guid.NewGuid():N}@test.local");
 
-    var result = await _keyManager.DeleteKey(
+    var dto = await keyManager.CreateKey(
+        tenantId: tenant.Id,
+        creatorId: user.Id,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "Foreign Key Holder");
+
+    // A device in another tenant still holds the foreign key, which is the state a delete that lost
+    // the race to an enrollment is left in: the reference count misses it and the database refuses.
+    var otherDevice = await testApp.Services.CreateTestDevice(otherTenant.Id);
+
+    using (var scope = testApp.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var storedDevice = await db.Devices.SingleAsync(x => x.Id == otherDevice.Id, TestContext.Current.CancellationToken);
+      storedDevice.AgentInstallerKeyId = dto.Id;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var result = await keyManager.DeleteKey(
       dto.Id,
-      _creator,
-      _tenantId,
+      TestActors.UserPrincipal(user.Id, tenant.Id),
+      tenant.Id,
       TestContext.Current.CancellationToken);
 
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Conflict, result.ErrorCode);
-    Assert.Contains("currently being used", result.Reason);
-    Assert.True((await _keyManager.TryGetKey(dto.Id, _tenantId)).IsSuccess);
+    Assert.Contains("1 device", result.Reason);
+    Assert.True((await keyManager.TryGetKey(dto.Id, tenant.Id)).IsSuccess);
+  }
+
+  [Fact]
+  public async Task DeleteKey_WhenTheDeviceWasDeleted_SucceedsRightAway()
+  {
+    var dto = await CreateRevokeSubject("Device Removed Key");
+    var device = await _testApp.Services.CreateTestDevice(_tenantId);
+
+    using (var scope = _testApp.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var storedDevice = await db.Devices.SingleAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+      storedDevice.AgentInstallerKeyId = dto.Id;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    await _keyManager.ValidateAndConsumeKey(
+      dto.Id,
+      dto.KeySecret,
+      device.Id,
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    using (var scope = _testApp.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var storedDevice = await db.Devices.SingleAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+      db.Devices.Remove(storedDevice);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    // The usage row outlives its device, and that alone no longer looks like an enrollment in flight.
+    var result = await _keyManager.DeleteKey(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
+
+    Assert.True(result.IsSuccess, result.Reason);
+    Assert.False((await _keyManager.TryGetKey(dto.Id, _tenantId)).IsSuccess);
   }
 
   public async ValueTask DisposeAsync()
@@ -1298,34 +1351,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task ValidateKey_WhenAutoDeleteKeyHasRecentUsage_KeepsKey()
-  {
-    var dto = await CreateSingleUseAutoDeleteKey();
-    var consumed = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    Assert.True(consumed.IsSuccess, consumed.Reason);
-
-    var result = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
-
-    Assert.False(result.IsSuccess);
-    Assert.True((await _keyManager.TryGetKey(dto.Id, _tenantId)).IsSuccess);
-  }
-
-  [Fact]
-  public async Task ValidateKey_WhenAutoDeleteKeyUsageIsOld_RemovesKey()
-  {
-    var dto = await CreateSingleUseAutoDeleteKey();
-    var consumed = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    Assert.True(consumed.IsSuccess, consumed.Reason);
-
-    _timeProvider.Advance(TimeSpan.FromMinutes(10));
-
-    var result = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
-
-    Assert.False(result.IsSuccess);
-    Assert.False((await _keyManager.TryGetKey(dto.Id, _tenantId)).IsSuccess);
-  }
-
-  [Fact]
   public async Task ValidateKey_WhenBothLimitsSetAndTimeRunsOutFirst_ReportsExpiredReason()
   {
     var dto = await _keyManager.CreateKey(
@@ -1486,6 +1511,56 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task ValidateKey_WhenTheEnrolledDeviceIsDeleted_RemovesTheAutoDeleteKey()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var keyManager = (AgentInstallerKeyManager)testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"auto-delete-{Guid.NewGuid():N}@test.local");
+
+    var dto = await keyManager.CreateKey(
+        tenantId: tenant.Id,
+        creatorId: user.Id,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: 1,
+        expiration: null,
+        friendlyName: "Enrolled Auto Delete Key",
+        autoDelete: true);
+
+    var deviceDto = TestDeviceDtos.Create(tenant.Id);
+
+    using (var scope = testApp.CreateScope())
+    {
+      var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+      var enrolled = await coordinator.Enroll(
+        dto.Id,
+        dto.KeySecret,
+        deviceDto,
+        tagIds: null,
+        publicKeyBase64: null,
+        customerId: null,
+        remoteIpAddress: null,
+        TestContext.Current.CancellationToken);
+      Assert.True(enrolled.IsSuccess, enrolled.Reason);
+    }
+
+    // The device the key installed keeps the key alive so revocation can still reach it.
+    Assert.False((await keyManager.ValidateKey(dto.Id, dto.KeySecret)).IsSuccess);
+    Assert.True((await keyManager.TryGetKey(dto.Id, tenant.Id)).IsSuccess);
+
+    using (var scope = testApp.CreateScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var storedDevice = await db.Devices.SingleAsync(x => x.Id == deviceDto.Id, TestContext.Current.CancellationToken);
+      db.Devices.Remove(storedDevice);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    Assert.False((await keyManager.ValidateKey(dto.Id, dto.KeySecret)).IsSuccess);
+    Assert.False((await keyManager.TryGetKey(dto.Id, tenant.Id)).IsSuccess);
+  }
+
+  [Fact]
   public async Task ValidateKey_WhenUsesExhaustedOnAutoDeleteKeyWithOnlyUses_RemovesTheKey()
   {
     var dto = await _keyManager.CreateKey(
@@ -1500,9 +1575,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
     var first = await _keyManager.ValidateAndConsumeKey(
       dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
     Assert.True(first.IsSuccess, first.Reason);
-
-    // Past the enrollment grace window, so nothing is about to write a device row for this key.
-    _timeProvider.Advance(TimeSpan.FromMinutes(10));
 
     var second = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(second.IsSuccess);

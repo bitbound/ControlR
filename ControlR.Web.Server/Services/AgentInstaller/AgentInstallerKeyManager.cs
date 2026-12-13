@@ -63,10 +63,6 @@ public class AgentInstallerKeyManager(
     IPermissionEvaluator permissionEvaluator,
     IResourceDescriptorFactory resourceFactory) : IAgentInstallerKeyManager
 {
-  // Enrollment commits its usage row before it writes the device row, so a usage younger than this
-  // may still belong to a device that does not reference the key yet.
-  private static readonly TimeSpan _enrollmentGracePeriod = TimeSpan.FromMinutes(5);
-
   private readonly IOptions<AppOptions> _appOptions = appOptions;
   private readonly IAsyncLock _asyncLock = asyncLock;
   private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
@@ -146,13 +142,6 @@ public class AgentInstallerKeyManager(
         $"Key is in use by {deviceCount} device{(deviceCount == 1 ? string.Empty : "s")}. Revoke it instead.");
     }
 
-    if (await HasEnrollmentInProgress(db, key, cancellationToken))
-    {
-      return HttpResult.Fail(
-        HttpResultErrorCode.Conflict,
-        "Key is currently being used to enroll a device. Revoke it instead.");
-    }
-
     db.AgentInstallerKeys.Remove(key);
 
     try
@@ -165,7 +154,10 @@ public class AgentInstallerKeyManager(
       // after the count above, and the database refused the delete. Report it the way that count does.
       _logger.LogWarning(ex, "Installer key {KeyId} could not be deleted because a device references it.", keyId);
 
-      var conflictingDevices = await CountDeviceReferences(db, key, cancellationToken);
+      var conflictingDevices = await db.Devices
+        .IgnoreQueryFilters()
+        .CountAsync(x => x.AgentInstallerKeyId == key.Id, cancellationToken);
+
       return HttpResult.Fail(
         HttpResultErrorCode.Conflict,
         $"Key is in use by {conflictingDevices} device{(conflictingDevices == 1 ? string.Empty : "s")}. Revoke it instead.");
@@ -684,26 +676,6 @@ public class AgentInstallerKeyManager(
     return _timeProvider.GetUtcNow() - TimeSpan.FromDays(historyDays);
   }
 
-  private async Task<bool> HasEnrollmentInProgress(
-    AppDb db,
-    AgentInstallerKey key,
-    CancellationToken cancellationToken)
-  {
-    var cutoff = _timeProvider.GetUtcNow() - _enrollmentGracePeriod;
-
-    return await db.AgentInstallerKeyUsages
-      .IgnoreQueryFilters()
-      .AnyAsync(x =>
-        x.AgentInstallerKeyId == key.Id &&
-        x.TenantId == key.TenantId &&
-        x.CreatedAt > cutoff &&
-        !db.Devices.IgnoreQueryFilters().Any(d =>
-          d.Id == x.DeviceId &&
-          d.AgentInstallerKeyId == key.Id &&
-          d.TenantId == key.TenantId),
-        cancellationToken);
-  }
-
   private async Task<HttpResult<AgentInstallerKey>> ValidateKeyImpl(
     AppDb db,
     Guid keyId,
@@ -753,11 +725,11 @@ public class AgentInstallerKeyManager(
     if (!IsValid(installerKey, usageCount, now))
     {
       // A row that installed devices keeps itself so revocation can still reach those devices.
+      // Enrollment commits the usage row and the device row together, so a reference count of zero
+      // here means no enrollment is still on its way to write one.
       if (autoDeleteWhenInvalid &&
           installerKey.AutoDelete &&
-          await CountDeviceReferences(db, installerKey, cancellationToken) == 0 &&
-          !await db.AgentInstallerKeyUsages.AnyAsync(
-            u => u.AgentInstallerKeyId == keyId && u.CreatedAt > now - _enrollmentGracePeriod, cancellationToken))
+          await CountDeviceReferences(db, installerKey, cancellationToken) == 0)
       {
         db.AgentInstallerKeys.Remove(installerKey);
         await db.SaveChangesAsync(cancellationToken);
