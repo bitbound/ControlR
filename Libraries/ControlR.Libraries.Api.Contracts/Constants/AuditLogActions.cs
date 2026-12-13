@@ -1,7 +1,7 @@
 namespace ControlR.Libraries.Api.Contracts.Constants;
 
 /// <summary>
-/// Well-known action types for authorization change log entries.
+/// Well-known action types for audit log entries.
 /// Stored as human-readable strings in the database for raw inspection.
 /// </summary>
 public static class AuditLogActions
@@ -25,6 +25,14 @@ public static class AuditLogActions
   public const string PermissionAssignmentDeleted = "permission-assignment-deleted";
   public const string PermissionAssignmentsSeeded = "permission-assignments-seeded";
   public const string PermissionAssignmentUpdated = "permission-assignment-updated";
+  public const string ScriptCreated = "script-created";
+  public const string ScriptDeleted = "script-deleted";
+  public const string ScriptMoved = "script-moved";
+  public const string ScriptScheduleAutoDisabled = "script-schedule-auto-disabled";
+  public const string ScriptScheduleCreated = "script-schedule-created";
+  public const string ScriptScheduleDeleted = "script-schedule-deleted";
+  public const string ScriptScheduleUpdated = "script-schedule-updated";
+  public const string ScriptUpdated = "script-updated";
   public const string ServiceAccountCreated = "service-account-created";
   public const string ServiceAccountCredentialCreated = "service-account-credential-created";
   public const string ServiceAccountCredentialDeleted = "service-account-credential-deleted";

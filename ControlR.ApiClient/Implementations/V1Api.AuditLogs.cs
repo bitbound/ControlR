@@ -15,6 +15,7 @@ internal partial class V1Api
     string? actionType,
     string? actorType,
     string? targetType,
+    Guid? targetId,
     string? searchText,
     DateTimeOffset? from,
     DateTimeOffset? to)
@@ -45,6 +46,11 @@ internal partial class V1Api
       parameters.Add($"targetType={Uri.EscapeDataString(targetType)}");
     }
 
+    if (targetId.HasValue)
+    {
+      parameters.Add($"targetId={Uri.EscapeDataString(targetId.Value.ToString())}");
+    }
+
     if (!string.IsNullOrWhiteSpace(searchText))
     {
       parameters.Add($"searchText={Uri.EscapeDataString(searchText)}");
@@ -63,6 +69,18 @@ internal partial class V1Api
     return $"?{string.Join("&", parameters)}";
   }
 
+  async Task<ApiResult<AuditLogDetailDto>> IAuditLogsApi.GetAuditLogDetail(
+    Guid auditLogId,
+    CancellationToken cancellationToken)
+  {
+    return await _client.ExecuteApiCall(async () =>
+    {
+      return await _client.HttpClient.GetFromJsonAsync<AuditLogDetailDto>(
+        $"{HttpConstants.V1.AuditLogsEndpoint}/{auditLogId}", cancellationToken)
+        ?? throw new InvalidOperationException("Empty response from audit log detail endpoint.");
+    });
+  }
+
   async Task<ApiResult<AuditLogsResponseDto>> IAuditLogsApi.GetAuditLogs(
     Guid tenantId,
     int page,
@@ -70,6 +88,7 @@ internal partial class V1Api
     string? actionType,
     string? actorType,
     string? targetType,
+    Guid? targetId,
     string? searchText,
     DateTimeOffset? from,
     DateTimeOffset? to,
@@ -78,11 +97,11 @@ internal partial class V1Api
     return await _client.ExecuteApiCall(async () =>
     {
       var query = BuildAuditLogsQuery(
-        tenantId, page, pageSize, actionType, actorType, targetType, searchText, from, to);
+        tenantId, page, pageSize, actionType, actorType, targetType, targetId, searchText, from, to);
 
       return await _client.HttpClient.GetFromJsonAsync<AuditLogsResponseDto>(
         $"{HttpConstants.V1.AuditLogsEndpoint}{query}", cancellationToken)
-        ?? throw new InvalidOperationException("Empty response from authorization change logs endpoint.");
+        ?? throw new InvalidOperationException("Empty response from audit logs endpoint.");
     });
   }
 
@@ -100,11 +119,11 @@ internal partial class V1Api
     return await _client.ExecuteApiCall(async () =>
     {
       var query = BuildAuditLogsQuery(
-        null, page, pageSize, actionType, actorType, targetType, searchText, from, to);
+        null, page, pageSize, actionType, actorType, targetType, null, searchText, from, to);
 
       return await _client.HttpClient.GetFromJsonAsync<AuditLogsResponseDto>(
         $"{HttpConstants.V1.AuditLogsEndpoint}/server{query}", cancellationToken)
-        ?? throw new InvalidOperationException("Empty response from server authorization change logs endpoint.");
+        ?? throw new InvalidOperationException("Empty response from server audit logs endpoint.");
     });
   }
 }

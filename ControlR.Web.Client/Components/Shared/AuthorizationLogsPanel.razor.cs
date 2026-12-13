@@ -9,7 +9,6 @@ public partial class AuthorizationLogsPanel
   private string? _actionTypeFilter;
   private string? _actorTypeFilter;
   private Guid _callerTenantId;
-  private AuditLogDto? _expandedItem;
   private DateTime? _fromDate;
   private bool _hasTenantContext;
   private bool _isLoading;
@@ -27,6 +26,9 @@ public partial class AuthorizationLogsPanel
   public required IControlrApi ControlrApi { get; init; }
 
   [Inject]
+  public required IDialogService DialogService { get; init; }
+
+  [Inject]
   public required ILogger<AuthorizationLogsPanel> Logger { get; init; }
 
   [Parameter]
@@ -35,8 +37,19 @@ public partial class AuthorizationLogsPanel
   [Inject]
   public required ISnackbar Snackbar { get; init; }
 
+  /// <summary>
+  /// Pins the grid to one target, which is how the script and schedule pages show their history.
+  /// </summary>
+  [Parameter]
+  public Guid? TargetId { get; set; }
+
+  [Parameter]
+  public string? TargetType { get; set; }
+
   protected override async Task OnInitializedAsync()
   {
+    _targetTypeFilter = TargetType;
+
     if (await AuthState.GetTenantId(Snackbar) is not { } callerTenantId)
     {
       return;
@@ -96,6 +109,7 @@ public partial class AuthorizationLogsPanel
         actionType: string.IsNullOrWhiteSpace(_actionTypeFilter) ? null : _actionTypeFilter.Trim(),
         actorType: string.IsNullOrWhiteSpace(_actorTypeFilter) ? null : _actorTypeFilter.Trim(),
         targetType: string.IsNullOrWhiteSpace(_targetTypeFilter) ? null : _targetTypeFilter.Trim(),
+        targetId: TargetId,
         searchText: string.IsNullOrWhiteSpace(_searchText) ? null : _searchText.Trim(),
         from: _fromDate is { } from ? new DateTimeOffset(from) : null,
         to: _toDate is { } to ? new DateTimeOffset(to).AddDays(1) : null,
@@ -158,6 +172,19 @@ public partial class AuthorizationLogsPanel
   private Task<IEnumerable<string>> SearchTargetTypes(string query, CancellationToken cancellationToken) =>
     Task.FromResult(SearchVocabulary(ChangeLogVocabulary.TargetTypes, query));
 
-  private void ToggleExpanded(AuditLogDto item) =>
-    _expandedItem = _expandedItem == item ? null : item;
+  private async Task ShowDetail(AuditLogDto item)
+  {
+    var parameters = new DialogParameters<AuditLogDetailDialog>
+    {
+      { x => x.AuditLogId, item.Id }
+    };
+
+    var options = new DialogOptions
+    {
+      FullWidth = true,
+      MaxWidth = MaxWidth.Large
+    };
+
+    await DialogService.ShowAsync<AuditLogDetailDialog>("Audit entry", parameters, options);
+  }
 }

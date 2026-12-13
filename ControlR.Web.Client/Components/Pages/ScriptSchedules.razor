@@ -73,6 +73,12 @@
           </MudTooltip>
 
           <div class="d-flex align-center gap-1 ms-auto">
+            @if (_canReadAuditLogs)
+            {
+              <MudTooltip Text="History">
+                <MudIconButton Icon="@Icons.Material.Filled.History" OnClick="ShowHistory" />
+              </MudTooltip>
+            }
             <MudTooltip Text="@(SelectedSchedule.Targets.Count == 0 ? "Add a target and save before running." : "Run now")">
               <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Color="Color.Info"
                 OnClick="RunNow" Disabled="@(IsBusy || !_canWriteTenant || SelectedSchedule.Targets.Count == 0)" />

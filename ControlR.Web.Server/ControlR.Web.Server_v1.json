@@ -68,6 +68,14 @@
             }
           },
           {
+            "name": "TargetId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "TargetType",
             "in": "query",
             "schema": {
@@ -169,6 +177,120 @@
         ]
       }
     },
+    "/api/v1/audit-logs/{auditLogId}": {
+      "get": {
+        "tags": [
+          "AuditLogs"
+        ],
+        "summary": "One entry with its before and after snapshots. The list routes leave them out because a page\nof rows would otherwise carry every script body the page recorded, and the grid renders none\nof it. The row decides which tenant it belongs to, so a server reader reaches any entry and a\ntenant reader reaches only their own tenant's. An entry outside that reach reads as missing,\nso the route cannot be used to probe for ids in another tenant.",
+        "parameters": [
+          {
+            "name": "auditLogId",
+            "in": "path",
+            "description": "One entry with its before and after snapshots. The list routes leave them out because a page\nof rows would otherwise carry every script body the page recorded, and the grid renders none\nof it. The row decides which tenant it belongs to, so a server reader reaches any entry and a\ntenant reader reaches only their own tenant's. An entry outside that reach reads as missing,\nso the route cannot be used to probe for ids in another tenant.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "api-version",
+            "in": "query",
+            "description": "The requested API version",
+            "schema": {
+              "enum": [
+                "1.0"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogDetailDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogDetailDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ServiceAccountCredential": [ ]
+          },
+          {
+            "Cookie": [ ]
+          },
+          {
+            "PersonalAccessToken": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/audit-logs/server": {
       "get": {
         "tags": [
@@ -227,6 +349,15 @@
             "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.audit-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "TargetId",
+            "in": "query",
+            "description": "Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,\nserver administrator grants, and other changes that belong to no tenant. The route takes no\ntenantId, because the rows it serves have no tenant. It requires\nserver.audit-logs.read, the Server-scope grant the catalog describes as covering all\ntenants including server-scoped entries, so both server service accounts and Server\nAdministrator users reach it.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -18225,7 +18356,7 @@
           }
         }
       },
-      "AuditLogDto": {
+      "AuditLogDetailDto": {
         "required": [
           "id",
           "actionType",
@@ -18235,6 +18366,7 @@
           "targetId",
           "owningTenantId",
           "ipAddress",
+          "correlationId",
           "createdAt",
           "beforeJson",
           "afterJson"
@@ -18281,6 +18413,12 @@
               "string"
             ]
           },
+          "correlationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -18297,7 +18435,69 @@
               "string"
             ]
           }
-        }
+        },
+        "description": "One audit log entry with its before and after snapshots. Script bodies are stored in those\nsnapshots, so the audit log read permissions carry the right to see them."
+      },
+      "AuditLogDto": {
+        "required": [
+          "id",
+          "actionType",
+          "actorPrincipalType",
+          "actorPrincipalId",
+          "targetType",
+          "targetId",
+          "owningTenantId",
+          "ipAddress",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actionType": {
+            "type": "string"
+          },
+          "actorPrincipalType": {
+            "type": "string"
+          },
+          "actorPrincipalId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "targetType": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "owningTenantId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "ipAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "One row of the audit log list. The before and after snapshots are deliberately absent, because a\npage of rows would otherwise carry every script body it recorded. Read them from the detail route."
       },
       "AuditLogsResponseDto": {
         "type": "object",

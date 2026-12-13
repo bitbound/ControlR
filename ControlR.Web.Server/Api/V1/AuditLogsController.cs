@@ -8,8 +8,9 @@ using ControlR.Web.Server.Constants;
 namespace ControlR.Web.Server.Api.V1;
 
 /// <summary>
-/// Authorization change log inspection. The read audience is the union of two permissions, so
-/// the check runs in the handler rather than as a policy.
+/// Audit log inspection. The read audience is the union of two permissions, so the check runs in
+/// the handler rather than as a policy. The list routes omit the before and after snapshots, and one
+/// detail route returns a single entry with them.
 /// </summary>
 [Route(HttpConstants.V1.AuditLogsEndpoint)]
 [ApiController]
@@ -41,31 +42,7 @@ public class AuditLogsController(
         title: V1ProblemTitles.InvalidRequest);
     }
 
-    var serverResource = new ResourceDescriptor(PermissionScopeKind.Server);
-    var requestServer = new PermissionEvaluationRequest(
-      PermissionNames.ServerAuditLogsRead,
-      serverResource);
-
-    var requestTenant = principal.TenantId.HasValue
-      ? new PermissionEvaluationRequest(
-          PermissionNames.TenantAuditLogsRead,
-          new ResourceDescriptor(
-            PermissionScopeKind.Tenant,
-            principal.TenantId.Value,
-            principal.TenantId.Value))
-      : null;
-
-    PermissionEvaluationRequest[]? requests = requestTenant is null
-      ? [requestServer]
-      : [requestServer, requestTenant];
-
-    var decisions = await _permissionEvaluator.EvaluateBatch(
-      principal,
-      requests,
-      cancellationToken);
-
-    var canReadServer = decisions[requestServer].Allowed;
-    var canReadTenant = requestTenant is not null && decisions[requestTenant].Allowed;
+    var (canReadServer, canReadTenant) = await EvaluateReadAccess(principal, cancellationToken);
 
     if (!canReadServer && !canReadTenant)
     {
@@ -98,6 +75,65 @@ public class AuditLogsController(
   }
 
   /// <summary>
+  /// One entry with its before and after snapshots. The list routes leave them out because a page
+  /// of rows would otherwise carry every script body the page recorded, and the grid renders none
+  /// of it. The row decides which tenant it belongs to, so a server reader reaches any entry and a
+  /// tenant reader reaches only their own tenant's. An entry outside that reach reads as missing,
+  /// so the route cannot be used to probe for ids in another tenant.
+  /// </summary>
+  [HttpGet("{auditLogId:guid}")]
+  [ProducesResponseType<AuditLogDetailDto>(StatusCodes.Status200OK)]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+  [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+  public async Task<ActionResult<AuditLogDetailDto>> GetDetail(
+    [FromRoute] Guid auditLogId,
+    CancellationToken cancellationToken)
+  {
+    var principal = User.ToPrincipalDescriptor();
+    if (principal is null)
+    {
+      return Problem(
+        detail: "User principal not found.",
+        statusCode: StatusCodes.Status400BadRequest,
+        title: V1ProblemTitles.InvalidRequest);
+    }
+
+    var (canReadServer, canReadTenant) = await EvaluateReadAccess(principal, cancellationToken);
+
+    if (!canReadServer && !canReadTenant)
+    {
+      return Forbid();
+    }
+
+    var query = _appDb.AuditLogs.AsNoTracking().Where(x => x.Id == auditLogId);
+
+    if (!canReadServer)
+    {
+      query = query.Where(x => x.OwningTenantId == principal.TenantId);
+    }
+
+    var entry = await query.FirstOrDefaultAsync(cancellationToken);
+
+    return entry is null
+      ? NotFound()
+      : Ok(new AuditLogDetailDto(
+        entry.Id,
+        entry.ActionType,
+        entry.ActorPrincipalType,
+        entry.ActorPrincipalId,
+        entry.TargetType,
+        entry.TargetId,
+        entry.OwningTenantId,
+        entry.IpAddress,
+        entry.CorrelationId,
+        entry.CreatedAt,
+        entry.BeforeJson,
+        entry.AfterJson));
+  }
+
+  /// <summary>
   /// Lists server-scoped audit entries (OwningTenantId is null): server service-account edits,
   /// server administrator grants, and other changes that belong to no tenant. The route takes no
   /// tenantId, because the rows it serves have no tenant. It requires
@@ -127,16 +163,9 @@ public class AuditLogsController(
     // service accounts and to Server Administrator users alike, and a tenant-bound holder of it
     // must still read the server-scoped rows it is documented to cover. A principal without the
     // permission is refused here, before any query runs.
-    var requestServer = new PermissionEvaluationRequest(
-      PermissionNames.ServerAuditLogsRead,
-      new ResourceDescriptor(PermissionScopeKind.Server));
+    var (canReadServer, _) = await EvaluateReadAccess(principal, cancellationToken);
 
-    var decisions = await _permissionEvaluator.EvaluateBatch(
-      principal,
-      [requestServer],
-      cancellationToken);
-
-    if (!decisions[requestServer].Allowed)
+    if (!canReadServer)
     {
       return Forbid();
     }
@@ -160,6 +189,11 @@ public class AuditLogsController(
     if (!string.IsNullOrWhiteSpace(searchQuery.TargetType))
     {
       query = query.Where(x => x.TargetType == searchQuery.TargetType);
+    }
+
+    if (searchQuery.TargetId is { } targetId)
+    {
+      query = query.Where(x => x.TargetId == targetId);
     }
 
     if (!string.IsNullOrWhiteSpace(searchQuery.ActorType))
@@ -236,9 +270,7 @@ public class AuditLogsController(
         x.TargetId,
         x.OwningTenantId,
         x.IpAddress,
-        x.CreatedAt,
-        x.BeforeJson,
-        x.AfterJson))
+        x.CreatedAt))
       .ToListAsync(cancellationToken);
 
     return new AuditLogsResponseDto
@@ -246,5 +278,34 @@ public class AuditLogsController(
       Items = items,
       TotalItems = totalItems
     };
+  }
+
+  private async Task<(bool CanReadServer, bool CanReadTenant)> EvaluateReadAccess(
+    PrincipalDescriptor principal,
+    CancellationToken cancellationToken)
+  {
+    var requestServer = new PermissionEvaluationRequest(
+      PermissionNames.ServerAuditLogsRead,
+      new ResourceDescriptor(PermissionScopeKind.Server));
+
+    var requestTenant = principal.TenantId.HasValue
+      ? new PermissionEvaluationRequest(
+          PermissionNames.TenantAuditLogsRead,
+          new ResourceDescriptor(
+            PermissionScopeKind.Tenant,
+            principal.TenantId.Value,
+            principal.TenantId.Value))
+      : null;
+
+    PermissionEvaluationRequest[] requests = requestTenant is null
+      ? [requestServer]
+      : [requestServer, requestTenant];
+
+    var decisions = await _permissionEvaluator.EvaluateBatch(
+      principal,
+      requests,
+      cancellationToken);
+
+    return (decisions[requestServer].Allowed, requestTenant is not null && decisions[requestTenant].Allowed);
   }
 }

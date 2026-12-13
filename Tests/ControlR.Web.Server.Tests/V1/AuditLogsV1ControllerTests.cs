@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
 using ControlR.Web.Server.Api.V1;
 using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Authz.Permissions;
@@ -22,6 +23,46 @@ namespace ControlR.Web.Server.Tests.V1;
 public class AuditLogsV1ControllerTests(ITestOutputHelper testOutput)
 {
   private readonly ITestOutputHelper _testOutput = testOutput;
+
+  [Fact]
+  public async Task GetDetail_AsTenantReader_ForAnotherTenantsEntry_ReturnsNotFound()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (_, tenantB, _, tenantAdminA) = await SetupTenantsWithEntries(testServer);
+
+    var entryId = await SeedEntry(testServer, tenantB.Id, AuditLogTargetTypes.ScriptDefinition);
+
+    using var httpClient = await CreatePatClient(
+      testServer, new PrincipalDescriptor(PrincipalType.User, tenantAdminA.Id, tenantAdminA.TenantId));
+
+    var response = await httpClient.GetAsync(
+      $"{HttpConstants.V1.AuditLogsEndpoint}/{entryId}", TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+  }
+
+  [Fact]
+  public async Task GetDetail_AsTenantReader_ReturnsSnapshotsForOwnTenantEntry()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenantA, _, _, tenantAdminA) = await SetupTenantsWithEntries(testServer);
+
+    var entryId = await SeedEntry(testServer, tenantA.Id, AuditLogTargetTypes.ScriptDefinition);
+
+    using var httpClient = await CreatePatClient(
+      testServer, new PrincipalDescriptor(PrincipalType.User, tenantAdminA.Id, tenantAdminA.TenantId));
+
+    var response = await httpClient.GetAsync(
+      $"{HttpConstants.V1.AuditLogsEndpoint}/{entryId}", TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    var detail = await response.Content.ReadFromJsonAsync<AuditLogDetailDto>(
+      TestContext.Current.CancellationToken);
+    Assert.NotNull(detail);
+    Assert.Equal(entryId, detail.Id);
+    Assert.Contains("before", detail.BeforeJson);
+    Assert.Contains("after", detail.AfterJson);
+  }
 
   [Fact]
   public async Task GetServerScoped_AsServerAdmin_ReturnsOnlyServerScopedEntries()
@@ -193,6 +234,29 @@ public class AuditLogsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Get_AsTenantReader_ListItemsCarryNoSnapshots()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenantA, _, _, tenantAdminA) = await SetupTenantsWithEntries(testServer);
+
+    await SeedEntry(testServer, tenantA.Id, AuditLogTargetTypes.ScriptDefinition);
+
+    using var httpClient = await CreatePatClient(
+      testServer, new PrincipalDescriptor(PrincipalType.User, tenantAdminA.Id, tenantAdminA.TenantId));
+
+    var response = await httpClient.GetAsync(
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantA.Id}", TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    using var document = JsonDocument.Parse(
+      await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+    var item = document.RootElement.GetProperty("items").EnumerateArray().First();
+    Assert.False(item.TryGetProperty("beforeJson", out _));
+    Assert.False(item.TryGetProperty("afterJson", out _));
+  }
+
+  [Fact]
   public async Task Get_AsTenantReader_ReturnsOnlyOwnTenantEntries()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
@@ -337,6 +401,60 @@ public class AuditLogsV1ControllerTests(ITestOutputHelper testOutput)
     Assert.NotNull(result);
     Assert.NotEmpty(result.Items);
     Assert.Contains(result.Items, x => x.TargetId == targetId);
+  }
+
+  [Fact]
+  public async Task Get_WithTargetIdFilter_ReturnsOnlyEntriesForThatTarget()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenantA, _, serverAdmin, _) = await SetupTenantsWithEntries(testServer);
+
+    var targetId = Guid.NewGuid();
+    await SeedEntry(testServer, tenantA.Id, AuditLogTargetTypes.ScriptDefinition, targetId);
+    await SeedEntry(testServer, tenantA.Id, AuditLogTargetTypes.ScriptDefinition);
+
+    using var httpClient = await CreatePatClient(
+      testServer, new PrincipalDescriptor(PrincipalType.User, serverAdmin.Id, serverAdmin.TenantId));
+
+    var response = await httpClient.GetAsync(
+      $"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={tenantA.Id}&targetId={targetId}",
+      TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+    var result = await response.Content.ReadFromJsonAsync<AuditLogsResponseDto>(
+      TestContext.Current.CancellationToken);
+    Assert.NotNull(result);
+    Assert.Single(result.Items);
+    Assert.Equal(targetId, result.Items[0].TargetId);
+  }
+
+  private static async Task<Guid> SeedEntry(
+    TestWebServer testServer,
+    Guid tenantId,
+    string targetType,
+    Guid? targetId = null)
+  {
+    var entryId = Guid.NewGuid();
+
+    using var scope = testServer.Services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<ControlR.Web.Server.Data.AppDb>();
+
+    db.AuditLogs.Add(new AuditLog
+    {
+      ActionType = AuditLogActions.ScriptUpdated,
+      ActorPrincipalId = null,
+      ActorPrincipalType = AuditLogActorTypes.System,
+      AfterJson = "{\"content\":\"Write-Host 'after'\"}",
+      BeforeJson = "{\"content\":\"Write-Host 'before'\"}",
+      CreatedAt = DateTimeOffset.UtcNow,
+      Id = entryId,
+      OwningTenantId = tenantId,
+      TargetId = targetId ?? Guid.NewGuid(),
+      TargetType = targetType
+    });
+
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    return entryId;
   }
 
   private async Task<HttpClient> CreatePatClient(TestWebServer testServer, PrincipalDescriptor actor)

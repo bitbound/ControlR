@@ -16,6 +16,7 @@ public partial class Scripts
   private bool _canDeleteSchedules;
   private bool _canDeleteTenant;
   private bool _canPersonal;
+  private bool _canReadAuditLogs;
   private bool _canReadTenant;
   private bool _canWriteTenant;
   private bool _disposed;
@@ -263,6 +264,9 @@ public partial class Scripts
     _canDeleteSchedules = state.User.HasClientPolicy(PolicyNames.RequireScriptSchedulesDelete);
     _canDeleteTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsDelete);
     _canPersonal = state.User.HasClientPolicy(PolicyNames.RequireScriptsSelfWrite);
+    _canReadAuditLogs =
+      state.User.HasClientPolicy(PolicyNames.RequireAuditLogsRead) ||
+      state.User.HasClientPolicy(PolicyNames.RequireServerAuditLogsRead);
     _callerId = state.User.TryGetUserId(out var userId) ? userId : Guid.Empty;
 
     _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnStoresChanged);
@@ -1055,6 +1059,24 @@ public partial class Scripts
     {
       IsBusy = false;
     }
+  }
+
+  private async Task ShowHistory()
+  {
+    if (SelectedScript is not { } script)
+    {
+      return;
+    }
+
+    var parameters = new DialogParameters<AuditHistoryDialog>
+    {
+      { x => x.TargetType, AuditLogTargetTypes.ScriptDefinition },
+      { x => x.TargetId, script.Id }
+    };
+
+    var options = new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Large };
+
+    await DialogService.ShowAsync<AuditHistoryDialog>($"History for {script.Name}", parameters, options);
   }
 
   private sealed record ScriptFolderNode(Guid? FolderId, string Name, Guid? LibraryOwnerId);

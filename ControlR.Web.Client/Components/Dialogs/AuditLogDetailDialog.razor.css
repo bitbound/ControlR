@@ -1,0 +1,22 @@
+.snapshot {
+  white-space: pre-wrap;
+  font-family: monospace;
+  font-size: 0.8rem;
+  max-height: 320px;
+  overflow: auto;
+  background-color: var(--mud-palette-background-grey);
+  border-radius: 4px;
+  padding: 8px;
+}
+
+.diff-line {
+  padding: 0 4px;
+}
+
+.diff-added {
+  background-color: rgba(76, 175, 80, 0.2);
+}
+
+.diff-removed {
+  background-color: rgba(244, 67, 54, 0.2);
+}

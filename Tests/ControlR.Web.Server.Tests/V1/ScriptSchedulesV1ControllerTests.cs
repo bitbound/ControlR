@@ -411,6 +411,51 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task DeleteSchedule_RecordsTheRemovedTargetsInTheAuditLog()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Delete History Tenant",
+      "delete-history@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Nightly");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var updated = await controller.Update(
+      db,
+      scheduleId,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Nightly",
+        scriptId,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
+        true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<OkObjectResult>(updated.Result);
+
+    var result = await controller.Delete(db, scheduleId, tenant.Id, TestContext.Current.CancellationToken);
+
+    Assert.IsType<NoContentResult>(result);
+
+    var entry = await db.AuditLogs.AsNoTracking().SingleAsync(
+      x => x.TargetId == scheduleId && x.ActionType == AuditLogActions.ScriptScheduleDeleted,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(AuditLogTargetTypes.ScriptSchedule, entry.TargetType);
+    Assert.Equal(tenant.Id, entry.OwningTenantId);
+    Assert.Contains(device.Id.ToString(), entry.BeforeJson);
+    Assert.Null(entry.AfterJson);
+  }
+
+  [Fact]
   public async Task GetAllSchedules_ReturnsOnlyTheCallingTenantsSchedules()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -1426,6 +1471,49 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
     Assert.Equal(4, item.TotalTargets);
     Assert.Equal(3, item.SkippedCount);
     Assert.Null(item.FinishedAt);
+  }
+
+  [Fact]
+  public async Task UpdateSchedule_RecordsBeforeAndAfterSnapshotsInTheAuditLog()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "Update History Tenant",
+      "update-history@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Run.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Nightly");
+    var device = await scope.ServiceProvider.CreateTestDevice(tenant.Id);
+
+    var result = await controller.Update(
+      db,
+      scheduleId,
+      tenant.Id,
+      new ScriptScheduleUpdateRequestDto(
+        "Renamed",
+        scriptId,
+        ScriptRepeatInterval.Hourly,
+        _anchor,
+        "UTC",
+        true,
+        [new ScriptScheduleTargetDto(ScriptScheduleTargetKind.Device, device.Id, null, null)]),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<OkObjectResult>(result.Result);
+
+    var entry = await db.AuditLogs.AsNoTracking().SingleAsync(
+      x => x.TargetId == scheduleId && x.ActionType == AuditLogActions.ScriptScheduleUpdated,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(AuditLogTargetTypes.ScriptSchedule, entry.TargetType);
+    Assert.Equal(tenant.Id, entry.OwningTenantId);
+    Assert.Equal(user.Id, entry.ActorPrincipalId);
+    Assert.Contains("Nightly", entry.BeforeJson);
+    Assert.Contains("Renamed", entry.AfterJson);
+    Assert.Contains(device.Id.ToString(), entry.AfterJson);
   }
 
   [Fact]

@@ -1,6 +1,7 @@
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos.Scripts;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
 using ControlR.Web.Server.Authz.Permissions;
+using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.Authorization.Capabilities;
 using Microsoft.AspNetCore.SignalR;
 
@@ -23,6 +24,7 @@ public sealed class ScriptScheduleRunner(
   IScriptScheduleTargetResolver targetResolver,
   IHubContext<AgentHub, IAgentHubClient> agentHub,
   TimeProvider timeProvider,
+  IAuditLogFactory auditLogFactory,
   ILogger<ScriptScheduleRunner> logger) : IScriptScheduleRunner
 {
   private const int DispatchBatchSize = 256;
@@ -34,6 +36,7 @@ public sealed class ScriptScheduleRunner(
   internal static readonly TimeSpan UploadGrace = TimeSpan.FromMinutes(5);
 
   private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub = agentHub;
+  private readonly IAuditLogFactory _auditLogFactory = auditLogFactory;
   private readonly IDbContextFactory<AppDb> _dbContextFactory = dbContextFactory;
   private readonly ILogger<ScriptScheduleRunner> _logger = logger;
   private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
@@ -201,6 +204,16 @@ public sealed class ScriptScheduleRunner(
           entity.NextRunAt = null;
         },
         cancellationToken);
+
+    // A background tick has no HTTP context and no principal, so the entry is attributed to the system.
+    db.AuditLogs.Add(_auditLogFactory.Create(
+      AuditLogActions.ScriptScheduleAutoDisabled,
+      actor: null,
+      AuditLogTargetTypes.ScriptSchedule,
+      schedule.Id,
+      schedule.TenantId));
+
+    await db.SaveChangesAsync(cancellationToken);
   }
 
   /// <summary>

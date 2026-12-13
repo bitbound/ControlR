@@ -4,6 +4,7 @@ using ControlR.Libraries.Api.Contracts.FilterSort;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Data.Entities.Bases;
 using ControlR.Web.Server.Extensions.Dtos.V1;
+using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.Authorization.Capabilities;
 using ControlR.Web.Server.Services.DeviceManagement;
 using ControlR.Web.Server.Services.Scripts;
@@ -24,8 +25,10 @@ public class ScriptSchedulesController(
   TimeProvider timeProvider,
   IDeviceAuthorizer deviceAuthorizer,
   IScriptLibraryAccess libraryAccess,
-  IScriptScheduleTargetResolver targetResolver) : ControllerBase
+  IScriptScheduleTargetResolver targetResolver,
+  IAuditLogFactory auditLogFactory) : ControllerBase
 {
+  private readonly IAuditLogFactory _auditLogFactory = auditLogFactory;
   private readonly IDeviceAuthorizer _deviceAuthorizer = deviceAuthorizer;
   private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
   private readonly IScriptScheduleTargetResolver _targetResolver = targetResolver;
@@ -121,6 +124,16 @@ public class ScriptSchedulesController(
     appDb.ScriptSchedules.Add(schedule);
     await appDb.SaveChangesAsync(cancellationToken);
 
+    appDb.AuditLogs.Add(_auditLogFactory.Create(
+      AuditLogActions.ScriptScheduleCreated,
+      User.ToPrincipalDescriptor(),
+      AuditLogTargetTypes.ScriptSchedule,
+      schedule.Id,
+      resolvedTenantId,
+      after: Snapshot(schedule)));
+
+    await appDb.SaveChangesAsync(cancellationToken);
+
     return CreatedAtAction(
       nameof(Get),
       new { scheduleId = schedule.Id, tenantId = resolvedTenantId },
@@ -145,6 +158,7 @@ public class ScriptSchedulesController(
     }
 
     var schedule = await appDb.ScriptSchedules
+      .Include(x => x.Targets)
       .FirstOrDefaultAsync(x => x.Id == scheduleId && x.TenantId == resolvedTenantId, cancellationToken);
 
     if (schedule is null)
@@ -152,9 +166,19 @@ public class ScriptSchedulesController(
       return NotFound();
     }
 
+    var before = Snapshot(schedule);
+
     // Targets and runs belong to the schedule and go with it, which is configured in AppDb. A schedule
     // row without its targets or history has no reader, so there is nothing to keep addressable.
     appDb.ScriptSchedules.Remove(schedule);
+    appDb.AuditLogs.Add(_auditLogFactory.Create(
+      AuditLogActions.ScriptScheduleDeleted,
+      User.ToPrincipalDescriptor(),
+      AuditLogTargetTypes.ScriptSchedule,
+      scheduleId,
+      resolvedTenantId,
+      before: before));
+
     await appDb.SaveChangesAsync(cancellationToken);
 
     return NoContent();
@@ -592,6 +616,7 @@ public class ScriptSchedulesController(
       schedule.TimeZoneId != request.TimeZoneId ||
       schedule.WeekDays != request.WeekDays;
     var justEnabled = !schedule.IsEnabled && request.IsEnabled;
+    var before = Snapshot(schedule);
 
     schedule.Name = request.Name;
     schedule.ScriptId = request.ScriptId;
@@ -613,6 +638,15 @@ public class ScriptSchedulesController(
     appDb.ScriptScheduleTargets.RemoveRange(schedule.Targets);
 
     schedule.Targets = targetRows;
+
+    appDb.AuditLogs.Add(_auditLogFactory.Create(
+      AuditLogActions.ScriptScheduleUpdated,
+      User.ToPrincipalDescriptor(),
+      AuditLogTargetTypes.ScriptSchedule,
+      scheduleId,
+      resolvedTenantId,
+      before: before,
+      after: Snapshot(schedule)));
 
     await appDb.SaveChangesAsync(cancellationToken);
 
@@ -638,6 +672,25 @@ public class ScriptSchedulesController(
         x.Name == name &&
         (excludeScheduleId == null || x.Id != excludeScheduleId),
       cancellationToken);
+
+  private static ScriptScheduleSnapshot Snapshot(ScriptSchedule schedule) =>
+    new(
+      schedule.Name,
+      schedule.ScriptId,
+      schedule.RepeatInterval,
+      schedule.StartAt,
+      schedule.TimeZoneId,
+      schedule.WeekDays,
+      schedule.IsEnabled,
+      schedule.TargetFilterMatchMode,
+      [
+        .. schedule.Targets.Select(target => new ScriptScheduleTargetSnapshot(
+          target.Kind,
+          target.DeviceId,
+          target.DeviceGroupId,
+          target.TagId,
+          target.CustomerId))
+      ]);
 
   // Only the id the kind selects is stored, because a stray id from another kind reaches the foreign keys unvalidated, 
   // the 400 that validates the matching kind never checks it, and a cross-tenant id would dangle when its tenant deletes the row.

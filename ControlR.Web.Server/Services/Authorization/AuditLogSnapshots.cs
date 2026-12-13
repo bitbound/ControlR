@@ -1,3 +1,5 @@
+using ControlR.Libraries.Api.Contracts.FilterSort;
+
 namespace ControlR.Web.Server.Services.Authorization;
 
 public sealed record ServiceAccountSnapshot(
@@ -54,3 +56,33 @@ public sealed record InstallerKeySnapshot(
   DateTimeOffset? RevokedAt,
   bool RevokeBlocksAuth,
   bool RevokeAutoUninstalls);
+
+/// <summary>
+/// The whole stored script, body included, so an auditor can see what a schedule was pointed at
+/// even if it never ran.
+/// </summary>
+public sealed record ScriptSnapshot(
+  string Name,
+  string? Description,
+  string Content,
+  Guid? FolderId,
+  Guid? OwnerUserId,
+  int TimeoutSeconds);
+
+public sealed record ScriptScheduleTargetSnapshot(
+  ScriptScheduleTargetKind Kind,
+  Guid? DeviceId,
+  Guid? DeviceGroupId,
+  Guid? TagId,
+  Guid? CustomerId);
+
+public sealed record ScriptScheduleSnapshot(
+  string Name,
+  Guid ScriptId,
+  ScriptRepeatInterval RepeatInterval,
+  DateTime StartAt,
+  string TimeZoneId,
+  ScriptWeekDays? WeekDays,
+  bool IsEnabled,
+  FilterMatchMode TargetFilterMatchMode,
+  IReadOnlyList<ScriptScheduleTargetSnapshot> Targets);

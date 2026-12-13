@@ -227,6 +227,39 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task DeleteScript_RecordsTheDeletedBodyInTheAuditLog()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Delete History Tenant",
+      "delete-history@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Run.ps1", null);
+
+    var result = await controller.Delete(
+      db,
+      scope.ServiceProvider.GetRequiredService<IAuthorizationService>(),
+      scriptId,
+      tenant.Id,
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<NoContentResult>(result);
+
+    var entry = await db.AuditLogs.AsNoTracking().SingleAsync(
+      x => x.TargetId == scriptId && x.ActionType == AuditLogActions.ScriptDeleted,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(AuditLogTargetTypes.ScriptDefinition, entry.TargetType);
+    Assert.Equal(tenant.Id, entry.OwningTenantId);
+    Assert.Contains("Write-Host", entry.BeforeJson);
+    Assert.Null(entry.AfterJson);
+  }
+
+  [Fact]
   public async Task DeleteScript_WhenAScheduleReferencesIt_AndTheCallerCanDeleteSchedules_RemovesTheScheduleAndItsHistory()
   {
     // Relational, because only the database cascade carries the schedule and its run away with the script.
@@ -789,6 +822,43 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var parent = await db.ScriptFolders.FindAsync([parentId], TestContext.Current.CancellationToken);
     Assert.Null(parent?.ParentId);
+  }
+
+  [Fact]
+  public async Task UpdateScript_RecordsBeforeAndAfterSnapshotsInTheAuditLog()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Update History Tenant",
+      "update-history@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Run.ps1", null);
+
+    var result = await controller.Update(
+      db,
+      scope.ServiceProvider.GetRequiredService<IScriptReachGate>(),
+      scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>(),
+      scriptId,
+      tenant.Id,
+      new ScriptUpdateRequestDto("Run.ps1", null, "Write-Host 'rewritten'", null, 60, null),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<OkObjectResult>(result.Result);
+
+    var entry = await db.AuditLogs.AsNoTracking().SingleAsync(
+      x => x.TargetId == scriptId && x.ActionType == AuditLogActions.ScriptUpdated,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(AuditLogTargetTypes.ScriptDefinition, entry.TargetType);
+    Assert.Equal(tenant.Id, entry.OwningTenantId);
+    Assert.Equal(user.Id, entry.ActorPrincipalId);
+    Assert.Contains("Write-Host", entry.BeforeJson);
+    Assert.DoesNotContain("rewritten", entry.BeforeJson);
+    Assert.Contains("rewritten", entry.AfterJson);
   }
 
   [Fact]

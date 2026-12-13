@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 using ControlR.Web.Server.Extensions.Dtos.V1;
+using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.Scripts;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
@@ -22,10 +23,12 @@ namespace ControlR.Web.Server.Api.V1;
 [ApiVersion(ApiVersions.V1)]
 public class ScriptsController(
   TimeProvider timeProvider,
-  IScriptLibraryAccess libraryAccess) : ControllerBase
+  IScriptLibraryAccess libraryAccess,
+  IAuditLogFactory auditLogFactory) : ControllerBase
 {
   internal const string ScriptDeletedReason = "The script was deleted before this device ran it.";
 
+  private readonly IAuditLogFactory _auditLogFactory = auditLogFactory;
   private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
   private readonly TimeProvider _timeProvider = timeProvider;
 
@@ -116,6 +119,16 @@ public class ScriptsController(
       return NameConflict(request.Name);
     }
 
+    appDb.AuditLogs.Add(_auditLogFactory.Create(
+      AuditLogActions.ScriptCreated,
+      User.ToPrincipalDescriptor(),
+      AuditLogTargetTypes.ScriptDefinition,
+      script.Id,
+      resolvedTenantId,
+      after: Snapshot(script)));
+
+    await appDb.SaveChangesAsync(cancellationToken);
+
     return CreatedAtAction(
       nameof(Get),
       new { scriptId = script.Id, tenantId = resolvedTenantId },
@@ -166,6 +179,7 @@ public class ScriptsController(
 
     var now = _timeProvider.GetUtcNow();
     var deleted = 0;
+    var before = Snapshot(script);
 
     await appDb.ExecuteInTransaction(
       async () =>
@@ -211,6 +225,16 @@ public class ScriptsController(
               entity.FinishedAt = now;
             },
             cancellationToken);
+
+        appDb.AuditLogs.Add(_auditLogFactory.Create(
+          AuditLogActions.ScriptDeleted,
+          User.ToPrincipalDescriptor(),
+          AuditLogTargetTypes.ScriptDefinition,
+          scriptId,
+          resolvedTenantId,
+          before: before));
+
+        await appDb.SaveChangesAsync(cancellationToken);
       },
       cancellationToken);
 
@@ -424,9 +448,17 @@ public class ScriptsController(
       return NameConflict(script.Name);
     }
 
+    var previousFolderId = script.FolderId;
     script.FolderId = request.FolderId;
     var updatedAt = _timeProvider.GetUtcNow();
     script.UpdatedAt = updatedAt;
+    var beforeMove = new ScriptSnapshot(
+      script.Name,
+      script.Description,
+      script.Content,
+      previousFolderId,
+      script.OwnerUserId,
+      script.TimeoutSeconds);
 
     var saveResult = await appDb.SaveChangesOrConfirmConflict<ScriptDefinition>(
       x => x.TenantId == resolvedTenantId && x.FolderId == request.FolderId && x.OwnerUserId == script.OwnerUserId && x.Name == script.Name && x.Id != scriptId,
@@ -436,6 +468,17 @@ public class ScriptsController(
     {
       return NameConflict(script.Name);
     }
+
+    appDb.AuditLogs.Add(_auditLogFactory.Create(
+      AuditLogActions.ScriptMoved,
+      User.ToPrincipalDescriptor(),
+      AuditLogTargetTypes.ScriptDefinition,
+      scriptId,
+      resolvedTenantId,
+      before: beforeMove,
+      after: Snapshot(script)));
+
+    await appDb.SaveChangesAsync(cancellationToken);
 
     // The move stamps the version the next save must echo, and a bodyless answer would leave the mover
     // echoing a version the move already superseded, so the stamped version travels and nothing else does.
@@ -507,6 +550,7 @@ public class ScriptsController(
     }
 
     var updatedAt = _timeProvider.GetUtcNow();
+    var before = Snapshot(script);
 
     // The echoed version makes the write conditional, so a save on a stale read conflicts instead of silently overwriting the other editor.
     try
@@ -554,6 +598,25 @@ public class ScriptsController(
       throw;
     }
 
+    // The bulk update bypasses the change tracker, so the history row is written in its own save
+    // rather than alongside the mutation it records.
+    appDb.AuditLogs.Add(_auditLogFactory.Create(
+      AuditLogActions.ScriptUpdated,
+      User.ToPrincipalDescriptor(),
+      AuditLogTargetTypes.ScriptDefinition,
+      scriptId,
+      resolvedTenantId,
+      before: before,
+      after: new ScriptSnapshot(
+        request.Name,
+        request.Description,
+        request.Content,
+        request.FolderId,
+        script.OwnerUserId,
+        request.TimeoutSeconds)));
+
+    await appDb.SaveChangesAsync(cancellationToken);
+
     var updated = await appDb.ScriptDefinitions
       .AsNoTracking()
       .FirstAsync(x => x.Id == scriptId && x.TenantId == resolvedTenantId, cancellationToken);
@@ -577,6 +640,15 @@ public class ScriptsController(
         x.Name == name &&
         (excludeScriptId == null || x.Id != excludeScriptId),
       cancellationToken);
+
+  private static ScriptSnapshot Snapshot(ScriptDefinition script) =>
+    new(
+      script.Name,
+      script.Description,
+      script.Content,
+      script.FolderId,
+      script.OwnerUserId,
+      script.TimeoutSeconds);
 
   private async Task<(ScriptFolder? Folder, ObjectResult? Problem)> LoadFolder(
     AppDb appDb,

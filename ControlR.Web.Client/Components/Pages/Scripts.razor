@@ -120,6 +120,12 @@
             Class="flex-grow-1" Style="max-width: 340px;" />
 
           <div class="d-flex align-center gap-1 ms-auto">
+            @if (_canReadAuditLogs)
+            {
+              <MudTooltip Text="History">
+                <MudIconButton Icon="@Icons.Material.Filled.History" OnClick="ShowHistory" />
+              </MudTooltip>
+            }
             <MudTooltip Text="Save">
               <MudIconButton Icon="@Icons.Material.Filled.Save" Color="Color.Primary"
                 OnClick="SaveScript" Disabled="@(!CanSave)" />

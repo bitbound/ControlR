@@ -7,11 +7,14 @@
                          SearchFunc="SearchActionTypes" Clearable="true" CoerceValue="true"
                          ResetValueOnEmptyText="true" Dense="true" MaxItems="50" />
       </MudItem>
-      <MudItem xs="12" sm="6" md="3">
-        <MudAutocomplete T="string" @bind-Value="_targetTypeFilter" Label="Target Type"
-                         SearchFunc="SearchTargetTypes" Clearable="true" CoerceValue="true"
-                         ResetValueOnEmptyText="true" Dense="true" MaxItems="50" />
-      </MudItem>
+      @if (TargetId is null)
+      {
+        <MudItem xs="12" sm="6" md="3">
+          <MudAutocomplete T="string" @bind-Value="_targetTypeFilter" Label="Target Type"
+                           SearchFunc="SearchTargetTypes" Clearable="true" CoerceValue="true"
+                           ResetValueOnEmptyText="true" Dense="true" MaxItems="50" />
+        </MudItem>
+      }
       <MudItem xs="12" sm="6" md="3">
         <MudSelect T="string" @bind-Value="_actorTypeFilter" Label="Actor Type" Clearable="true" Dense="true">
           @foreach (var actorType in ChangeLogVocabulary.ActorTypes)
@@ -20,10 +23,13 @@
           }
         </MudSelect>
       </MudItem>
-      <MudItem xs="12" sm="6" md="3">
-        <MudTextField @bind-Value="_searchText" Label="Actor / Target ID"
-                      Placeholder="GUID or partial ID" Immediate="true" />
-      </MudItem>
+      @if (TargetId is null)
+      {
+        <MudItem xs="12" sm="6" md="3">
+          <MudTextField @bind-Value="_searchText" Label="Actor / Target ID"
+                        Placeholder="GUID or partial ID" Immediate="true" />
+        </MudItem>
+      }
       @if (ShowTenantFilter && _tenants.Length > 0)
       {
         <MudItem xs="12" sm="6" md="3">
@@ -55,7 +61,7 @@
           Hover="true" Dense="true" Striped="true" Loading="_isLoading"
           RowsPerPage="25">
   <ToolBarContent>
-    <MudText Typo="Typo.h6">Authorization Change Log</MudText>
+    <MudText Typo="Typo.h6">@(TargetId is null ? "Authorization Change Log" : "History")</MudText>
     <MudSpacer />
     <MudTooltip Text="Refresh">
       <MudIconButton Variant="Variant.Outlined" Color="Color.Info"
@@ -78,9 +84,10 @@
   </HeaderContent>
   <RowTemplate>
     <MudTd>
-      <MudIconButton Size="Size.Small"
-                     Icon="@(_expandedItem == context ? Icons.Material.Filled.KeyboardArrowUp : Icons.Material.Filled.KeyboardArrowDown)"
-                     OnClick="@(() => ToggleExpanded(context))" />
+      <MudTooltip Text="View details">
+        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Visibility"
+                       OnClick="@(() => ShowDetail(context))" />
+      </MudTooltip>
     </MudTd>
     <MudTd DataLabel="Time (Local)">@context.CreatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")</MudTd>
     <MudTd DataLabel="Action">@context.ActionType</MudTd>
@@ -94,29 +101,6 @@
     }
     <MudTd DataLabel="IP">@context.IpAddress</MudTd>
   </RowTemplate>
-  <ChildRowContent>
-    @if (_expandedItem == context)
-    {
-      <MudTr Class="child-row">
-        <td colspan="@(_tenants.Length > 0 ? 9 : 8)">
-          <MudGrid Class="pa-3">
-            <MudItem xs="12" md="6">
-              <MudText Typo="Typo.subtitle2">Before</MudText>
-              <MudText Typo="Typo.body2" Style="white-space: pre-wrap; font-family: monospace;">
-                @(string.IsNullOrWhiteSpace(context.BeforeJson) ? "(none)" : context.BeforeJson)
-              </MudText>
-            </MudItem>
-            <MudItem xs="12" md="6">
-              <MudText Typo="Typo.subtitle2">After</MudText>
-              <MudText Typo="Typo.body2" Style="white-space: pre-wrap; font-family: monospace;">
-                @(string.IsNullOrWhiteSpace(context.AfterJson) ? "(none)" : context.AfterJson)
-              </MudText>
-            </MudItem>
-          </MudGrid>
-        </td>
-      </MudTr>
-    }
-  </ChildRowContent>
   <PagerContent>
     <MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" />
   </PagerContent>
