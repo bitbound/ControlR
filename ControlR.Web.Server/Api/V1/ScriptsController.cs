@@ -460,17 +460,10 @@ public class ScriptsController(
       return NameConflict(script.Name);
     }
 
-    var previousFolderId = script.FolderId;
+    var beforeMove = Snapshot(script);
     script.FolderId = request.FolderId;
     var updatedAt = _timeProvider.GetUtcNow();
     script.UpdatedAt = updatedAt;
-    var beforeMove = new ScriptSnapshot(
-      script.Name,
-      script.Description,
-      script.Content,
-      previousFolderId,
-      script.OwnerUserId,
-      script.TimeoutSeconds);
 
     // The history row joins the move's own save, so a name that loses the race leaves no row behind.
     appDb.AuditLogs.Add(_auditLogFactory.Create(

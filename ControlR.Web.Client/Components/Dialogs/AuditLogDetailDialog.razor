@@ -43,7 +43,13 @@
         </tbody>
       </MudSimpleTable>
 
-      @if (_diff.Count > 0)
+      @if (_diff is null)
+      {
+        <MudText Typo="Typo.caption" Class="mb-3">
+          The content is too large to compute a diff. The full before and after are below.
+        </MudText>
+      }
+      else if (_diff.Count > 0)
       {
         <MudText Typo="Typo.subtitle2" Class="mb-1">Content changes</MudText>
         <div class="snapshot mb-3">

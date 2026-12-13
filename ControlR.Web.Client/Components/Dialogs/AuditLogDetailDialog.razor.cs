@@ -10,7 +10,7 @@ public partial class AuditLogDetailDialog : ComponentBase
 {
   private const int MaxRenderedDiffLines = 1000;
 
-  private IReadOnlyList<LineDiff.Line> _diff = [];
+  private IReadOnlyList<LineDiff.Line>? _diff;
   private AuditLogDetailDto? _entry;
   private int _hiddenDiffLines;
   private bool _loading = true;
@@ -44,7 +44,7 @@ public partial class AuditLogDetailDialog : ComponentBase
 
       // One element per line is expensive to render, and a script body can be 256 KB, so the dialog
       // shows the head of a very long diff and says how much it left out.
-      if (_diff.Count > MaxRenderedDiffLines)
+      if (_diff is not null && _diff.Count > MaxRenderedDiffLines)
       {
         _hiddenDiffLines = _diff.Count - MaxRenderedDiffLines;
         _diff = [.. _diff.Take(MaxRenderedDiffLines)];

@@ -2,30 +2,25 @@ namespace ControlR.Web.Client.Helpers;
 
 /// <summary>
 /// Compares two texts line by line for the audit detail dialog. A script body can be very large, so
-/// past a cell budget the comparison table is skipped and only the common head and tail are trimmed.
+/// past a cell budget the comparison is abandoned and the caller says the diff is too large.
 /// </summary>
 public static class LineDiff
 {
   private const int MaxTableCells = 1_000_000;
 
-  public static IReadOnlyList<Line> Compute(string? before, string? after)
+  public static IReadOnlyList<Line>? Compute(string? before, string? after)
   {
     var left = SplitLines(before);
     var right = SplitLines(after);
 
     return (long)left.Length * right.Length > MaxTableCells
-      ? TrimmedDiff(left, right)
+      ? null
       : LongestCommonSubsequenceDiff(left, right);
   }
 
-  private static void AppendRemainder(
-    List<Line> lines,
-    string[] source,
-    int start,
-    LineKind kind,
-    int? end = null)
+  private static void AppendRemainder(List<Line> lines, string[] source, int start, LineKind kind)
   {
-    for (var i = start; i < (end ?? source.Length); i++)
+    for (var i = start; i < source.Length; i++)
     {
       lines.Add(new Line(kind, source[i]));
     }
@@ -79,42 +74,6 @@ public static class LineDiff
     string.IsNullOrEmpty(text)
       ? []
       : text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-
-  private static IReadOnlyList<Line> TrimmedDiff(string[] left, string[] right)
-  {
-    var head = 0;
-
-    while (head < left.Length && head < right.Length && left[head] == right[head])
-    {
-      head++;
-    }
-
-    var tail = 0;
-
-    while (tail < left.Length - head &&
-      tail < right.Length - head &&
-      left[left.Length - 1 - tail] == right[right.Length - 1 - tail])
-    {
-      tail++;
-    }
-
-    var lines = new List<Line>();
-
-    for (var i = 0; i < head; i++)
-    {
-      lines.Add(new Line(LineKind.Unchanged, left[i]));
-    }
-
-    AppendRemainder(lines, left, head, LineKind.Removed, left.Length - tail);
-    AppendRemainder(lines, right, head, LineKind.Added, right.Length - tail);
-
-    for (var i = left.Length - tail; i < left.Length; i++)
-    {
-      lines.Add(new Line(LineKind.Unchanged, left[i]));
-    }
-
-    return lines;
-  }
 
   public enum LineKind
   {
