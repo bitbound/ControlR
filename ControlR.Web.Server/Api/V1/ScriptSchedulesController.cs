@@ -23,14 +23,14 @@ namespace ControlR.Web.Server.Api.V1;
 [ApiVersion(ApiVersions.V1)]
 public class ScriptSchedulesController(
   TimeProvider timeProvider,
-  IDeviceAuthorizer deviceAuthorizer,
+  IScriptReachGate scriptReachGate,
   IScriptLibraryAccess libraryAccess,
   IScriptScheduleTargetResolver targetResolver,
   IAuditLogFactory auditLogFactory) : ControllerBase
 {
   private readonly IAuditLogFactory _auditLogFactory = auditLogFactory;
-  private readonly IDeviceAuthorizer _deviceAuthorizer = deviceAuthorizer;
   private readonly IScriptLibraryAccess _libraryAccess = libraryAccess;
+  private readonly IScriptReachGate _scriptReachGate = scriptReachGate;
   private readonly IScriptScheduleTargetResolver _targetResolver = targetResolver;
   private readonly TimeProvider _timeProvider = timeProvider;
 
@@ -308,7 +308,9 @@ public class ScriptSchedulesController(
     var matched = await targetResolver.ResolveDeviceIds(
       appDb, resolvedTenantId, targets, request.TargetFilterMatchMode, cancellationToken);
 
-    var readable = await GetExecutableDevices(appDb, resolvedTenantId, matched, cancellationToken);
+    IReadOnlyList<Device> readable = User.ToPrincipalDescriptor() is { } previewActor
+      ? await _scriptReachGate.GetReachableDevices(previewActor, resolvedTenantId, matched, cancellationToken)
+      : [];
     var ordered = readable.OrderBy(x => x.Name).ToList();
 
     var page = Math.Max(0, request.Page);
@@ -715,33 +717,6 @@ public class ScriptSchedulesController(
       }),
     ];
 
-  /// <summary>
-  /// The named devices the caller may run scripts on. A run across ten devices shows just the rows for
-  /// the devices the caller reaches, and a device that is gone has nothing to authorize against.
-  /// </summary>
-  private async Task<List<Device>> GetExecutableDevices(
-    AppDb appDb,
-    Guid tenantId,
-    List<Guid> deviceIds,
-    CancellationToken cancellationToken)
-  {
-    if (User.ToPrincipalDescriptor() is not { } principal || deviceIds.Count == 0)
-    {
-      return [];
-    }
-
-    var devices = await appDb.Devices
-      .AsNoTracking()
-      .Include(x => x.DeviceGroupMembers)
-      .Include(x => x.Customer)
-      .Where(x => x.TenantId == tenantId && deviceIds.Contains(x.Id))
-      .ToListAsync(cancellationToken);
-
-    var decisions = await _deviceAuthorizer.EvaluateScriptExecuteBatch(principal, devices, cancellationToken);
-
-    return [.. devices.Where(x => decisions[x.Id].Allowed)];
-  }
-
   private ObjectResult NameConflict(string name) =>
     Problem(
       detail: $"A schedule named '{name}' already exists in this tenant.",
@@ -772,7 +747,9 @@ public class ScriptSchedulesController(
       targetFilterMatchMode,
       cancellationToken);
 
-    var reachable = await GetExecutableDevices(appDb, tenantId, deviceIds, cancellationToken);
+    IReadOnlyList<Device> reachable = User.ToPrincipalDescriptor() is { } actor
+      ? await _scriptReachGate.GetReachableDevices(actor, tenantId, deviceIds, cancellationToken)
+      : [];
 
     // A target matching nothing today passes. An empty group is a legitimate thing to schedule against,
     // so the gate only constrains the devices a list reaches now; devices that join later are dispatch's

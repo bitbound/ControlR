@@ -12,6 +12,16 @@ namespace ControlR.Web.Server.Services.Authorization.Capabilities;
 public interface IScriptReachGate
 {
   /// <summary>
+  /// The devices in <paramref name="tenantId"/> that <paramref name="actor"/> may run scripts on.
+  /// An id that matches no device in the tenant returns nothing.
+  /// </summary>
+  Task<IReadOnlyList<Device>> GetReachableDevices(
+    PrincipalDescriptor actor,
+    Guid tenantId,
+    IReadOnlyList<Guid> deviceIds,
+    CancellationToken cancellationToken);
+
+  /// <summary>
   /// Returns <c>null</c> when the actor may run scripts on every device, or the problem to answer
   /// with when the change would expose a device the actor cannot run scripts on.
   /// </summary>
@@ -28,6 +38,31 @@ public sealed class ScriptReachGate(
 {
   private readonly AppDb _appDb = appDb;
   private readonly IDeviceAuthorizer _deviceAuthorizer = deviceAuthorizer;
+
+  public async Task<IReadOnlyList<Device>> GetReachableDevices(
+    PrincipalDescriptor actor,
+    Guid tenantId,
+    IReadOnlyList<Guid> deviceIds,
+    CancellationToken cancellationToken)
+  {
+    if (deviceIds.Count == 0)
+    {
+      return [];
+    }
+
+    var devices = await _appDb.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      // Group and customer scope reach is matched through these two navigations.
+      .Include(x => x.DeviceGroupMembers)
+      .Include(x => x.Customer)
+      .Where(x => x.TenantId == tenantId && deviceIds.Contains(x.Id))
+      .ToListAsync(cancellationToken);
+
+    var decisions = await _deviceAuthorizer.EvaluateScriptExecuteBatch(actor, devices, cancellationToken);
+
+    return [.. devices.Where(x => decisions.TryGetValue(x.Id, out var decision) && decision.Allowed)];
+  }
 
   public async Task<ObjectResult?> RequireReach(
     PrincipalDescriptor actor,
@@ -59,20 +94,7 @@ public sealed class ScriptReachGate(
     IReadOnlyList<Guid> deviceIds,
     CancellationToken cancellationToken)
   {
-    if (deviceIds.Count == 0)
-    {
-      return [];
-    }
-
-    var devices = await _appDb.Devices
-      .IgnoreQueryFilters()
-      .AsNoTracking()
-      .Where(x => x.TenantId == tenantId && deviceIds.Contains(x.Id))
-      .ToListAsync(cancellationToken);
-
-    var decisions = await _deviceAuthorizer.EvaluateScriptExecuteBatch(actor, devices, cancellationToken);
-
-    // An id that resolves to no device in this tenant has no decision, so it counts as unreachable.
-    return [.. deviceIds.Where(id => !decisions.TryGetValue(id, out var decision) || !decision.Allowed)];
+    var reachable = await GetReachableDevices(actor, tenantId, deviceIds, cancellationToken);
+    return [.. deviceIds.Except(reachable.Select(x => x.Id))];
   }
 }
