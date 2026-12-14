@@ -545,6 +545,20 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasForeignKey(x => x.CustomerId)
       .OnDelete(DeleteBehavior.Cascade);
 
+    // A CHECK cannot look at another table, so this pins the shape only and the foreign keys prove
+    // the id exists.
+    builder
+      .Entity<ScriptScheduleTarget>()
+      .ToTable(t =>
+      {
+        t.HasCheckConstraint(
+          "CK_ScriptScheduleTargets_Kind_Target",
+          $"(\"{nameof(ScriptScheduleTarget.Kind)}\" = {(int)ScriptScheduleTargetKind.Device} AND \"{nameof(ScriptScheduleTarget.DeviceId)}\" IS NOT NULL AND \"{nameof(ScriptScheduleTarget.DeviceGroupId)}\" IS NULL AND \"{nameof(ScriptScheduleTarget.TagId)}\" IS NULL AND \"{nameof(ScriptScheduleTarget.CustomerId)}\" IS NULL) OR " +
+          $"(\"{nameof(ScriptScheduleTarget.Kind)}\" = {(int)ScriptScheduleTargetKind.DeviceGroup} AND \"{nameof(ScriptScheduleTarget.DeviceId)}\" IS NULL AND \"{nameof(ScriptScheduleTarget.DeviceGroupId)}\" IS NOT NULL AND \"{nameof(ScriptScheduleTarget.TagId)}\" IS NULL AND \"{nameof(ScriptScheduleTarget.CustomerId)}\" IS NULL) OR " +
+          $"(\"{nameof(ScriptScheduleTarget.Kind)}\" = {(int)ScriptScheduleTargetKind.Tag} AND \"{nameof(ScriptScheduleTarget.DeviceId)}\" IS NULL AND \"{nameof(ScriptScheduleTarget.DeviceGroupId)}\" IS NULL AND \"{nameof(ScriptScheduleTarget.TagId)}\" IS NOT NULL AND \"{nameof(ScriptScheduleTarget.CustomerId)}\" IS NULL) OR " +
+          $"(\"{nameof(ScriptScheduleTarget.Kind)}\" = {(int)ScriptScheduleTargetKind.Customer} AND \"{nameof(ScriptScheduleTarget.DeviceId)}\" IS NULL AND \"{nameof(ScriptScheduleTarget.DeviceGroupId)}\" IS NULL AND \"{nameof(ScriptScheduleTarget.TagId)}\" IS NULL AND \"{nameof(ScriptScheduleTarget.CustomerId)}\" IS NOT NULL)");
+      });
+
     builder
       .Entity<ScriptSchedule>()
       .HasIndex(x => new { x.TenantId, x.Name })

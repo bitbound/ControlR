@@ -1033,7 +1033,10 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.HasIndex("ScheduleId", "Kind");
 
-                    b.ToTable("ScriptScheduleTargets");
+                    b.ToTable("ScriptScheduleTargets", t =>
+                        {
+                            t.HasCheckConstraint("CK_ScriptScheduleTargets_Kind_Target", "(\"Kind\" = 0 AND \"DeviceId\" IS NOT NULL AND \"DeviceGroupId\" IS NULL AND \"TagId\" IS NULL AND \"CustomerId\" IS NULL) OR (\"Kind\" = 1 AND \"DeviceId\" IS NULL AND \"DeviceGroupId\" IS NOT NULL AND \"TagId\" IS NULL AND \"CustomerId\" IS NULL) OR (\"Kind\" = 2 AND \"DeviceId\" IS NULL AND \"DeviceGroupId\" IS NULL AND \"TagId\" IS NOT NULL AND \"CustomerId\" IS NULL) OR (\"Kind\" = 3 AND \"DeviceId\" IS NULL AND \"DeviceGroupId\" IS NULL AND \"TagId\" IS NULL AND \"CustomerId\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("ControlR.Web.Server.Data.Entities.ServerAlert", b =>
