@@ -63,6 +63,9 @@ public partial class AuditLogsPanel
   private static string FormatId(Guid? id) =>
     id is { } value ? value.ToString("D") : "—";
 
+  private static string FormatTenantName(TenantSummaryDto tenant) =>
+    string.IsNullOrWhiteSpace(tenant.Name) ? tenant.Id.ToString() : $"{tenant.Name} ({tenant.Id})";
+
   private static IEnumerable<string> SearchVocabulary(IReadOnlyList<string> values, string query) =>
     string.IsNullOrWhiteSpace(query)
       ? values
@@ -88,7 +91,7 @@ public partial class AuditLogsPanel
     }
 
     var tenant = _tenants.FirstOrDefault(x => x.Id == tenantId.Value);
-    return tenant?.Name ?? tenantId.Value.ToString();
+    return tenant is null ? tenantId.Value.ToString() : FormatTenantName(tenant);
   }
 
   private async Task<TableData<AuditLogDto>> LoadTableData(
