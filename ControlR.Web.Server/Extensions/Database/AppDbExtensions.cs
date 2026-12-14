@@ -1,5 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace ControlR.Web.Server.Extensions.Database;
 
@@ -60,6 +62,24 @@ public static class AppDbExtensions
     return existing;
   }
 
+  /// <summary>
+  /// Begins a transaction the caller commits itself, or returns null when the provider has none or
+  /// one is already open. Use this when a failure has to roll the operation back instead of committing.
+  /// </summary>
+  public static async Task<IDbContextTransaction?> BeginTransactionIfRelational(
+    this DbContext db,
+    CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(db);
+
+    if (!db.Database.IsRelational() || db.Database.CurrentTransaction is not null)
+    {
+      return null;
+    }
+
+    return await db.Database.BeginTransactionAsync(cancellationToken);
+  }
+
   public static async Task ExecuteInTransaction(
     this DbContext db,
     Func<Task> operation,
@@ -78,6 +98,12 @@ public static class AppDbExtensions
     await operation();
     await transaction.CommitAsync(cancellationToken);
   }
+
+  /// <summary>
+  /// True when the database refused a write because a row it references is gone.
+  /// </summary>
+  public static bool IsForeignKeyViolation(this DbUpdateException exception) =>
+    exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
 
   /// <summary>
   /// Saves, or returns <see cref="SaveChangesResult.ConflictDetected"/> when a

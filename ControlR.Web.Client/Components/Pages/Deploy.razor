@@ -58,7 +58,7 @@
 
           <MudCheckBox T="bool" @bind-Value="@_revokeBlocksAuth" Label="Block device sign-in when revoked" Dense />
           <MudCheckBox T="bool" @bind-Value="@_revokeAutoUninstalls" Label="Uninstall its agents when revoked" Dense />
-          <MudCheckBox T="bool" @bind-Value="@_autoDelete" Label="Remove the key once it can no longer install" Dense />
+          <MudCheckBox T="bool" @bind-Value="@_autoDelete" Label="Remove the key the next time it is checked after it expires or runs out of uses" Dense />
 
           <div class="mt-4">
             <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@GenerateKey">

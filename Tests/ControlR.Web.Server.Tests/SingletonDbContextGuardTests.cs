@@ -1,3 +1,4 @@
+using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Startup;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,7 @@ namespace ControlR.Web.Server.Tests;
 /// caller gets its own short-lived context. A singleton that takes one in its constructor resolves
 /// it once and keeps it for the process lifetime, which pins the tenant claims that
 /// <c>UseUserClaims</c> read when the context was built and never lets the context be disposed.
+/// <c>IAppDbSession</c> is scoped for the same reason, so a singleton must not take it either.
 /// </summary>
 public class SingletonDbContextGuardTests
 {
@@ -26,7 +28,7 @@ public class SingletonDbContextGuardTests
         var implementationType = x.ImplementationType!;
         var dbContextDependencies = implementationType.GetConstructors()
           .SelectMany(c => c.GetParameters())
-          .Where(p => typeof(DbContext).IsAssignableFrom(p.ParameterType))
+          .Where(p => typeof(DbContext).IsAssignableFrom(p.ParameterType) || p.ParameterType == typeof(IAppDbSession))
           .Select(p => p.ParameterType.Name)
           .ToList();
 

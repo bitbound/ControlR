@@ -125,7 +125,8 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
 
     return Ok(new InstallerKeyUsagesResponseDto
     {
-      Items = [.. result.Value.Select(ToV1Dto)]
+      Items = [.. result.Value.Items.Select(ToV1Dto)],
+      HistoryDays = result.Value.HistoryDays
     });
   }
 
@@ -230,7 +231,11 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
       RevokeAutoUninstalls: source.RevokeAutoUninstalls,
       AutoDelete: source.AutoDelete,
       TotalUsageCount: source.TotalUsageCount,
-      DeviceCount: source.DeviceCount);
+      DeviceCount: source.DeviceCount,
+      Status: source.Status,
+      CanDelete: source.CanDelete,
+      DeleteBlockedReason: source.DeleteBlockedReason,
+      CanRestore: source.CanRestore);
   }
 
   private static InstallerKeyUsageDto ToV1Dto(InternalDtos.AgentInstallerKeyUsageDto source)

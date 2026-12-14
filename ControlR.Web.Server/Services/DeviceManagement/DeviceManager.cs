@@ -21,6 +21,29 @@ public interface IDeviceManager
   Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null, Guid? installerKeyId = null);
 
   /// <summary>
+  /// Adds or updates a device on the supplied context and saves it, leaving the connection registry
+  /// untouched. The caller owns the context and may have a transaction open on it.
+  /// </summary>
+  /// <param name="db">The context to read and write through.</param>
+  /// <param name="deviceDto">The data transfer object containing device details.</param>
+  /// <param name="context">The context information regarding the device's connection.</param>
+  /// <param name="tagIds">Tag ids to set; null = leave unchanged, empty = clear.</param>
+  /// <param name="publicKeyBase64">The agent's public key to store; null = leave unchanged.</param>
+  /// <param name="customerId">Customer to assign; null = leave unchanged.</param>
+  /// <param name="installerKeyId">Installer key that authorized the enrollment; null = leave unchanged.</param>
+  /// <param name="cancellationToken">Cancels the write.</param>
+  /// <returns>The added or updated <see cref="Device"/> entity.</returns>
+  Task<Device> AddOrUpdateOnContext(
+    AppDb db,
+    DeviceUpdateRequestDto deviceDto,
+    DeviceConnectionContext context,
+    IReadOnlyList<Guid>? tagIds = null,
+    string? publicKeyBase64 = null,
+    Guid? customerId = null,
+    Guid? installerKeyId = null,
+    CancellationToken cancellationToken = default);
+
+  /// <summary>
   /// Marks a specific device as offline, but only while the given connection still owns the row.
   /// </summary>
   /// <param name="deviceId">The unique identifier of the device to mark offline.</param>
@@ -35,6 +58,14 @@ public interface IDeviceManager
   ///   ordinary outcome, meaning the row is gone or another connection has claimed it since.
   /// </returns>
   Task<Result> MarkDeviceOffline(Guid deviceId, string expectedConnectionId, DateTimeOffset lastSeen, CancellationToken cancellationToken = default);
+
+  /// <summary>
+  /// Claims or releases the connection registry entry for a device row that has already been saved.
+  /// </summary>
+  /// <param name="db">The context to read the saved row through.</param>
+  /// <param name="device">The saved device entity.</param>
+  /// <param name="context">The connection context the row was saved with.</param>
+  Task PublishConnectionState(AppDb db, Device device, DeviceConnectionContext context);
 
   /// <summary>
   /// Updates an existing device with the details the agent reported.
@@ -59,9 +90,26 @@ public class DeviceManager(
 
   public async Task<Device> AddOrUpdate(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context, IReadOnlyList<Guid>? tagIds = null, string? publicKeyBase64 = null, Guid? customerId = null, Guid? installerKeyId = null)
   {
-    var entity = await _appDb.Devices
+    var entity = await AddOrUpdateOnContext(_appDb, deviceDto, context, tagIds, publicKeyBase64, customerId, installerKeyId);
+
+    await PublishConnectionState(_appDb, entity, context);
+
+    return entity;
+  }
+
+  public async Task<Device> AddOrUpdateOnContext(
+    AppDb db,
+    DeviceUpdateRequestDto deviceDto,
+    DeviceConnectionContext context,
+    IReadOnlyList<Guid>? tagIds = null,
+    string? publicKeyBase64 = null,
+    Guid? customerId = null,
+    Guid? installerKeyId = null,
+    CancellationToken cancellationToken = default)
+  {
+    var entity = await db.Devices
       .IgnoreQueryFilters()
-      .FirstOrDefaultAsync(x => x.Id == deviceDto.Id);
+      .FirstOrDefaultAsync(x => x.Id == deviceDto.Id, cancellationToken);
 
     // Unchanged, not Modified. Snapshot tracking then narrows the UPDATE to the columns that differ, so the
     // beat cannot rewrite Alias, CustomerId, or DeviceGroupId from the values it happened to read.
@@ -72,7 +120,7 @@ public class DeviceManager(
     // A device proposes its own id at enrollment, so a new row takes the reported key.
     entity ??= new Device { Id = deviceDto.Id };
 
-    await UpdateDeviceEntity(entity, deviceDto, context, entityState, tagIds, publicKeyBase64, customerId, installerKeyId);
+    await UpdateDeviceEntity(db, entity, deviceDto, context, entityState, tagIds, publicKeyBase64, customerId, installerKeyId, cancellationToken);
 
     return entity;
   }
@@ -119,6 +167,36 @@ public class DeviceManager(
       : Result.Fail("Device is gone or is no longer held by this connection.");
   }
 
+  public async Task PublishConnectionState(AppDb db, Device device, DeviceConnectionContext context)
+  {
+    // Claiming above the save left a window where a failed save stranded a registry entry naming a
+    // connection that never won the row, and that connection can never release it. A failed handshake
+    // caches no Device, and MarkDeviceOffline only reaches its release behind that Device check.
+    //
+    // Two handshakes for one device can both commit, and the earlier winner can resume and publish
+    // its claim after the takeover already cached the newer one. Publish only while the row still
+    // names this connection, so a descheduled loser cannot poison the cache over the winner.
+    if (context.IsOnline && !string.IsNullOrWhiteSpace(context.ConnectionId))
+    {
+      var currentOwner = await db.Devices
+        .IgnoreQueryFilters()
+        .AsNoTracking()
+        .Where(x => x.Id == device.Id)
+        .Select(x => x.ConnectionId)
+        .FirstOrDefaultAsync();
+
+      if (currentOwner == context.ConnectionId)
+      {
+        await _deviceConnectionRegistry.Set(device.Id, context.ConnectionId);
+      }
+    }
+    else if (!context.IsOnline)
+    {
+      // Keyed overload, so this releases the claim only while this connection still holds it.
+      await _deviceConnectionRegistry.Remove(device.Id, context.ConnectionId);
+    }
+  }
+
   public async Task<Result<Device>> UpdateDevice(DeviceUpdateRequestDto deviceDto, DeviceConnectionContext context)
   {
     var entity = await _appDb.Devices
@@ -135,12 +213,14 @@ public class DeviceManager(
       return Result.Fail<Device>("Device belongs to a different tenant.");
     }
 
-    await UpdateDeviceEntity(entity, deviceDto, context, EntityState.Unchanged);
+    await UpdateDeviceEntity(_appDb, entity, deviceDto, context, EntityState.Unchanged);
+    await PublishConnectionState(_appDb, entity, context);
 
     return Result.Ok(entity);
   }
 
   private async Task UpdateDeviceEntity(
+    AppDb db,
     Device entity,
     DeviceUpdateRequestDto deviceDto,
     DeviceConnectionContext context,
@@ -148,14 +228,15 @@ public class DeviceManager(
     IReadOnlyList<Guid>? tagIds = null,
     string? publicKeyBase64 = null,
     Guid? customerId = null,
-    Guid? installerKeyId = null)
+    Guid? installerKeyId = null,
+    CancellationToken cancellationToken = default)
   {
-    var entry = _appDb.Entry(entity);
+    var entry = db.Entry(entity);
 
     // Every caller of this method turns the returned entity into a response DTO, and
     // ToInternalResponseDto reads Tags to fill TagIds, so the collection has to be loaded. The tenant
     // navigation is read by nothing.
-    await entry.Collection(x => x.Tags!).LoadAsync();
+    await entry.Collection(x => x.Tags!).LoadAsync(cancellationToken);
 
     // A device's tenant is immutable once assigned. Reject any attempt to re-home an
     // existing device into a different tenant.
@@ -174,18 +255,18 @@ public class DeviceManager(
     {
       // Registration runs on an unfiltered context, so the tenant boundary is explicit here.
       // Ids outside the device's tenant are dropped, the same as unknown ids.
-      entity.Tags = await _appDb.Tags
+      entity.Tags = await db.Tags
         .Where(x => tagIds.Contains(x.Id) && x.TenantId == entity.TenantId)
-        .ToListAsync();
+        .ToListAsync(cancellationToken);
     }
 
     if (customerId is not null)
     {
-      var customerTenantId = await _appDb.Customers
+      var customerTenantId = await db.Customers
         .IgnoreQueryFilters()
         .Where(x => x.Id == customerId.Value)
         .Select(x => (Guid?)x.TenantId)
-        .FirstOrDefaultAsync() ?? 
+        .FirstOrDefaultAsync(cancellationToken) ?? 
           throw new InvalidOperationException($"Customer {customerId} does not exist.");
 
       if (customerTenantId != entity.TenantId)
@@ -230,33 +311,6 @@ public class DeviceManager(
       entity.PublicKey = publicKeyBase64;
     }
 
-    await _appDb.SaveChangesAsync();
-
-    // Claiming above the save left a window where a failed save stranded a registry entry naming a
-    // connection that never won the row, and that connection can never release it. A failed handshake
-    // caches no Device, and MarkDeviceOffline only reaches its release behind that Device check.
-    //
-    // Two handshakes for one device can both commit, and the earlier winner can resume and publish
-    // its claim after the takeover already cached the newer one. Publish only while the row still
-    // names this connection, so a descheduled loser cannot poison the cache over the winner.
-    if (context.IsOnline && !string.IsNullOrWhiteSpace(context.ConnectionId))
-    {
-      var currentOwner = await _appDb.Devices
-        .IgnoreQueryFilters()
-        .AsNoTracking()
-        .Where(x => x.Id == entity.Id)
-        .Select(x => x.ConnectionId)
-        .FirstOrDefaultAsync();
-
-      if (currentOwner == context.ConnectionId)
-      {
-        await _deviceConnectionRegistry.Set(entity.Id, context.ConnectionId);
-      }
-    }
-    else if (!context.IsOnline)
-    {
-      // Keyed overload, so this releases the claim only while this connection still holds it.
-      await _deviceConnectionRegistry.Remove(entity.Id, context.ConnectionId);
-    }
+    await db.SaveChangesAsync(cancellationToken);
   }
 }

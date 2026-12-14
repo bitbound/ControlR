@@ -18673,7 +18673,7 @@
             "default": false
           }
         },
-        "description": "Body for `POST /api/v1/installer-keys`.\n`AllowedUses` and `Expiration` set the key's limits, and a key with neither is persistent. `KeyType` is accepted for compatibility with released callers and is otherwise ignored.\nRevocation always blocks new installs. `RevokeBlocksAuth` also refuses enrolled agents at their next handshake, and `RevokeAutoUninstalls` or a revocation with reason `Compromised` also commands an uninstall of the devices installed with the key.\n`AutoDelete` removes a limited key once it expires or uses up its limit, as long as no device references it."
+        "description": "Body for `POST /api/v1/installer-keys`.\n`AllowedUses` and `Expiration` set the key's limits, and a key with neither is persistent. `KeyType` is accepted for compatibility with released callers and is otherwise ignored.\nRevocation always blocks new installs. `RevokeBlocksAuth` also refuses enrolled agents at their next handshake, and `RevokeAutoUninstalls` or a revocation with reason `Compromised` also commands an uninstall of the devices installed with the key.\n`AutoDelete` removes a limited key the next time it is checked after it expires or uses up its limit, as long as no device references it. Nothing removes the key on its own when it becomes unusable."
       },
       "CreateInstallerKeyResponseDto": {
         "required": [
@@ -20570,6 +20570,23 @@
             "type": "integer",
             "format": "int32",
             "default": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/InstallerKeyStatus"
+          },
+          "canDelete": {
+            "type": "boolean",
+            "default": true
+          },
+          "deleteBlockedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canRestore": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -20591,6 +20608,17 @@
             }
           }
         }
+      },
+      "InstallerKeyStatus": {
+        "enum": [
+          "Active",
+          "AutoUninstalls",
+          "Expired",
+          "Exhausted",
+          "Revoked"
+        ],
+        "description": "What an installer key can still do, computed by the server when it lists keys. A revoked key\nreports InstallerKeyStatus.AutoUninstalls when its revocation commands an uninstall of the agents\ninstalled with it, and InstallerKeyStatus.Revoked when it does not.",
+        "default": "Active"
       },
       "InstallerKeyType": {
         "enum": [
@@ -20648,6 +20676,15 @@
       "InstallerKeyUsagesResponseDto": {
         "type": "object",
         "properties": {
+          "historyDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The number of days of usage history the server returned. Null means every usage the server\nstill stores is included, which is the case for a key limited by uses.",
+            "format": "int32"
+          },
           "items": {
             "type": "array",
             "items": {

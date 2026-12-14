@@ -2,7 +2,6 @@ using ControlR.Libraries.Shared.Services.Encryption;
 using ControlR.Web.Server.Extensions.Dtos.Internal;
 using ControlR.Web.Server.Services.AgentInstaller;
 using ControlR.Web.Server.Services.Authorization.Capabilities;
-using ControlR.Web.Server.Services.DeviceManagement;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ControlR.Web.Server.Api.Agent;
@@ -19,9 +18,8 @@ public class DevicesController : ControllerBase
     [FromBody] InternalDtos.CreateDeviceRequestDto requestDto,
     [FromServices] AppDb appDb,
     [FromServices] UserManager<AppUser> userManager,
-    [FromServices] TimeProvider timeProvider,
     [FromServices] IAgentInstallerKeyManager keyManager,
-    [FromServices] IDeviceManager deviceManager,
+    [FromServices] IAgentEnrollmentCoordinator enrollmentCoordinator,
     [FromServices] IAgentVersionProvider agentVersionProvider,
     [FromServices] ILogger<DevicesController> logger,
     [FromServices] IEd25519KeyProvider keyProvider,
@@ -177,26 +175,23 @@ public class DevicesController : ControllerBase
       }
     }
 
-    var consumeResult = await keyManager.ValidateAndConsumeKey(
+    var enrollResult = await enrollmentCoordinator.Enroll(
       requestDto.InstallerKeyId,
       requestDto.InstallerKeySecret,
-      deviceDto.Id,
-      HttpContext.Connection.RemoteIpAddress?.ToString(),
+      deviceDto,
+      requestDto.TagIds,
+      requestDto.PublicKey,
+      requestDto.CustomerId,
+      HttpContext.Connection.RemoteIpAddress,
       cancellationToken);
 
-    if (!consumeResult.IsSuccess)
+    if (!enrollResult.IsSuccess)
     {
       logger.LogWarning("Failed to consume installer key usage.");
-      return consumeResult.ToHttpResult().ToActionResult();
+      return enrollResult.ToHttpResult().ToActionResult();
     }
 
-    var connectionContext = new DeviceConnectionContext(
-      ConnectionId: string.Empty,
-      RemoteIpAddress: HttpContext.Connection.RemoteIpAddress,
-      LastSeen: timeProvider.GetUtcNow(),
-      IsOnline: false);
-
-    var entity = await deviceManager.AddOrUpdate(deviceDto, connectionContext, requestDto.TagIds, requestDto.PublicKey, requestDto.CustomerId, installerKeyId: installerKey.Id);
+    var entity = enrollResult.Value;
 
     var isOutdated = await agentVersionProvider.IsAgentOutdated(entity.AgentVersion, cancellationToken);
     return entity.ToInternalResponseDto(isOutdated);

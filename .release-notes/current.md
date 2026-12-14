@@ -27,6 +27,7 @@
 - Expired and used-up installer keys now stay on the Installer Keys page instead of disappearing, and a key with no linked devices can be set to be deleted the next time an install is refused because it has expired or its installs are used up.
 - The Deploy page no longer asks for a key type, and any key can be limited to a number of installs, to an expiry date, or both.
 - A key limited by installs no longer expires after 24 hours.
+- The installer key usage dialog now shows the device name and alias each install was made under, so a device that has since been deleted is still identifiable, and it says how much history it is showing.
 - The installer log now says why an install was refused, such as a revoked key or an exhausted limit.
 - A download archive no longer includes symlinked subfolders.
 - Scripts and script schedules now keep a modification history, including the full script body before and after each change. Open it with the History button on the script or schedule page, which needs an audit log read permission.

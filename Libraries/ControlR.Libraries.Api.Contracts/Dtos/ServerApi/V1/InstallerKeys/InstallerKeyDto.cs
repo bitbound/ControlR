@@ -18,4 +18,11 @@ public record InstallerKeyDto(
   // This counts every usage the server still stores, while UsageCount stops at the history window.
   int TotalUsageCount = 0,
   // The server refuses to delete a key while this count is not zero.
-  int DeviceCount = 0);
+  int DeviceCount = 0,
+  // What the key can still do, decided by the server at read time against the server clock.
+  InstallerKeyStatus Status = InstallerKeyStatus.Active,
+  // False while the server would refuse the delete. The reason is the same text the delete returns.
+  bool CanDelete = true,
+  string? DeleteBlockedReason = null,
+  // True while restoring the key would succeed. A key that was never revoked reports false.
+  bool CanRestore = false);
