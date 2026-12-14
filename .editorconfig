@@ -160,6 +160,20 @@ dotnet_diagnostic.RS0030.severity = error
 [ControlR.Web.Server/Api/V1/**/*.cs]
 dotnet_diagnostic.RS0030.severity = error
 
+# CR0001 (wall-clock reads) and CR0002 (request-derived URL origins) come from
+# Libraries/ControlR.Libraries.Analyzers and are disabled by default, so the other projects keep
+# their direct clock reads. ControlR.Web.Server turns both into errors through its
+# ControlR.Web.Server.globalconfig, which also reaches Razor. A Razor component compiles to a
+# generated document whose path carries no project folder, so no anchored glob can select it.
+# The two per-file exemptions live here, where EditorConfig resolves a property by its last match
+# and outranks the global config. WebApplicationBuilderExtensions is the composition root that
+# builds the one real clock, and IdentityRedirectManager redirects back to the same caller.
+[ControlR.Web.Server/Startup/WebApplicationBuilderExtensions.cs]
+dotnet_diagnostic.CR0001.severity = none
+
+[ControlR.Web.Server/Components/Account/IdentityRedirectManager.cs]
+dotnet_diagnostic.CR0002.severity = none
+
 # EF writes these by hand-forced convention: a lowercase timestamped class name and a block-scoped
 # namespace. Both come back on every `dotnet ef migrations add`, so the style rules stay off here.
 [ControlR.Web.Server/Data/Migrations/*.cs]

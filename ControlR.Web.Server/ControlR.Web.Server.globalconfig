@@ -1,0 +1,4 @@
+is_global = true
+
+dotnet_diagnostic.CR0001.severity = error
+dotnet_diagnostic.CR0002.severity = error

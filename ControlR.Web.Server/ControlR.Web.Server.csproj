@@ -27,6 +27,11 @@
 		<ProjectReference Include="..\Libraries\ControlR.Libraries.Shared\ControlR.Libraries.Shared.csproj" />
 		<ProjectReference Include="..\Libraries\ControlR.Libraries.Branding\ControlR.Libraries.Branding.csproj" />
 		<ProjectReference Include="..\Libraries\ControlR.Libraries.WebSocketRelay.Common\ControlR.Libraries.WebSocketRelay.Common.csproj" />
+		<!--
+			The in-repo analyzers, as a compiler asset rather than an assembly reference. CR0001 and CR0002 are
+			off by default; ControlR.Web.Server.globalconfig raises them to errors for this project alone.
+		-->
+		<ProjectReference Include="..\Libraries\ControlR.Libraries.Analyzers\ControlR.Libraries.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
 	</ItemGroup>
 	<ItemGroup>
 		<PackageReference Include="Asp.Versioning.Mvc" />
@@ -84,6 +89,7 @@
 	-->
 	<ItemGroup>
 		<AdditionalFiles Include="BannedSymbols.txt" />
+		<GlobalAnalyzerConfigFiles Include="ControlR.Web.Server.globalconfig" />
 	</ItemGroup>
 	<Target Name="RenameDefaultOpenApiDocument" AfterTargets="GenerateOpenApiDocuments">
 		<Move SourceFiles="$(OpenApiDocumentsDirectory)\ControlR.Web.Server.json"

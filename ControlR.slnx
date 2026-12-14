@@ -8,6 +8,7 @@
   </Folder>
   <Folder Name="/Libraries/">
     <Project Path="Libraries/ControlR.Libraries.CaptureRecording/ControlR.Libraries.CaptureRecording.csproj" Id="777e376b-af47-4610-8962-9a03a2d51037" />
+    <Project Path="Libraries/ControlR.Libraries.Analyzers/ControlR.Libraries.Analyzers.csproj" />
     <Project Path="Libraries/ControlR.Libraries.Api.Contracts/ControlR.Libraries.Api.Contracts.csproj" />
     <Project Path="Libraries/ControlR.Libraries.Avalonia/ControlR.Libraries.Avalonia.csproj" Id="2ff7c5dc-6f26-45bf-a4f3-a0086814f8cb" />
     <Project Path="Libraries/ControlR.Libraries.Branding/ControlR.Libraries.Branding.csproj" Id="966e6dfa-48bb-425a-b5ca-07132ad12e59" />
