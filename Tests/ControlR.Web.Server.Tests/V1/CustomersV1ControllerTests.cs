@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-using ControlR.Web.Server.Services.Authorization.Capabilities;
 namespace ControlR.Web.Server.Tests.V1;
 
 /// <summary>
@@ -42,7 +41,6 @@ public class CustomersV1ControllerTests(ITestOutputHelper testOutput)
       customerId,
       tenant.Id,
       new AssignCustomerDevicesRequestDto([device.Id], []),
-      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
 
     ProblemDetailsAsserts.AssertProblem(result, StatusCodes.Status403Forbidden, "Forbidden.");
@@ -74,7 +72,6 @@ public class CustomersV1ControllerTests(ITestOutputHelper testOutput)
       customerId,
       tenant.Id,
       new AssignCustomerDevicesRequestDto([device1.Id, device2.Id], []),
-      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
 
     Assert.IsType<NoContentResult>(result);

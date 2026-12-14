@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-using ControlR.Web.Server.Services.Authorization.Capabilities;
 namespace ControlR.Web.Server.Tests.V1;
 
 /// <summary>
@@ -43,7 +42,6 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
-      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
     Assert.IsType<NoContentResult>(addResult);
 
@@ -88,7 +86,6 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       services.GetRequiredService<IAuthorizationService>(),
-      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
 
     ProblemDetailsAsserts.AssertProblem(result, StatusCodes.Status403Forbidden, "Forbidden.");
@@ -133,14 +130,12 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
-      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
     var unauthorizedResult = await controller.AddMembers(
       unauthorizedGroupId,
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
-      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
 
     Assert.IsType<NoContentResult>(authorizedResult);

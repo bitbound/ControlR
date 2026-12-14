@@ -740,7 +740,8 @@ public class ScriptsController(
         appDb, tenantId, schedule.Targets, schedule.TargetFilterMatchMode, cancellationToken));
     }
 
-    return await scriptReach.RequireReach(actor, tenantId, [.. deviceIds], cancellationToken);
+    var reachResult = await scriptReach.RequireReach(actor, tenantId, [.. deviceIds], cancellationToken);
+    return reachResult.IsSuccess ? null : reachResult.ToActionResult();
   }
 
   private ObjectResult? Validate(string name, string? description, string content, int timeoutSeconds)

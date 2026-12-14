@@ -1,7 +1,5 @@
-using Microsoft.AspNetCore.Mvc;
-
 using ControlR.Web.Server.Authz.Permissions;
-using ControlR.Web.Server.Constants;
+using ControlR.Web.Server.Primitives;
 namespace ControlR.Web.Server.Services.Authorization.Capabilities;
 
 /// <summary>
@@ -22,10 +20,11 @@ public interface IScriptReachGate
     CancellationToken cancellationToken);
 
   /// <summary>
-  /// Returns <c>null</c> when the actor may run scripts on every device, or the problem to answer
-  /// with when the change would expose a device the actor cannot run scripts on.
+  /// Returns a successful result when the actor may run scripts on every device, or a failure carrying
+  /// <see cref="HttpResultErrorCode.ScriptReachDenied"/> when the change would expose a device the actor
+  /// cannot run scripts on.
   /// </summary>
-  Task<ObjectResult?> RequireReach(
+  Task<HttpResult> RequireReach(
     PrincipalDescriptor actor,
     Guid tenantId,
     IReadOnlyList<Guid> deviceIds,
@@ -64,28 +63,18 @@ public sealed class ScriptReachGate(
     return [.. devices.Where(x => decisions.TryGetValue(x.Id, out var decision) && decision.Allowed)];
   }
 
-  public async Task<ObjectResult?> RequireReach(
+  public async Task<HttpResult> RequireReach(
     PrincipalDescriptor actor,
     Guid tenantId,
     IReadOnlyList<Guid> deviceIds,
     CancellationToken cancellationToken)
   {
     var unreachable = await GetUnreachableDevices(actor, tenantId, deviceIds, cancellationToken);
-    if (unreachable.Count == 0)
-    {
-      return null;
-    }
-
-    return new ObjectResult(new ProblemDetails
-    {
-      Status = StatusCodes.Status403Forbidden,
-      Title = V1ProblemTitles.Forbidden,
-      Detail = "You do not have permission to run scripts on every device this change affects.",
-    })
-    {
-      StatusCode = StatusCodes.Status403Forbidden,
-      ContentTypes = { "application/problem+json" },
-    };
+    return unreachable.Count == 0
+      ? HttpResult.Ok()
+      : HttpResult.Fail(
+        HttpResultErrorCode.ScriptReachDenied,
+        "You do not have permission to run scripts on every device this change affects.");
   }
 
   private async Task<IReadOnlyList<Guid>> GetUnreachableDevices(

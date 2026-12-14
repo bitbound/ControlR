@@ -59,6 +59,7 @@ public static class HttpResultExtensions
       HttpResultErrorCode.Unauthorized => StatusCodes.Status401Unauthorized,
       HttpResultErrorCode.ValidationFailed => StatusCodes.Status400BadRequest,
       HttpResultErrorCode.NotImplemented => StatusCodes.Status501NotImplemented,
+      HttpResultErrorCode.ScriptReachDenied => StatusCodes.Status403Forbidden,
       HttpResultErrorCode.ServiceUnavailable => StatusCodes.Status503ServiceUnavailable,
       _ => StatusCodes.Status500InternalServerError
     };

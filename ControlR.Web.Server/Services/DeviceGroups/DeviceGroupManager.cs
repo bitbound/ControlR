@@ -1,6 +1,7 @@
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services.Authorization;
+using ControlR.Web.Server.Services.Authorization.Capabilities;
 
 namespace ControlR.Web.Server.Services.DeviceGroups;
 
@@ -25,10 +26,14 @@ public interface IDeviceGroupManager
     Guid deviceGroupId, string name, string? description, Guid tenantId, PrincipalDescriptor actor, CancellationToken cancellationToken = default);
 }
 
-public class DeviceGroupManager(AppDb appDb, IAuditLogFactory changeLogFactory) : IDeviceGroupManager
+public class DeviceGroupManager(
+  AppDb appDb,
+  IAuditLogFactory changeLogFactory,
+  IScriptReachGate scriptReachGate) : IDeviceGroupManager
 {
   private readonly AppDb _appDb = appDb;
   private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IScriptReachGate _scriptReachGate = scriptReachGate;
 
   public async Task<HttpResult> AddMembers(
     Guid deviceGroupId, IReadOnlyList<Guid> deviceIds, Guid tenantId, PrincipalDescriptor actor, CancellationToken cancellationToken = default)
@@ -61,6 +66,13 @@ public class DeviceGroupManager(AppDb appDb, IAuditLogFactory changeLogFactory) 
     if (validDeviceCount != newDeviceIds.Count)
     {
       return HttpResult.Fail(HttpResultErrorCode.BadRequest, "One or more devices were not found in this tenant.");
+    }
+
+    // Only the devices that join the group are gated, so re-sending an existing member cannot fail.
+    var reachResult = await _scriptReachGate.RequireReach(actor, tenantId, newDeviceIds, cancellationToken);
+    if (!reachResult.IsSuccess)
+    {
+      return reachResult;
     }
 
     foreach (var deviceId in newDeviceIds)

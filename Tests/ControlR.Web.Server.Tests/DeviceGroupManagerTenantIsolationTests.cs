@@ -45,6 +45,36 @@ public class DeviceGroupManagerTenantIsolationTests(ITestOutputHelper testOutput
   }
 
   [Fact]
+  public async Task AddMembers_WhenActorCannotRunScriptsOnADevice_ReturnsScriptReachDenied()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
+    using var scope = testApp.App.Services.CreateScope();
+    var manager = scope.ServiceProvider.GetRequiredService<IDeviceGroupManager>();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenantA = await testApp.Services.CreateTestTenant("Tenant A");
+    var actor = await testApp.Services.CreateTestUser(tenantA.Id, $"a-{Guid.NewGuid():N}@t.local");
+
+    var groupA = await CreateGroup(db, tenantA.Id, "Reach Group", actor.Id);
+    var deviceA = await testApp.Services.CreateTestDevice(tenantA.Id);
+
+    var result = await manager.AddMembers(
+      groupA.Id,
+      [deviceA.Id],
+      tenantA.Id,
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id),
+      TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.ScriptReachDenied, result.ErrorCode);
+
+    var memberExists = await db.DeviceGroupMembers.AnyAsync(
+      x => x.DeviceGroupId == groupA.Id && x.DeviceId == deviceA.Id,
+      TestContext.Current.CancellationToken);
+    Assert.False(memberExists, "A device the actor cannot run scripts on must not join the group.");
+  }
+
+  [Fact]
   public async Task Delete_CrossTenantDeviceGroup_ReturnsNotFound_AndDoesNotRemove()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
