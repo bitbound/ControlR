@@ -29,7 +29,7 @@
 		<ProjectReference Include="..\Libraries\ControlR.Libraries.WebSocketRelay.Common\ControlR.Libraries.WebSocketRelay.Common.csproj" />
 		<!--
 			The in-repo analyzers, as a compiler asset rather than an assembly reference. CR0001 and CR0002 are
-			off by default; ControlR.Web.Server.globalconfig raises them to errors for this project alone.
+			off by default. ControlR.Web.Server.globalconfig raises them to errors for this project alone.
 		-->
 		<ProjectReference Include="..\Libraries\ControlR.Libraries.Analyzers\ControlR.Libraries.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
 	</ItemGroup>

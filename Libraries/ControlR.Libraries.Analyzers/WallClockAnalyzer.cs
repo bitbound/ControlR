@@ -18,7 +18,7 @@ public sealed class WallClockAnalyzer : DiagnosticAnalyzer
   private static readonly DiagnosticDescriptor _rule = new(
     "CR0001",
     "Read the clock through TimeProvider",
-    "Take TimeProvider and call GetUtcNow() rather than reading '{0}', which no test can move",
+    "Use 'TimeProvider.GetUtcNow()' instead of '{0}' to support testability",
     Category,
     DiagnosticSeverity.Warning,
     isEnabledByDefault: false);
