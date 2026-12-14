@@ -17,9 +17,8 @@ using System.Security.Claims;
 namespace ControlR.Web.Client.Tests;
 
 /// <summary>
-/// Pins the labels the tenant filter shows. A tenant created with the bootstrap admin or with a
-/// user account carries no name, and the API reports that as an empty string, so a filter that
-/// renders the raw name shows an empty dropdown.
+/// Pins the labels the tenant filter shows. A tenant has no name until one is set, and the API
+/// reports that as an empty string, so a filter that renders the raw name shows an empty dropdown.
 /// </summary>
 public class AuditLogsPanelTenantLabelTests
 {
@@ -75,7 +74,7 @@ public class AuditLogsPanelTenantLabelTests
 
     provider.WaitForAssertion(() =>
     {
-      Assert.Contains("Named Tenant", provider.Markup);
+      Assert.Contains($"Named Tenant ({namedTenantId})", provider.Markup);
       Assert.Contains(unnamedTenantId.ToString(), provider.Markup);
     });
   }

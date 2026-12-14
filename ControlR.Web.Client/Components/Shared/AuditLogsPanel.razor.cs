@@ -63,10 +63,8 @@ public partial class AuditLogsPanel
   private static string FormatId(Guid? id) =>
     id is { } value ? value.ToString("D") : "—";
 
-  // A tenant created with the bootstrap admin or with a user account has no name. The API
-  // reports that as an empty string, so the id stands in for the missing name.
   private static string FormatTenantName(TenantSummaryDto tenant) =>
-    string.IsNullOrWhiteSpace(tenant.Name) ? tenant.Id.ToString() : tenant.Name;
+    string.IsNullOrWhiteSpace(tenant.Name) ? tenant.Id.ToString() : $"{tenant.Name} ({tenant.Id})";
 
   private static IEnumerable<string> SearchVocabulary(IReadOnlyList<string> values, string query) =>
     string.IsNullOrWhiteSpace(query)
