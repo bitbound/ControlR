@@ -33,12 +33,12 @@ public class AgentInstallerKeyUsageCleanerTests(ITestOutputHelper testOutput)
       expiration: null,
       friendlyName: "Test Key");
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
 
     testApp.TimeProvider.Advance(TimeSpan.FromDays(2));
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
 
     var removedCount = await backgroundService.CleanExpiredUsages(TestContext.Current.CancellationToken);
 
@@ -54,10 +54,9 @@ public class AgentInstallerKeyUsageCleanerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task CleanExpiredUsages_WhenKeyIsUseLimited_KeepsTheConsumptionRecord()
+  public async Task CleanExpiredUsages_WhenKeyIsUseLimited_PurgesHistoryButKeepsTheKeySpent()
   {
-    // The relational path is the production one: the purge runs against Postgres, and the exclusion
-    // subquery has to translate there.
+    // The relational path is the production one, so the purge runs against Postgres.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput,
       testDatabaseName: $"{Guid.NewGuid()}",
       useInMemoryDatabase: false,
@@ -79,7 +78,7 @@ public class AgentInstallerKeyUsageCleanerTests(ITestOutputHelper testOutput)
       expiration: null,
       friendlyName: "Spent Key");
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
 
     testApp.TimeProvider.Advance(TimeSpan.FromDays(2));
 
@@ -91,10 +90,10 @@ public class AgentInstallerKeyUsageCleanerTests(ITestOutputHelper testOutput)
       .Where(x => x.AgentInstallerKeyId == dto.Id)
       .ToListAsync(TestContext.Current.CancellationToken);
 
-    Assert.Single(usages);
+    Assert.Empty(usages);
 
-    // The spent key stays spent: its allowance is counted from rows the purge must not delete.
-    var second = await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    // The counter, not the purged rows, is what keeps the key spent.
+    var second = await InstallerKeyTestEnrollment.EnrollTestDevice(testApp.Services, tenant.Id, dto.Id, dto.KeySecret);
     Assert.False(second.IsSuccess);
   }
 
@@ -121,7 +120,7 @@ public class AgentInstallerKeyUsageCleanerTests(ITestOutputHelper testOutput)
       expiration: null,
       friendlyName: "Test Key");
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
     testApp.TimeProvider.Advance(TimeSpan.FromDays(10));
 
     var removedCount = await backgroundService.CleanExpiredUsages(TestContext.Current.CancellationToken);

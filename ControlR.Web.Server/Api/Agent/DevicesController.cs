@@ -48,7 +48,7 @@ public class DevicesController : ControllerBase
       }
     }
 
-    var keyResult = await keyManager.ValidateKey(requestDto.InstallerKeyId, requestDto.InstallerKeySecret);
+    var keyResult = await keyManager.ValidateKey(requestDto.InstallerKeyId, requestDto.InstallerKeySecret, deviceDto.Id);
     if (!keyResult.IsSuccess)
     {
       logger.LogWarning("Invalid installer key.");

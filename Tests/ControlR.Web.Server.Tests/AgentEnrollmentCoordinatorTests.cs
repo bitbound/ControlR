@@ -66,6 +66,208 @@ public class AgentEnrollmentCoordinatorTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Enroll_WhenRerunAfterExpiry_SucceedsWithoutConsuming()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"rerun-expired-{Guid.NewGuid():N}@test.local");
+    var keyManager = testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+    var timeProvider = testApp.TimeProvider;
+
+    var installerKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: null,
+      expiration: timeProvider.GetUtcNow().AddHours(1),
+      friendlyName: "Rerun Expired Key");
+
+    var deviceDto = TestDeviceDtos.Create(tenant.Id);
+
+    using var scope = testApp.CreateScope();
+    var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+
+    var first = await Enroll(coordinator, installerKey.Id, installerKey.KeySecret, deviceDto);
+    Assert.True(first.IsSuccess, first.Reason);
+
+    timeProvider.Advance(TimeSpan.FromHours(2));
+
+    var rerun = await Enroll(coordinator, installerKey.Id, installerKey.KeySecret, deviceDto);
+    Assert.True(rerun.IsSuccess, rerun.Reason);
+
+    await using var assertScope = testApp.Services.CreateAsyncScope();
+    await using var db = assertScope.ServiceProvider.GetRequiredService<AppDb>();
+    var key = await db.AgentInstallerKeys.SingleAsync(x => x.Id == installerKey.Id, TestContext.Current.CancellationToken);
+    Assert.Equal(1, key.UsedCount);
+  }
+
+  [Fact]
+  public async Task Enroll_WhenRerunWithRevokedKey_Refuses()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"rerun-revoked-{Guid.NewGuid():N}@test.local");
+    var keyManager = testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var installerKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 5,
+      expiration: null,
+      friendlyName: "Rerun Revoked Key");
+
+    var deviceDto = TestDeviceDtos.Create(tenant.Id);
+
+    using (var scope = testApp.CreateScope())
+    {
+      var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+      var first = await Enroll(coordinator, installerKey.Id, installerKey.KeySecret, deviceDto);
+      Assert.True(first.IsSuccess, first.Reason);
+    }
+
+    var revoke = await keyManager.RevokeKey(
+      installerKey.Id,
+      InstallerKeyRevokedReason.Retired,
+      TestActors.UserPrincipal(user.Id, tenant.Id),
+      tenant.Id,
+      TestContext.Current.CancellationToken);
+    Assert.True(revoke.IsSuccess, revoke.Reason);
+
+    // A fresh scope, as each enrollment request gets, so the key is read after the revoke.
+    using (var scope = testApp.CreateScope())
+    {
+      var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+      var rerun = await Enroll(coordinator, installerKey.Id, installerKey.KeySecret, deviceDto);
+      Assert.False(rerun.IsSuccess);
+      Assert.Equal(HttpResultErrorCode.Forbidden, rerun.ErrorCode);
+    }
+  }
+
+  [Fact]
+  public async Task Enroll_WhenRerunWithWrongSecret_Refuses()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"rerun-secret-{Guid.NewGuid():N}@test.local");
+    var keyManager = testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var installerKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 5,
+      expiration: null,
+      friendlyName: "Rerun Secret Key");
+
+    var deviceDto = TestDeviceDtos.Create(tenant.Id);
+
+    using var scope = testApp.CreateScope();
+    var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+
+    var first = await Enroll(coordinator, installerKey.Id, installerKey.KeySecret, deviceDto);
+    Assert.True(first.IsSuccess, first.Reason);
+
+    // Holding the seat already does not excuse a wrong secret.
+    var rerun = await Enroll(coordinator, installerKey.Id, "not-the-secret", deviceDto);
+    Assert.False(rerun.IsSuccess);
+  }
+
+  [Fact]
+  public async Task Enroll_WhenTheDeviceAlreadyUsesTheKey_DoesNotConsumeAgain()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"reenroll-{Guid.NewGuid():N}@test.local");
+    var keyManager = testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var installerKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 5,
+      expiration: null,
+      friendlyName: "Re-enroll Key");
+
+    var deviceDto = TestDeviceDtos.Create(tenant.Id);
+
+    using (var scope = testApp.CreateScope())
+    {
+      var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+      var first = await Enroll(coordinator, installerKey.Id, installerKey.KeySecret, deviceDto);
+      Assert.True(first.IsSuccess, first.Reason);
+    }
+
+    using (var scope = testApp.CreateScope())
+    {
+      var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+      var second = await Enroll(coordinator, installerKey.Id, installerKey.KeySecret, deviceDto);
+      Assert.True(second.IsSuccess, second.Reason);
+    }
+
+    await using var assertScope = testApp.Services.CreateAsyncScope();
+    await using var db = assertScope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var key = await db.AgentInstallerKeys.SingleAsync(x => x.Id == installerKey.Id, TestContext.Current.CancellationToken);
+    Assert.Equal(1, key.UsedCount);
+
+    // Both presentations are recorded. Only the allowance ignores the second one.
+    Assert.Equal(
+      2,
+      await db.AgentInstallerKeyUsages.CountAsync(x => x.AgentInstallerKeyId == installerKey.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task Enroll_WhenTheDeviceSwitchesKeys_ConsumesTheNewKey()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"rekey-{Guid.NewGuid():N}@test.local");
+    var keyManager = testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var firstKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "First Key");
+
+    var secondKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Second Key");
+
+    var deviceDto = TestDeviceDtos.Create(tenant.Id);
+
+    using (var scope = testApp.CreateScope())
+    {
+      var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+      var first = await Enroll(coordinator, firstKey.Id, firstKey.KeySecret, deviceDto);
+      Assert.True(first.IsSuccess, first.Reason);
+    }
+
+    using (var scope = testApp.CreateScope())
+    {
+      var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+      var second = await Enroll(coordinator, secondKey.Id, secondKey.KeySecret, deviceDto);
+      Assert.True(second.IsSuccess, second.Reason);
+    }
+
+    await using var assertScope = testApp.Services.CreateAsyncScope();
+    await using var db = assertScope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var newKey = await db.AgentInstallerKeys.SingleAsync(x => x.Id == secondKey.Id, TestContext.Current.CancellationToken);
+    Assert.Equal(1, newKey.UsedCount);
+
+    var device = await db.Devices.IgnoreQueryFilters().SingleAsync(x => x.Id == deviceDto.Id, TestContext.Current.CancellationToken);
+    Assert.Equal(secondKey.Id, device.AgentInstallerKeyId);
+  }
+
+  [Fact]
   public async Task Enroll_WhenTheDeviceWriteFails_WritesNothing()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
@@ -104,6 +306,47 @@ public class AgentEnrollmentCoordinatorTests(ITestOutputHelper testOutput)
 
     Assert.Empty(await db.AgentInstallerKeyUsages.Where(x => x.AgentInstallerKeyId == installerKey.Id).ToListAsync(TestContext.Current.CancellationToken));
     Assert.Empty(await db.Devices.IgnoreQueryFilters().Where(x => x.Id == deviceDto.Id).ToListAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task Enroll_WhenTheKeyIsSpentAndTheInstallerIsRerun_Succeeds()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"spent-rerun-{Guid.NewGuid():N}@test.local");
+    var keyManager = testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var installerKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "Spent Rerun Key");
+
+    var deviceDto = TestDeviceDtos.Create(tenant.Id);
+
+    using (var scope = testApp.CreateScope())
+    {
+      var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+      var first = await Enroll(coordinator, installerKey.Id, installerKey.KeySecret, deviceDto);
+      Assert.True(first.IsSuccess, first.Reason);
+    }
+
+    // Re-running the installer on this machine presents the same device id, which it reads from its
+    // settings file. The machine holds its seat already, so the spent key does not refuse it.
+    using (var scope = testApp.CreateScope())
+    {
+      var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+      var rerun = await Enroll(coordinator, installerKey.Id, installerKey.KeySecret, deviceDto);
+      Assert.True(rerun.IsSuccess, rerun.Reason);
+    }
+
+    await using var assertScope = testApp.Services.CreateAsyncScope();
+    await using var db = assertScope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var key = await db.AgentInstallerKeys.SingleAsync(x => x.Id == installerKey.Id, TestContext.Current.CancellationToken);
+    Assert.Equal(1, key.UsedCount);
   }
 
   [Fact]
@@ -257,8 +500,11 @@ public class AgentEnrollmentCoordinatorTests(ITestOutputHelper testOutput)
     public Task<HttpResult<IReadOnlyList<InternalDtos.AgentInstallerKeyDto>>> GetAllKeys(Guid tenantId, ClaimsPrincipal user, CancellationToken cancellationToken = default) =>
       throw new NotSupportedException();
 
-    public Task<HttpResult<InternalDtos.AgentInstallerKeyUsagesDto>> GetKeyUsages(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default) =>
+    public Task<HttpResult<InternalDtos.AgentInstallerKeyUsagesDto>> GetKeyUsages(Guid keyId, ClaimsPrincipal user, Guid tenantId, int page = 0, int pageSize = 50, string? search = null, CancellationToken cancellationToken = default) =>
       throw new NotSupportedException();
+
+    public Task RecordReenroll(AppDb db, AgentInstallerKey key, Guid deviceId, string? deviceName, string? deviceAlias, string? remoteIpAddress, CancellationToken cancellationToken) =>
+      inner.RecordReenroll(db, key, deviceId, deviceName, deviceAlias, remoteIpAddress, cancellationToken);
 
     public Task<HttpResult> RenameKey(Guid keyId, string friendlyName, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default) =>
       throw new NotSupportedException();
@@ -272,13 +518,10 @@ public class AgentEnrollmentCoordinatorTests(ITestOutputHelper testOutput)
     public Task<HttpResult> UnrevokeKey(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default) =>
       throw new NotSupportedException();
 
-    public Task<HttpResult<AgentInstallerKey>> ValidateAndConsumeKey(Guid keyId, string keySecret, Guid deviceId, string? remoteIpAddress = null, CancellationToken cancellationToken = default) =>
+    public Task<HttpResult<AgentInstallerKey>> ValidateKey(Guid keyId, string keySecret, Guid deviceId = default) =>
       throw new NotSupportedException();
 
-    public Task<HttpResult<AgentInstallerKey>> ValidateKey(Guid keyId, string keySecret) =>
-      throw new NotSupportedException();
-
-    public Task<HttpResult<AgentInstallerKey>> ValidateKey(AppDb db, Guid keyId, string keySecret, CancellationToken cancellationToken) =>
-      inner.ValidateKey(db, keyId, keySecret, cancellationToken);
+    public Task<HttpResult<AgentInstallerKey>> ValidateKey(AppDb db, Guid keyId, string keySecret, Guid deviceId, CancellationToken cancellationToken) =>
+      inner.ValidateKey(db, keyId, keySecret, deviceId, cancellationToken);
   }
 }

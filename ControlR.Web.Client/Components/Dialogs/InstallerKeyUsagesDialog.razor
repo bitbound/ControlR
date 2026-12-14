@@ -1,5 +1,4 @@
 @using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.InstallerKeys
-@using ControlR.Libraries.Api.Contracts.Dtos.ServerApi
 @using MudBlazor
 
 <MudDialog>
@@ -7,18 +6,22 @@
         <MudText Typo="Typo.h6">Installer Key Usages</MudText>
     </TitleContent>
     <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-1">
+            @($"This key has enrolled {UsageCount} device(s) in total.")
+        </MudText>
         <MudText Typo="Typo.body2" Class="mb-2">
-            @if (HistoryDays is { } historyDays)
+            @if (_historyDays is { } historyDays)
             {
-                @($"Showing the last {historyDays} days. Older usages are removed automatically.")
+                @($"The list shows installs from the last {historyDays} days. Reinstalling a machine adds a row without adding a device, and older rows are removed automatically.")
             }
             else
             {
-                @("Showing every usage the server still stores for this key.")
+                @("The list shows every install the server still stores. Reinstalling a machine adds a row without adding a device.")
             }
         </MudText>
         <MudDataGrid T="InstallerKeyUsageDto"
-                     Items="@Usages"
+                     ServerData="LoadUsages"
+                     RowsPerPage="50"
                      Hover="true"
                      Breakpoint="Breakpoint.Sm">
             <Columns>
@@ -47,13 +50,40 @@
     public required IMudDialogInstance MudDialog { get; set; }
 
     [Parameter]
-    public IEnumerable<InstallerKeyUsageDto> Usages { get; set; } = [];
+    public Guid KeyId { get; set; }
 
-    /// <summary>
-    /// The history window the server applied, or null when it returned every usage it still stores.
-    /// </summary>
     [Parameter]
-    public int? HistoryDays { get; set; }
+    public Guid TenantId { get; set; }
+
+    [Parameter]
+    public int UsageCount { get; set; }
+
+    [Inject]
+    private IControlrApi ControlrApi { get; set; } = default!;
+
+    [Inject]
+    private ISnackbar Snackbar { get; set; } = default!;
+
+    private int? _historyDays;
+
+    private async Task<GridData<InstallerKeyUsageDto>> LoadUsages(GridState<InstallerKeyUsageDto> state, CancellationToken cancellationToken)
+    {
+        var result = await ControlrApi.V1.InstallerKeys.GetInstallerKeyUsages(KeyId, TenantId, state.Page, state.PageSize, search: null, cancellationToken);
+        if (!result.IsSuccess)
+        {
+            Snackbar.Add($"Failed to load key usages: {result.Reason}", Severity.Error);
+            return new GridData<InstallerKeyUsageDto> { TotalItems = 0, Items = [] };
+        }
+
+        _historyDays = result.Value.HistoryDays;
+        await InvokeAsync(StateHasChanged);
+
+        return new GridData<InstallerKeyUsageDto>
+        {
+            TotalItems = result.Value.TotalItems,
+            Items = result.Value.Items
+        };
+    }
 
     private void Close()
     {

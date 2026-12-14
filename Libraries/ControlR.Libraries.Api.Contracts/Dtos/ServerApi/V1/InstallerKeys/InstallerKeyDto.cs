@@ -9,14 +9,13 @@ public record InstallerKeyDto(
   uint? AllowedUses = null,
   DateTimeOffset? Expiration = null,
   string? FriendlyName = null,
+  // The durable install count, not limited to the usage-history window.
   int UsageCount = 0,
   DateTimeOffset? RevokedAt = null,
   InstallerKeyRevokedReason? RevokedReason = null,
   bool RevokeBlocksAuth = false,
   bool RevokeAutoUninstalls = false,
   bool AutoDelete = false,
-  // This counts every usage the server still stores, while UsageCount stops at the history window.
-  int TotalUsageCount = 0,
   // The server refuses to delete a key while this count is not zero.
   int DeviceCount = 0,
   // What the key can still do, decided by the server at read time against the server clock.

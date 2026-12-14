@@ -86,6 +86,37 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
   }
 
   [Fact]
+  public async Task InternalGetUsages_WhenTheKeyHasMoreThanOnePage_ReturnsEveryRow()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    var (tenant, ownerA, auditor, _, _) = await SeedTenantWithKeysAsync(testServer);
+    await testServer.Services.GrantTenantPermissions(tenant.Id, auditor.Id,
+      PermissionNames.InstallerKeyOthersRead);
+
+    var keyManager = testServer.Services.GetRequiredService<IAgentInstallerKeyManager>();
+    var key = await keyManager.CreateKey(
+      tenant.Id, ownerA.Id, InstallerKeyCreatorKind.User,
+      allowedUses: null, expiration: null, friendlyName: "many usages of A");
+
+    // The deprecated route has no paging parameters, so it must not inherit a default page size.
+    for (var i = 0; i < 55; i++)
+    {
+      await InstallerKeyTestEnrollment.ConsumeTestUse(testServer.Services, keyManager, key.Id);
+    }
+
+    using var httpClient = await CreatePatClient(testServer, auditor);
+    var response = await httpClient.GetAsync(
+      $"{HttpConstants.Internal.InstallerKeysEndpoint}/usages/{key.Id}",
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    var body = await response.Content.ReadFromJsonAsync<List<InternalDtos.AgentInstallerKeyUsageDto>>(
+      TestContext.Current.CancellationToken);
+    Assert.NotNull(body);
+    Assert.Equal(55, body.Count);
+  }
+
+  [Fact]
   public async Task V1Create_WhenCallerHasOthersWriteOnly_ReturnsForbidden()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
@@ -177,8 +208,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
     var key = await keyManager.CreateKey(
       tenant.Id, ownerA.Id, InstallerKeyCreatorKind.User,
       allowedUses: null, expiration: null, friendlyName: "usages of A");
-    await keyManager.ValidateAndConsumeKey(key.Id, key.KeySecret, device.Id,
-      cancellationToken: TestContext.Current.CancellationToken);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testServer.Services, keyManager, key.Id, device.Id);
 
     using var httpClient = await CreatePatClient(testServer, auditor);
     var response = await httpClient.GetAsync(
@@ -402,6 +432,7 @@ public class InstallerKeysOthersPermissionHttpTests(ITestOutputHelper testOutput
       .Where(x => x.TenantId == tenantId)
       .ToListAsync(TestContext.Current.CancellationToken);
   }
+
   private async Task<SeedResult> SeedTenantWithKeysAsync(TestWebServer testServer)
   {
     var tenant = await testServer.Services.CreateTestTenant();

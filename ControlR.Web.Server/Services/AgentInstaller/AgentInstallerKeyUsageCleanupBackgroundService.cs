@@ -24,11 +24,9 @@ public class AgentInstallerKeyUsageCleanupBackgroundService(
 
     await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-    // A use-limited key's usage rows are its permanent consumption record; purging them would hand the
-    // key its allowance back. Only time-based history is purgeable.
+    // The key's UsedCount holds the install count, so every usage row past the window is purgeable.
     var query = db.AgentInstallerKeyUsages
-      .Where(x => x.CreatedAt < cutoff.Value)
-      .Where(x => !db.AgentInstallerKeys.Any(k => k.Id == x.AgentInstallerKeyId && k.AllowedUses != null));
+      .Where(x => x.CreatedAt < cutoff.Value);
 
     var removedCount = await query.ExecuteDeleteCompat(db, cancellationToken);
 

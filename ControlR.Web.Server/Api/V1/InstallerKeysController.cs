@@ -109,14 +109,20 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
   public async Task<IActionResult> GetUsages(
       Guid keyId,
       [FromQuery] Guid tenantId,
-      CancellationToken cancellationToken)
+      CancellationToken cancellationToken,
+      [FromQuery] int page = 0,
+      [FromQuery] int pageSize = 50,
+      [FromQuery] string? search = null)
   {
     if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
     {
       return Forbid();
     }
 
-    var result = await _installerKeyManager.GetKeyUsages(keyId, User, resolvedTenantId, cancellationToken);
+    var clampedPageSize = Math.Clamp(pageSize, 1, 200);
+    var clampedPage = Math.Clamp(page, 0, int.MaxValue / clampedPageSize);
+
+    var result = await _installerKeyManager.GetKeyUsages(keyId, User, resolvedTenantId, clampedPage, clampedPageSize, search, cancellationToken);
 
     if (!result.IsSuccess)
     {
@@ -126,7 +132,10 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
     return Ok(new InstallerKeyUsagesResponseDto
     {
       Items = [.. result.Value.Items.Select(ToV1Dto)],
-      HistoryDays = result.Value.HistoryDays
+      HistoryDays = result.Value.HistoryDays,
+      Page = result.Value.Page,
+      PageSize = result.Value.PageSize,
+      TotalItems = result.Value.TotalItems
     });
   }
 
@@ -230,7 +239,6 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
       RevokeBlocksAuth: source.RevokeBlocksAuth,
       RevokeAutoUninstalls: source.RevokeAutoUninstalls,
       AutoDelete: source.AutoDelete,
-      TotalUsageCount: source.TotalUsageCount,
       DeviceCount: source.DeviceCount,
       Status: source.Status,
       CanDelete: source.CanDelete,

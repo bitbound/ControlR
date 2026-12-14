@@ -11,7 +11,7 @@ public interface IAgentEnrollmentCoordinator
 {
   /// <summary>
   /// Consumes the installer key and writes the device in one transaction on one context, under the
-  /// key's lock, so a committed usage row always has its device row beside it.
+  /// key's lock. A device already holding the key's seat is recorded without consuming an install.
   /// </summary>
   Task<HttpResult<Device>> Enroll(
     Guid installerKeyId,
@@ -66,7 +66,16 @@ public class AgentEnrollmentCoordinator(
     {
       await using var transaction = await db.BeginTransactionIfRelational(cancellationToken);
 
-      var keyResult = await _keyManager.ValidateKey(db, installerKeyId, installerKeySecret, cancellationToken);
+      // Re-running the installer on a machine that already has the agent presents the same device id
+      // and key, because the installer reuses the id stored in its settings file. That machine holds
+      // its seat already, so it refreshes without claiming another install.
+      var existingDevice = await db.Devices
+        .IgnoreQueryFilters()
+        .AsNoTracking()
+        .FirstOrDefaultAsync(x => x.Id == deviceDto.Id, cancellationToken);
+      var isReenroll = existingDevice is not null && existingDevice.AgentInstallerKeyId == installerKeyId;
+
+      var keyResult = await _keyManager.ValidateKey(db, installerKeyId, installerKeySecret, deviceDto.Id, cancellationToken);
       if (!keyResult.IsSuccess)
       {
         return HttpResult.Fail<Device>(keyResult.ErrorCode, keyResult.Reason);
@@ -84,18 +93,32 @@ public class AgentEnrollmentCoordinator(
         installerKeyId: keyResult.Value.Id,
         cancellationToken);
 
-      var consumeResult = await _keyManager.ConsumeKey(
-        db,
-        keyResult.Value,
-        device.Id,
-        device.Name,
-        device.Alias,
-        remoteIpAddress?.ToString(),
-        cancellationToken);
-
-      if (!consumeResult.IsSuccess)
+      if (isReenroll)
       {
-        return HttpResult.Fail<Device>(consumeResult.ErrorCode, consumeResult.Reason);
+        await _keyManager.RecordReenroll(
+          db,
+          keyResult.Value,
+          device.Id,
+          device.Name,
+          device.Alias,
+          remoteIpAddress?.ToString(),
+          cancellationToken);
+      }
+      else
+      {
+        var consumeResult = await _keyManager.ConsumeKey(
+          db,
+          keyResult.Value,
+          device.Id,
+          device.Name,
+          device.Alias,
+          remoteIpAddress?.ToString(),
+          cancellationToken);
+
+        if (!consumeResult.IsSuccess)
+        {
+          return HttpResult.Fail<Device>(consumeResult.ErrorCode, consumeResult.Reason);
+        }
       }
 
       if (transaction is not null)
@@ -111,6 +134,15 @@ public class AgentEnrollmentCoordinator(
       return HttpResult.Fail<Device>(
         HttpResultErrorCode.Conflict,
         "The installer key was deleted while the device was enrolling. Try again with a current key.");
+    }
+    catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+    {
+      // Another instance enrolled this same device id first. Nothing was committed here, so the
+      // retry finds the device already linked and completes without claiming an install.
+      _logger.LogWarning(ex, "Device {DeviceId} was enrolled concurrently by another request.", deviceDto.Id);
+      return HttpResult.Fail<Device>(
+        HttpResultErrorCode.Conflict,
+        "This device was enrolled by another request at the same time. Try again.");
     }
 
     await _deviceManager.PublishConnectionState(db, device, connectionContext);

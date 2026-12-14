@@ -294,17 +294,11 @@ public partial class InstallerKeys
   {
     try
     {
-      var result = await ControlrApi.V1.InstallerKeys.GetInstallerKeyUsages(key.Id, _tenantId);
-      if (!result.IsSuccess)
-      {
-        Snackbar.Add($"Failed to load key usages: {result.Reason}", Severity.Error);
-        return;
-      }
-
       var parameters = new DialogParameters
         {
-            { "Usages", result.Value.Items },
-            { "HistoryDays", result.Value.HistoryDays }
+            { "KeyId", key.Id },
+            { "TenantId", _tenantId },
+            { "UsageCount", key.UsageCount }
         };
 
       var options = new DialogOptions

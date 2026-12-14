@@ -17,7 +17,7 @@ public interface IInstallerKeysApi
   Task<ApiResult<InstallerKeysResponseDto>> GetAllInstallerKeys(Guid tenantId, CancellationToken cancellationToken = default);
 
   [ApiRoute($"{HttpConstants.V1.InstallerKeysEndpoint}/{{keyId}}/usages?tenantId={{tenantId}}", "GET")]
-  Task<ApiResult<InstallerKeyUsagesResponseDto>> GetInstallerKeyUsages(Guid keyId, Guid tenantId, CancellationToken cancellationToken = default);
+  Task<ApiResult<InstallerKeyUsagesResponseDto>> GetInstallerKeyUsages(Guid keyId, Guid tenantId, int page = 0, int pageSize = 50, string? search = null, CancellationToken cancellationToken = default);
 
   [ApiRoute($"{HttpConstants.V1.InstallerKeysEndpoint}/{{keyId}}?tenantId={{tenantId}}", "PUT")]
   Task<ApiResult> RenameInstallerKey(Guid keyId, Guid tenantId, RenameInstallerKeyRequestDto request, CancellationToken cancellationToken = default);
