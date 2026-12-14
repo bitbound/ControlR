@@ -8,12 +8,19 @@
 		<LangVersion>latest</LangVersion>
 	</PropertyGroup>
 
+	<!--
+		Microsoft.CodeAnalysis.CSharp is pinned to the Roslyn version Microsoft.EntityFrameworkCore.Design
+		pins in ControlR.Web.Server's graph. This project's packages reach every consumer's restore graph
+		through the project reference, so a higher version here conflicts there with NU1107. Referencing
+		the SDK's own compiler assemblies instead is not an option: RS1041 requires netstandard, and under
+		netstandard those assemblies pull in a 10.0.0.0 System.Collections.Immutable.
+	-->
 	<ItemGroup>
-	  <PackageReference Include="Microsoft.CodeAnalysis.Analyzers">
-	    <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-	    <PrivateAssets>all</PrivateAssets>
-	  </PackageReference>
-	  <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+		<PackageReference Include="Microsoft.CodeAnalysis.Analyzers">
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+			<PrivateAssets>all</PrivateAssets>
+		</PackageReference>
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
 	</ItemGroup>
 
 	<ItemGroup>
