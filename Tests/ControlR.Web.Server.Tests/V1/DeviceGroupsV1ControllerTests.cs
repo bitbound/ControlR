@@ -61,6 +61,48 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task AddMembers_WhenCallerCannotRunScriptsOnADevice_ReturnsForbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<DeviceGroupsController>(
+      userEmail: "groupmembers-noreach@test.local",
+      presets: []);
+
+    var memberDevice = await services.CreateTestDevice(tenant.Id);
+    var groupId = await CreateGroupAsync(controller, tenant.Id, "No Reach Group");
+
+    // Group-assign without script execution, so the 403 comes from the reach gate and not the
+    // assign check.
+    await ReplaceGroupAssignment(
+      services,
+      user.Id,
+      tenant.Id,
+      PermissionNames.DeviceGroupAssignDevices,
+      PermissionScopeKind.DeviceGroup,
+      groupId);
+
+    var result = await controller.AddMembers(
+      groupId,
+      tenant.Id,
+      new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
+      services.GetRequiredService<IAuthorizationService>(),
+      services.GetRequiredService<IScriptReachGate>(),
+      TestContext.Current.CancellationToken);
+
+    ProblemDetailsAsserts.AssertProblem(result, StatusCodes.Status403Forbidden, "Forbidden.");
+
+    await using (var appDb = services.GetRequiredService<AppDb>())
+    {
+      var reloaded = await appDb.Devices
+        .Include(x => x.DeviceGroupMembers)
+        .FirstAsync(x => x.Id == memberDevice.Id, TestContext.Current.CancellationToken);
+      Assert.Empty(reloaded.DeviceGroupMembers ?? []);
+    }
+  }
+
+  [Fact]
   public async Task AddMembers_WithGroupScopedPermission_AuthorizesOnlyTargetGroup()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);

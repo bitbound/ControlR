@@ -1,8 +1,10 @@
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Customers;
 using ControlR.Web.Server.Api.V1;
+using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using ControlR.Web.Server.Services.Authorization.Capabilities;
@@ -18,6 +20,40 @@ namespace ControlR.Web.Server.Tests.V1;
 public class CustomersV1ControllerTests(ITestOutputHelper testOutput)
 {
   private readonly ITestOutputHelper _testOutput = testOutput;
+
+  [Fact]
+  public async Task AssignDevices_WhenCallerCannotRunScriptsOnADevice_ReturnsForbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<CustomersController>(
+      userEmail: "customerdevices-noreach@test.local",
+      presets: []);
+
+    // Customers-write without script execution, so the 403 comes from the reach gate and not the
+    // write permission.
+    await services.GrantTenantPermissions(tenant.Id, user.Id, PermissionNames.TenantCustomersWrite);
+
+    var device = await services.CreateTestDevice(tenant.Id);
+    var customerId = await CreateCustomerAsync(controller, tenant.Id, "No Reach");
+
+    var result = await controller.AssignDevices(
+      customerId,
+      tenant.Id,
+      new AssignCustomerDevicesRequestDto([device.Id], []),
+      services.GetRequiredService<IScriptReachGate>(),
+      TestContext.Current.CancellationToken);
+
+    ProblemDetailsAsserts.AssertProblem(result, StatusCodes.Status403Forbidden, "Forbidden.");
+
+    await using (var appDb = services.GetRequiredService<AppDb>())
+    {
+      var reloaded = await appDb.Devices
+        .FirstAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+      Assert.Null(reloaded.CustomerId);
+    }
+  }
 
   [Fact]
   public async Task AssignDevices_WhenCustomerAndDevicesBelongToTenant_ReturnsNoContent()
