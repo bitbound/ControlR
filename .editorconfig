@@ -58,6 +58,13 @@ dotnet_diagnostic.IDE1006.severity = error
 # IDE0005: Using directive is unnecessary.
 dotnet_diagnostic.IDE0005.severity = warning
 
+# RS0030: Banned list in ControlR.Web.Server/BannedSymbols.txt names the value-carrying MVC error
+# shortcuts, which write a bare body instead of the RFC 9457 ProblemDetails V1 requires. Error under
+# Api/V1 only; Internal/BFF routes return bare strings on purpose. Sections for that are at the end
+# of this file because EditorConfig resolves a property by its last match.
+dotnet_diagnostic.RS0030.severity = none
+
+
 [*.{cs,vb}]
 #### Naming styles ####
 
@@ -135,7 +142,7 @@ dotnet_naming_symbols.instance_fields_non_const.required_modifiers =
 dotnet_naming_style.instance_field_style.capitalization = camel_case
 dotnet_naming_style.instance_field_style.required_prefix = _
 
-# 2. Const fields
+# Const fields
 dotnet_naming_rule.const_fields_should_be_pascal_case.severity = error
 dotnet_naming_rule.const_fields_should_be_pascal_case.symbols = const_fields
 dotnet_naming_rule.const_fields_should_be_pascal_case.style = pascal_case
@@ -143,16 +150,6 @@ dotnet_naming_rule.const_fields_should_be_pascal_case.style = pascal_case
 dotnet_naming_symbols.const_fields.applicable_kinds = field
 dotnet_naming_symbols.const_fields.required_modifiers = const
 
-# RS0030: Do not use banned APIs. The banned list lives in
-# ControlR.Web.Server/BannedSymbols.txt and names the value-carrying MVC error shortcuts
-# (BadRequest(value), Conflict(value), NotFound(value), Unauthorized(value),
-# StatusCode(code, value)). Those write a bare body, so a caller can read the status but gets
-# nothing machine-readable to go with it. V1 answers every failure with an RFC 9457
-# ProblemDetails body, so the shortcuts are errors under Api/V1. The rest of the project -
-# including the Internal/BFF routes, which still return bare strings on purpose - stays silent.
-# These sections come last because EditorConfig resolves a property by its last match.
-[*.cs]
-dotnet_diagnostic.RS0030.severity = none
 
 [ControlR.Web.Server/Api/V1/*.cs]
 dotnet_diagnostic.RS0030.severity = error
@@ -160,14 +157,12 @@ dotnet_diagnostic.RS0030.severity = error
 [ControlR.Web.Server/Api/V1/**/*.cs]
 dotnet_diagnostic.RS0030.severity = error
 
-# CR0001 (wall-clock reads) and CR0002 (request-derived URL origins) come from
-# Libraries/ControlR.Libraries.Analyzers and are disabled by default, so the other projects keep
-# their direct clock reads. ControlR.Web.Server turns both into errors through its
-# ControlR.Web.Server.globalconfig, which also reaches Razor. A Razor component compiles to a
-# generated document whose path carries no project folder, so no anchored glob can select it.
-# The two per-file exemptions live here, where EditorConfig resolves a property by its last match
-# and outranks the global config. WebApplicationBuilderExtensions is the composition root that
-# builds the one real clock, and IdentityRedirectManager redirects back to the same caller.
+# CR0001 (wall-clock reads) and CR0002 (request-derived URL origins), from
+# Libraries/ControlR.Libraries.Analyzers, are off by default and promoted to errors in
+# ControlR.Web.Server.globalconfig, which also reaches Razor. A Razor generated document has no
+# project folder in its path, so no anchored glob can exempt it. These per-file entries work because
+# EditorConfig resolves a property by its last match. WebApplicationBuilderExtensions builds the one
+# real clock; IdentityRedirectManager redirects back to the same caller.
 [ControlR.Web.Server/Startup/WebApplicationBuilderExtensions.cs]
 dotnet_diagnostic.CR0001.severity = none
 
