@@ -48,6 +48,9 @@ namespace ControlR.Web.Server.Data.Migrations
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+      // Rows whose key was deleted carry a null link, and the NOT NULL restore below fails while they exist.
+      migrationBuilder.Sql("DELETE FROM \"AgentInstallerKeyUsages\" WHERE \"AgentInstallerKeyId\" IS NULL;");
+
       migrationBuilder.DropForeignKey(
         name: "FK_AgentInstallerKeyUsages_AgentInstallerKeys_AgentInstallerKe~",
         table: "AgentInstallerKeyUsages");
