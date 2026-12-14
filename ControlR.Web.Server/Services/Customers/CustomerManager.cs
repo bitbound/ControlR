@@ -1,6 +1,7 @@
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Primitives;
 using ControlR.Web.Server.Services.Authorization;
+using ControlR.Web.Server.Services.Authorization.Capabilities;
 
 namespace ControlR.Web.Server.Services.Customers;
 
@@ -23,10 +24,14 @@ public interface ICustomerManager
     Guid customerId, string name, string? description, string? notes, Guid tenantId, PrincipalDescriptor actor, CancellationToken cancellationToken = default);
 }
 
-public class CustomerManager(AppDb appDb, IAuditLogFactory changeLogFactory) : ICustomerManager
+public class CustomerManager(
+  AppDb appDb,
+  IAuditLogFactory changeLogFactory,
+  IScriptReachGate scriptReachGate) : ICustomerManager
 {
   private readonly AppDb _appDb = appDb;
   private readonly IAuditLogFactory _changeLogFactory = changeLogFactory;
+  private readonly IScriptReachGate _scriptReachGate = scriptReachGate;
 
   public async Task<HttpResult> AssignDevices(
     Guid customerId, IReadOnlyList<Guid> deviceIds, IReadOnlyList<Guid>? removeDeviceIds, Guid tenantId, PrincipalDescriptor actor, CancellationToken cancellationToken = default)
@@ -51,6 +56,13 @@ public class CustomerManager(AppDb appDb, IAuditLogFactory changeLogFactory) : I
       if (devices.Count != distinctDeviceIds.Count)
       {
         return HttpResult.Fail(HttpResultErrorCode.BadRequest, "One or more devices were not found in this tenant.");
+      }
+
+      // The gate runs on validated ids, so a cross-tenant id keeps answering BadRequest.
+      var reachResult = await _scriptReachGate.RequireReach(actor, tenantId, distinctDeviceIds, cancellationToken);
+      if (!reachResult.IsSuccess)
+      {
+        return reachResult;
       }
 
       foreach (var device in devices)

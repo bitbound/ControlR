@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-using ControlR.Web.Server.Services.Authorization.Capabilities;
 namespace ControlR.Web.Server.Tests.V1;
 
 /// <summary>
@@ -43,7 +42,6 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
-      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
     Assert.IsType<NoContentResult>(addResult);
 
@@ -58,6 +56,47 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
     var getResult = await controller.Get(groupId, tenant.Id, TestContext.Current.CancellationToken);
     var dto = Assert.IsType<DeviceGroupDetailDto>(Assert.IsType<OkObjectResult>(getResult.Result!).Value);
     Assert.Empty(dto.Members);
+  }
+
+  [Fact]
+  public async Task AddMembers_WhenCallerCannotRunScriptsOnADevice_ReturnsForbidden()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<DeviceGroupsController>(
+      userEmail: "groupmembers-noreach@test.local",
+      presets: []);
+
+    var memberDevice = await services.CreateTestDevice(tenant.Id);
+    var groupId = await CreateGroupAsync(controller, tenant.Id, "No Reach Group");
+
+    // Group-assign without script execution, so the 403 comes from the reach gate and not the
+    // assign check.
+    await ReplaceGroupAssignment(
+      services,
+      user.Id,
+      tenant.Id,
+      PermissionNames.DeviceGroupAssignDevices,
+      PermissionScopeKind.DeviceGroup,
+      groupId);
+
+    var result = await controller.AddMembers(
+      groupId,
+      tenant.Id,
+      new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
+      services.GetRequiredService<IAuthorizationService>(),
+      TestContext.Current.CancellationToken);
+
+    ProblemDetailsAsserts.AssertProblem(result, StatusCodes.Status403Forbidden, "Forbidden.");
+
+    await using (var appDb = services.GetRequiredService<AppDb>())
+    {
+      var reloaded = await appDb.Devices
+        .Include(x => x.DeviceGroupMembers)
+        .FirstAsync(x => x.Id == memberDevice.Id, TestContext.Current.CancellationToken);
+      Assert.Empty(reloaded.DeviceGroupMembers ?? []);
+    }
   }
 
   [Fact]
@@ -91,14 +130,12 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
-      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
     var unauthorizedResult = await controller.AddMembers(
       unauthorizedGroupId,
       tenant.Id,
       new AddDeviceGroupMembersRequestDto([memberDevice.Id]),
       authorizationService,
-      services.GetRequiredService<IScriptReachGate>(),
       TestContext.Current.CancellationToken);
 
     Assert.IsType<NoContentResult>(authorizedResult);

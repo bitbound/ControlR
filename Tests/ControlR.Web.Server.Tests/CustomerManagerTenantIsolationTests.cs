@@ -46,6 +46,37 @@ public class CustomerManagerTenantIsolationTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task AssignDevices_WhenActorCannotRunScriptsOnADevice_ReturnsScriptReachDenied()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
+    using var scope = testApp.App.Services.CreateScope();
+    var manager = scope.ServiceProvider.GetRequiredService<ICustomerManager>();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var tenantA = await testApp.Services.CreateTestTenant("Tenant A");
+    var actor = await testApp.Services.CreateTestUser(tenantA.Id, $"a-{Guid.NewGuid():N}@t.local");
+
+    var customerA = await CreateCustomer(db, tenantA.Id, "Reach Customer", actor.Id);
+    var deviceA = await testApp.Services.CreateTestDevice(tenantA.Id);
+
+    var result = await manager.AssignDevices(
+      customerA.Id,
+      [deviceA.Id],
+      null,
+      tenantA.Id,
+      new PrincipalDescriptor(PrincipalType.User, actor.Id, tenantA.Id),
+      TestContext.Current.CancellationToken);
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.ScriptReachDenied, result.ErrorCode);
+
+    var assigned = await db.Devices.AnyAsync(
+      x => x.Id == deviceA.Id && x.CustomerId == customerA.Id,
+      TestContext.Current.CancellationToken);
+    Assert.False(assigned, "A device the actor cannot run scripts on must not be assigned.");
+  }
+
+  [Fact]
   public async Task Delete_CrossTenantCustomer_ReturnsNotFound_AndDoesNotRemove()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);

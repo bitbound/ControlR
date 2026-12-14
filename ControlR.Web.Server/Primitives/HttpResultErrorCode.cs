@@ -53,5 +53,12 @@ public enum HttpResultErrorCode
   /// <summary>
   /// The request data failed validation.
   /// </summary>
-  ValidationFailed
+  ValidationFailed,
+
+  /// <summary>
+  /// The caller cannot run scripts on every device the change would newly expose. It maps to 403 and
+  /// is kept apart from <see cref="Forbidden"/> so a controller that collapses cross-tenant refusals to
+  /// 404 does not hide a refusal the caller is entitled to see.
+  /// </summary>
+  ScriptReachDenied
 }

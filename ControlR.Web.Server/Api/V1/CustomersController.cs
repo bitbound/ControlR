@@ -5,7 +5,6 @@ using ControlR.Web.Server.Primitives;
 using Microsoft.AspNetCore.Mvc;
 using ControlR.Web.Server.Constants;
 
-using ControlR.Web.Server.Services.Authorization.Capabilities;
 namespace ControlR.Web.Server.Api.V1;
 
 /// <summary>
@@ -31,7 +30,6 @@ public class CustomersController(ICustomerManager customerManager) : ControllerB
     [FromRoute] Guid customerId,
     [FromQuery] Guid tenantId,
     [FromBody] AssignCustomerDevicesRequestDto request,
-    [FromServices] IScriptReachGate scriptReach,
     CancellationToken cancellationToken)
   {
     if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
@@ -45,11 +43,6 @@ public class CustomersController(ICustomerManager customerManager) : ControllerB
         detail: "User ID not found.",
         statusCode: StatusCodes.Status400BadRequest,
         title: V1ProblemTitles.InvalidRequest);
-    }
-
-    if (await scriptReach.RequireReach(actor, resolvedTenantId, request.DeviceIds, cancellationToken) is { } reachProblem)
-    {
-      return reachProblem;
     }
 
     var result = await _customerManager.AssignDevices(

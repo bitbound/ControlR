@@ -66,9 +66,10 @@ public class DeviceTagsController : ControllerBase
         title: V1ProblemTitles.InvalidRequest);
     }
 
-    if (await scriptReach.RequireReach(actor, resolvedTenantId, [device.Id], cancellationToken) is { } reachProblem)
+    var reachResult = await scriptReach.RequireReach(actor, resolvedTenantId, [device.Id], cancellationToken);
+    if (!reachResult.IsSuccess)
     {
-      return reachProblem;
+      return reachResult.ToActionResult();
     }
 
     device.Tags ??= [];

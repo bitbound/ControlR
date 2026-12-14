@@ -1,7 +1,5 @@
-using Microsoft.AspNetCore.Mvc;
-
 using ControlR.Web.Server.Authz.Permissions;
-using ControlR.Web.Server.Constants;
+using ControlR.Web.Server.Primitives;
 namespace ControlR.Web.Server.Services.Authorization.Capabilities;
 
 /// <summary>
@@ -12,10 +10,21 @@ namespace ControlR.Web.Server.Services.Authorization.Capabilities;
 public interface IScriptReachGate
 {
   /// <summary>
-  /// Returns <c>null</c> when the actor may run scripts on every device, or the problem to answer
-  /// with when the change would expose a device the actor cannot run scripts on.
+  /// The devices in <paramref name="tenantId"/> that <paramref name="actor"/> may run scripts on.
+  /// An id that matches no device in the tenant returns nothing.
   /// </summary>
-  Task<ObjectResult?> RequireReach(
+  Task<IReadOnlyList<Device>> GetReachableDevices(
+    PrincipalDescriptor actor,
+    Guid tenantId,
+    IReadOnlyList<Guid> deviceIds,
+    CancellationToken cancellationToken);
+
+  /// <summary>
+  /// Returns a successful result when the actor may run scripts on every device, or a failure carrying
+  /// <see cref="HttpResultErrorCode.ScriptReachDenied"/> when the change would expose a device the actor
+  /// cannot run scripts on.
+  /// </summary>
+  Task<HttpResult> RequireReach(
     PrincipalDescriptor actor,
     Guid tenantId,
     IReadOnlyList<Guid> deviceIds,
@@ -29,31 +38,7 @@ public sealed class ScriptReachGate(
   private readonly AppDb _appDb = appDb;
   private readonly IDeviceAuthorizer _deviceAuthorizer = deviceAuthorizer;
 
-  public async Task<ObjectResult?> RequireReach(
-    PrincipalDescriptor actor,
-    Guid tenantId,
-    IReadOnlyList<Guid> deviceIds,
-    CancellationToken cancellationToken)
-  {
-    var unreachable = await GetUnreachableDevices(actor, tenantId, deviceIds, cancellationToken);
-    if (unreachable.Count == 0)
-    {
-      return null;
-    }
-
-    return new ObjectResult(new ProblemDetails
-    {
-      Status = StatusCodes.Status403Forbidden,
-      Title = V1ProblemTitles.Forbidden,
-      Detail = "You do not have permission to run scripts on every device this change affects.",
-    })
-    {
-      StatusCode = StatusCodes.Status403Forbidden,
-      ContentTypes = { "application/problem+json" },
-    };
-  }
-
-  private async Task<IReadOnlyList<Guid>> GetUnreachableDevices(
+  public async Task<IReadOnlyList<Device>> GetReachableDevices(
     PrincipalDescriptor actor,
     Guid tenantId,
     IReadOnlyList<Guid> deviceIds,
@@ -67,12 +52,38 @@ public sealed class ScriptReachGate(
     var devices = await _appDb.Devices
       .IgnoreQueryFilters()
       .AsNoTracking()
+      // The members spare the resource factory a fallback query per device. The customer names the preview.
+      .Include(x => x.DeviceGroupMembers)
+      .Include(x => x.Customer)
       .Where(x => x.TenantId == tenantId && deviceIds.Contains(x.Id))
       .ToListAsync(cancellationToken);
 
     var decisions = await _deviceAuthorizer.EvaluateScriptExecuteBatch(actor, devices, cancellationToken);
 
-    // An id that resolves to no device in this tenant has no decision, so it counts as unreachable.
-    return [.. deviceIds.Where(id => !decisions.TryGetValue(id, out var decision) || !decision.Allowed)];
+    return [.. devices.Where(x => decisions.TryGetValue(x.Id, out var decision) && decision.Allowed)];
+  }
+
+  public async Task<HttpResult> RequireReach(
+    PrincipalDescriptor actor,
+    Guid tenantId,
+    IReadOnlyList<Guid> deviceIds,
+    CancellationToken cancellationToken)
+  {
+    var unreachable = await GetUnreachableDevices(actor, tenantId, deviceIds, cancellationToken);
+    return unreachable.Count == 0
+      ? HttpResult.Ok()
+      : HttpResult.Fail(
+        HttpResultErrorCode.ScriptReachDenied,
+        "You do not have permission to run scripts on every device this change affects.");
+  }
+
+  private async Task<IReadOnlyList<Guid>> GetUnreachableDevices(
+    PrincipalDescriptor actor,
+    Guid tenantId,
+    IReadOnlyList<Guid> deviceIds,
+    CancellationToken cancellationToken)
+  {
+    var reachable = await GetReachableDevices(actor, tenantId, deviceIds, cancellationToken);
+    return [.. deviceIds.Except(reachable.Select(x => x.Id))];
   }
 }
