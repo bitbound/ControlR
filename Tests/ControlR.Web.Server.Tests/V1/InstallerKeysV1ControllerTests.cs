@@ -222,12 +222,7 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
         AllowedUses: 1))).Result!).Value);
 
     var keyManager = scope.ServiceProvider.GetRequiredService<IAgentInstallerKeyManager>();
-    var consumed = await keyManager.ValidateAndConsumeKey(
-      created.Id,
-      created.KeySecret,
-      Guid.NewGuid(),
-      cancellationToken: TestContext.Current.CancellationToken);
-    Assert.True(consumed.IsSuccess, consumed.Reason);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, created.Id);
 
     var key = await GetKeyAsync(controller, tenant.Id, created.Id);
 
@@ -434,9 +429,56 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
     var userB = await services.CreateTestUser(tenant.Id, "usagereader@test.local");
     var controllerB = await scope.CreateControllerWithUser<InstallerKeysController>(userB);
 
-    var result = await controllerB.GetUsages(keyId, tenant.Id, TestContext.Current.CancellationToken);
+    var result = await controllerB.GetUsages(keyId, tenant.Id, cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.IsType<NotFoundResult>(result);
+  }
+
+  [Fact]
+  public async Task GetUsages_WhenPageSizeIsOutOfRange_ClampsIt()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Clamp Tenant",
+      "clampowner@test.local");
+    var keyId = await CreateKeyAsync(controller, tenant.Id);
+
+    var tooSmall = Assert.IsType<InstallerKeyUsagesResponseDto>(
+      Assert.IsType<OkObjectResult>(await controller.GetUsages(keyId, tenant.Id, page: -5, pageSize: 0, cancellationToken: TestContext.Current.CancellationToken)).Value);
+    Assert.Equal(1, tooSmall.PageSize);
+    Assert.Equal(0, tooSmall.Page);
+
+    var tooLarge = Assert.IsType<InstallerKeyUsagesResponseDto>(
+      Assert.IsType<OkObjectResult>(await controller.GetUsages(keyId, tenant.Id, page: 0, pageSize: 10_000, cancellationToken: TestContext.Current.CancellationToken)).Value);
+    Assert.Equal(200, tooLarge.PageSize);
+  }
+
+  [Fact]
+  public async Task GetUsages_WhenSearching_PassesTheSearchThrough()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Search Tenant",
+      "searchowner@test.local");
+    var keyId = await CreateKeyAsync(controller, tenant.Id);
+
+    var device = await services.CreateTestDevice(tenant.Id);
+    var keyManager = services.GetRequiredService<IAgentInstallerKeyManager>();
+    var key = await keyManager.TryGetKey(keyId, tenant.Id);
+    Assert.True(key.IsSuccess, key.Reason);
+
+    await InstallerKeyTestEnrollment.ConsumeTestUse(services, keyManager, keyId, device.Id);
+
+    var result = Assert.IsType<InstallerKeyUsagesResponseDto>(
+      Assert.IsType<OkObjectResult>(await controller.GetUsages(keyId, tenant.Id, search: "no-such-device-name", cancellationToken: TestContext.Current.CancellationToken)).Value);
+
+    Assert.Empty(result.Items);
+    Assert.Equal(0, result.TotalItems);
   }
 
   [Fact]

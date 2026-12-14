@@ -64,7 +64,7 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
 
   [HttpGet("usages/{keyId:guid}")]
   [Authorize(Policy = PolicyNames.RequireInstallerKeyAnyRead)]
-  [ApiDeprecated("/api/v1/installer-keys/{keyId}/usages?tenantId=", Note = "The replacement requires tenantId as a query parameter and returns an Items envelope.")]
+  [ApiDeprecated("/api/v1/installer-keys/{keyId}/usages?tenantId=", Note = "The replacement requires tenantId as a query parameter, returns an Items envelope, and pages. This route returns the whole retained window in one array.")]
   public async Task<ActionResult<IReadOnlyList<InternalDtos.AgentInstallerKeyUsageDto>>> GetUsages([FromRoute] Guid keyId)
   {
     if (!User.TryGetTenantId(out var tenantId))
@@ -72,7 +72,15 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
       return BadRequest("User tenant not found.");
     }
 
-    var result = await _installerKeyManager.GetKeyUsages(keyId, User, tenantId, HttpContext.RequestAborted);
+    // This route has no paging parameters, so it keeps returning every retained row rather than
+    // silently dropping all but the first page.
+    var result = await _installerKeyManager.GetKeyUsages(
+      keyId,
+      User,
+      tenantId,
+      page: 0,
+      pageSize: int.MaxValue,
+      cancellationToken: HttpContext.RequestAborted);
     if (!result.IsSuccess)
     {
       return result.ToHttpResult().ToActionResult();

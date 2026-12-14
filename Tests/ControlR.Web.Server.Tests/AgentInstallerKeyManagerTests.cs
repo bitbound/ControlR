@@ -34,6 +34,26 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task ConsumeKey_RecordsRemoteIpAddress()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: 1,
+        expiration: null,
+        friendlyName: "Test Key");
+
+    var remoteIp = "192.168.1.100";
+    await InstallerKeyTestEnrollment.ConsumeTestUse(_testApp.Services, _keyManager, dto.Id, remoteIpAddress: remoteIp);
+
+    using var scope = _testApp.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var usage = await db.AgentInstallerKeyUsages.SingleAsync(x => x.AgentInstallerKeyId == dto.Id, TestContext.Current.CancellationToken);
+    Assert.Equal(remoteIp, usage.RemoteIpAddress);
+  }
+
+  [Fact]
   public async Task ConsumeKey_WhenAllowedUsesAreSpent_RefusesWithoutAddingAUsage()
   {
     var dto = await _keyManager.CreateKey(
@@ -44,12 +64,10 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Spent Consume Key");
 
-    var first = await _keyManager.ValidateAndConsumeKey(
-      dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    Assert.True(first.IsSuccess, first.Reason);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(_testApp.Services, _keyManager, dto.Id);
 
-    // The per-key lock serializes enrollments, so the recount inside ConsumeKey is only reachable
-    // by calling it directly on a key that is already spent.
+    // The per-key lock serializes enrollments, so the counter claim inside ConsumeKey is only
+    // reachable by calling it directly on a key that is already spent.
     using var scope = _testApp.CreateScope();
     await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
     var key = await db.AgentInstallerKeys.SingleAsync(x => x.Id == dto.Id, TestContext.Current.CancellationToken);
@@ -376,11 +394,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
-    await _keyManager.ValidateAndConsumeKey(
-      dto.Id,
-      dto.KeySecret,
-      device.Id,
-      cancellationToken: TestContext.Current.CancellationToken);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(_testApp.Services, _keyManager, dto.Id, device.Id);
 
     using (var scope = _testApp.CreateScope())
     {
@@ -400,6 +414,159 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   public async ValueTask DisposeAsync()
   {
     await _testApp.DisposeAsync();
+  }
+
+  [Fact]
+  public async Task Enroll_WhenConcurrent_DoesNotExceedAllowedUses()
+  {
+    var dto = await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "Concurrent Key");
+
+    const int attempts = 8;
+    var tasks = Enumerable.Range(0, attempts).Select(_ =>
+      InstallerKeyTestEnrollment.EnrollTestDevice(_testApp.Services, _tenantId, dto.Id, dto.KeySecret));
+
+    var results = await Task.WhenAll(tasks);
+
+    Assert.Equal(1, results.Count(r => r.IsSuccess));
+  }
+
+  [Fact]
+  public async Task Enroll_WhenExpirationPassed_RejectsRequest()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: null,
+        expiration: _timeProvider.GetLocalNow().AddHours(1),
+        friendlyName: "Test Key");
+
+    _timeProvider.Advance(TimeSpan.FromHours(2));
+
+    var result = await InstallerKeyTestEnrollment.EnrollTestDevice(_testApp.Services, _tenantId, dto.Id, dto.KeySecret);
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.BadRequest, result.ErrorCode);
+    Assert.Contains("expired", result.Reason, StringComparison.OrdinalIgnoreCase);
+
+    var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
+    Assert.False(validateResult.IsSuccess);
+  }
+
+  [Fact]
+  public async Task Enroll_WhenKeyRevoked_DoesNotConsumeUsage()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: 1,
+        expiration: null,
+        friendlyName: "Revoked Consume Key");
+
+    var revoke = await _keyManager.RevokeKey(
+      dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
+    Assert.True(revoke.IsSuccess, revoke.Reason);
+
+    var result = await InstallerKeyTestEnrollment.EnrollTestDevice(_testApp.Services, _tenantId, dto.Id, dto.KeySecret);
+    Assert.False(result.IsSuccess);
+    Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
+
+    var usages = await _keyManager.GetKeyUsages(dto.Id, _creator, _tenantId, cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(usages.IsSuccess);
+    Assert.Empty(usages.Value.Items);
+  }
+
+  [Fact]
+  public async Task Enroll_WhenOnlyUsesSet_IgnoresTheClock()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: 1,
+        expiration: null,
+        friendlyName: "Uses Only");
+
+    _timeProvider.Advance(TimeSpan.FromDays(365));
+
+    var consumed = await InstallerKeyTestEnrollment.EnrollTestDevice(_testApp.Services, _tenantId, dto.Id, dto.KeySecret);
+    Assert.True(consumed.IsSuccess, consumed.Reason);
+
+    var exhausted = await InstallerKeyTestEnrollment.EnrollTestDevice(_testApp.Services, _tenantId, dto.Id, dto.KeySecret);
+
+    Assert.False(exhausted.IsSuccess);
+    Assert.Equal("Key has no allowed installs remaining", exhausted.Reason);
+  }
+
+  [Fact]
+  public async Task Enroll_WhenTokenIsCancelled_DoesNotConsumeUsage()
+  {
+    var dto = await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "Cancelled Key");
+
+    using var cts = new CancellationTokenSource();
+    await cts.CancelAsync();
+
+    using var scope = _testApp.CreateScope();
+    var coordinator = scope.ServiceProvider.GetRequiredService<IAgentEnrollmentCoordinator>();
+    var deviceDto = TestDeviceDtos.Create(_tenantId);
+
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+      coordinator.Enroll(dto.Id, dto.KeySecret, deviceDto, tagIds: null, publicKeyBase64: null, customerId: null, remoteIpAddress: null, cts.Token));
+
+    var usages = await _keyManager.GetKeyUsages(dto.Id, _creator, _tenantId, cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(usages.IsSuccess);
+    Assert.Empty(usages.Value.Items);
+  }
+
+  [Theory]
+  [InlineData(1)]
+  [InlineData(5)]
+  [InlineData(10)]
+  public async Task Enroll_WhenUsesAreUsedUp_Fails(uint allowedUses)
+  {
+    var dto = await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: allowedUses,
+      expiration: null,
+      friendlyName: null);
+
+    for (var i = 0; i < allowedUses; i++)
+    {
+      var validateResult = await InstallerKeyTestEnrollment.EnrollTestDevice(_testApp.Services, _tenantId, dto.Id, dto.KeySecret);
+      Assert.True(validateResult.IsSuccess, validateResult.Reason);
+    }
+
+    var finalValidateResult = await InstallerKeyTestEnrollment.EnrollTestDevice(_testApp.Services, _tenantId, dto.Id, dto.KeySecret);
+    Assert.False(finalValidateResult.IsSuccess);
+  }
+
+  [Fact]
+  public async Task Enroll_WhenUsesRemain_Succeeds()
+  {
+    var dto = await _keyManager.CreateKey(
+      tenantId: _tenantId,
+      creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: null);
+
+    var validateResult = await InstallerKeyTestEnrollment.EnrollTestDevice(_testApp.Services, _tenantId, dto.Id, dto.KeySecret);
+    Assert.True(validateResult.IsSuccess, validateResult.Reason);
   }
 
   [Fact]
@@ -427,44 +594,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     var keys = await GetAllKeysAsync(_creator);
     Assert.Equal(2, keys.Count);
-  }
-
-  [Fact]
-  public async Task GetAllKeys_FiltersOldUsageEntriesFromSummary()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput,
-      testDatabaseName: $"{Guid.NewGuid()}",
-      extraConfiguration: new Dictionary<string, string?>
-      {
-        { "AppOptions:AgentInstallerKeyHistoryDays", "1" }
-      });
-
-    var keyManager = (AgentInstallerKeyManager)testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
-    var timeProvider = testApp.TimeProvider;
-    var tenant = await testApp.Services.CreateTestTenant();
-    var user = await testApp.Services.CreateTestUser(tenant.Id);
-
-    var dto = await keyManager.CreateKey(
-        tenantId: tenant.Id,
-        creatorId: user.Id,
-        creatorKind: InstallerKeyCreatorKind.User,
-        allowedUses: null,
-        expiration: null,
-        friendlyName: "Test Key");
-
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-
-    timeProvider.Advance(TimeSpan.FromDays(2));
-
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-
-    var result = await keyManager.GetAllKeys(tenant.Id, TestActors.UserPrincipal(user.Id, tenant.Id), TestContext.Current.CancellationToken);
-    Assert.True(result.IsSuccess, result.Reason);
-    var key = Assert.Single(result.Value);
-    Assert.Equal(1, key.UsageCount);
-    Assert.Equal(3, key.TotalUsageCount);
-    Assert.NotNull(key.CreatorName);
   }
 
   [Fact]
@@ -523,6 +652,44 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
+  public async Task GetAllKeys_UsageCountIsTheDurableInstallCount()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput,
+      testDatabaseName: $"{Guid.NewGuid()}",
+      extraConfiguration: new Dictionary<string, string?>
+      {
+        { "AppOptions:AgentInstallerKeyHistoryDays", "1" }
+      });
+
+    var keyManager = (AgentInstallerKeyManager)testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+    var timeProvider = testApp.TimeProvider;
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+
+    var dto = await keyManager.CreateKey(
+        tenantId: tenant.Id,
+        creatorId: user.Id,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "Test Key");
+
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
+
+    timeProvider.Advance(TimeSpan.FromDays(2));
+
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
+
+    var result = await keyManager.GetAllKeys(tenant.Id, TestActors.UserPrincipal(user.Id, tenant.Id), TestContext.Current.CancellationToken);
+    Assert.True(result.IsSuccess, result.Reason);
+    var key = Assert.Single(result.Value);
+    // The counter survives the history window, so all three installs count even though two are old.
+    Assert.Equal(3, key.UsageCount);
+    Assert.NotNull(key.CreatorName);
+  }
+
+  [Fact]
   public async Task GetAllKeys_WhenADeviceWasInstalledWithTheKey_ReportsTheDeviceCount()
   {
     var dto = await CreateRevokeSubject("Installed With");
@@ -559,8 +726,8 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Old Usages Key");
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
 
     testApp.TimeProvider.Advance(TimeSpan.FromDays(2));
 
@@ -569,7 +736,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     var key = Assert.Single(result.Value);
     Assert.Equal(2, key.UsageCount);
-    Assert.Equal(2, key.TotalUsageCount);
     Assert.Equal(InstallerKeyStatus.Exhausted, key.Status);
   }
 
@@ -610,9 +776,9 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Test Key");
 
-    await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(_testApp.Services, _keyManager, dto.Id);
 
-    var result = await _keyManager.GetKeyUsages(dto.Id, TestActors.UserPrincipal(Guid.NewGuid(), _tenantId), _tenantId, TestContext.Current.CancellationToken);
+    var result = await _keyManager.GetKeyUsages(dto.Id, TestActors.UserPrincipal(Guid.NewGuid(), _tenantId), _tenantId, cancellationToken: TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
   }
@@ -640,12 +806,12 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Test Key");
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
 
     timeProvider.Advance(TimeSpan.FromDays(2));
 
-    var result = await keyManager.GetKeyUsages(dto.Id, TestActors.UserPrincipal(user.Id, tenant.Id), tenant.Id, TestContext.Current.CancellationToken);
+    var result = await keyManager.GetKeyUsages(dto.Id, TestActors.UserPrincipal(user.Id, tenant.Id), tenant.Id, cancellationToken: TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess);
     Assert.Empty(result.Value.Items);
     Assert.Equal(1, result.Value.HistoryDays);
@@ -654,9 +820,33 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   [Fact]
   public async Task GetKeyUsages_KeyNotFound_Fails()
   {
-    var result = await _keyManager.GetKeyUsages(Guid.NewGuid(), _creator, _tenantId, TestContext.Current.CancellationToken);
+    var result = await _keyManager.GetKeyUsages(Guid.NewGuid(), _creator, _tenantId, cancellationToken: TestContext.Current.CancellationToken);
     Assert.False(result.IsSuccess);
     Assert.Equal(HttpResultErrorCode.NotFound, result.ErrorCode);
+  }
+
+  [Fact]
+  public async Task GetKeyUsages_PaginatesAndReportsTotal()
+  {
+    var dto = await _keyManager.CreateKey(
+        tenantId: _tenantId,
+        creatorId: _creatorId,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "Paged Key");
+
+    for (var i = 0; i < 5; i++)
+    {
+      await InstallerKeyTestEnrollment.ConsumeTestUse(_testApp.Services, _keyManager, dto.Id);
+    }
+
+    var result = await _keyManager.GetKeyUsages(dto.Id, _creator, _tenantId, page: 0, pageSize: 2, cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(result.IsSuccess, result.Reason);
+    Assert.Equal(2, result.Value.Items.Count);
+    Assert.Equal(5, result.Value.TotalItems);
+    Assert.Equal(0, result.Value.Page);
+    Assert.Equal(2, result.Value.PageSize);
   }
 
   [Fact]
@@ -672,10 +862,10 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     var device = await _testApp.Services.CreateTestDevice(_tenantId);
     var missingDeviceId = Guid.NewGuid();
-    await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, device.Id, "1.2.3.4", cancellationToken: TestContext.Current.CancellationToken);
-    await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, missingDeviceId, "5.6.7.8", cancellationToken: TestContext.Current.CancellationToken);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(_testApp.Services, _keyManager, dto.Id, device.Id, "1.2.3.4");
+    await InstallerKeyTestEnrollment.ConsumeTestUse(_testApp.Services, _keyManager, dto.Id, missingDeviceId, "5.6.7.8");
 
-    var result = await _keyManager.GetKeyUsages(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
+    var result = await _keyManager.GetKeyUsages(dto.Id, _creator, _tenantId, cancellationToken: TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess);
     Assert.Equal(2, result.Value.Items.Count);
 
@@ -691,7 +881,55 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task GetKeyUsages_WhenAUseLimitedKeyHasUsagesOlderThanTheHistoryWindow_ReturnsThemAll()
+  public async Task GetKeyUsages_WhenAnotherTenantHasAMatchingDeviceName_DoesNotMatchIt()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var otherTenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"usage-search-tenant-{Guid.NewGuid():N}@test.local");
+    var keyManager = testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var dto = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Tenant Search Key");
+
+    // The usage names a device id that only exists in another tenant, so the tenant-scoped join must
+    // not supply that device's name to the match.
+    var foreignDevice = await testApp.Services.CreateTestDevice(otherTenant.Id);
+
+    await using (var scope = testApp.Services.CreateAsyncScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var stored = await db.Devices.IgnoreQueryFilters().SingleAsync(x => x.Id == foreignDevice.Id, TestContext.Current.CancellationToken);
+      stored.Name = "Foreign-Charlie";
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id, foreignDevice.Id);
+
+    // Clear the recorded snapshot so the only possible source of the name is the device join.
+    await using (var scope = testApp.Services.CreateAsyncScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var usage = await db.AgentInstallerKeyUsages.SingleAsync(x => x.AgentInstallerKeyId == dto.Id, TestContext.Current.CancellationToken);
+      usage.DeviceName = null;
+      usage.DeviceAlias = null;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var actor = TestActors.UserPrincipal(user.Id, tenant.Id);
+    var result = await keyManager.GetKeyUsages(dto.Id, actor, tenant.Id, search: "foreign", cancellationToken: TestContext.Current.CancellationToken);
+
+    Assert.True(result.IsSuccess, result.Reason);
+    Assert.Empty(result.Value.Items);
+  }
+
+  [Fact]
+  public async Task GetKeyUsages_WhenAUseLimitedKeyHasUsagesOlderThanTheHistoryWindow_FiltersThem()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput,
       testDatabaseName: $"{Guid.NewGuid()}",
@@ -712,15 +950,215 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         expiration: null,
         friendlyName: "Old Usages Key");
 
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
 
     testApp.TimeProvider.Advance(TimeSpan.FromDays(2));
 
-    var result = await keyManager.GetKeyUsages(dto.Id, TestActors.UserPrincipal(user.Id, tenant.Id), tenant.Id, TestContext.Current.CancellationToken);
+    var result = await keyManager.GetKeyUsages(dto.Id, TestActors.UserPrincipal(user.Id, tenant.Id), tenant.Id, cancellationToken: TestContext.Current.CancellationToken);
     Assert.True(result.IsSuccess, result.Reason);
-    Assert.Equal(2, result.Value.Items.Count);
-    Assert.Null(result.Value.HistoryDays);
+    // Usage rows are history for every key, so the retention window hides these old rows.
+    Assert.Empty(result.Value.Items);
+    Assert.Equal(1, result.Value.HistoryDays);
+  }
+
+  [Fact]
+  public async Task GetKeyUsages_WhenRequestingASecondPage_SkipsTheFirstPage()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"usage-page2-{Guid.NewGuid():N}@test.local");
+    var keyManager = testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var dto = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Second Page Key");
+
+    for (var i = 0; i < 3; i++)
+    {
+      await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
+    }
+
+    var actor = TestActors.UserPrincipal(user.Id, tenant.Id);
+    var firstPage = await keyManager.GetKeyUsages(dto.Id, actor, tenant.Id, page: 0, pageSize: 2, cancellationToken: TestContext.Current.CancellationToken);
+    var secondPage = await keyManager.GetKeyUsages(dto.Id, actor, tenant.Id, page: 1, pageSize: 2, cancellationToken: TestContext.Current.CancellationToken);
+
+    Assert.True(firstPage.IsSuccess, firstPage.Reason);
+    Assert.True(secondPage.IsSuccess, secondPage.Reason);
+    Assert.Equal(2, firstPage.Value.Items.Count);
+    Assert.Equal(3, secondPage.Value.TotalItems);
+
+    var secondRow = Assert.Single(secondPage.Value.Items);
+    Assert.DoesNotContain(secondRow.Id, firstPage.Value.Items.Select(x => x.Id));
+  }
+
+  [Fact]
+  public async Task GetKeyUsages_WhenSearchingByDeviceName_MatchesOnlyThatDevice()
+  {
+    // The search composes after a LeftJoin, so it has to translate on the relational provider.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"usage-search-{Guid.NewGuid():N}@test.local");
+    var keyManager = testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var dto = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Search Key");
+
+    var matched = await testApp.Services.CreateTestDevice(tenant.Id);
+    var other = await testApp.Services.CreateTestDevice(tenant.Id);
+
+    await using (var scope = testApp.Services.CreateAsyncScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var stored = await db.Devices.SingleAsync(x => x.Id == matched.Id, TestContext.Current.CancellationToken);
+      stored.Name = "Findable-Alpha";
+      stored.AgentInstallerKeyId = dto.Id;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id, matched.Id);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id, other.Id);
+
+    var actor = TestActors.UserPrincipal(user.Id, tenant.Id);
+    var result = await keyManager.GetKeyUsages(dto.Id, actor, tenant.Id, search: "findable", cancellationToken: TestContext.Current.CancellationToken);
+
+    Assert.True(result.IsSuccess, result.Reason);
+    var usage = Assert.Single(result.Value.Items);
+    Assert.Equal(matched.Id, usage.DeviceId);
+    Assert.Equal(1, result.Value.TotalItems);
+  }
+
+  [Fact]
+  public async Task GetKeyUsages_WhenSearchingForADeletedDevice_MatchesTheRecordedName()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"usage-search-deleted-{Guid.NewGuid():N}@test.local");
+    var keyManager = testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var dto = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Deleted Search Key");
+
+    var device = await testApp.Services.CreateTestDevice(tenant.Id);
+
+    await using (var scope = testApp.Services.CreateAsyncScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var stored = await db.Devices.SingleAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+      stored.Name = "Ghost-Bravo";
+      stored.AgentInstallerKeyId = dto.Id;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id, device.Id);
+
+    await using (var scope = testApp.Services.CreateAsyncScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var stored = await db.Devices.SingleAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+      db.Devices.Remove(stored);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var actor = TestActors.UserPrincipal(user.Id, tenant.Id);
+    var result = await keyManager.GetKeyUsages(dto.Id, actor, tenant.Id, search: "ghost", cancellationToken: TestContext.Current.CancellationToken);
+
+    Assert.True(result.IsSuccess, result.Reason);
+    var usage = Assert.Single(result.Value.Items);
+    Assert.Equal("Ghost-Bravo", usage.DeviceName);
+  }
+
+  [Fact]
+  public async Task GetKeyUsages_WhenSearchIsALikeWildcard_MatchesItLiterally()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id, email: $"usage-wildcard-{Guid.NewGuid():N}@test.local");
+    var keyManager = testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+
+    var dto = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: null,
+      expiration: null,
+      friendlyName: "Wildcard Key");
+
+    var literal = await testApp.Services.CreateTestDevice(tenant.Id);
+    var other = await testApp.Services.CreateTestDevice(tenant.Id);
+
+    await using (var scope = testApp.Services.CreateAsyncScope())
+    {
+      await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+      var stored = await db.Devices.SingleAsync(x => x.Id == literal.Id, TestContext.Current.CancellationToken);
+      stored.Name = "Disk-100%-Full";
+      stored.AgentInstallerKeyId = dto.Id;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id, literal.Id);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id, other.Id);
+
+    var actor = TestActors.UserPrincipal(user.Id, tenant.Id);
+
+    // An unescaped '%' would be a LIKE wildcard and match every row.
+    var percent = await keyManager.GetKeyUsages(dto.Id, actor, tenant.Id, search: "%", cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(percent.IsSuccess, percent.Reason);
+    var usage = Assert.Single(percent.Value.Items);
+    Assert.Equal(literal.Id, usage.DeviceId);
+
+    var underscore = await keyManager.GetKeyUsages(dto.Id, actor, tenant.Id, search: "Disk_100", cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(underscore.IsSuccess, underscore.Reason);
+    Assert.Empty(underscore.Value.Items);
+  }
+
+  [Fact]
+  public async Task GetKeyUsages_WhenSomeEntriesAreOld_ReturnsOnlyRecent()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput,
+      testDatabaseName: $"{Guid.NewGuid()}",
+      extraConfiguration: new Dictionary<string, string?>
+      {
+        { "AppOptions:AgentInstallerKeyHistoryDays", "1" }
+      });
+
+    var keyManager = (AgentInstallerKeyManager)testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
+    var timeProvider = testApp.TimeProvider;
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+
+    var dto = await keyManager.CreateKey(
+        tenantId: tenant.Id,
+        creatorId: user.Id,
+        creatorKind: InstallerKeyCreatorKind.User,
+        allowedUses: null,
+        expiration: null,
+        friendlyName: "Test Key");
+
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
+
+    timeProvider.Advance(TimeSpan.FromDays(2));
+
+    await InstallerKeyTestEnrollment.ConsumeTestUse(testApp.Services, keyManager, dto.Id);
+
+    var result = await keyManager.GetKeyUsages(dto.Id, TestActors.UserPrincipal(user.Id, tenant.Id), tenant.Id, cancellationToken: TestContext.Current.CancellationToken);
+    Assert.True(result.IsSuccess);
+    Assert.Single(result.Value.Items);
   }
 
   [Fact]
@@ -768,7 +1206,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
       dto.Id,
       TestActors.UserPrincipal(user.Id, tenant.Id),
       tenant.Id,
-      TestContext.Current.CancellationToken);
+      cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.True(result.IsSuccess, result.Reason);
     var usage = Assert.Single(result.Value.Items);
@@ -1223,12 +1661,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
       expiration: null,
       friendlyName: "Spent Restore Key");
     var actor = _creator;
-    var consume = await _keyManager.ValidateAndConsumeKey(
-      dto.Id,
-      dto.KeySecret,
-      Guid.NewGuid(),
-      cancellationToken: TestContext.Current.CancellationToken);
-    Assert.True(consume.IsSuccess, consume.Reason);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(_testApp.Services, _keyManager, dto.Id);
     var revoke = await _keyManager.RevokeKey(dto.Id, InstallerKeyRevokedReason.Retired, actor, _tenantId, TestContext.Current.CancellationToken);
     Assert.True(revoke.IsSuccess, revoke.Reason);
 
@@ -1320,210 +1753,6 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
   }
 
   [Fact]
-  public async Task ValidateAndConsumeKey_Concurrent_DoesNotExceedAllowedUses()
-  {
-    var dto = await _keyManager.CreateKey(
-      tenantId: _tenantId,
-      creatorId: _creatorId,
-      creatorKind: InstallerKeyCreatorKind.User,
-      allowedUses: 1,
-      expiration: null,
-      friendlyName: "Concurrent Key");
-
-    const int attempts = 8;
-    var tasks = Enumerable.Range(0, attempts).Select(_ =>
-      _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken));
-
-    var results = await Task.WhenAll(tasks);
-
-    Assert.Equal(1, results.Count(r => r.IsSuccess));
-  }
-
-  [Fact]
-  public async Task ValidateAndConsumeKey_DoesNotShowExpiredUsageEntries()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput,
-      testDatabaseName: $"{Guid.NewGuid()}",
-      extraConfiguration: new Dictionary<string, string?>
-      {
-        { "AppOptions:AgentInstallerKeyHistoryDays", "1" }
-      });
-
-    var keyManager = (AgentInstallerKeyManager)testApp.Services.GetRequiredService<IAgentInstallerKeyManager>();
-    var timeProvider = testApp.TimeProvider;
-    var tenant = await testApp.Services.CreateTestTenant();
-    var user = await testApp.Services.CreateTestUser(tenant.Id);
-
-    var dto = await keyManager.CreateKey(
-        tenantId: tenant.Id,
-        creatorId: user.Id,
-        creatorKind: InstallerKeyCreatorKind.User,
-        allowedUses: null,
-        expiration: null,
-        friendlyName: "Test Key");
-
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-
-    timeProvider.Advance(TimeSpan.FromDays(2));
-
-    await keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-
-    var result = await keyManager.GetKeyUsages(dto.Id, TestActors.UserPrincipal(user.Id, tenant.Id), tenant.Id, TestContext.Current.CancellationToken);
-    Assert.True(result.IsSuccess);
-    Assert.Single(result.Value.Items);
-  }
-
-  [Fact]
-  public async Task ValidateAndConsumeKey_RecordsRemoteIpAddress()
-  {
-    var dto = await _keyManager.CreateKey(
-        tenantId: _tenantId,
-        creatorId: _creatorId,
-        creatorKind: InstallerKeyCreatorKind.User,
-        allowedUses: 1,
-        expiration: null,
-        friendlyName: "Test Key");
-
-    var remoteIp = "192.168.1.100";
-    var deviceId = Guid.NewGuid();
-    var validateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, deviceId, remoteIp, cancellationToken: TestContext.Current.CancellationToken);
-    Assert.True(validateResult.IsSuccess);
-  }
-
-  [Fact]
-  public async Task ValidateAndConsumeKey_WhenExpirationPassed_RejectsRequest()
-  {
-    var dto = await _keyManager.CreateKey(
-        tenantId: _tenantId,
-        creatorId: _creatorId,
-        creatorKind: InstallerKeyCreatorKind.User,
-        allowedUses: null,
-        expiration: _timeProvider.GetLocalNow().AddHours(1),
-        friendlyName: "Test Key");
-
-    _timeProvider.Advance(TimeSpan.FromHours(2));
-
-    var result = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    Assert.False(result.IsSuccess);
-    Assert.Equal(HttpResultErrorCode.BadRequest, result.ErrorCode);
-    Assert.Contains("expired", result.Reason, StringComparison.OrdinalIgnoreCase);
-
-    var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
-    Assert.False(validateResult.IsSuccess);
-  }
-
-  [Fact]
-  public async Task ValidateAndConsumeKey_WhenKeyRevoked_DoesNotConsumeUsage()
-  {
-    var dto = await _keyManager.CreateKey(
-        tenantId: _tenantId,
-        creatorId: _creatorId,
-        creatorKind: InstallerKeyCreatorKind.User,
-        allowedUses: 1,
-        expiration: null,
-        friendlyName: "Revoked Consume Key");
-
-    var revoke = await _keyManager.RevokeKey(
-      dto.Id, InstallerKeyRevokedReason.Retired, _creator, _tenantId, TestContext.Current.CancellationToken);
-    Assert.True(revoke.IsSuccess, revoke.Reason);
-
-    var result = await _keyManager.ValidateAndConsumeKey(
-      dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    Assert.False(result.IsSuccess);
-    Assert.Equal(HttpResultErrorCode.Forbidden, result.ErrorCode);
-
-    var usages = await _keyManager.GetKeyUsages(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
-    Assert.True(usages.IsSuccess);
-    Assert.Empty(usages.Value.Items);
-  }
-
-  [Fact]
-  public async Task ValidateAndConsumeKey_WhenOnlyUsesSet_IgnoresTheClock()
-  {
-    var dto = await _keyManager.CreateKey(
-        tenantId: _tenantId,
-        creatorId: _creatorId,
-        creatorKind: InstallerKeyCreatorKind.User,
-        allowedUses: 1,
-        expiration: null,
-        friendlyName: "Uses Only");
-
-    _timeProvider.Advance(TimeSpan.FromDays(365));
-
-    var consumed = await _keyManager.ValidateAndConsumeKey(
-      dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    Assert.True(consumed.IsSuccess, consumed.Reason);
-
-    var exhausted = await _keyManager.ValidateAndConsumeKey(
-      dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-
-    Assert.False(exhausted.IsSuccess);
-    Assert.Equal("Key has no allowed installs remaining", exhausted.Reason);
-  }
-
-  [Fact]
-  public async Task ValidateAndConsumeKey_WhenTokenIsCancelled_DoesNotConsumeUsage()
-  {
-    var dto = await _keyManager.CreateKey(
-      tenantId: _tenantId,
-      creatorId: _creatorId,
-      creatorKind: InstallerKeyCreatorKind.User,
-      allowedUses: 1,
-      expiration: null,
-      friendlyName: "Cancelled Key");
-
-    using var cts = new CancellationTokenSource();
-    await cts.CancelAsync();
-
-    await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-      _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: cts.Token));
-
-    var usages = await _keyManager.GetKeyUsages(dto.Id, _creator, _tenantId, TestContext.Current.CancellationToken);
-    Assert.True(usages.IsSuccess);
-    Assert.Empty(usages.Value.Items);
-  }
-
-  [Theory]
-  [InlineData(1)]
-  [InlineData(5)]
-  [InlineData(10)]
-  public async Task ValidateAndConsumeKey_WhenUsesAreUsedUp_Fails(uint allowedUses)
-  {
-    var dto = await _keyManager.CreateKey(
-      tenantId: _tenantId,
-      creatorId: _creatorId,
-        creatorKind: InstallerKeyCreatorKind.User,
-      allowedUses: allowedUses,
-      expiration: null,
-      friendlyName: null);
-
-    for (var i = 0; i < allowedUses; i++)
-    {
-      var validateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-      Assert.True(validateResult.IsSuccess);
-    }
-
-    var finalValidateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    Assert.False(finalValidateResult.IsSuccess);
-  }
-
-  [Fact]
-  public async Task ValidateAndConsumeKey_WhenUsesRemain_Succeeds()
-  {
-    var dto = await _keyManager.CreateKey(
-      tenantId: _tenantId,
-      creatorId: _creatorId,
-        creatorKind: InstallerKeyCreatorKind.User,
-      allowedUses: 1,
-      expiration: null,
-      friendlyName: null);
-
-    var validateResult = await _keyManager.ValidateAndConsumeKey(dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    Assert.True(validateResult.IsSuccess);
-  }
-
-  [Fact]
   public async Task ValidateKey_DoesNotConsumeUsage()
   {
     var dto = await _keyManager.CreateKey(
@@ -1596,9 +1825,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
 
     for (var i = 0; i < 3; i++)
     {
-      var consumed = await _keyManager.ValidateAndConsumeKey(
-        dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-      Assert.True(consumed.IsSuccess, consumed.Reason);
+      await InstallerKeyTestEnrollment.ConsumeTestUse(_testApp.Services, _keyManager, dto.Id);
     }
 
     var validateResult = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
@@ -1786,9 +2013,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
         friendlyName: "Auto Delete Uses",
         autoDelete: true);
 
-    var first = await _keyManager.ValidateAndConsumeKey(
-      dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    Assert.True(first.IsSuccess, first.Reason);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(_testApp.Services, _keyManager, dto.Id);
 
     var second = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(second.IsSuccess);
@@ -1808,9 +2033,7 @@ public class AgentInstallerKeyManagerTests(ITestOutputHelper testOutput) : IAsyn
       expiration: _timeProvider.GetUtcNow().AddDays(1),
       friendlyName: "One Install Key");
 
-    var first = await _keyManager.ValidateAndConsumeKey(
-      dto.Id, dto.KeySecret, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken);
-    Assert.True(first.IsSuccess, first.Reason);
+    await InstallerKeyTestEnrollment.ConsumeTestUse(_testApp.Services, _keyManager, dto.Id);
 
     var second = await _keyManager.ValidateKey(dto.Id, dto.KeySecret);
     Assert.False(second.IsSuccess);

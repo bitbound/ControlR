@@ -106,6 +106,12 @@ public static class AppDbExtensions
     exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
 
   /// <summary>
+  /// True when the database refused a write because a unique index already holds that value.
+  /// </summary>
+  public static bool IsUniqueViolation(this DbUpdateException exception) =>
+    exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+
+  /// <summary>
   /// Saves, or returns <see cref="SaveChangesResult.ConflictDetected"/> when a
   /// <see cref="DbUpdateException"/> is confirmed by <paramref name="conflictPredicate"/>.
   /// Other update exceptions are rethrown.

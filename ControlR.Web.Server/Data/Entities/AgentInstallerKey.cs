@@ -27,4 +27,5 @@ public class AgentInstallerKey : TenantEntityBase
     public DateTimeOffset? RevokedAt { get; set; }
     public InstallerKeyRevokedReason? RevokedReason { get; set; }
     public ICollection<AgentInstallerKeyUsage> Usages { get; set; } = [];
+    public int UsedCount { get; set; }
 }

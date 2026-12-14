@@ -2286,7 +2286,7 @@
         "tags": [
           "InstallerKeys"
         ],
-        "description": "Deprecated. Use `/api/v1/installer-keys/{keyId}/usages?tenantId=` instead. The replacement requires tenantId as a query parameter and returns an Items envelope.",
+        "description": "Deprecated. Use `/api/v1/installer-keys/{keyId}/usages?tenantId=` instead. The replacement requires tenantId as a query parameter, returns an Items envelope, and pages. This route returns the whole retained window in one array.",
         "parameters": [
           {
             "name": "keyId",
@@ -6950,12 +6950,6 @@
           "autoDelete": {
             "type": "boolean",
             "default": false
-          },
-          "totalUsageCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": "integer",
-            "format": "int32",
-            "default": 0
           },
           "deviceCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",

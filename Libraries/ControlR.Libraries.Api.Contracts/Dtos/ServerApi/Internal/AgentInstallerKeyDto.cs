@@ -15,7 +15,6 @@ public record AgentInstallerKeyDto(
     bool RevokeBlocksAuth = false,
     bool RevokeAutoUninstalls = false,
     bool AutoDelete = false,
-    int TotalUsageCount = 0,
     int DeviceCount = 0,
     InstallerKeyStatus Status = InstallerKeyStatus.Active,
     bool CanDelete = true,

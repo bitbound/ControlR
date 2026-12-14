@@ -1043,6 +1043,89 @@ public class DevicesControllerCreateDeviceTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task CreateDevice_WhenKeyIsSpentAndDeviceIsNew_Rejected()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    using var httpClient = await testServer.GetHttpClient();
+    var services = testServer.Services;
+
+    var tenant = await services.CreateTestTenant();
+    var user = await services.CreateTestUser(
+      tenantId: tenant.Id,
+      email: $"spent-new-{Guid.NewGuid():N}@example.com",
+      presets: [PermissionPresets.DeviceSuperUser, PermissionPresets.AgentInstaller]);
+
+    var keyManager = services.GetRequiredService<IAgentInstallerKeyManager>();
+    var installerKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "Spent New Device Key");
+
+    var firstDto = CreateDeviceDto(tenant.Id);
+    var first = await httpClient.PostAsJsonAsync(
+      HttpConstants.Agent.DevicesEndpoint,
+      new InternalDtos.CreateDeviceRequestDto(firstDto, installerKey.Id, installerKey.KeySecret, TagIds: null),
+      TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+    var secondDto = CreateDeviceDto(tenant.Id);
+    var second = await httpClient.PostAsJsonAsync(
+      HttpConstants.Agent.DevicesEndpoint,
+      new InternalDtos.CreateDeviceRequestDto(secondDto, installerKey.Id, installerKey.KeySecret, TagIds: null),
+      TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.BadRequest, second.StatusCode);
+  }
+
+  [Fact]
+  public async Task CreateDevice_WhenKeyIsSpentAndInstallerIsRerun_SucceedsWithoutConsuming()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    using var httpClient = await testServer.GetHttpClient();
+    var services = testServer.Services;
+
+    var tenant = await services.CreateTestTenant();
+    var user = await services.CreateTestUser(
+      tenantId: tenant.Id,
+      email: $"spent-rerun-{Guid.NewGuid():N}@example.com",
+      presets: [PermissionPresets.DeviceSuperUser, PermissionPresets.AgentInstaller]);
+
+    var keyManager = services.GetRequiredService<IAgentInstallerKeyManager>();
+    var installerKey = await keyManager.CreateKey(
+      tenantId: tenant.Id,
+      creatorId: user.Id,
+      creatorKind: InstallerKeyCreatorKind.User,
+      allowedUses: 1,
+      expiration: null,
+      friendlyName: "Spent Rerun Key");
+
+    var deviceDto = CreateDeviceDto(tenant.Id);
+    var requestDto = new InternalDtos.CreateDeviceRequestDto(deviceDto, installerKey.Id, installerKey.KeySecret, TagIds: null);
+
+    var first = await httpClient.PostAsJsonAsync(
+      HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+    // Re-running the installer presents the same device id and the now-spent key. The endpoint's own
+    // pre-check must not refuse it before enrollment is reached.
+    var rerun = await httpClient.PostAsJsonAsync(
+      HttpConstants.Agent.DevicesEndpoint, requestDto, TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.OK, rerun.StatusCode);
+
+    using var scope = services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var key = await db.AgentInstallerKeys.SingleAsync(x => x.Id == installerKey.Id, TestContext.Current.CancellationToken);
+    Assert.Equal(1, key.UsedCount);
+
+    // The repeat presentation is still recorded, so a leaked key's reuse stays visible.
+    Assert.Equal(
+      2,
+      await db.AgentInstallerKeyUsages.CountAsync(x => x.AgentInstallerKeyId == installerKey.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task CreateDevice_WithTags_ServerServiceAccountKey_DisabledAccount_Forbidden()
   {
     using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);

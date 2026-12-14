@@ -38,11 +38,17 @@ internal partial class V1Api
     });
   }
 
-  async Task<ApiResult<InstallerKeyUsagesResponseDto>> IInstallerKeysApi.GetInstallerKeyUsages(Guid keyId, Guid tenantId, CancellationToken cancellationToken)
+  async Task<ApiResult<InstallerKeyUsagesResponseDto>> IInstallerKeysApi.GetInstallerKeyUsages(Guid keyId, Guid tenantId, int page, int pageSize, string? search, CancellationToken cancellationToken)
   {
     return await _client.ExecuteApiCall(async () =>
     {
-      using var response = await _client.HttpClient.GetAsync($"{HttpConstants.V1.InstallerKeysEndpoint}/{keyId}/usages?tenantId={tenantId}", cancellationToken);
+      var query = $"tenantId={tenantId}&page={page}&pageSize={pageSize}";
+      if (!string.IsNullOrWhiteSpace(search))
+      {
+        query += $"&search={Uri.EscapeDataString(search)}";
+      }
+
+      using var response = await _client.HttpClient.GetAsync($"{HttpConstants.V1.InstallerKeysEndpoint}/{keyId}/usages?{query}", cancellationToken);
       await response.EnsureSuccessStatusCodeWithDetails();
       return await response.Content.ReadFromJsonAsync<InstallerKeyUsagesResponseDto>(cancellationToken);
     });
