@@ -19,6 +19,8 @@ public class AuditLogSearchQueryDto
   [MaxLength(DtoLimits.AuditLogSearchTextMaxLength)]
   public string? SearchText { get; set; }
 
+  public Guid? TargetId { get; set; }
+
   public string? TargetType { get; set; }
 
   public DateTimeOffset? To { get; set; }

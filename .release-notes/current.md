@@ -6,6 +6,8 @@
 - The authorization change log REST endpoint and its `ControlR.ApiClient` types are now called audit logs. Custom integrations or automation built against the old route or type names must be updated to the new ones.
 - The audit log permissions are now `tenant.audit-logs.read` and `server.audit-logs.read`, and the `PermissionNames` and `PolicyNames` constants in the shared contracts package are renamed to match. Existing grants carry over on upgrade, but automation that passes the old permission names must be updated.
 - The server setting `AppOptions:AuthorizationChangeLogRetentionDays` is now `AppOptions:AuditLogRetentionDays`, and the default is unchanged at 365 days. A deployment that sets the old key must update it.
+- The audit log list endpoint no longer returns each entry's before and after snapshots, and the `AuditLogDto` type no longer carries them. Read them from the new per-entry route, `/api/v1/audit-logs/{auditLogId}`.
+- The Authorization Logs pages are now called Audit Logs, and their addresses are `/audit-logs` and `/server-audit-logs`. Bookmarks to the old addresses must be updated.
 
 ## Enhancements
 
@@ -27,6 +29,7 @@
 - A key limited by installs no longer expires after 24 hours.
 - The installer log now says why an install was refused, such as a revoked key or an exhausted limit.
 - A download archive no longer includes symlinked subfolders.
+- Scripts and script schedules now keep a modification history, including the full script body before and after each change. Open it with the History button on the script or schedule page, which needs an audit log read permission.
 
 ## Fixes
 

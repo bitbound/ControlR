@@ -6,6 +6,7 @@ using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Extensions.Database;
 using ControlR.Web.Server.Hubs;
+using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.Scripts;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Identity;
@@ -631,6 +632,16 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
 
     Assert.False(schedule.IsEnabled);
     Assert.Null(schedule.NextRunAt);
+
+    var entry = await db.AuditLogs
+      .AsNoTracking()
+      .SingleAsync(
+        x => x.TargetId == scheduleId && x.ActionType == AuditLogActions.ScriptScheduleAutoDisabled,
+        TestContext.Current.CancellationToken);
+
+    Assert.Equal(AuditLogActorTypes.System, entry.ActorPrincipalType);
+    Assert.Null(entry.ActorPrincipalId);
+    Assert.Equal(schedule.TenantId, entry.OwningTenantId);
   }
 
   [Fact]
@@ -776,6 +787,7 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
       scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>(),
       agentHub.Object,
       testApp.TimeProvider,
+      scope.ServiceProvider.GetRequiredService<IAuditLogFactory>(),
       scope.ServiceProvider.GetRequiredService<ILogger<ScriptScheduleRunner>>());
 
     var run = await runner.Run(scheduleId, TestContext.Current.CancellationToken);

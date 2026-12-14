@@ -14,6 +14,7 @@ public partial class ScriptSchedules
     .OrderBy(x => x.Label)];
 
   private bool _canDeleteSchedules;
+  private bool _canReadAuditLogs;
   private bool _canWriteTenant;
   private List<CustomerDto> _customers = [];
   private IDisposable? _deviceChangeRegistration;
@@ -186,6 +187,9 @@ public partial class ScriptSchedules
     var state = await AuthState.GetAuthenticationStateAsync();
     _canWriteTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptSchedulesWrite);
     _canDeleteSchedules = state.User.HasClientPolicy(PolicyNames.RequireScriptSchedulesDelete);
+    _canReadAuditLogs =
+      state.User.HasClientPolicy(PolicyNames.RequireAuditLogsRead) ||
+      state.User.HasClientPolicy(PolicyNames.RequireServerAuditLogsRead);
 
     _deviceChangeRegistration = DeviceStore.RegisterChangeHandler(this, OnTargetNamesChanged);
     _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnScriptsChanged);
@@ -1001,6 +1005,24 @@ public partial class ScriptSchedules
     {
       IsBusy = false;
     }
+  }
+
+  private async Task ShowHistory()
+  {
+    if (SelectedSchedule is not { } schedule)
+    {
+      return;
+    }
+
+    var parameters = new DialogParameters<AuditHistoryDialog>
+    {
+      { x => x.TargetType, AuditLogTargetTypes.ScriptSchedule },
+      { x => x.TargetId, schedule.Id }
+    };
+
+    var options = new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Large };
+
+    await DialogService.ShowAsync<AuditHistoryDialog>($"History for {schedule.Name}", parameters, options);
   }
 
   private List<(Guid Id, string Name)> TargetOptions()

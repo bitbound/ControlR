@@ -4,7 +4,7 @@ public static class ClientRoutes
 {
   public const string About = "/about";
   public const string AssistViewer = "/assist-viewer";
-  public const string AuthorizationLogs = "/authorization-logs";
+  public const string AuditLogs = "/audit-logs";
   public const string Customers = "/customers";
   public const string Deploy = "/deploy";
   public const string DeviceAccess = "/device-access";
@@ -27,7 +27,7 @@ public static class ClientRoutes
   public const string PersonalAccessTokens = "/personal-access-tokens";
   public const string Scripts = "/scripts";
   public const string ScriptSchedules = "/script-schedules";
-  public const string ServerAuthorizationLogs = "/server-authorization-logs";
+  public const string ServerAuditLogs = "/server-audit-logs";
   public const string ServerLogs = "/server-logs";
   public const string ServerServiceAccounts = "/server-service-accounts";
   public const string ServerSettings = "/server-settings";

@@ -6,6 +6,11 @@ namespace ControlR.ApiClient.Interfaces.V1;
 
 public interface IAuditLogsApi
 {
+  [ApiRoute($"{HttpConstants.V1.AuditLogsEndpoint}/{{auditLogId}}", "GET")]
+  Task<ApiResult<AuditLogDetailDto>> GetAuditLogDetail(
+    Guid auditLogId,
+    CancellationToken cancellationToken = default);
+
   [ApiRoute($"{HttpConstants.V1.AuditLogsEndpoint}?tenantId={{tenantId}}", "GET")]
   Task<ApiResult<AuditLogsResponseDto>> GetAuditLogs(
     Guid tenantId,
@@ -14,6 +19,7 @@ public interface IAuditLogsApi
     string? actionType = null,
     string? actorType = null,
     string? targetType = null,
+    Guid? targetId = null,
     string? searchText = null,
     DateTimeOffset? from = null,
     DateTimeOffset? to = null,

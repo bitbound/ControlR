@@ -1,0 +1,16 @@
+@attribute [Route(ClientRoutes.ServerAuditLogs)]
+@attribute [Authorize(Policy = PolicyNames.RequireServerAuditLogsRead)]
+
+<PageTitle>Server Audit Logs</PageTitle>
+
+<PrimaryTitle>
+  Server Audit Logs
+</PrimaryTitle>
+
+<MudAlert Severity="Severity.Info" Class="mb-4">
+  Audit trail of changes across all tenants: permission assignments, credential scopes,
+  service accounts, groups, customers, scripts, and script schedules. Use the tenant filter to
+  narrow results to a specific tenant.
+</MudAlert>
+
+<AuditLogsPanel ShowTenantFilter="true" />

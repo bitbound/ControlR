@@ -1,0 +1,84 @@
+@using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.AuditLogs
+
+<MudDialog>
+  <DialogContent>
+    @if (_loading)
+    {
+      <div class="d-flex justify-center pa-6">
+        <MudProgressCircular Indeterminate="true" Color="Color.Info" />
+      </div>
+    }
+    else if (_entry is null)
+    {
+      <MudAlert Severity="Severity.Error">This entry could not be loaded.</MudAlert>
+    }
+    else
+    {
+      <MudSimpleTable Dense="true" Hover="false" Class="mb-3">
+        <tbody>
+          <tr>
+            <th>Action</th>
+            <td>@_entry.ActionType</td>
+          </tr>
+          <tr>
+            <th>Actor</th>
+            <td>@_entry.ActorPrincipalType @(_entry.ActorPrincipalId?.ToString("D") ?? "(none)")</td>
+          </tr>
+          <tr>
+            <th>Target</th>
+            <td>@_entry.TargetType @(_entry.TargetId?.ToString("D") ?? "(none)")</td>
+          </tr>
+          <tr>
+            <th>Time (Local)</th>
+            <td>@_entry.CreatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")</td>
+          </tr>
+          <tr>
+            <th>IP</th>
+            <td>@(_entry.IpAddress ?? "(none)")</td>
+          </tr>
+          <tr>
+            <th>Correlation ID</th>
+            <td>@(_entry.CorrelationId ?? "(none)")</td>
+          </tr>
+        </tbody>
+      </MudSimpleTable>
+
+      @if (_diff is null)
+      {
+        <MudText Typo="Typo.caption" Class="mb-3">
+          The content is too large to compute a diff. The full before and after are below.
+        </MudText>
+      }
+      else if (_diff.Count > 0)
+      {
+        <MudText Typo="Typo.subtitle2" Class="mb-1">Content changes</MudText>
+        <div class="snapshot mb-3">
+          @foreach (var line in _diff)
+          {
+            <div class="@LineClass(line.Kind)">@line.Text</div>
+          }
+        </div>
+        @if (_hiddenDiffLines > 0)
+        {
+          <MudText Typo="Typo.caption" Class="mb-3">
+            @_hiddenDiffLines more lines are not shown. The full before and after are below.
+          </MudText>
+        }
+      }
+
+      <MudGrid>
+        <MudItem xs="12" md="6">
+          <MudText Typo="Typo.subtitle2" Class="mb-1">Before</MudText>
+          <div class="snapshot">@(string.IsNullOrWhiteSpace(_entry.BeforeJson) ? "(none)" : _entry.BeforeJson)</div>
+        </MudItem>
+        <MudItem xs="12" md="6">
+          <MudText Typo="Typo.subtitle2" Class="mb-1">After</MudText>
+          <div class="snapshot">@(string.IsNullOrWhiteSpace(_entry.AfterJson) ? "(none)" : _entry.AfterJson)</div>
+        </MudItem>
+      </MudGrid>
+    }
+  </DialogContent>
+  <DialogActions>
+    <MudButton OnClick="Close">Close</MudButton>
+  </DialogActions>
+</MudDialog>

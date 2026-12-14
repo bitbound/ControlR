@@ -71,6 +71,31 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task CreateScript_RecordsTheStoredBodyInTheAuditLog()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Create History Tenant",
+      "create-history@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Run.ps1", null);
+
+    var entry = await db.AuditLogs.AsNoTracking().SingleAsync(
+      x => x.TargetId == scriptId && x.ActionType == AuditLogActions.ScriptCreated,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(AuditLogTargetTypes.ScriptDefinition, entry.TargetType);
+    Assert.Equal(tenant.Id, entry.OwningTenantId);
+    Assert.Equal(user.Id, entry.ActorPrincipalId);
+    Assert.Contains("Write-Host", entry.AfterJson);
+    Assert.Null(entry.BeforeJson);
+  }
+
+  [Fact]
   public async Task CreateScript_WhenContentIsNull_ReturnsBadRequest()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
@@ -224,6 +249,39 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
     Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
 
     Assert.NotNull(await db.ScriptFolders.FindAsync([folderId], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task DeleteScript_RecordsTheDeletedBodyInTheAuditLog()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Delete History Tenant",
+      "delete-history@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Run.ps1", null);
+
+    var result = await controller.Delete(
+      db,
+      scope.ServiceProvider.GetRequiredService<IAuthorizationService>(),
+      scriptId,
+      tenant.Id,
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<NoContentResult>(result);
+
+    var entry = await db.AuditLogs.AsNoTracking().SingleAsync(
+      x => x.TargetId == scriptId && x.ActionType == AuditLogActions.ScriptDeleted,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(AuditLogTargetTypes.ScriptDefinition, entry.TargetType);
+    Assert.Equal(tenant.Id, entry.OwningTenantId);
+    Assert.Contains("Write-Host", entry.BeforeJson);
+    Assert.Null(entry.AfterJson);
   }
 
   [Fact]
@@ -490,6 +548,40 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var stored = await db.ScriptDefinitions.FindAsync([script.Id], TestContext.Current.CancellationToken);
     Assert.Null(stored?.FolderId);
+  }
+
+  [Fact]
+  public async Task MoveScript_RecordsTheFolderChangeInTheAuditLog()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (folderController, tenant, user) = await scope.CreateControllerWithTestData<ScriptFoldersController>(
+      "Move History Tenant",
+      "move-history@test.local",
+      PermissionPresets.TenantAdministrator);
+    var folderId = await CreateFolderAsync(folderController, db, tenant.Id, "Ops");
+
+    var controller = await scope.CreateControllerWithUser<ScriptsController>(user);
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Run.ps1", null);
+
+    var result = await controller.Move(
+      db,
+      scriptId,
+      tenant.Id,
+      new ScriptMoveRequestDto(folderId),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<OkObjectResult>(result);
+
+    var entry = await db.AuditLogs.AsNoTracking().SingleAsync(
+      x => x.TargetId == scriptId && x.ActionType == AuditLogActions.ScriptMoved,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(AuditLogTargetTypes.ScriptDefinition, entry.TargetType);
+    Assert.Contains(folderId.ToString(), entry.AfterJson);
+    Assert.DoesNotContain(folderId.ToString(), entry.BeforeJson);
   }
 
   [Fact]
@@ -789,6 +881,43 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     var parent = await db.ScriptFolders.FindAsync([parentId], TestContext.Current.CancellationToken);
     Assert.Null(parent?.ParentId);
+  }
+
+  [Fact]
+  public async Task UpdateScript_RecordsBeforeAndAfterSnapshotsInTheAuditLog()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
+      "Update History Tenant",
+      "update-history@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Run.ps1", null);
+
+    var result = await controller.Update(
+      db,
+      scope.ServiceProvider.GetRequiredService<IScriptReachGate>(),
+      scope.ServiceProvider.GetRequiredService<IScriptScheduleTargetResolver>(),
+      scriptId,
+      tenant.Id,
+      new ScriptUpdateRequestDto("Run.ps1", null, "Write-Host 'rewritten'", null, 60, null),
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<OkObjectResult>(result.Result);
+
+    var entry = await db.AuditLogs.AsNoTracking().SingleAsync(
+      x => x.TargetId == scriptId && x.ActionType == AuditLogActions.ScriptUpdated,
+      TestContext.Current.CancellationToken);
+
+    Assert.Equal(AuditLogTargetTypes.ScriptDefinition, entry.TargetType);
+    Assert.Equal(tenant.Id, entry.OwningTenantId);
+    Assert.Equal(user.Id, entry.ActorPrincipalId);
+    Assert.Contains("Write-Host", entry.BeforeJson);
+    Assert.DoesNotContain("rewritten", entry.BeforeJson);
+    Assert.Contains("rewritten", entry.AfterJson);
   }
 
   [Fact]

@@ -3,10 +3,10 @@ using System.Reflection;
 namespace ControlR.Web.Client.Helpers;
 
 /// <summary>
-/// Authorization change log filter vocabularies, reflected once from the shared contract
+/// Audit log filter vocabularies, reflected once from the shared contract
 /// constants so new action/target types appear automatically as they are added.
 /// </summary>
-public static class ChangeLogVocabulary
+public static class AuditLogVocabulary
 {
   public static IReadOnlyList<string> ActionTypes { get; } =
     GetConstValues(typeof(AuditLogActions));

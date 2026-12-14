@@ -1,0 +1,23 @@
+@using ControlR.Web.Client.Components.Shared
+
+<MudDialog>
+  <DialogContent>
+    <AuditLogsPanel TargetType="@TargetType" TargetId="@TargetId" />
+  </DialogContent>
+  <DialogActions>
+    <MudButton OnClick="Close">Close</MudButton>
+  </DialogActions>
+</MudDialog>
+
+@code {
+  [CascadingParameter]
+  public required IMudDialogInstance MudDialog { get; set; }
+
+  [Parameter]
+  public required Guid TargetId { get; set; }
+
+  [Parameter]
+  public required string TargetType { get; set; }
+
+  private void Close() => MudDialog.Close();
+}
