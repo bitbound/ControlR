@@ -53,7 +53,7 @@ public sealed class ScriptReachGate(
     var devices = await _appDb.Devices
       .IgnoreQueryFilters()
       .AsNoTracking()
-      // Group and customer scope reach is matched through these two navigations.
+      // The members spare the resource factory a fallback query per device. The customer names the preview.
       .Include(x => x.DeviceGroupMembers)
       .Include(x => x.Customer)
       .Where(x => x.TenantId == tenantId && deviceIds.Contains(x.Id))
