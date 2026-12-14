@@ -15,20 +15,25 @@ public sealed class RequestOriginAnalyzer : DiagnosticAnalyzer
 {
   private const string Category = "ControlR.Conventions";
   private const string HeaderDictionary = "Microsoft.AspNetCore.Http.IHeaderDictionary";
+  private const string HeaderNames = "Microsoft.Net.Http.Headers.HeaderNames";
   private const string LinkGenerator = "Microsoft.AspNetCore.Routing.LinkGenerator";
 
-  // Keyed by the type the method is called on, so an extension method matches its receiver.
+  // Keyed by the declaring type, so every call form of an extension method is covered.
   private static readonly (string Type, string Name)[] _bannedMethods =
   [
     ("Microsoft.AspNetCore.Components.NavigationManager", "ToAbsoluteUri"),
-    ("Microsoft.AspNetCore.Http.HttpRequest", "GetDisplayUrl"),
+    ("Microsoft.AspNetCore.Http.Extensions.UriHelper", "GetDisplayUrl"),
+    ("Microsoft.AspNetCore.Http.Extensions.UriHelper", "GetEncodedUrl"),
   ];
 
   private static readonly Dictionary<string, string[]> _bannedProperties = new(StringComparer.Ordinal)
   {
     ["Microsoft.AspNetCore.Http.HttpRequest"] = ["Scheme", "Host"],
+    ["Microsoft.AspNetCore.Http.IHeaderDictionary"] = ["Host"],
     ["Microsoft.AspNetCore.Components.NavigationManager"] = ["BaseUri"],
   };
+
+  private static readonly string[] _headerNameFields = ["Host", "XForwardedHost"];
 
   private static readonly string[] _hostHeaders = ["Host", "X-Forwarded-Host"];
 
@@ -59,13 +64,12 @@ public sealed class RequestOriginAnalyzer : DiagnosticAnalyzer
     if (context.SemanticModel.GetSymbolInfo(elementAccess).Symbol is not IPropertySymbol indexer ||
       indexer.ContainingType.ToDisplayString() != HeaderDictionary ||
       expression is null ||
-      context.SemanticModel.GetConstantValue(expression) is not { HasValue: true, Value: string header } ||
-      !_hostHeaders.Contains(header, StringComparer.OrdinalIgnoreCase))
+      !IsHostHeader(context, expression))
     {
       return;
     }
 
-    context.ReportDiagnostic(Diagnostic.Create(_rule, elementAccess.GetLocation(), $"Headers[\"{header}\"]"));
+    context.ReportDiagnostic(Diagnostic.Create(_rule, elementAccess.GetLocation(), $"Headers[{expression}]"));
   }
 
   private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
@@ -84,7 +88,7 @@ public sealed class RequestOriginAnalyzer : DiagnosticAnalyzer
       return;
     }
 
-    context.ReportDiagnostic(Diagnostic.Create(_rule, invocation.GetLocation(), $"{receiverType ?? banned.ContainingType.ToDisplayString()}.{banned.Name}"));
+    context.ReportDiagnostic(Diagnostic.Create(_rule, invocation.GetLocation(), $"{banned.ContainingType.ToDisplayString()}.{banned.Name}"));
   }
 
   private static void AnalyzeMemberAccess(SyntaxNodeAnalysisContext context)
@@ -104,10 +108,21 @@ public sealed class RequestOriginAnalyzer : DiagnosticAnalyzer
   private static bool IsBannedMethod(IMethodSymbol method, string? receiverType)
   {
     var declaringType = method.ContainingType.ToDisplayString();
-    var isLinkGenerator = LinkGenerator == declaringType || LinkGenerator == receiverType;
-    return isLinkGenerator
+    return declaringType == LinkGenerator || receiverType == LinkGenerator
       ? method.Name.StartsWith("GetUri", StringComparison.Ordinal)
-      : _bannedMethods.Any(banned =>
-        (banned.Type == declaringType || banned.Type == receiverType) && banned.Name == method.Name);
+      : _bannedMethods.Any(banned => banned.Type == declaringType && banned.Name == method.Name);
+  }
+
+  private static bool IsHostHeader(SyntaxNodeAnalysisContext context, ExpressionSyntax expression)
+  {
+    if (context.SemanticModel.GetConstantValue(expression) is { HasValue: true, Value: string header })
+    {
+      return _hostHeaders.Contains(header, StringComparer.OrdinalIgnoreCase);
+    }
+
+    // HeaderNames exposes static readonly fields, which carry no constant value.
+    return context.SemanticModel.GetSymbolInfo(expression).Symbol is IFieldSymbol field &&
+      field.ContainingType.ToDisplayString() == HeaderNames &&
+      _headerNameFields.Contains(field.Name, StringComparer.Ordinal);
   }
 }
