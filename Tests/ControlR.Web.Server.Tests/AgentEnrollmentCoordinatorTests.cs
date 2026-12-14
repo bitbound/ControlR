@@ -518,7 +518,7 @@ public class AgentEnrollmentCoordinatorTests(ITestOutputHelper testOutput)
     public Task<HttpResult> UnrevokeKey(Guid keyId, ClaimsPrincipal user, Guid tenantId, CancellationToken cancellationToken = default) =>
       throw new NotSupportedException();
 
-    public Task<HttpResult<AgentInstallerKey>> ValidateKey(Guid keyId, string keySecret, Guid deviceId = default) =>
+    public Task<HttpResult<AgentInstallerKey>> ValidateKey(Guid keyId, string keySecret, Guid? deviceId = null) =>
       throw new NotSupportedException();
 
     public Task<HttpResult<AgentInstallerKey>> ValidateKey(AppDb db, Guid keyId, string keySecret, Guid deviceId, CancellationToken cancellationToken) =>

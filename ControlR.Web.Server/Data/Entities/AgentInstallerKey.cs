@@ -27,7 +27,5 @@ public class AgentInstallerKey : TenantEntityBase
     public DateTimeOffset? RevokedAt { get; set; }
     public InstallerKeyRevokedReason? RevokedReason { get; set; }
     public ICollection<AgentInstallerKeyUsage> Usages { get; set; } = [];
-
-    // The durable install count. Usage rows are purgeable history; this is what the allowance is checked against.
     public int UsedCount { get; set; }
 }

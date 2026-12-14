@@ -20703,7 +20703,6 @@
               "null",
               "integer"
             ],
-            "description": "The number of days of usage history the server returned. Null means retention is disabled.",
             "format": "int32"
           },
           "items": {

@@ -429,7 +429,7 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
     var userB = await services.CreateTestUser(tenant.Id, "usagereader@test.local");
     var controllerB = await scope.CreateControllerWithUser<InstallerKeysController>(userB);
 
-    var result = await controllerB.GetUsages(keyId, tenant.Id, TestContext.Current.CancellationToken);
+    var result = await controllerB.GetUsages(keyId, tenant.Id, cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.IsType<NotFoundResult>(result);
   }
@@ -446,12 +446,12 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
     var keyId = await CreateKeyAsync(controller, tenant.Id);
 
     var tooSmall = Assert.IsType<InstallerKeyUsagesResponseDto>(
-      Assert.IsType<OkObjectResult>(await controller.GetUsages(keyId, tenant.Id, TestContext.Current.CancellationToken, page: -5, pageSize: 0)).Value);
+      Assert.IsType<OkObjectResult>(await controller.GetUsages(keyId, tenant.Id, page: -5, pageSize: 0, cancellationToken: TestContext.Current.CancellationToken)).Value);
     Assert.Equal(1, tooSmall.PageSize);
     Assert.Equal(0, tooSmall.Page);
 
     var tooLarge = Assert.IsType<InstallerKeyUsagesResponseDto>(
-      Assert.IsType<OkObjectResult>(await controller.GetUsages(keyId, tenant.Id, TestContext.Current.CancellationToken, page: 0, pageSize: 10_000)).Value);
+      Assert.IsType<OkObjectResult>(await controller.GetUsages(keyId, tenant.Id, page: 0, pageSize: 10_000, cancellationToken: TestContext.Current.CancellationToken)).Value);
     Assert.Equal(200, tooLarge.PageSize);
   }
 
@@ -475,7 +475,7 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
     await InstallerKeyTestEnrollment.ConsumeTestUse(services, keyManager, keyId, device.Id);
 
     var result = Assert.IsType<InstallerKeyUsagesResponseDto>(
-      Assert.IsType<OkObjectResult>(await controller.GetUsages(keyId, tenant.Id, TestContext.Current.CancellationToken, search: "no-such-device-name")).Value);
+      Assert.IsType<OkObjectResult>(await controller.GetUsages(keyId, tenant.Id, search: "no-such-device-name", cancellationToken: TestContext.Current.CancellationToken)).Value);
 
     Assert.Empty(result.Items);
     Assert.Equal(0, result.TotalItems);

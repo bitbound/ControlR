@@ -106,7 +106,7 @@ public static class AppDbExtensions
     exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
 
   /// <summary>
-  /// True when the database refused a write because another row already holds the same key.
+  /// True when the database refused a write because a unique index already holds that value.
   /// </summary>
   public static bool IsUniqueViolation(this DbUpdateException exception) =>
     exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };

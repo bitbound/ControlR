@@ -9,7 +9,6 @@ public record InstallerKeyDto(
   uint? AllowedUses = null,
   DateTimeOffset? Expiration = null,
   string? FriendlyName = null,
-  // The durable install count, not limited to the usage-history window.
   int UsageCount = 0,
   DateTimeOffset? RevokedAt = null,
   InstallerKeyRevokedReason? RevokedReason = null,

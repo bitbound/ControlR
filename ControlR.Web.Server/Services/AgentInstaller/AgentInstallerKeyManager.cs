@@ -57,7 +57,7 @@ public interface IAgentInstallerKeyManager
   /// Validates the key without consuming a usage. Pass the enrolling device id so a device this key
   /// already installed is not refused by the install limit or expiry.
   /// </summary>
-  Task<HttpResult<AgentInstallerKey>> ValidateKey(Guid keyId, string keySecret, Guid deviceId = default);
+  Task<HttpResult<AgentInstallerKey>> ValidateKey(Guid keyId, string keySecret, Guid? deviceId = null);
 }
 
 public class AgentInstallerKeyManager(
@@ -613,7 +613,7 @@ public class AgentInstallerKeyManager(
     return HttpResult.Ok();
   }
 
-  public async Task<HttpResult<AgentInstallerKey>> ValidateKey(Guid keyId, string keySecret, Guid deviceId = default)
+  public async Task<HttpResult<AgentInstallerKey>> ValidateKey(Guid keyId, string keySecret, Guid? deviceId = null)
   {
     // A failed check can remove the key, so it shares the consume boundary to keep that removal
     // from landing between another request's committed usage and its device row.
@@ -626,7 +626,7 @@ public class AgentInstallerKeyManager(
       keyId,
       keySecret,
       autoDeleteWhenInvalid: true,
-      deviceId == Guid.Empty ? null : deviceId,
+      deviceId,
       CancellationToken.None);
 
     if (!result.IsSuccess)
@@ -651,7 +651,7 @@ public class AgentInstallerKeyManager(
       keyId,
       keySecret,
       autoDeleteWhenInvalid: false,
-      deviceId == Guid.Empty ? null : deviceId,
+      deviceId,
       cancellationToken);
 
     if (!result.IsSuccess)

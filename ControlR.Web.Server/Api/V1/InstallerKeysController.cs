@@ -109,10 +109,10 @@ public class InstallerKeysController(IAgentInstallerKeyManager installerKeyManag
   public async Task<IActionResult> GetUsages(
       Guid keyId,
       [FromQuery] Guid tenantId,
-      CancellationToken cancellationToken,
       [FromQuery] int page = 0,
       [FromQuery] int pageSize = 50,
-      [FromQuery] string? search = null)
+      [FromQuery] string? search = null,
+      CancellationToken cancellationToken = default)
   {
     if (!User.TryResolveTenantId(tenantId, out var resolvedTenantId))
     {
