@@ -95,7 +95,6 @@
     <PackageVersion Include="Microsoft.Web.LibraryManager.Build" Version="3.0.114" />
     <PackageVersion Include="Microsoft.Windows.CsWin32" Version="0.3.371" />
     <PackageVersion Include="ModelContextProtocol" Version="2.4.1" />
-    <PackageVersion Include="Nerdbank.MessagePack" Version="1.4.108" />
     <PackageVersion Include="Moq" Version="4.21.0" />
     <PackageVersion Include="MudBlazor" Version="9.15.0" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
