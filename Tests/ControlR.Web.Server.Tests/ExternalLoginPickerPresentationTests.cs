@@ -10,12 +10,12 @@ namespace ControlR.Web.Server.Tests;
 /// </summary>
 public class ExternalLoginPickerPresentationTests(ITestOutputHelper output)
 {
-  private static readonly Regex _pickerFormRegex = new(
-    @"<form[^>]*action=""Account/PerformExternalLogin""[^>]*>(?<body>[\s\S]*?)</form>",
-    RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
   private static readonly Regex _buttonRegex = new(
     @"<button[\s\S]*?</button>",
+    RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+  private static readonly Regex _pickerFormRegex = new(
+    @"<form[^>]*action=""Account/PerformExternalLogin""[^>]*>(?<body>[\s\S]*?)</form>",
     RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
   [Fact]

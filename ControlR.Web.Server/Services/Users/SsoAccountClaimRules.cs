@@ -28,13 +28,6 @@ internal static class SsoAccountClaimRules
       : SsoClaimDecision.NotClaimable;
   }
 
-  // MapJsonKey writes a userinfo boolean as its string form, so the claim arrives in either casing
-  // and is simply absent when the authority never sends it.
-  public static bool? ParseEmailVerified(ClaimsPrincipal principal) =>
-    bool.TryParse(principal.FindFirstValue(OidcAdmissionGate.EmailVerifiedClaimType), out var verified)
-      ? verified
-      : null;
-
   // The provider's own address is the only address an account may be opened under. An authority that
   // asserts none vouches for nothing, so a typed address cannot stand in for it.
   public static string? GetProviderEmail(ClaimsPrincipal principal)
@@ -42,6 +35,13 @@ internal static class SsoAccountClaimRules
     var email = principal.FindFirstValue(ClaimTypes.Email);
     return string.IsNullOrWhiteSpace(email) ? null : email;
   }
+
+  // MapJsonKey writes a userinfo boolean as its string form, so the claim arrives in either casing
+  // and is simply absent when the authority never sends it.
+  public static bool? ParseEmailVerified(ClaimsPrincipal principal) =>
+    bool.TryParse(principal.FindFirstValue(OidcAdmissionGate.EmailVerifiedClaimType), out var verified)
+      ? verified
+      : null;
 
   // One provider assertion decides both the claim path and registration, so an authority that says
   // it does not vouch for the address cannot open an account under it either.

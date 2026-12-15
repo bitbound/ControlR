@@ -22,20 +22,26 @@ public interface IOidcSignOutService
 
 /// <inheritdoc />
 internal sealed class OidcSignOutService(
-  IOptionsMonitor<OpenIdConnectOptions> oidcOptions,
+  IOptionsMonitor<OpenIdConnectOptions> openIdConnectOptions,
+  IOptionsMonitor<OidcOptions> oidcOptions,
   ILogger<OidcSignOutService> logger) : IOidcSignOutService
 {
   internal const string IdTokenName = "id_token";
 
   public async Task<string?> TryGetEndSessionUrlAsync(string? idToken, CancellationToken cancellationToken)
   {
+    if (!oidcOptions.CurrentValue.EnableRpInitiatedLogout)
+    {
+      return null;
+    }
+
     // A sign-in that never went through the authority has no provider session to end.
     if (string.IsNullOrWhiteSpace(idToken))
     {
       return null;
     }
 
-    var configurationManager = oidcOptions.Get(OpenIdConnectRegistration.Scheme).ConfigurationManager;
+    var configurationManager = openIdConnectOptions.Get(OpenIdConnectRegistration.Scheme).ConfigurationManager;
     if (configurationManager is null)
     {
       logger.LogWarning(

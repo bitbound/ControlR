@@ -52,6 +52,12 @@ public class OidcOptions
   public string? DisplayName { get; init; } = "Single Sign-On";
 
   /// <summary>
+  /// Ends the identity-provider session on sign-out through its end-session endpoint. Turn this off
+  /// only for an authority that cannot support OIDC RP-Initiated Logout.
+  /// </summary>
+  public bool EnableRpInitiatedLogout { get; init; } = true;
+
+  /// <summary>
   /// Names the claim that carries the identity's group or role membership at the authority.
   /// Defaults to <c>groups</c>. Set this to whatever the authority actually emits, such as
   /// <c>roles</c> or <c>appRoles</c>, instead of reconfiguring the authority to rename its claim.

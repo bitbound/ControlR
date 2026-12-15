@@ -114,38 +114,6 @@ public sealed class OpenIdConnectRegistrationTests
   }
 
   [Fact]
-  public async Task Configure_WithTokenResponse_KeepsOnlyTheIdTokenForSignOut()
-  {
-    // Sign-out needs the id_token to prove which provider session to end, and nothing else. Saving
-    // every returned token would put the access and refresh tokens in the browser too.
-    var options = ConfigureFromOptions();
-    var properties = new AuthenticationProperties();
-    var context = new TokenResponseReceivedContext(
-      new DefaultHttpContext(),
-      new AuthenticationScheme(OpenIdConnectRegistration.Scheme, null, typeof(OpenIdConnectHandler)),
-      options,
-      new ClaimsPrincipal(new ClaimsIdentity("oidc")),
-      properties)
-    {
-      ProtocolMessage = new OpenIdConnectMessage(),
-      TokenEndpointResponse = new OpenIdConnectMessage
-      {
-        IdToken = "id-token-value",
-        AccessToken = "access-token-value",
-        RefreshToken = "refresh-token-value",
-      },
-    };
-
-    await options.Events.TokenResponseReceived(context);
-
-    Assert.Multiple(
-      () => Assert.Equal("id-token-value", properties.GetTokenValue(OidcSignOutService.IdTokenName)),
-      () => Assert.Null(properties.GetTokenValue("access_token")),
-      () => Assert.Null(properties.GetTokenValue("refresh_token")),
-      () => Assert.False(options.SaveTokens));
-  }
-
-  [Fact]
   public void Configure_WithBlankAndPaddedScopes_FiltersAndFallsBack()
   {
     // The list is taken as-is from the operator, so blank entries never reach the wire and a
@@ -398,6 +366,38 @@ public sealed class OpenIdConnectRegistrationTests
     // cannot know what an authority wants for membership.
     var defaults = ConfigureFromOptions(CreateOptions(requiredGroups: ["controlr-users"]));
     Assert.Equal(["openid", "profile", "email"], defaults.Scope);
+  }
+
+  [Fact]
+  public async Task Configure_WithTokenResponse_KeepsOnlyTheIdTokenForSignOut()
+  {
+    // Sign-out needs the id_token to prove which provider session to end, and nothing else. Saving
+    // every returned token would put the access and refresh tokens in the browser too.
+    var options = ConfigureFromOptions();
+    var properties = new AuthenticationProperties();
+    var context = new TokenResponseReceivedContext(
+      new DefaultHttpContext(),
+      new AuthenticationScheme(OpenIdConnectRegistration.Scheme, null, typeof(OpenIdConnectHandler)),
+      options,
+      new ClaimsPrincipal(new ClaimsIdentity("oidc")),
+      properties)
+    {
+      ProtocolMessage = new OpenIdConnectMessage(),
+      TokenEndpointResponse = new OpenIdConnectMessage
+      {
+        IdToken = "id-token-value",
+        AccessToken = "access-token-value",
+        RefreshToken = "refresh-token-value",
+      },
+    };
+
+    await options.Events.TokenResponseReceived(context);
+
+    Assert.Multiple(
+      () => Assert.Equal("id-token-value", properties.GetTokenValue(OidcSignOutService.IdTokenName)),
+      () => Assert.Null(properties.GetTokenValue("access_token")),
+      () => Assert.Null(properties.GetTokenValue("refresh_token")),
+      () => Assert.False(options.SaveTokens));
   }
 
   [Fact]

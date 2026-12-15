@@ -18,23 +18,6 @@ public class PasskeysPageLocalAuthDisabledTests(ITestOutputHelper output)
   private const string PatSecret = "0123456789abcdef0123456789abcdef";
 
   [Fact]
-  public async Task Passkeys_WhenLocalAuthDisabled_ShowsNoAddAffordanceAndNoPasskeys()
-  {
-    using var testServer = await CreateServer();
-    var tenant = await testServer.Services.CreateTestTenant();
-    var user = await testServer.Services.CreateTestUser(tenant.Id, "no-passkeys@t.local");
-
-    using var client = await CreateAuthenticatedClient(testServer, user);
-    using var response = await client.GetAsync("/Account/Manage/Passkeys", TestContext.Current.CancellationToken);
-    var page = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-
-    Assert.Multiple(
-      () => Assert.Equal(HttpStatusCode.OK, response.StatusCode),
-      () => Assert.DoesNotContain("Add a passkey", page, StringComparison.Ordinal),
-      () => Assert.DoesNotContain("Add a new passkey", page, StringComparison.Ordinal));
-  }
-
-  [Fact]
   public async Task Passkeys_WhenLocalAuthDisabled_ListsExistingPasskeysWithRenameAndDelete()
   {
     // The in-memory provider cannot read back the owned passkey data the Identity store writes.
@@ -52,6 +35,23 @@ public class PasskeysPageLocalAuthDisabledTests(ITestOutputHelper output)
       () => Assert.Contains("Existing key", page, StringComparison.Ordinal),
       () => Assert.Contains("Account/Manage/RenamePasskey", page, StringComparison.Ordinal),
       () => Assert.Contains("Delete", page, StringComparison.Ordinal),
+      () => Assert.DoesNotContain("Add a passkey", page, StringComparison.Ordinal),
+      () => Assert.DoesNotContain("Add a new passkey", page, StringComparison.Ordinal));
+  }
+
+  [Fact]
+  public async Task Passkeys_WhenLocalAuthDisabled_ShowsNoAddAffordanceAndNoPasskeys()
+  {
+    using var testServer = await CreateServer();
+    var tenant = await testServer.Services.CreateTestTenant();
+    var user = await testServer.Services.CreateTestUser(tenant.Id, "no-passkeys@t.local");
+
+    using var client = await CreateAuthenticatedClient(testServer, user);
+    using var response = await client.GetAsync("/Account/Manage/Passkeys", TestContext.Current.CancellationToken);
+    var page = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+    Assert.Multiple(
+      () => Assert.Equal(HttpStatusCode.OK, response.StatusCode),
       () => Assert.DoesNotContain("Add a passkey", page, StringComparison.Ordinal),
       () => Assert.DoesNotContain("Add a new passkey", page, StringComparison.Ordinal));
   }
