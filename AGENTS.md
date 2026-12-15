@@ -4,9 +4,7 @@ applyTo: '**'
 
 # ControlR
 
-Cross-platform remote access and control. .NET 10 backend (ASP.NET Core), Blazor WebAssembly frontend, Avalonia desktop apps.
-
-Detailed conventions (C# standards, API surface and DTOs, permissions, hub contracts, outbound URLs, platform layout, web/desktop UI, test running, packaging) live in path-gated rule files that load automatically when a touched path matches. Keep this file to repository-wide facts only. New detail belongs in a gated file, not here. Target under 6,000 characters.
+Cross-platform remote access and control. .NET 10 backend (ASP.NET Core), Blazor WebAssembly frontend, .NET agent, and Avalonia desktop apps.
 
 ## Build & Run
 
@@ -40,12 +38,13 @@ Services use extension methods, not direct `Program.cs` registrations:
 | ControlR.Web.Server | `AddControlrServer` | `ControlR.Web.Server\Startup\WebApplicationBuilderExtensions.cs` |
 | ControlR.Web.Client | `AddControlrWebClient` | `ControlR.Web.Client\Startup\IServiceCollectionExtensions.cs` |
 | ControlR.DesktopClient | `AddControlrDesktop` | `ControlR.DesktopClient\StaticServiceProvider.cs` |
+| ControlR.Assist | `AddControlrAssist` | `ControlR.Assist\StaticServiceProvider.cs` |
 
 ## Communication Architecture
 
 - **AgentHub** — device heartbeats → forwarded to ViewerHub groups.
-- **ViewerHub** — web client connections and remote control requests.
-- Hub groups organized by tenant, device tags, and user roles via `HubGroupNames.GetTenantDevicesGroupName()`, `GetTagGroupName()`, etc.
+- **ViewerHub** — handles connections from the Blazor web client and Avalonia Viewer client.
+- **AssistHub** — handles connections from the Assist client.
 - **Agent ↔ DesktopClient IPC** via named pipes (`IIpcConnection`). Agent forwards `RemoteControlRequestIpcDto` to the user-session DesktopClient; DesktopClient reports back for relay to server.
 
 ## Tenant Isolation (EF Query Filters)
@@ -58,9 +57,3 @@ Services use extension methods, not direct `Program.cs` registrations:
 ## General Coding Standards
 
 - Use 2 spaces for indentation.
-
-## Planning
-
-- Planning documents and implementation notes go in `/.plans/` (not committed).
-
-

@@ -7,15 +7,15 @@
        xmlns:brand="using:ControlR.Libraries.Branding"
        xmlns:controls="using:ControlR.Libraries.Avalonia.Controls"
        mc:Ignorable="d"
-       d:DesignWidth="640"
+       d:DesignWidth="500"
        d:DesignHeight="560"
        x:Class="ControlR.Assist.Views.MainWindow"
        x:DataType="vm:MainWindowViewModel"
        Icon="/Assets/appicon.ico"
        Title="{Binding WindowTitle}"
-       Width="640"
+       Width="500"
        Height="560"
-       MinWidth="460"
+       MinWidth="480"
        MinHeight="480">
 
   <Grid>

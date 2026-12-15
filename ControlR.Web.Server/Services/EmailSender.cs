@@ -1,4 +1,5 @@
 ﻿using ControlR.Web.Server.Primitives;
+using MailKit;
 using MailKit.Net.Smtp;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using MimeKit;
