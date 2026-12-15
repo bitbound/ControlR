@@ -309,10 +309,6 @@ services:
       #ControlR_Oidc__ClientId: ""
       #ControlR_Oidc__ClientSecret: ""
       #ControlR_Oidc__DisplayName: "Single Sign-On"
-      # Sign-out also ends the identity provider's session, so the next person at this browser is
-      # asked to sign in. Set to false to keep sign-out local for an authority that cannot support
-      # OIDC RP-Initiated Logout.
-      #ControlR_Oidc__EnableRpInitiatedLogout: true
 
       # Restrict sign-in to identities whose membership claim lists at least one of these
       # values. Configure the groups at the identity provider. Empty admits everyone.
@@ -331,6 +327,11 @@ services:
       # providers as the only interactive sign-in methods. Configure the authority above first,
       # because recovery means setting this back to false and restarting.
       #ControlR_AppOptions__DisableLocalAuth: false
+
+      # Sign-out also ends the identity provider's session, so the next person at this browser is
+      # asked to sign in.  Set to false to keep the sign-out local (ControlR only), leaving the
+      # identity provider session intact.
+      #ControlR_Oidc__EnableRpInitiatedLogout: true
 
       # Bootstrap an admin user on first startup (only when no users exist).
       # Provide email, password, and optionally a PAT for API access.
