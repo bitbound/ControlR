@@ -309,6 +309,10 @@ services:
       #ControlR_Oidc__ClientId: ""
       #ControlR_Oidc__ClientSecret: ""
       #ControlR_Oidc__DisplayName: "Single Sign-On"
+      # Sign-out also ends the identity provider's session, so the next person at this browser is
+      # asked to sign in. Set to false to keep sign-out local for an authority that cannot support
+      # OIDC RP-Initiated Logout.
+      #ControlR_Oidc__EnableRpInitiatedLogout: true
 
       # Restrict sign-in to identities whose membership claim lists at least one of these
       # values. Configure the groups at the identity provider. Empty admits everyone.
