@@ -102,6 +102,16 @@
       <SelectColumn ShowInFooter="false" />
     }
     <PropertyColumn Property="x => x.PermissionName" Title="Permission" />
+    <TemplateColumn Title="" Sortable="false" Filterable="false">
+      <CellTemplate>
+        @if (GetCatalogEntry(context.Item.PermissionName) is { Description.Length: > 0 } entry)
+        {
+          <MudTooltip Text="@entry.Description">
+            <MudIcon Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" Color="Color.Info" />
+          </MudTooltip>
+        }
+      </CellTemplate>
+    </TemplateColumn>
     <TemplateColumn Title="Effect" Sortable="true" SortBy="@(x => x.Effect)">
       <CellTemplate>
         <MudChip T="string" Size="Size.Small"

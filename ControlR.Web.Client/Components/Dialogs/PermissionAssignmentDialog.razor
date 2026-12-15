@@ -24,6 +24,11 @@
           <ItemDisabledTemplate Context="row">
             <MudText Typo="Typo.overline" Class="permission-catalog-group-label">@row.Display</MudText>
           </ItemDisabledTemplate>
+          <ItemTemplate Context="row">
+            <MudTooltip Text="@row.Entry?.Description">
+              <MudText>@row.Display</MudText>
+            </MudTooltip>
+          </ItemTemplate>
         </MudAutocomplete>
       </MudItem>
       <MudItem xs="6">

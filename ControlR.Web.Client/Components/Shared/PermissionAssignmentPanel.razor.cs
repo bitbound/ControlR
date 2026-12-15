@@ -11,6 +11,7 @@ public partial class PermissionAssignmentPanel : ComponentBase
   private PermissionAssignmentDto[]? _assignments;
   private bool _bulkDeleting;
   private bool _canManageServerScope;
+  private Dictionary<string, PermissionCatalogEntryDto>? _catalogByName;
   private Guid? _currentUserId;
   private bool _hasTenantWritePermission;
   private bool _hasWritePermission;
@@ -89,6 +90,8 @@ public partial class PermissionAssignmentPanel : ComponentBase
     {
       await PermissionCatalogStore.Refresh();
     }
+
+    PermissionCatalogStore.RegisterChangeHandler(this, () => _catalogByName = null);
 
     try
     {
@@ -302,6 +305,12 @@ public partial class PermissionAssignmentPanel : ComponentBase
     }
   }
 
+  private PermissionCatalogEntryDto? GetCatalogEntry(string permissionName)
+  {
+    _catalogByName ??= PermissionCatalogStore.Items.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
+    return _catalogByName.GetValueOrDefault(permissionName);
+  }
+
   /// <summary>
   /// True when the row is the current user's own last enabled Allow grant of a
   /// non-self-removable permission, so removing or disabling it would lock them out. Mirrors
@@ -319,7 +328,7 @@ public partial class PermissionAssignmentPanel : ComponentBase
       return false;
     }
 
-    var entry = PermissionCatalogStore.Items.FirstOrDefault(p => p.Name == assignment.PermissionName);
+    var entry = GetCatalogEntry(assignment.PermissionName);
     if (entry is null || entry.SelfRemovable)
     {
       return false;
