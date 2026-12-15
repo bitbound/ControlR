@@ -19,7 +19,14 @@
 else if (_passkeys.Count == 0)
 {
   <MudAlert Severity="Severity.Info" Variant="Variant.Text" Class="mt-4">
-    You have no passkeys. Add a passkey to sign in without a password.
+    @if (_localAuthEnabled)
+    {
+      @: You have no passkeys. Add a passkey to sign in without a password.
+    }
+    else
+    {
+      @: You have no passkeys.
+    }
   </MudAlert>
 }
 else
@@ -51,7 +58,7 @@ else
   </MudTable>
 }
 
-@if (_passkeys is not null && _passkeys.Count < 100)
+@if (_localAuthEnabled && _passkeys is not null && _passkeys.Count < 100)
 {
   <EditForm Model="Input" FormName="add-passkey" OnValidSubmit="AddPasskey" method="post" class="mt-4">
     <MudText Typo="Typo.h6" GutterBottom="true" Class="mt-4">Add a new passkey</MudText>
@@ -73,6 +80,7 @@ else
 @code {
   private AppUser? _user;
   private IList<UserPasskeyInfo>? _passkeys;
+  private bool _localAuthEnabled;
 
   [CascadingParameter]
   private HttpContext HttpContext { get; set; } = default!;
@@ -86,11 +94,7 @@ else
   protected override async Task OnInitializedAsync()
   {
     Input ??= new();
-    if (AppOptions.CurrentValue.DisableLocalAuth)
-    {
-      RedirectManager.RedirectTo("Account/Manage");
-      return;
-    }
+    _localAuthEnabled = !AppOptions.CurrentValue.DisableLocalAuth;
     _user = await UserManager.GetUserAsync(HttpContext.User);
     if (_user is null)
     {
@@ -149,11 +153,6 @@ else
 
   private async Task DeletePasskey(byte[] credentialId)
   {
-    if (AppOptions.CurrentValue.DisableLocalAuth)
-    {
-      RedirectManager.RedirectTo("Account/Manage");
-      return;
-    }
     if (_user is null)
     {
       RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);

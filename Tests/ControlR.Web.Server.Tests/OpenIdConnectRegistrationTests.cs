@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace ControlR.Web.Server.Tests;
 
@@ -110,6 +111,38 @@ public sealed class OpenIdConnectRegistrationTests
 
     var relaxed = ConfigureFromOptions(CreateOptions(requireHttpsMetadata: false));
     Assert.False(relaxed.RequireHttpsMetadata);
+  }
+
+  [Fact]
+  public async Task Configure_WithTokenResponse_KeepsOnlyTheIdTokenForSignOut()
+  {
+    // Sign-out needs the id_token to prove which provider session to end, and nothing else. Saving
+    // every returned token would put the access and refresh tokens in the browser too.
+    var options = ConfigureFromOptions();
+    var properties = new AuthenticationProperties();
+    var context = new TokenResponseReceivedContext(
+      new DefaultHttpContext(),
+      new AuthenticationScheme(OpenIdConnectRegistration.Scheme, null, typeof(OpenIdConnectHandler)),
+      options,
+      new ClaimsPrincipal(new ClaimsIdentity("oidc")),
+      properties)
+    {
+      ProtocolMessage = new OpenIdConnectMessage(),
+      TokenEndpointResponse = new OpenIdConnectMessage
+      {
+        IdToken = "id-token-value",
+        AccessToken = "access-token-value",
+        RefreshToken = "refresh-token-value",
+      },
+    };
+
+    await options.Events.TokenResponseReceived(context);
+
+    Assert.Multiple(
+      () => Assert.Equal("id-token-value", properties.GetTokenValue(OidcSignOutService.IdTokenName)),
+      () => Assert.Null(properties.GetTokenValue("access_token")),
+      () => Assert.Null(properties.GetTokenValue("refresh_token")),
+      () => Assert.False(options.SaveTokens));
   }
 
   [Fact]

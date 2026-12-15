@@ -35,6 +35,14 @@ internal static class SsoAccountClaimRules
       ? verified
       : null;
 
+  // The provider's own address is the only address an account may be opened under. An authority that
+  // asserts none vouches for nothing, so a typed address cannot stand in for it.
+  public static string? GetProviderEmail(ClaimsPrincipal principal)
+  {
+    var email = principal.FindFirstValue(ClaimTypes.Email);
+    return string.IsNullOrWhiteSpace(email) ? null : email;
+  }
+
   // One provider assertion decides both the claim path and registration, so an authority that says
   // it does not vouch for the address cannot open an account under it either.
   public static bool ProviderRefutesAddressOwnership(bool? emailVerified) => emailVerified is false;
