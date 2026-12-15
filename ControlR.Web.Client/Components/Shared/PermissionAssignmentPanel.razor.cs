@@ -169,12 +169,6 @@ public partial class PermissionAssignmentPanel : ComponentBase
     await LoadAssignments();
   }
 
-  private PermissionScopeKind BroadestLegalScope(string permissionName)
-  {
-    var entry = PermissionCatalogStore.Items.FirstOrDefault(p => p.Name == permissionName);
-    return PermissionScopeKinds.GetBroadestTenantLegalScope(entry?.AllowedScopeKinds ?? []) ?? PermissionScopeKind.Tenant;
-  }
-
   private async Task CreateAssignment()
   {
     if (!TryGetSelectedPrincipal(out var kind, out var principalId))

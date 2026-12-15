@@ -45,8 +45,6 @@ public class PermissionCatalogStore(
 
   private static Guid StableId(string name)
   {
-    var bytes = System.Text.Encoding.UTF8.GetBytes(name);
-    var hash = System.Security.Cryptography.SHA256.HashData(bytes);
-    return new Guid([.. hash[..16]]);
+    return DeterministicGuid.Create(name);
   }
 }
