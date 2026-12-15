@@ -24,7 +24,11 @@
                  Dense="true" MaxHeight="400">
         @foreach (var entry in _catalog)
         {
-          <MudSelectItem T="string" Value="@entry.Name">@entry.DisplayName (@entry.Name)</MudSelectItem>
+          <MudSelectItem T="string" Value="@entry.Name">
+            <MudTooltip Text="@entry.Description">
+              <MudText>@entry.DisplayName (@entry.Name)</MudText>
+            </MudTooltip>
+          </MudSelectItem>
         }
       </MudSelect>
       <MudSelect T="PermissionScopeKind" @bind-Value="_scopeKind" Label="Scope Kind" Class="mb-2">
