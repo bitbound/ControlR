@@ -283,8 +283,6 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddScoped<ILogonTokenScopeService, LogonTokenScopeService>();
     builder.Services.AddSingleton<AgentInstallerKeyUsageCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentInstallerKeyUsageCleanupBackgroundService>());
-    builder.Services.AddSingleton<ExternalUserCleanupBackgroundService>();
-    builder.Services.AddHostedService(sp => sp.GetRequiredService<ExternalUserCleanupBackgroundService>());
     builder.Services.AddSingleton<LogonTokenCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<LogonTokenCleanupBackgroundService>());
     builder.Services.AddSingleton<AuditLogCleanupBackgroundService>();

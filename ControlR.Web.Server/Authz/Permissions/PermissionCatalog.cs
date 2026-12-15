@@ -155,9 +155,9 @@ public static class PermissionCatalog
     Add(PermissionNames.ServiceAccountRotateCredentials, PermissionCategories.ServiceAccounts, "Rotate Service Account Credentials", "Create, revoke, and purge credentials for tenant-scoped service accounts.", tenant);
 
     Add(PermissionNames.InstallerKeySelfRead, PermissionCategories.InstallerKeys, "Read Own Installer Keys", "View the agent installer keys you created, and their usages.", tenant);
-    Add(PermissionNames.InstallerKeySelfWrite, PermissionCategories.InstallerKeys, "Manage Own Installer Keys", "Create, rename, and delete the agent installer keys you created.", tenant);
+    Add(PermissionNames.InstallerKeySelfWrite, PermissionCategories.InstallerKeys, "Manage Own Installer Keys", "Create, rename, and delete the agent installer keys you created. Revoking a key with the 'Uninstall its agents when revoked' flag, or revoking a key as compromised, uninstalls the agents enrolled with that key.", tenant);
     Add(PermissionNames.InstallerKeyOthersRead, PermissionCategories.InstallerKeys, "Read All Installer Keys", "View the agent installer keys created by any user in the tenant, including your own, and their usages.", tenant);
-    Add(PermissionNames.InstallerKeyOthersWrite, PermissionCategories.InstallerKeys, "Manage All Installer Keys", "Rename and delete the agent installer keys created by any user in the tenant, including your own. Cannot create keys. A read permission is still needed to view the keys.", tenant);
+    Add(PermissionNames.InstallerKeyOthersWrite, PermissionCategories.InstallerKeys, "Manage All Installer Keys", "Rename and delete the agent installer keys created by any user in the tenant, including your own. Cannot create keys. A read permission is still needed to view the keys. Revoking a key with the 'Uninstall its agents when revoked' flag, or revoking a key as compromised, uninstalls the agents enrolled with that key.", tenant);
     Add(PermissionNames.AgentInstall, PermissionCategories.Agents, "Install Agent", "Generate agent installation commands and scripts.", tenant);
     Add(PermissionNames.AssistSessionsConnect, PermissionCategories.Assist, "Connect Flash Assist", "Use Flash Assist to request remote control of a customer's device with a one-time code.", tenant);
 
