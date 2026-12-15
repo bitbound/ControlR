@@ -22,7 +22,7 @@ public static class AuthenticationRegistrationExtensions
         options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
       })
       .AddEntityFrameworkStores<AppDb>()
-      .AddSignInManager()
+      .AddSignInManager<ControlrSignInManager>()
       .AddClaimsPrincipalFactory<AppUserClaimsPrincipalFactory>()
       .AddDefaultTokenProviders();
 
@@ -120,6 +120,7 @@ public static class AuthenticationRegistrationExtensions
 
     hostBuilder.Services
       .AddScoped<PasskeySignInManager>()
-      .AddScoped<IUserCreator, UserCreator>();
+      .AddScoped<IUserCreator, UserCreator>()
+      .AddScoped<IOidcSignOutService, OidcSignOutService>();
   }
 }

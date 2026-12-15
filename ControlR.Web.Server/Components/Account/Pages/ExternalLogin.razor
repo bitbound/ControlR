@@ -47,6 +47,9 @@
 @code {
   public const string LoginCallbackAction = "LoginCallback";
 
+  private const string NoProviderEmailMessage =
+    "Error: The sign-in provider did not supply an email address, so an account cannot be created.";
+
   private string? _message;
 
   private ExternalLoginInfo? _externalLoginInfo;
@@ -70,7 +73,7 @@
 
   // The provider's voucher is the only address this page trusts, so the field locks when one exists.
   private bool ProviderAssertedEmail =>
-    !string.IsNullOrWhiteSpace(_externalLoginInfo?.Principal.FindFirstValue(ClaimTypes.Email));
+    _externalLoginInfo?.Principal is { } principal && SsoAccountClaimRules.GetProviderEmail(principal) is not null;
 
   protected override async Task OnInitializedAsync()
   {
@@ -166,11 +169,18 @@
       return;
     }
 
-    // If the user does not have an account, then ask the user to create an account.
-    if (_externalLoginInfo.Principal.HasClaim(c => c.Type == ClaimTypes.Email))
+    // If the user does not have an account, then ask the user to create an account. An authority that
+    // asserts no address vouches for nothing, so there is no address this page could accept.
+    if (SsoAccountClaimRules.GetProviderEmail(_externalLoginInfo.Principal) is not { } providerEmail)
     {
-      Input.Email = _externalLoginInfo.Principal.FindFirstValue(ClaimTypes.Email) ?? "";
+      Logger.LogWarning(
+        "Refused registration from provider {Provider}: the authority asserted no email address.",
+        _externalLoginInfo.LoginProvider);
+      RedirectManager.RedirectToWithStatus("Account/Login", NoProviderEmailMessage, HttpContext);
+      return;
     }
+
+    Input.Email = providerEmail;
   }
 
   private async Task OnValidSubmit()
@@ -182,9 +192,16 @@
     }
 
     // The provider's voucher is the only trustworthy address on this page. A typed value that
-    // differs from it would let an identity register under an address it does not hold.
-    var providerEmail = _externalLoginInfo.Principal.FindFirstValue(ClaimTypes.Email);
-    var email = string.IsNullOrWhiteSpace(providerEmail) ? Input.Email : providerEmail;
+    // differs from it would let an identity register under an address it does not hold, and with no
+    // voucher at all there is nothing a typed value could stand in for.
+    if (SsoAccountClaimRules.GetProviderEmail(_externalLoginInfo.Principal) is not { } email)
+    {
+      Logger.LogWarning(
+        "Refused registration from provider {Provider}: the authority asserted no email address.",
+        _externalLoginInfo.LoginProvider);
+      _message = NoProviderEmailMessage;
+      return;
+    }
 
     // Registration answers to the same assertion as the claim path. An authority that reports the
     // address unverified must not be able to open a tenant-bearing account under it either.
@@ -248,8 +265,8 @@
       return false;
     }
 
-    var providerEmail = info.Principal.FindFirstValue(ClaimTypes.Email);
-    if (string.IsNullOrWhiteSpace(providerEmail))
+    var providerEmail = SsoAccountClaimRules.GetProviderEmail(info.Principal);
+    if (providerEmail is null)
     {
       return false;
     }

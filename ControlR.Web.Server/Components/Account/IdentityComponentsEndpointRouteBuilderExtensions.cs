@@ -1,5 +1,5 @@
-using System.Security.Claims;
 using System.Text.Json;
+using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Components.Account.Pages;
 using ControlR.Web.Server.Components.Account.Pages.Manage;
 using Microsoft.AspNetCore.Antiforgery;
@@ -41,11 +41,25 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
     });
 
     accountGroup.MapPost("/Logout", async (
-        ClaimsPrincipal user,
+        HttpContext context,
         [FromServices] SignInManager<AppUser> signInManager,
+        [FromServices] IOidcSignOutService oidcSignOut,
         [FromForm] string returnUrl) =>
     {
+      // Read the provider token before the sign-out clears the session that carries it.
+      var idToken = (await context.AuthenticateAsync(IdentityConstants.ApplicationScheme))
+        .Properties?.GetTokenValue(OidcSignOutService.IdTokenName);
+
       await signInManager.SignOutAsync();
+
+      // The provider session outlives the ControlR cookie, so the next person at this browser would
+      // walk back in as the previous user. Leave for the authority and let it end that session too.
+      var endSessionUrl = await oidcSignOut.TryGetEndSessionUrlAsync(idToken, context.RequestAborted);
+      if (endSessionUrl is not null)
+      {
+        return TypedResults.Redirect(endSessionUrl);
+      }
+
       // LocalRedirect throws on a non-local target, and returnUrl is attacker-controlled form data,
       // so the template's bare form would turn a poisoned post into a 500 after sign-out already
       // committed. Anything not local falls back to the app root instead.

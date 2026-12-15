@@ -43,6 +43,17 @@ internal static class OpenIdConnectRegistration
     options.UsePkce = true;
     options.RequireHttpsMetadata = oidcOptions.RequireHttpsMetadata;
     options.GetClaimsFromUserInfoEndpoint = true;
+    // Sign-out has to end the provider session, and the id_token is what proves which session to end.
+    // Only that one token is kept. SaveTokens would put the access and refresh tokens in the browser
+    // as well, which is what the earlier decision to leave it off was about.
+    options.Events.OnTokenResponseReceived = context =>
+    {
+      if (context.Properties is { } properties && context.TokenEndpointResponse?.IdToken is { Length: > 0 } idToken)
+      {
+        properties.StoreTokens([new AuthenticationToken { Name = OidcSignOutService.IdTokenName, Value = idToken }]);
+      }
+      return Task.CompletedTask;
+    };
     // The operator controls the scope list through Scopes. The server does not add a membership
     // scope on its own: an authority that releases membership only on a requested scope needs that
     // scope listed, and an authority that rejects an unknown scope must not be asked for one.
