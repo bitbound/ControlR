@@ -55,6 +55,7 @@
     <Project Path="Tests/ControlR.Libraries.Shared.Tests/ControlR.Libraries.Shared.Tests.csproj" />
     <Project Path="Tests/ControlR.Libraries.Signalr.Client.Tests/ControlR.Libraries.Signalr.Client.Tests.csproj" />
     <Project Path="Tests/ControlR.Libraries.WebSocketRelay.Tests/ControlR.Libraries.WebSocketRelay.Tests.csproj" />
+    <Project Path="Tests/ControlR.WebRtc.Tests/ControlR.WebRtc.Tests.csproj" />
     <Project Path="Tests/ControlR.Mcp.Tests/ControlR.Mcp.Tests.csproj" />
     <Project Path="Tests/ControlR.Viewer.Avalonia.Tests/ControlR.Viewer.Avalonia.Tests.csproj" />
     <Project Path="Tests/ControlR.Web.Server.Tests/ControlR.Web.Server.Tests.csproj" />
@@ -84,6 +85,7 @@
   <Project Path="ControlR.Web.Server/ControlR.Web.Server.csproj" />
   <Project Path="ControlR.Web.ServiceDefaults/ControlR.Web.ServiceDefaults.csproj" />
   <Project Path="ControlR.Web.WebSocketRelay/ControlR.Web.WebSocketRelay.csproj" />
+  <Project Path="ControlR.WebRtc/ControlR.WebRtc.csproj" />
   <Project Path="docker-compose/docker-compose.dcproj">
     <BuildType Project="Debug" />
     <Build />
