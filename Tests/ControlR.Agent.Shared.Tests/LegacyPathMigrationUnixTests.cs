@@ -93,6 +93,11 @@ public class LegacyPathMigrationUnixTests
       timeProvider);
 
     var staging = sut.TryStageSettings(CreateRelocation());
+
+    // The wait for the monitor is what this test spends its clock on, so nothing may finish before the
+    // clock moves.
+    Assert.False(staging.IsCompleted);
+
     timeProvider.Advance(TimeSpan.FromSeconds(31));
 
     // The copy is already correct on disk, so a monitor that has not reloaded must not refuse the move.
