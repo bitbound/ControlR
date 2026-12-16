@@ -201,7 +201,7 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
     var key = await GetKeyAsync(controller, tenant.Id, keyId);
 
     Assert.False(key.CanDelete);
-    Assert.Contains("1 device", key.DeleteBlockedReason);
+    Assert.Equal("Key is in use by 1 device. Revoke it instead.", key.DeleteBlockedReason);
     Assert.Equal(1, key.DeviceCount);
   }
 
@@ -228,6 +228,39 @@ public class InstallerKeysV1ControllerTests(ITestOutputHelper testOutput)
 
     Assert.Equal(InstallerKeyStatus.Exhausted, key.Status);
     Assert.False(key.CanRestore);
+  }
+
+  [Fact]
+  public async Task GetAll_WhenARevokedKeyHasDevices_ReportsTheBlockedDeleteWithoutTheRevokeSuggestion()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var services = scope.ServiceProvider;
+
+    var (controller, tenant, _) = await scope.CreateControllerWithTestData<InstallerKeysController>(
+      "Revoked With Devices Tenant",
+      "revokedwithdevicesowner@test.local");
+    var keyId = await CreateKeyAsync(controller, tenant.Id);
+
+    var device = await services.CreateTestDevice(tenant.Id);
+    await using (var db = scope.ServiceProvider.GetRequiredService<AppDb>())
+    {
+      var storedDevice = await db.Devices.SingleAsync(x => x.Id == device.Id, TestContext.Current.CancellationToken);
+      storedDevice.AgentInstallerKeyId = keyId;
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    var revokeResult = await controller.Revoke(
+      keyId,
+      tenant.Id,
+      new RevokeInstallerKeyRequestDto(InstallerKeyRevokedReason.Retired),
+      TestContext.Current.CancellationToken);
+    Assert.IsType<NoContentResult>(revokeResult);
+
+    var key = await GetKeyAsync(controller, tenant.Id, keyId);
+
+    Assert.False(key.CanDelete);
+    Assert.Equal("Key is in use by 1 device and cannot be deleted.", key.DeleteBlockedReason);
   }
 
   [Fact]

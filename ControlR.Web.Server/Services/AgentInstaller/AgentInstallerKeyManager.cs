@@ -186,7 +186,7 @@ public class AgentInstallerKeyManager(
     var deviceCount = await CountDeviceReferences(db, key, cancellationToken);
     if (deviceCount > 0)
     {
-      return HttpResult.Fail(HttpResultErrorCode.Conflict, GetDeleteBlockedReason(deviceCount) ?? "Key is in use by a device. Revoke it instead.");
+      return HttpResult.Fail(HttpResultErrorCode.Conflict, DescribeBlockedDelete(deviceCount, CanRevoke(key, _timeProvider.GetUtcNow())));
     }
 
     db.AgentInstallerKeys.Remove(key);
@@ -205,7 +205,7 @@ public class AgentInstallerKeyManager(
         .IgnoreQueryFilters()
         .CountAsync(x => x.AgentInstallerKeyId == key.Id, cancellationToken);
 
-      return HttpResult.Fail(HttpResultErrorCode.Conflict, GetDeleteBlockedReason(conflictingDevices) ?? "Key is in use by a device. Revoke it instead.");
+      return HttpResult.Fail(HttpResultErrorCode.Conflict, DescribeBlockedDelete(conflictingDevices, CanRevoke(key, _timeProvider.GetUtcNow())));
     }
 
     return HttpResult.Ok();
@@ -274,7 +274,7 @@ public class AgentInstallerKeyManager(
         DeviceCount: x.DeviceCount,
         Status: GetStatus(x, now),
         CanDelete: x.DeviceCount == 0,
-        DeleteBlockedReason: GetDeleteBlockedReason(x.DeviceCount),
+        DeleteBlockedReason: GetDeleteBlockedReason(x.DeviceCount, CanRevoke(x, now)),
         CanRestore: CanRestore(x, now)))]);
   }
 
@@ -667,13 +667,21 @@ public class AgentInstallerKeyManager(
     !InstallerKeyRevocationPolicy.Uninstalls(row.RevokeAutoUninstalls, row.RevokedReason) &&
     IsValid(row.AllowedUses, row.Expiration, row.UsageCount, now);
 
+  private static bool CanRevoke(KeyRow row, DateTimeOffset now) =>
+    GetStatus(row, now) == InstallerKeyStatus.Active;
+
+  private static bool CanRevoke(AgentInstallerKey key, DateTimeOffset now) =>
+    key.RevokedAt is null && IsValid(key, key.UsedCount, now);
+
   private static async Task<int> CountDeviceReferences(AppDb db, AgentInstallerKey key, CancellationToken cancellationToken) =>
     await db.Devices.CountAsync(x => x.AgentInstallerKeyId == key.Id && x.TenantId == key.TenantId, cancellationToken);
 
-  private static string? GetDeleteBlockedReason(int deviceCount) =>
-    deviceCount > 0
-      ? $"Key is in use by {deviceCount} device{(deviceCount == 1 ? string.Empty : "s")}. Revoke it instead."
-      : null;
+  private static string DescribeBlockedDelete(int deviceCount, bool canRevoke) =>
+    $"Key is in use by {deviceCount} device{(deviceCount == 1 ? string.Empty : "s")}"
+    + (canRevoke ? ". Revoke it instead." : " and cannot be deleted.");
+
+  private static string? GetDeleteBlockedReason(int deviceCount, bool canRevoke) =>
+    deviceCount == 0 ? null : DescribeBlockedDelete(deviceCount, canRevoke);
 
   // A key that ran out of installs is exhausted whether or not its window has also closed.
   private static string GetInvalidityReason(AgentInstallerKey key, int usageCount) =>
