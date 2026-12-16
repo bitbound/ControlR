@@ -60,7 +60,7 @@
 
 ## Experimental
 
-### Note: Scripting and Flash Assist are still work in progress.  It's recommended to leave them disabled until they're ready.
+#### Note: Scripting and Flash Assist are still work in progress.  It's recommended to leave them disabled until they're ready.
 
 - Added experimental feature flags for Scripting and Flash Assist.
 - The Flash Assist desktop app now ships with the image.
