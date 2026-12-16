@@ -471,6 +471,7 @@ internal abstract class AgentInstallerBase(
     };
 
     AgentAppOptions? identityWithoutKey = null;
+    string? identityWithoutKeyPath = null;
 
     foreach (var settingsPath in settingsPaths)
     {
@@ -513,6 +514,15 @@ internal abstract class AgentInstallerBase(
       }
 
       identityWithoutKey ??= options;
+      identityWithoutKeyPath ??= settingsPath;
+    }
+
+    if (identityWithoutKey is not null)
+    {
+      Logger.LogInformation(
+        "Recovered device ID {DeviceId} from {SettingsPath} with no signing key, so the agent bootstraps a keypair the server has not seen.",
+        identityWithoutKey.DeviceId,
+        identityWithoutKeyPath);
     }
 
     return identityWithoutKey;
