@@ -4,7 +4,7 @@
 - Failure to do this will leave the macOS agents unable to update and unable to connect to the upgraded server.
 - Steps to follow before upgrading the server:
   - Edit the agent's settings file on each Mac.
-    - It is `/etc/controlr/appsettings.json`, or `/etc/controlr/your-instance-id/appsettings.json` if you set an instance id.
+    - It is `/etc/controlr/default/appsettings.json`, or `/etc/controlr/your-instance-id/appsettings.json` if you set an instance id.
     - Set `DeveloperOptions:DisableAutoUpdate` to `true` and restart the Mac.
   - Upgrade the server as usual.
   - On each Mac, download the newest agent installer from the Deploy page and run it.
