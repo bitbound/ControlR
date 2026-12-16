@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ControlR.Agent.Shared.Options;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.Internal;
 using ControlR.Libraries.Branding;
@@ -302,15 +304,25 @@ internal abstract class AgentInstallerBase(
       tenantId ??
       currentOptions.TenantId;
 
-    var updatedDeviceId =
-      deviceId ??
-      currentOptions.DeviceId;
+    // The host binds this section before an upgrade stages the replaced install's settings into place.
+    var stagedOptions =
+      deviceId is null && currentOptions.DeviceId == Guid.Empty
+        ? TryReadSettingsFromDisk()
+        : null;
 
     Logger.LogInformation("Setting server URI to {ServerUri}.", updatedServerUri);
     currentOptions.ServerUri = updatedServerUri;
 
     Logger.LogInformation("Setting tenant ID to {TenantId}.", updatedTenantId);
     currentOptions.TenantId = updatedTenantId;
+
+    var updatedDeviceId = deviceId ?? stagedOptions?.DeviceId ?? currentOptions.DeviceId;
+
+    // A section adopted from disk brings the key that was written beside its device ID.
+    if (stagedOptions is not null)
+    {
+      currentOptions.PrivateKey = stagedOptions.PrivateKey;
+    }
 
     if (updatedDeviceId == Guid.Empty)
     {
@@ -439,6 +451,84 @@ internal abstract class AgentInstallerBase(
     {
       Logger.LogWarning(ex, "Failed to delete {DirectoryPath}. It can be removed by hand.", directoryPath);
     }
+  }
+
+  /// <summary>
+  /// Reads the settings section from this install's settings file, then the publisher-less one an older
+  /// build wrote, preferring a candidate that carries a key and passing over an unreadable one.
+  /// </summary>
+  /// <remarks>
+  /// TODO: Temporary migration code for v0.31.x. Delete with the two migration classes once no device
+  /// reports an agent version below the first release carrying the publisher directory.
+  /// </remarks>
+  private AgentAppOptions? TryReadSettingsFromDisk()
+  {
+    var settingsPaths = new[]
+    {
+      FilesystemPathProvider.GetAgentAppSettingsPath(),
+      Path.Combine(
+        FilesystemPathProvider.GetSettingsDirectoryFor(
+          publisherName: null,
+          brandName: BrandingConstants.BrandName,
+          instanceId: FilesystemPathProvider.GetEffectiveInstanceId()),
+        "appsettings.json"),
+    };
+
+    AgentAppOptions? identityWithoutKey = null;
+    string? identityWithoutKeyPath = null;
+
+    foreach (var settingsPath in settingsPaths)
+    {
+      if (!FileSystem.FileExists(settingsPath))
+      {
+        continue;
+      }
+
+      AgentAppOptions? options;
+
+      try
+      {
+        options = JsonNode.Parse(FileSystem.ReadAllText(settingsPath))?
+          [AgentAppOptions.SectionKey]
+          ?.Deserialize<AgentAppOptions>();
+      }
+      catch (Exception ex)
+      {
+        // An unreadable settings file must not block installing over it.
+        Logger.LogWarning(
+          ex,
+          "Cannot read the settings section from {SettingsPath}, so this install takes no identity from it.",
+          settingsPath);
+        continue;
+      }
+
+      if (options is null || options.DeviceId == Guid.Empty)
+      {
+        continue;
+      }
+
+      if (!string.IsNullOrWhiteSpace(options.PrivateKey))
+      {
+        Logger.LogInformation(
+          "Recovered device ID {DeviceId} from {SettingsPath}, which the configuration monitor had not bound.",
+          options.DeviceId,
+          settingsPath);
+        return options;
+      }
+
+      identityWithoutKey ??= options;
+      identityWithoutKeyPath ??= settingsPath;
+    }
+
+    if (identityWithoutKey is not null)
+    {
+      Logger.LogInformation(
+        "Recovered device ID {DeviceId} from {SettingsPath} with no signing key, so the agent bootstraps a keypair the server has not seen.",
+        identityWithoutKey.DeviceId,
+        identityWithoutKeyPath);
+    }
+
+    return identityWithoutKey;
   }
 
 }

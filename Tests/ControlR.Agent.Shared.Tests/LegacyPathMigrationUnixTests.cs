@@ -1,7 +1,10 @@
 using ControlR.Agent.Shared.Services;
+using ControlR.Agent.Shared.Options;
 using ControlR.Agent.Shared.Services.Base;
 using ControlR.Libraries.TestingUtilities.FileSystem;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace ControlR.Agent.Shared.Tests;
@@ -28,28 +31,28 @@ public class LegacyPathMigrationUnixTests
   }
 
   [Fact]
-  public void TryStageSettings_WhenTheCarriedCopyAlreadyExists_SucceedsWithoutCopying()
+  public async Task TryStageSettings_WhenTheCarriedCopyAlreadyExists_SucceedsWithoutCopying()
   {
     var fileSystem = new FakeFileSystem('/');
     fileSystem.AddFile("/etc/bitbound/controlr/instance-1/appsettings.json", "{}");
     var optionsAccessor = new Mock<IOptionsAccessor>();
     var sut = CreateSut(fileSystem, CreatePathProvider(), optionsAccessor);
 
-    var result = sut.TryStageSettings(CreateRelocation());
+    var result = await sut.TryStageSettings(CreateRelocation());
 
     Assert.True(result.IsSuccess);
     optionsAccessor.Verify(x => x.RestrictAccess(It.IsAny<string>()), Times.Never);
   }
 
   [Fact]
-  public void TryStageSettings_WhenTheLegacySettingsFileExists_CopiesItWithTheRunningInstallRestrictions()
+  public async Task TryStageSettings_WhenTheLegacySettingsFileExists_CopiesItWithTheRunningInstallRestrictions()
   {
     var fileSystem = new FakeFileSystem('/');
     fileSystem.AddFile("/etc/controlr/instance-1/appsettings.json", "{}");
     var optionsAccessor = new Mock<IOptionsAccessor>();
     var sut = CreateSut(fileSystem, CreatePathProvider(), optionsAccessor);
 
-    var result = sut.TryStageSettings(CreateRelocation());
+    var result = await sut.TryStageSettings(CreateRelocation());
 
     Assert.True(result.IsSuccess);
     Assert.True(fileSystem.FileExists("/etc/bitbound/controlr/instance-1/appsettings.json"));
@@ -63,17 +66,57 @@ public class LegacyPathMigrationUnixTests
   }
 
   [Fact]
-  public void TryStageSettings_WhenTheLegacySettingsFileIsAbsent_FailsWithoutWritingAnything()
+  public async Task TryStageSettings_WhenTheLegacySettingsFileIsAbsent_FailsWithoutWritingAnything()
   {
     var fileSystem = new FakeFileSystem('/');
     var sut = CreateSut(fileSystem, CreatePathProvider(), new Mock<IOptionsAccessor>());
 
-    var result = sut.TryStageSettings(CreateRelocation());
+    var result = await sut.TryStageSettings(CreateRelocation());
 
     // Without the signing key the relocated install would register a new device, and the old record
     // could never authenticate again, so the move is refused rather than attempted.
     Assert.False(result.IsSuccess);
     Assert.False(fileSystem.DirectoryExists("/etc/bitbound/controlr/instance-1"));
+  }
+
+  [Fact]
+  public async Task TryStageSettings_WhenTheMonitorNeverReloads_ContinuesWithTheStagedCopy()
+  {
+    var fileSystem = new FakeFileSystem('/');
+    fileSystem.AddFile("/etc/controlr/instance-1/appsettings.json", "{}");
+    var timeProvider = new FakeTimeProvider();
+    var sut = CreateSut(
+      fileSystem,
+      CreatePathProvider(),
+      new Mock<IOptionsAccessor>(),
+      Mock.Of<IOptionsMonitor<AgentAppOptions>>(),
+      timeProvider);
+
+    var staging = sut.TryStageSettings(CreateRelocation());
+
+    // The wait for the monitor is what this test spends its clock on, so nothing may finish before the
+    // clock moves.
+    Assert.False(staging.IsCompleted);
+
+    timeProvider.Advance(TimeSpan.FromSeconds(31));
+
+    // The copy is already correct on disk, so a monitor that has not reloaded must not refuse the move.
+    var result = await staging;
+
+    Assert.True(result.IsSuccess);
+    Assert.True(fileSystem.FileExists("/etc/bitbound/controlr/instance-1/appsettings.json"));
+  }
+
+  private static IOptionsMonitor<AgentAppOptions> CreateOptionsMonitor()
+  {
+    var monitor = new Mock<IOptionsMonitor<AgentAppOptions>>();
+
+    monitor
+      .Setup(x => x.OnChange(It.IsAny<Action<AgentAppOptions, string?>>()))
+      .Callback<Action<AgentAppOptions, string?>>(listener => listener(new AgentAppOptions(), null))
+      .Returns((IDisposable?)null);
+
+    return monitor.Object;
   }
 
   private static Mock<IFileSystemPathProvider> CreatePathProvider()
@@ -104,12 +147,16 @@ public class LegacyPathMigrationUnixTests
   private static LegacyPathMigrationUnix CreateSut(
     FakeFileSystem fileSystem,
     Mock<IFileSystemPathProvider> pathProvider,
-    Mock<IOptionsAccessor> optionsAccessor)
+    Mock<IOptionsAccessor> optionsAccessor,
+    IOptionsMonitor<AgentAppOptions>? appOptions = null,
+    TimeProvider? timeProvider = null)
   {
     return new LegacyPathMigrationUnix(
+      timeProvider ?? TimeProvider.System,
       fileSystem,
       pathProvider.Object,
       optionsAccessor.Object,
+      appOptions ?? CreateOptionsMonitor(),
       NullLogger<LegacyPathMigrationUnix>.Instance);
   }
 }

@@ -79,7 +79,7 @@ internal class AgentInstallerLinux(
       // Staged before anything is stopped. A move that cannot carry the settings forward changes nothing
       // on this machine, so the running agent and a logged-in user's desktop client both stay up.
       var relocation = _legacyPathMigration.Plan();
-      if (relocation is not null && !_legacyPathMigration.TryStageSettings(relocation).IsSuccess)
+      if (relocation is not null && !(await _legacyPathMigration.TryStageSettings(relocation)).IsSuccess)
       {
         return Result.Fail<AgentInstallOutcome>("Could not carry this install's settings to the new path.");
       }
