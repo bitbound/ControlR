@@ -16,6 +16,8 @@
 - Browser sign-ins now end after 12 hours by default, so an account you remove from your identity provider stops working instead of staying signed in.
 - Signing out now also ends your session with your single sign-on provider.
 - A REST endpoint and a `ControlR.ApiClient` method now run one PowerShell command on a device and return its exit code and output.
+- An MCP server lets AI assistants work with ControlR.
+  - It is completely optional, runs in its own process, and uses the standard REST API with the existing authentication mechanisms.
 - The web server can now write its log files to a directory you set with `ServerLogging:LogDirectory`, and the Docker Compose files mount a volume for them.
 - Installer keys are now linked to the devices they install, so revoking a key can affect its installed agents.
 - Installer keys can now be created with the following revocation policies:
@@ -70,3 +72,4 @@
 - Added access code attempt rate limiting.
 - Scripts and script schedules now keep a modification history, including the full script body before and after each change.
   - Open it with the History button on the script or schedule page, which needs an audit log read permission.
+- An optional Redis backplane that will support horizontal scaling in a future release.
