@@ -298,6 +298,11 @@ services:
       #ControlR_AppOptions__GitHubClientId: ""
       #ControlR_AppOptions__GitHubClientSecret: ""
 
+      # Refuse local passwords, passkeys and registration, leaving the configured external
+      # providers as the only interactive sign-in methods. Configure the authority above first,
+      # because recovery means setting this back to false and restarting.
+      #ControlR_AppOptions__DisableLocalAuth: false
+
       # To enable single sign-on, point these at any OpenID Connect authority
       # (Entra, Okta, Authentik, Keycloak) and register ControlR as a client there.
       # The README's Single Sign-On (OIDC) section walks through the provider setup.
@@ -322,11 +327,6 @@ services:
       #ControlR_Oidc__Scopes__1: "profile"
       #ControlR_Oidc__Scopes__2: "email"
       #ControlR_Oidc__Scopes__3: "groups"
-
-      # Refuse local passwords, passkeys and registration, leaving the configured external
-      # providers as the only interactive sign-in methods. Configure the authority above first,
-      # because recovery means setting this back to false and restarting.
-      #ControlR_AppOptions__DisableLocalAuth: false
 
       # Sign-out also ends the identity provider's session, so the next person at this browser is
       # asked to sign in.  Set to false to keep the sign-out local (ControlR only), leaving the

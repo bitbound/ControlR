@@ -212,7 +212,7 @@
         "Refused registration for {Email} from provider {Provider}: the authority does not vouch for the address.",
         email,
         _externalLoginInfo.LoginProvider);
-      _message = "Error: The sign-in provider does not verify that email address, so an account cannot be created with it.";
+      _message = "Error: The email address has not been verified by the sign-in provider, so the account cannot be created.";
       return;
     }
 
