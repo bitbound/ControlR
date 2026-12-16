@@ -455,7 +455,7 @@ internal abstract class AgentInstallerBase(
 
   /// <summary>
   /// Reads the settings section from this install's settings file, then the publisher-less one an older
-  /// build wrote. Null unless a reachable file names a device.
+  /// build wrote, preferring a candidate that carries a key. Throws when a reachable file cannot be read.
   /// </summary>
   private AgentAppOptions? TryReadSettingsFromDisk()
   {
@@ -470,35 +470,52 @@ internal abstract class AgentInstallerBase(
         "appsettings.json"),
     };
 
+    AgentAppOptions? identityWithoutKey = null;
+
     foreach (var settingsPath in settingsPaths)
     {
+      if (!FileSystem.FileExists(settingsPath))
+      {
+        continue;
+      }
+
+      AgentAppOptions? options;
+
       try
       {
-        if (!FileSystem.FileExists(settingsPath))
-        {
-          continue;
-        }
-
-        var options = JsonNode.Parse(FileSystem.ReadAllText(settingsPath))?
+        options = JsonNode.Parse(FileSystem.ReadAllText(settingsPath))?
           [AgentAppOptions.SectionKey]
           ?.Deserialize<AgentAppOptions>();
-
-        if (options is not null && options.DeviceId != Guid.Empty)
-        {
-          Logger.LogInformation(
-            "Recovered device ID {DeviceId} from {SettingsPath}, which the configuration monitor had not bound.",
-            options.DeviceId,
-            settingsPath);
-          return options;
-        }
       }
       catch (Exception ex)
       {
-        Logger.LogWarning(ex, "Failed to read the settings section from {SettingsPath}.", settingsPath);
+        // A file this install can reach but cannot read might be the one holding the signing key, and a
+        // key minted over it is gone for good once the replaced install is removed.
+        Logger.LogError(
+          ex,
+          "Cannot read the settings section from {SettingsPath}, so this install cannot tell whether that file carries this device's identity.",
+          settingsPath);
+        throw new InvalidOperationException($"Unable to read the settings file at {settingsPath}.", ex);
       }
+
+      if (options is null || options.DeviceId == Guid.Empty)
+      {
+        continue;
+      }
+
+      if (!string.IsNullOrWhiteSpace(options.PrivateKey))
+      {
+        Logger.LogInformation(
+          "Recovered device ID {DeviceId} from {SettingsPath}, which the configuration monitor had not bound.",
+          options.DeviceId,
+          settingsPath);
+        return options;
+      }
+
+      identityWithoutKey ??= options;
     }
 
-    return null;
+    return identityWithoutKey;
   }
 
 }

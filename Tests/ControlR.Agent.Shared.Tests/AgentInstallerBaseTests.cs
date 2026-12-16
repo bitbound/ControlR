@@ -104,6 +104,22 @@ public class AgentInstallerBaseTests
   }
 
   [Fact]
+  public async Task UpdateAppSettings_WhenAReachableSettingsFileCannotBeParsed_ThrowsWithoutWritingAnything()
+  {
+    var fileSystem = new FakeFileSystem('/');
+    fileSystem.AddFile(ThisInstallSettingsPath, "{ this is not json");
+    var optionsAccessor = new Mock<IOptionsAccessor>();
+    var sut = CreateIdentityInstaller(fileSystem, CreatePathProvider(), optionsAccessor.Object);
+
+    // The file might hold this device's signing key, so minting one over it is the unrecoverable outcome.
+    // Failing leaves it on disk for the replaced install to keep serving.
+    await Assert.ThrowsAsync<InvalidOperationException>(
+      () => sut.UpdateAppSettingsForTest(_serverUri, tenantId: null, deviceId: null));
+
+    optionsAccessor.Verify(x => x.UpdateAppOptions(It.IsAny<AgentAppOptions>()), Times.Never);
+  }
+
+  [Fact]
   public async Task UpdateAppSettings_WhenNoReachableSettingsFileCarriesAnIdentity_GeneratesANewDeviceId()
   {
     var fileSystem = new FakeFileSystem('/');
@@ -131,6 +147,27 @@ public class AgentInstallerBaseTests
 
     // A build from before the publisher became a directory staged these settings one directory up, and
     // this build looks for them under the publisher.
+    optionsAccessor.Verify(
+      x => x.UpdateAppOptions(
+        It.Is<AgentAppOptions>(o => o.DeviceId == stagedDeviceId && o.PrivateKey == stagedPrivateKey)),
+      Times.Once);
+  }
+
+  [Fact]
+  public async Task UpdateAppSettings_WhenTheFirstCandidateCarriesNoKey_TakesTheIdentityFromTheCandidateThatDoes()
+  {
+    var stagedDeviceId = new Guid("8a3a1d9e-4c1b-4b6f-9d2a-7f0c5b8e1a44");
+    const string stagedPrivateKey = "c3RhZ2VkLXNpZ25pbmcta2V5";
+    var fileSystem = new FakeFileSystem('/');
+    fileSystem.AddFile(ThisInstallSettingsPath, StagedSettings(stagedDeviceId, privateKey: null));
+    fileSystem.AddFile($"{LegacySettingsDirectory}/appsettings.json", StagedSettings(stagedDeviceId, stagedPrivateKey));
+    var optionsAccessor = new Mock<IOptionsAccessor>();
+    var sut = CreateIdentityInstaller(fileSystem, CreatePathProvider(), optionsAccessor.Object);
+
+    await sut.UpdateAppSettingsForTest(_serverUri, tenantId: null, deviceId: null);
+
+    // Stopping at the first file that names a device would leave no key on disk, and the agent bootstraps
+    // a new keypair the server has never been told about rather than authenticating as this device.
     optionsAccessor.Verify(
       x => x.UpdateAppOptions(
         It.Is<AgentAppOptions>(o => o.DeviceId == stagedDeviceId && o.PrivateKey == stagedPrivateKey)),
@@ -208,13 +245,15 @@ public class AgentInstallerBaseTests
     return process;
   }
 
-  private static string StagedSettings(Guid deviceId, string privateKey)
+  private static string StagedSettings(Guid deviceId, string? privateKey)
   {
+    var keyJson = privateKey is null ? "null" : $"\"{privateKey}\"";
+
     return $$"""
       {
         "AppOptions": {
           "DeviceId": "{{deviceId}}",
-          "PrivateKey": "{{privateKey}}"
+          "PrivateKey": {{keyJson}}
         }
       }
       """;
