@@ -104,19 +104,19 @@ public class AgentInstallerBaseTests
   }
 
   [Fact]
-  public async Task UpdateAppSettings_WhenAReachableSettingsFileCannotBeParsed_ThrowsWithoutWritingAnything()
+  public async Task UpdateAppSettings_WhenNoCandidateCanBeParsed_MintsANewIdentityWithoutBlockingTheInstall()
   {
     var fileSystem = new FakeFileSystem('/');
     fileSystem.AddFile(ThisInstallSettingsPath, "{ this is not json");
+    fileSystem.AddFile($"{LegacySettingsDirectory}/appsettings.json", "{ neither is this");
     var optionsAccessor = new Mock<IOptionsAccessor>();
     var sut = CreateIdentityInstaller(fileSystem, CreatePathProvider(), optionsAccessor.Object);
 
-    // The file might hold this device's signing key, so minting one over it is the unrecoverable outcome.
-    // Failing leaves it on disk for the replaced install to keep serving.
-    await Assert.ThrowsAsync<InvalidOperationException>(
-      () => sut.UpdateAppSettingsForTest(_serverUri, tenantId: null, deviceId: null));
+    await sut.UpdateAppSettingsForTest(_serverUri, tenantId: null, deviceId: null);
 
-    optionsAccessor.Verify(x => x.UpdateAppOptions(It.IsAny<AgentAppOptions>()), Times.Never);
+    optionsAccessor.Verify(
+      x => x.UpdateAppOptions(It.Is<AgentAppOptions>(o => o.DeviceId != Guid.Empty)),
+      Times.Once);
   }
 
   [Fact]
@@ -147,6 +147,27 @@ public class AgentInstallerBaseTests
 
     // A build from before the publisher became a directory staged these settings one directory up, and
     // this build looks for them under the publisher.
+    optionsAccessor.Verify(
+      x => x.UpdateAppOptions(
+        It.Is<AgentAppOptions>(o => o.DeviceId == stagedDeviceId && o.PrivateKey == stagedPrivateKey)),
+      Times.Once);
+  }
+
+  [Fact]
+  public async Task UpdateAppSettings_WhenTheFirstCandidateCannotBeParsed_TakesTheIdentityFromTheCandidateThatCanBe()
+  {
+    var stagedDeviceId = new Guid("8a3a1d9e-4c1b-4b6f-9d2a-7f0c5b8e1a44");
+    const string stagedPrivateKey = "c3RhZ2VkLXNpZ25pbmcta2V5";
+    var fileSystem = new FakeFileSystem('/');
+    fileSystem.AddFile(ThisInstallSettingsPath, "{ this is not json");
+    fileSystem.AddFile($"{LegacySettingsDirectory}/appsettings.json", StagedSettings(stagedDeviceId, stagedPrivateKey));
+    var optionsAccessor = new Mock<IOptionsAccessor>();
+    var sut = CreateIdentityInstaller(fileSystem, CreatePathProvider(), optionsAccessor.Object);
+
+    await sut.UpdateAppSettingsForTest(_serverUri, tenantId: null, deviceId: null);
+
+    // Giving up on the scan at an unreadable file in this install's own directory would throw away the
+    // identity the older build left behind.
     optionsAccessor.Verify(
       x => x.UpdateAppOptions(
         It.Is<AgentAppOptions>(o => o.DeviceId == stagedDeviceId && o.PrivateKey == stagedPrivateKey)),

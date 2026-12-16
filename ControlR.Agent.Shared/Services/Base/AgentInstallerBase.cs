@@ -455,7 +455,7 @@ internal abstract class AgentInstallerBase(
 
   /// <summary>
   /// Reads the settings section from this install's settings file, then the publisher-less one an older
-  /// build wrote, preferring a candidate that carries a key. Throws when a reachable file cannot be read.
+  /// build wrote, preferring a candidate that carries a key and passing over an unreadable one.
   /// </summary>
   private AgentAppOptions? TryReadSettingsFromDisk()
   {
@@ -490,13 +490,12 @@ internal abstract class AgentInstallerBase(
       }
       catch (Exception ex)
       {
-        // A file this install can reach but cannot read might be the one holding the signing key, and a
-        // key minted over it is gone for good once the replaced install is removed.
-        Logger.LogError(
+        // An unreadable settings file must not block installing over it.
+        Logger.LogWarning(
           ex,
-          "Cannot read the settings section from {SettingsPath}, so this install cannot tell whether that file carries this device's identity.",
+          "Cannot read the settings section from {SettingsPath}, so this install takes no identity from it.",
           settingsPath);
-        throw new InvalidOperationException($"Unable to read the settings file at {settingsPath}.", ex);
+        continue;
       }
 
       if (options is null || options.DeviceId == Guid.Empty)
