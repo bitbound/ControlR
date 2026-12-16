@@ -323,7 +323,6 @@ public partial class InstallerKeys
       InstallerKeyStatus.Active => Color.Success,
       InstallerKeyStatus.Exhausted => Color.Warning,
       InstallerKeyStatus.AutoUninstalls => Color.Error,
-      InstallerKeyStatus.Revoked => Color.Secondary,
       _ => Color.Default
     };
 
