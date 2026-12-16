@@ -11,26 +11,29 @@
 
 ## Enhancements
 
-- Single sign-on through any OpenID Connect provider, optionally limited to an allow-list of groups or roles, with refused accounts told why on the sign-in page.
+- Single sign-on through any OpenID Connect provider, optionally limited to an allow-list of groups or roles.
 - Setting `AppOptions:DisableLocalAuth` turns off password and passkey sign-in and local registration, so only your external providers can sign in.
-- Flash Assist is experimental and off by default. Set `ExperimentalFeatures:EnableFlashAssist` to `true` in the server configuration to turn it on.
-- Flash Assist now ships a download for Windows, macOS, and Linux. The Flash Assist page shows the link for the customer's platform so a technician can send it.
-- Several technicians can join the same access code, the customer sees each technician's display name and never their email address, and a technician who enters ten wrong access codes has to wait 15 minutes before trying another.
 - Browser sign-ins now end after 12 hours by default, so an account you remove from your identity provider stops working instead of staying signed in.
-- Scripting is new and experimental. Set `ExperimentalFeatures:EnableScripting` to `true` to get a script library with folders and an editor, schedules with run history, and runs that execute on the device and send their output back.
 - A REST endpoint and a `ControlR.ApiClient` method now run one PowerShell command on a device and return its exit code and output.
 - The web server can now write its log files to a directory you set with `ServerLogging:LogDirectory`, and the Docker Compose files mount a volume for them.
-- Installer keys can be revoked with a reason, which always stops new installs, and the Installer Keys page shows each key's state and offers Revoke and Restore.
-- A key can be created to refuse its enrolled devices at their next connection or to uninstall its agents when it is revoked, and revoking any key with the reason Compromised always uninstalls them.
-- Devices installed before this release are not linked to their key, so revoking that key reaches none of them. Reinstalling those devices with a valid key is the only way to bring them under revocation.
-- A key with devices linked to it can no longer be deleted, so revoke it instead.
-- Expired and used-up installer keys now stay on the Installer Keys page instead of disappearing, and a key with no linked devices can be set to be deleted the next time an install is refused because it has expired or its installs are used up.
+- Installer keys are now linked to the devices they install, so revoking a key can affect its installed agents.
+- Installer keys can now be created with the following revocation policies:
+  - Block associated devices from authenticating.
+  - Uninstall associated devices when the key is revoked.
+  - Automatically remove the key when it's associated.
+- Installer keys are now retained indefinitely and can only be deleted if they have no linked devices.
+- Installer keys can now be revoked with a reason, which stops the key from installing more agents.
+- The Installer Keys page shows each key's state and lets you revoke or restore it.
+- A key can be set to refuse its installed agents at their next connection, or to uninstall them, when it is revoked. 
+  - Revoking with the reason Compromised always uninstalls them.
+- Devices installed before this release are not linked to their key, so revoking that key reaches none of them.
+  - Reinstalling those devices with a valid key is the only way to bring them under revocation.
+- A key with devices linked to it can no longer be deleted.
 - The Deploy page no longer asks for a key type, and any key can be limited to a number of installs, to an expiry date, or both.
 - A key limited by installs no longer expires after 24 hours.
-- The installer key usage dialog now shows the device name and alias each install was made under, so a device that has since been deleted is still identifiable, and it says how much history it is showing.
+- The installer key usage dialog now shows the device name and alias each install was made under, so a device that has since been deleted is still identifiable.
 - The installer log now says why an install was refused, such as a revoked key or an exhausted limit.
 - A download archive no longer includes symlinked subfolders.
-- Scripts and script schedules now keep a modification history, including the full script body before and after each change. Open it with the History button on the script or schedule page, which needs an audit log read permission.
 
 ## Fixes
 
@@ -54,3 +57,14 @@
 
 - Log file sinks no longer use shared-writer mode. Each log file has a single writer process, so the cross-process mutex that mode exists to coordinate is only another way for a sink to fail open.
 - A file log sink that fails to open now reports it to a ControlR.SelfLog.txt beside the log instead of falling silent with no explanation.
+
+## Experimental
+
+### Note: Scripting and Flash Assist are still work in progress.  It's recommended to leave them disabled until they're ready.
+
+- Added experimental feature flags for Scripting and Flash Assist.
+- The Flash Assist desktop app now ships with the image.
+- Multiple technicians can now join the same Assist session.
+- Added access code attempt rate limiting.
+- Scripts and script schedules now keep a modification history, including the full script body before and after each change.
+  - Open it with the History button on the script or schedule page, which needs an audit log read permission.
