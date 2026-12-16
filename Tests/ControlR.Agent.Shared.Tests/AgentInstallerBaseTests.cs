@@ -19,6 +19,10 @@ namespace ControlR.Agent.Shared.Tests;
 
 public class AgentInstallerBaseTests
 {
+  private const string LegacySettingsDirectory = "/etc/controlr/default";
+  private const string ThisInstallSettingsPath = "/etc/bitbound/controlr/default/appsettings.json";
+  private static readonly Uri _serverUri = new("https://controlr.example.com");
+
   [Fact]
   public void GetInstanceInstallDirectory_WhenInstanceIdMissing_UsesDefaultSubdirectory()
   {
@@ -99,6 +103,78 @@ public class AgentInstallerBaseTests
     otherDesktop.Verify(x => x.Kill(), Times.Never);
   }
 
+  [Fact]
+  public async Task UpdateAppSettings_WhenNoReachableSettingsFileCarriesAnIdentity_GeneratesANewDeviceId()
+  {
+    var fileSystem = new FakeFileSystem('/');
+    var optionsAccessor = new Mock<IOptionsAccessor>();
+    var sut = CreateIdentityInstaller(fileSystem, CreatePathProvider(), optionsAccessor.Object);
+
+    await sut.UpdateAppSettingsForTest(_serverUri, tenantId: null, deviceId: null);
+
+    optionsAccessor.Verify(
+      x => x.UpdateAppOptions(It.Is<AgentAppOptions>(o => o.DeviceId != Guid.Empty)),
+      Times.Once);
+  }
+
+  [Fact]
+  public async Task UpdateAppSettings_WhenOnlyThePublisherlessSettingsFileCarriesAnIdentity_WritesThatIdentity()
+  {
+    var stagedDeviceId = new Guid("8a3a1d9e-4c1b-4b6f-9d2a-7f0c5b8e1a44");
+    const string stagedPrivateKey = "c3RhZ2VkLXNpZ25pbmcta2V5";
+    var fileSystem = new FakeFileSystem('/');
+    fileSystem.AddFile($"{LegacySettingsDirectory}/appsettings.json", StagedSettings(stagedDeviceId, stagedPrivateKey));
+    var optionsAccessor = new Mock<IOptionsAccessor>();
+    var sut = CreateIdentityInstaller(fileSystem, CreatePathProvider(), optionsAccessor.Object);
+
+    await sut.UpdateAppSettingsForTest(_serverUri, tenantId: null, deviceId: null);
+
+    // A build from before the publisher became a directory staged these settings one directory up, and
+    // this build looks for them under the publisher.
+    optionsAccessor.Verify(
+      x => x.UpdateAppOptions(
+        It.Is<AgentAppOptions>(o => o.DeviceId == stagedDeviceId && o.PrivateKey == stagedPrivateKey)),
+      Times.Once);
+  }
+
+  [Fact]
+  public async Task UpdateAppSettings_WhenTheMonitorBoundNothingButTheSettingsFileCarriesAnIdentity_WritesThatIdentity()
+  {
+    var stagedDeviceId = new Guid("8a3a1d9e-4c1b-4b6f-9d2a-7f0c5b8e1a44");
+    const string stagedPrivateKey = "c3RhZ2VkLXNpZ25pbmcta2V5";
+    var fileSystem = new FakeFileSystem('/');
+    fileSystem.AddFile(ThisInstallSettingsPath, StagedSettings(stagedDeviceId, stagedPrivateKey));
+    var optionsAccessor = new Mock<IOptionsAccessor>();
+    var sut = CreateIdentityInstaller(fileSystem, CreatePathProvider(), optionsAccessor.Object);
+
+    await sut.UpdateAppSettingsForTest(_serverUri, tenantId: null, deviceId: null);
+
+    // The replaced install copied this file into place after the host bound its options, so the identity
+    // this device authenticates with is on disk and not in the monitor. Minting one here leaves the
+    // existing device unable to sign again.
+    optionsAccessor.Verify(
+      x => x.UpdateAppOptions(
+        It.Is<AgentAppOptions>(o => o.DeviceId == stagedDeviceId && o.PrivateKey == stagedPrivateKey)),
+      Times.Once);
+  }
+
+  private static TestAgentInstaller CreateIdentityInstaller(
+    IFileSystem fileSystem,
+    IFileSystemPathProvider pathProvider,
+    IOptionsAccessor optionsAccessor)
+  {
+    var appOptions = new Mock<IOptionsMonitor<AgentAppOptions>>();
+    appOptions.SetupGet(x => x.CurrentValue).Returns(new AgentAppOptions());
+
+    return new TestAgentInstaller(
+      Mock.Of<IProcessManager>(),
+      Mock.Of<ISystemEnvironment>(),
+      fileSystem,
+      pathProvider,
+      appOptions.Object,
+      optionsAccessor);
+  }
+
   private static TestAgentInstaller CreateInstaller(
     IFileSystem fileSystem,
     IProcessManager processManager,
@@ -111,6 +187,19 @@ public class AgentInstallerBaseTests
       pathProvider);
   }
 
+  private static IFileSystemPathProvider CreatePathProvider()
+  {
+    var pathProvider = new Mock<IFileSystemPathProvider>();
+
+    pathProvider.Setup(x => x.GetAgentAppSettingsPath()).Returns(ThisInstallSettingsPath);
+    pathProvider.Setup(x => x.GetEffectiveInstanceId()).Returns(AppConstants.DefaultInstanceId);
+    pathProvider
+      .Setup(x => x.GetSettingsDirectoryFor(null, BrandingConstants.BrandName, AppConstants.DefaultInstanceId))
+      .Returns(LegacySettingsDirectory);
+
+    return pathProvider.Object;
+  }
+
   private static Mock<IProcess> CreateProcess(int processId, string filePath)
   {
     var process = new Mock<IProcess>();
@@ -119,20 +208,34 @@ public class AgentInstallerBaseTests
     return process;
   }
 
+  private static string StagedSettings(Guid deviceId, string privateKey)
+  {
+    return $$"""
+      {
+        "AppOptions": {
+          "DeviceId": "{{deviceId}}",
+          "PrivateKey": "{{privateKey}}"
+        }
+      }
+      """;
+  }
+
   private sealed class TestAgentInstaller(
     IProcessManager processManager,
     ISystemEnvironment systemEnvironment,
     IFileSystem? fileSystem = null,
-    IFileSystemPathProvider? pathProvider = null)
+    IFileSystemPathProvider? pathProvider = null,
+    IOptionsMonitor<AgentAppOptions>? appOptions = null,
+    IOptionsAccessor? optionsAccessor = null)
     : AgentInstallerBase(
       fileSystem ?? Mock.Of<IFileSystem>(),
       pathProvider ?? Mock.Of<IFileSystemPathProvider>(),
       Mock.Of<IControlrApi>(),
       Mock.Of<IDeviceInfoProvider>(),
-      Mock.Of<IOptionsAccessor>(),
+      optionsAccessor ?? Mock.Of<IOptionsAccessor>(),
       processManager,
       systemEnvironment,
-      Mock.Of<IOptionsMonitor<AgentAppOptions>>(),
+      appOptions ?? Mock.Of<IOptionsMonitor<AgentAppOptions>>(),
       NullLogger<AgentInstallerBase>.Instance,
       Mock.Of<IEd25519KeyProvider>())
   {
@@ -144,6 +247,11 @@ public class AgentInstallerBaseTests
     public Result StopProcessesForTest(string targetAgentPath, string targetDesktopClientPath)
     {
       return StopProcesses(targetAgentPath, targetDesktopClientPath);
+    }
+
+    public Task UpdateAppSettingsForTest(Uri? serverUri, Guid? tenantId, Guid? deviceId)
+    {
+      return UpdateAppSettings(serverUri, tenantId, deviceId);
     }
   }
 }

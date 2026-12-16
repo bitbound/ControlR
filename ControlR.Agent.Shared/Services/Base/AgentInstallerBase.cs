@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ControlR.Agent.Shared.Options;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.Internal;
 using ControlR.Libraries.Branding;
@@ -302,15 +304,25 @@ internal abstract class AgentInstallerBase(
       tenantId ??
       currentOptions.TenantId;
 
-    var updatedDeviceId =
-      deviceId ??
-      currentOptions.DeviceId;
+    // The host binds this section before an upgrade stages the replaced install's settings into place.
+    var stagedOptions =
+      deviceId is null && currentOptions.DeviceId == Guid.Empty
+        ? TryReadSettingsFromDisk()
+        : null;
 
     Logger.LogInformation("Setting server URI to {ServerUri}.", updatedServerUri);
     currentOptions.ServerUri = updatedServerUri;
 
     Logger.LogInformation("Setting tenant ID to {TenantId}.", updatedTenantId);
     currentOptions.TenantId = updatedTenantId;
+
+    var updatedDeviceId = deviceId ?? stagedOptions?.DeviceId ?? currentOptions.DeviceId;
+
+    // A section adopted from disk brings the key that was written beside its device ID.
+    if (stagedOptions is not null)
+    {
+      currentOptions.PrivateKey = stagedOptions.PrivateKey;
+    }
 
     if (updatedDeviceId == Guid.Empty)
     {
@@ -439,6 +451,54 @@ internal abstract class AgentInstallerBase(
     {
       Logger.LogWarning(ex, "Failed to delete {DirectoryPath}. It can be removed by hand.", directoryPath);
     }
+  }
+
+  /// <summary>
+  /// Reads the settings section from this install's settings file, then the publisher-less one an older
+  /// build wrote. Null unless a reachable file names a device.
+  /// </summary>
+  private AgentAppOptions? TryReadSettingsFromDisk()
+  {
+    var settingsPaths = new[]
+    {
+      FilesystemPathProvider.GetAgentAppSettingsPath(),
+      Path.Combine(
+        FilesystemPathProvider.GetSettingsDirectoryFor(
+          publisherName: null,
+          brandName: BrandingConstants.BrandName,
+          instanceId: FilesystemPathProvider.GetEffectiveInstanceId()),
+        "appsettings.json"),
+    };
+
+    foreach (var settingsPath in settingsPaths)
+    {
+      try
+      {
+        if (!FileSystem.FileExists(settingsPath))
+        {
+          continue;
+        }
+
+        var options = JsonNode.Parse(FileSystem.ReadAllText(settingsPath))?
+          [AgentAppOptions.SectionKey]
+          ?.Deserialize<AgentAppOptions>();
+
+        if (options is not null && options.DeviceId != Guid.Empty)
+        {
+          Logger.LogInformation(
+            "Recovered device ID {DeviceId} from {SettingsPath}, which the configuration monitor had not bound.",
+            options.DeviceId,
+            settingsPath);
+          return options;
+        }
+      }
+      catch (Exception ex)
+      {
+        Logger.LogWarning(ex, "Failed to read the settings section from {SettingsPath}.", settingsPath);
+      }
+    }
+
+    return null;
   }
 
 }
