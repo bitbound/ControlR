@@ -28,6 +28,20 @@ public class LegacyPathMigrationUnixTests
   }
 
   [Fact]
+  public void TryStageSettings_WhenTheCarriedCopyAlreadyExists_SucceedsWithoutCopying()
+  {
+    var fileSystem = new FakeFileSystem('/');
+    fileSystem.AddFile("/etc/bitbound/controlr/instance-1/appsettings.json", "{}");
+    var optionsAccessor = new Mock<IOptionsAccessor>();
+    var sut = CreateSut(fileSystem, CreatePathProvider(), optionsAccessor);
+
+    var result = sut.TryStageSettings(CreateRelocation());
+
+    Assert.True(result.IsSuccess);
+    optionsAccessor.Verify(x => x.RestrictAccess(It.IsAny<string>()), Times.Never);
+  }
+
+  [Fact]
   public void TryStageSettings_WhenTheLegacySettingsFileExists_CopiesItWithTheRunningInstallRestrictions()
   {
     var fileSystem = new FakeFileSystem('/');
