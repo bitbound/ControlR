@@ -5,9 +5,9 @@ namespace ControlR.WebRtc.Sdp;
 
 public static class SdpParser
 {
-    public static DataSessionSdp Parse(string sdp)
+    public static DataSessionSdp Parse(string sdp, RTCSdpType type)
     {
-        if (!TryParse(sdp, out var model, out var error))
+        if (!TryParse(sdp, type, out var model, out var error))
         {
             throw new SdpParseException(error ?? "The SDP is not a valid data-channel session description.");
         }
@@ -15,18 +15,26 @@ public static class SdpParser
         return model;
     }
 
-    public static bool TryParse(string sdp, [NotNullWhen(true)] out DataSessionSdp? model, out string? error)
+    public static bool TryParse(string sdp, RTCSdpType type, [NotNullWhen(true)] out DataSessionSdp? model, out string? error)
     {
         model = null;
-        string? mid = null;
-        string? iceUfrag = null;
-        string? icePwd = null;
-        string? fingerprint = null;
-        string? setup = null;
-        ushort? sctpPort = null;
-        uint? maxMessageSize = null;
-        var dataSections = 0;
+        if (type == RTCSdpType.Rollback)
+        {
+            error = "Rollback carries no session description.";
+            return false;
+        }
+
+        var sessionAttributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var dataAttributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var fingerprints = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var seenMedia = false;
         var inDataSection = false;
+        var dataSections = 0;
+        var versionSeen = false;
+        string? originSessionId = null;
+        var originVersion = 0u;
+        var sessionNameSeen = false;
+        var timingSeen = false;
 
         foreach (var line in UnfoldLines(sdp))
         {
@@ -36,171 +44,287 @@ public static class SdpParser
                 continue;
             }
 
-            var type = line[..separator];
+            var kind = line[..separator];
             var value = line[(separator + 1)..];
 
-            if (type == "m")
+            switch (kind)
             {
-                if (IsDataLine(value))
-                {
-                    dataSections++;
-                    if (dataSections > 1)
+                case "v":
+                    if (value != "0")
                     {
-                        error = "More than one data m-section is present. A data-only stack negotiates exactly one.";
+                        error = $"Only SDP v=0 is supported. Found: v={value}";
                         return false;
                     }
 
-                    inDataSection = true;
+                    versionSeen = true;
                     continue;
-                }
-
-                var fields = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                var rejectedSection = fields.Length > 1 && fields[1] == "0";
-                if (!rejectedSection)
-                {
-                    error = $"Only a data m-section is supported. Found: {line}";
-                    return false;
-                }
-
-                inDataSection = false;
-                continue;
-            }
-
-            if (type != "a")
-            {
-                continue;
-            }
-
-            var colon = value.IndexOf(':');
-            var name = (colon < 0 ? value : value[..colon]).Trim();
-            var argument = colon < 0 ? string.Empty : value[(colon + 1)..].Trim();
-
-            switch (name.ToLowerInvariant())
-            {
-                case "crypto":
-                case "key-mgmt":
-                case "ice-lite":
-                    error = $"The attribute a={name} is forbidden on a data-channel session. JSEP section 5.2.1.";
-                    return false;
-                case "mid" when inDataSection:
-                    mid = argument;
-                    break;
-                case "sctp-port" when inDataSection:
-                    if (!ushort.TryParse(argument, NumberStyles.None, CultureInfo.InvariantCulture, out var port))
+                case "o":
+                    var origin = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (origin.Length < 6 || !uint.TryParse(origin[2], NumberStyles.None, CultureInfo.InvariantCulture, out originVersion))
                     {
-                        error = $"a=sctp-port has an invalid value: {argument}";
+                        error = $"Malformed o= line: {line}";
                         return false;
                     }
 
-                    sctpPort = port;
-                    break;
-                case "max-message-size" when inDataSection:
-                    if (!uint.TryParse(argument, NumberStyles.None, CultureInfo.InvariantCulture, out var messageSize))
+                    originSessionId = origin[1];
+                    continue;
+                case "s":
+                    sessionNameSeen = true;
+                    continue;
+                case "t":
+                    timingSeen = true;
+                    continue;
+                case "m":
+                    if (!HandleMediaLine(value, ref seenMedia, ref inDataSection, ref dataSections, out error))
                     {
-                        error = $"a=max-message-size has an invalid value: {argument}";
                         return false;
                     }
 
-                    maxMessageSize = messageSize;
-                    break;
-                case "ice-ufrag":
-                    iceUfrag = argument;
-                    break;
-                case "ice-pwd":
-                    icePwd = argument;
-                    break;
-                case "fingerprint":
-                    fingerprint = argument;
-                    break;
-                case "setup":
-                    setup = argument;
-                    break;
+                    continue;
+                case "a":
+                    if (!HandleAttribute(value, seenMedia, inDataSection, sessionAttributes, dataAttributes, fingerprints, out error))
+                    {
+                        return false;
+                    }
+
+                    continue;
             }
+        }
+
+        if (!versionSeen || originSessionId is null || !sessionNameSeen || !timingSeen)
+        {
+            error = "Missing a mandatory session line. RFC 4566 section 5 requires v=, o=, s=, and t=.";
+            return false;
         }
 
         if (dataSections == 0)
         {
-            error = $"No m=application {SdpSerializer.Proto} {SdpSerializer.Format} section was found.";
+            error = $"No offered m=application {SdpSerializer.Proto} {SdpSerializer.Format} section was found.";
             return false;
         }
 
-        if (string.IsNullOrEmpty(mid))
+        if (!dataAttributes.TryGetValue("mid", out var mid) || string.IsNullOrEmpty(mid))
         {
             error = "The data m-section has no a=mid attribute.";
             return false;
         }
 
+        if (!dataAttributes.TryGetValue("sctp-port", out var sctpPortText)
+            || !ushort.TryParse(sctpPortText, NumberStyles.None, CultureInfo.InvariantCulture, out var sctpPort)
+            || sctpPort == 0)
+        {
+            error = "The data m-section has no valid a=sctp-port attribute. RFC 8841 section 5 defines no default.";
+            return false;
+        }
+
+        uint? maxMessageSize = null;
+        if (dataAttributes.TryGetValue("max-message-size", out var maxMessageSizeText))
+        {
+            if (!uint.TryParse(maxMessageSizeText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedSize))
+            {
+                error = $"a=max-message-size has an invalid value: {maxMessageSizeText}";
+                return false;
+            }
+
+            maxMessageSize = parsedSize;
+        }
+
+        var iceUfrag = Resolve("ice-ufrag");
+        var icePwd = Resolve("ice-pwd");
         if (string.IsNullOrEmpty(iceUfrag) || string.IsNullOrEmpty(icePwd))
         {
             error = "The session has no a=ice-ufrag or a=ice-pwd attribute. RFC 8839 section 5.4.";
             return false;
         }
 
-        if (sctpPort is null or 0)
+        if (!IsIceUfrag(iceUfrag))
         {
-            error = "The data m-section has no a=sctp-port attribute. RFC 8841 section 5 defines no default.";
+            error = "a=ice-ufrag must be 4 to 104 alphanumeric characters. RFC 8445 section 5.";
             return false;
         }
 
-        if (!TryParseFingerprint(fingerprint, out var algorithm, out var digest, out error))
+        if (!IsIcePwd(icePwd))
+        {
+            error = "a=ice-pwd must be 22 to 256 base64 characters. RFC 8445 section 5.";
+            return false;
+        }
+
+        var setupValue = Resolve("setup");
+        if (setupValue is null)
+        {
+            error = "The session has no a=setup attribute. RFC 5763 section 5.";
+            return false;
+        }
+
+        if (!TryParseSetupRole(setupValue, out var setupRole, out error))
         {
             return false;
         }
 
-        if (!TryParseSetupRole(setup, out var setupRole, out error))
+        if (type == RTCSdpType.Offer && setupRole != SdpSetupRole.Actpass)
         {
+            error = "An offer must use a=setup:actpass. JSEP section 5.2.1.";
+            return false;
+        }
+
+        if (type == RTCSdpType.Answer && setupRole == SdpSetupRole.Actpass)
+        {
+            error = "An answer must not use a=setup:actpass. JSEP section 5.3.2.";
+            return false;
+        }
+
+        if (!fingerprints.TryGetValue("sha-256", out var sha256Digest))
+        {
+            error = "The session has no sha-256 fingerprint. JSEP section 5.2.1 requires SHA-256 support.";
             return false;
         }
 
         model = new DataSessionSdp
         {
             Mid = mid,
-            SctpPort = sctpPort.Value,
+            SctpPort = sctpPort,
             IceUfrag = iceUfrag,
             IcePwd = icePwd,
-            Fingerprint = new SdpFingerprint(algorithm, digest),
+            Fingerprint = new SdpFingerprint("sha-256", sha256Digest),
             Setup = setupRole,
             MaxMessageSize = maxMessageSize,
+            OriginSessionId = originSessionId,
+            OriginSessionVersion = originVersion,
         };
         return true;
+
+        string? Resolve(string name)
+        {
+            return dataAttributes.TryGetValue(name, out var mediaValue) ? mediaValue : sessionAttributes.GetValueOrDefault(name);
+        }
     }
 
-    private static bool IsDataLine(string mlineValue)
+    private static bool HandleAttribute(
+        string value,
+        bool seenMedia,
+        bool inDataSection,
+        Dictionary<string, string> sessionAttributes,
+        Dictionary<string, string> dataAttributes,
+        Dictionary<string, byte[]> fingerprints,
+        out string? error)
     {
-        var fields = mlineValue.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return fields.Length >= 4
+        var colon = value.IndexOf(':');
+        var name = (colon < 0 ? value : value[..colon]).Trim().ToLowerInvariant();
+        var argument = colon < 0 ? string.Empty : value[(colon + 1)..].Trim();
+
+        switch (name)
+        {
+            case "crypto":
+            case "key-mgmt":
+            case "ice-lite":
+                error = $"The attribute a={name} is forbidden on a data-channel session. JSEP section 5.2.1.";
+                return false;
+            case "candidate":
+            case "end-of-candidates":
+                error = null;
+                return true;
+        }
+
+        if (!seenMedia)
+        {
+            if (name == "fingerprint" && !TryCollectFingerprint(argument, fingerprints, out error))
+            {
+                return false;
+            }
+
+            return TryRecord(sessionAttributes, name, argument, "session", out error);
+        }
+
+        if (!inDataSection)
+        {
+            error = null;
+            return true;
+        }
+
+        if (name == "fingerprint" && !TryCollectFingerprint(argument, fingerprints, out error))
+        {
+            return false;
+        }
+
+        return TryRecord(dataAttributes, name, argument, "data section", out error);
+    }
+
+    private static bool HandleMediaLine(
+        string value,
+        ref bool seenMedia,
+        ref bool inDataSection,
+        ref int dataSections,
+        out string? error)
+    {
+        seenMedia = true;
+        var fields = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var isData = fields.Length >= 4
             && fields[0].Equals("application", StringComparison.OrdinalIgnoreCase)
             && fields[2].Equals(SdpSerializer.Proto, StringComparison.OrdinalIgnoreCase)
             && fields[3..].Any(static format => format.Equals(SdpSerializer.Format, StringComparison.OrdinalIgnoreCase));
+
+        if (!isData)
+        {
+            var rejectedSection = fields.Length > 1 && fields[1] == "0";
+            if (!rejectedSection)
+            {
+                error = $"Only a data m-section is supported. Found: m={value}";
+                return false;
+            }
+
+            inDataSection = false;
+            error = null;
+            return true;
+        }
+
+        if (!ushort.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var port))
+        {
+            error = $"The data m-section has an invalid port: m={value}";
+            return false;
+        }
+
+        if (port == 0)
+        {
+            inDataSection = false;
+            error = null;
+            return true;
+        }
+
+        dataSections++;
+        if (dataSections > 1)
+        {
+            error = "More than one data m-section is present. A data-only stack negotiates exactly one.";
+            return false;
+        }
+
+        inDataSection = true;
+        error = null;
+        return true;
     }
 
-    private static bool TryParseFingerprint(string? value, out string algorithm, out byte[] digest, out string? error)
+    private static bool IsIcePwd(string value)
     {
-        algorithm = string.Empty;
-        digest = [];
+        return value.Length is >= 22 and <= 256 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '=');
+    }
 
-        if (string.IsNullOrWhiteSpace(value))
+    private static bool IsIceUfrag(string value)
+    {
+        return value.Length is >= 4 and <= 104 && value.All(char.IsAsciiLetterOrDigit);
+    }
+
+    private static bool TryCollectFingerprint(string argument, Dictionary<string, byte[]> fingerprints, out string? error)
+    {
+        if (!SdpFingerprint.TryParse(argument, out var algorithm, out var digest, out error))
         {
-            error = "The session has no a=fingerprint attribute. JSEP section 5.2.1 makes negotiation fail without one.";
             return false;
         }
 
-        var parts = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 2)
+        if (!fingerprints.TryAdd(algorithm, digest))
         {
-            error = $"a=fingerprint has no digest: {value}";
+            error = $"Duplicate a=fingerprint for {algorithm}.";
             return false;
         }
 
-        var hex = string.Concat(parts.Skip(1).SelectMany(static part => part).Where(static c => Uri.IsHexDigit(c)));
-        if (hex.Length == 0 || hex.Length % 2 != 0)
-        {
-            error = $"a=fingerprint has a malformed digest: {value}";
-            return false;
-        }
-
-        algorithm = parts[0].ToLowerInvariant();
-        digest = Convert.FromHexString(hex);
         error = null;
         return true;
     }
@@ -226,6 +350,18 @@ public static class SdpParser
                 error = $"a=setup must be actpass, active, or passive. Found: {value ?? "(absent)"}";
                 return false;
         }
+    }
+
+    private static bool TryRecord(Dictionary<string, string> seen, string name, string value, string scope, out string? error)
+    {
+        if (!seen.TryAdd(name, value))
+        {
+            error = $"Duplicate a={name} attribute in the {scope}.";
+            return false;
+        }
+
+        error = null;
+        return true;
     }
 
     private static IEnumerable<string> UnfoldLines(string sdp)

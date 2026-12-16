@@ -13,7 +13,7 @@ public sealed record DataSessionSdp
     public required string IceUfrag { get; init; }
     public required string IcePwd { get; init; }
     public required SdpFingerprint Fingerprint { get; init; }
-    public SdpSetupRole Setup { get; init; } = SdpSetupRole.Actpass;
+    public required SdpSetupRole Setup { get; init; }
 
     // Null means the attribute was absent, which RFC 8841 section 6 defines as the 64K default.
     // A zero value means any size subject to memory.
