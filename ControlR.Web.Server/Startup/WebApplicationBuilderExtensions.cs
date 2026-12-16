@@ -125,7 +125,8 @@ public static class WebApplicationBuilderExtensions
       Console.WriteLine(
         $"AppOptions:PublicBaseUrl cannot be used as the origin for links this server sends out, because " +
         $"{publicBaseUrlRejection}. Links in account emails, device access URLs, and tenant invites will be " +
-        "refused until it is set to this server's public URL.");
+        "refused until it is set to this server's public URL. VNC session requests are refused for the same " +
+        "reason, because the device would otherwise be aimed at an address this server cannot vouch for.");
     }
 
     builder.AddControlrLogging();
