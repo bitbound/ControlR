@@ -152,25 +152,38 @@ internal sealed class LegacyPathMigrationUnix(
     using var _ = _logger.BeginMemberScope();
 
     var sourceSettingsPath = GetFile(relocation.SettingsDirectory, AppSettingsFileName);
-    if (!_fileSystem.FileExists(sourceSettingsPath))
-    {
-      _logger.LogError(
-        "Cannot relocate: no settings file at {SourceSettingsPath}, so this device's signing key could not " +
-        "carry over. Nothing under {InstallDirectory} was changed.",
-        sourceSettingsPath,
-        relocation.InstallDirectory);
-      return Result.Fail("This install's settings file was not found at the path it used before the publisher directory.");
-    }
-
     var destinationDirectory = _pathProvider.GetSettingsDirectoryFor(
       publisherName: BrandingConstants.Publisher,
       brandName: BrandingConstants.BrandName,
       instanceId: _pathProvider.GetEffectiveInstanceId());
+    var destinationSettingsPath = GetFile(destinationDirectory, AppSettingsFileName);
+
+    if (!_fileSystem.FileExists(sourceSettingsPath))
+    {
+      // A cleanup that removed this file but failed on the install directory leaves the plan reporting the
+      // install as unmigrated, so refusing here would refuse every later upgrade too.
+      if (!_fileSystem.FileExists(destinationSettingsPath))
+      {
+        _logger.LogError(
+          "Cannot relocate: no settings file at {SourceSettingsPath} or at {DestinationSettingsPath}, so this " +
+          "device's signing key could not carry over. Nothing under {InstallDirectory} was changed.",
+          sourceSettingsPath,
+          destinationSettingsPath,
+          relocation.InstallDirectory);
+        return Result.Fail("This install's settings file was not found at the path it used before the publisher directory.");
+      }
+
+      _logger.LogInformation(
+        "An earlier pass already carried the settings to {DestinationSettingsPath}, so the relocated install " +
+        "keeps its identity with nothing copied from {SourceSettingsPath}.",
+        destinationSettingsPath,
+        sourceSettingsPath);
+      return Result.Ok();
+    }
 
     try
     {
       _fileSystem.CreateDirectory(destinationDirectory);
-      var destinationSettingsPath = GetFile(destinationDirectory, AppSettingsFileName);
       _fileSystem.CopyFile(sourceSettingsPath, destinationSettingsPath, overwrite: true);
 
       // The file holds the device signing key in plaintext, so it gets the same restrictions the running

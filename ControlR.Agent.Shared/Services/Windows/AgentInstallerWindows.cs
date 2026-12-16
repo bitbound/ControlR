@@ -113,6 +113,17 @@ internal class AgentInstallerWindows(
         return Result.Fail<AgentInstallOutcome>("Failed to stop existing agent processes.");
       }
 
+      // The install being replaced runs its desktop client from the directory this move removes, and a
+      // client still holding that directory is what makes the cleanup after the move fail.
+      if (relocation is not null)
+      {
+        var legacyDesktopClientPath = Path.Combine(
+          relocation.InstallDirectory,
+          DesktopClientDirectoryName,
+          AppConstants.DesktopClientFileName);
+        await StopDesktopClientProcesses(legacyDesktopClientPath);
+      }
+
       try
       {
         await retryer.Retry(
