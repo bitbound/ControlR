@@ -20,7 +20,7 @@ on:
         description: "Use self-hosted runners"
         required: false
         type: boolean
-        default: true
+        default: false
 
 permissions:
   actions: read
