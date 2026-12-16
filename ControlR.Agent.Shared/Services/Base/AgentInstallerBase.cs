@@ -454,6 +454,14 @@ internal abstract class AgentInstallerBase(
   }
 
   /// <summary>
+  /// TODO: Temporary migration code for v0.31.x
+  /// </summary>
+  /// <remarks>
+  /// Reads the identity a relocation staged into this install's settings file. Delete with the two
+  /// migration classes once no device reports an agent version below the first release carrying the
+  /// publisher directory.
+  /// </remarks>
+  /// <summary>
   /// Reads the settings section from this install's settings file, then the publisher-less one an older
   /// build wrote, preferring a candidate that carries a key and passing over an unreadable one.
   /// </summary>
