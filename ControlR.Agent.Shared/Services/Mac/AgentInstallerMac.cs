@@ -73,7 +73,7 @@ internal class AgentInstallerMac(
 
       // TODO: Temporary migration code for v0.31.x
       var relocation = _legacyPathMigration.Plan();
-      if (relocation is not null && !_legacyPathMigration.TryStageSettings(relocation).IsSuccess)
+      if (relocation is not null && !(await _legacyPathMigration.TryStageSettings(relocation)).IsSuccess)
       {
         return Result.Fail<AgentInstallOutcome>("Could not carry this install's settings to the new path.");
       }

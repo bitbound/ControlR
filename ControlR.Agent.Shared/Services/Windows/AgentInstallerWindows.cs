@@ -95,7 +95,7 @@ internal class AgentInstallerWindows(
       // there is to put back.
       ServiceRegistration? relocatedFrom = null;
 
-      if (relocation is not null && !_legacyPathMigration.TryStageSettings(relocation))
+      if (relocation is not null && !await _legacyPathMigration.TryStageSettings(relocation))
       {
         return Result.Fail<AgentInstallOutcome>("Could not carry this install's settings to the new path.");
       }

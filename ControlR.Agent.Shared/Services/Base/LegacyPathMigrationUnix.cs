@@ -1,5 +1,7 @@
+using ControlR.Agent.Shared.Options;
 using ControlR.Libraries.Branding;
 using ControlR.Libraries.Shared.Services.FileSystem;
+using Microsoft.Extensions.Options;
 
 namespace ControlR.Agent.Shared.Services.Base;
 
@@ -56,17 +58,22 @@ public interface ILegacyPathMigrationUnix
   /// its own settings from. Nothing under the old directories is touched here, which is what leaves the
   /// old install bootable if the move fails after this point.
   /// </summary>
-  Result TryStageSettings(UnixPathRelocation relocation);
+  Task<Result> TryStageSettings(UnixPathRelocation relocation);
 }
 
 internal sealed class LegacyPathMigrationUnix(
+  TimeProvider timeProvider,
   IFileSystem fileSystem,
   IFileSystemPathProvider pathProvider,
   IOptionsAccessor optionsAccessor,
+  IOptionsMonitor<AgentAppOptions> appOptions,
   ILogger<LegacyPathMigrationUnix> logger) : ILegacyPathMigrationUnix
 {
   private const string AppSettingsFileName = "appsettings.json";
 
+  private static readonly TimeSpan _settingsChangeTimeout = TimeSpan.FromSeconds(30);
+
+  private readonly IOptionsMonitor<AgentAppOptions> _appOptions = appOptions;
   private readonly IFileSystem _fileSystem = fileSystem;
   private readonly ILogger<LegacyPathMigrationUnix> _logger = logger;
   private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
@@ -147,7 +154,7 @@ internal sealed class LegacyPathMigrationUnix(
     }
   }
 
-  public Result TryStageSettings(UnixPathRelocation relocation)
+  public async Task<Result> TryStageSettings(UnixPathRelocation relocation)
   {
     using var _ = _logger.BeginMemberScope();
 
@@ -184,6 +191,10 @@ internal sealed class LegacyPathMigrationUnix(
     try
     {
       _fileSystem.CreateDirectory(destinationDirectory);
+
+      var tcs = new TaskCompletionSource();
+      using var changeRegistration = _appOptions.OnChange(_ => tcs.TrySetResult());
+
       _fileSystem.CopyFile(sourceSettingsPath, destinationSettingsPath, overwrite: true);
 
       // The file holds the device signing key in plaintext, so it gets the same restrictions the running
@@ -199,10 +210,22 @@ internal sealed class LegacyPathMigrationUnix(
           overwrite: true);
       }
 
+      using var cts = new CancellationTokenSource(_settingsChangeTimeout, timeProvider);
+      await tcs.Task.WaitAsync(cts.Token);
+
       _logger.LogInformation(
         "Staged this install's settings from {SourceSettingsPath} into {DestinationDirectory} for the relocated install to read.",
         sourceSettingsPath,
         destinationDirectory);
+      return Result.Ok();
+    }
+    catch (OperationCanceledException)
+    {
+      // The copy is on disk and correct, so a monitor that has not reloaded costs nothing here.
+      _logger.LogWarning(
+        "Staged the settings into {DestinationDirectory}, but the configuration monitor did not reload within {TimeoutSeconds} seconds.",
+        destinationDirectory,
+        _settingsChangeTimeout.TotalSeconds);
       return Result.Ok();
     }
     catch (Exception ex)
