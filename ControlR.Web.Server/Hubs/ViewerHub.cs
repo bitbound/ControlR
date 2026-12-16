@@ -34,6 +34,7 @@ public partial class ViewerHub(
   : HubWithItems<IViewerHubClient>, IViewerHub
 {
   private const int MaxHeartbeatSubscriptionBatch = 100;
+  private const uint RemoteControlRelayTimeoutSeconds = 30;
   private const uint VncRelayTimeoutSeconds = 30;
 
   private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub = agentHub;

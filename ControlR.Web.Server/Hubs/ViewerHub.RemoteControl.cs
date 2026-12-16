@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Security.Claims;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
+using ControlR.Libraries.WebSocketRelay.Client;
 using ControlR.Web.Server.Authz.Permissions;
 using Microsoft.AspNetCore.SignalR;
 
@@ -147,6 +148,20 @@ public partial class ViewerHub
         return HubResult.Fail("Failed to get user ID.");
       }
 
+      // The caller's URI names where the device dials, so it is recomposed from this server's public
+      // origin, the way the VNC request does. Only the access token travels from the caller.
+      if (_publicUrlProvider.TryGetBaseUrl() is not { } baseUrl)
+      {
+        return HubResult.Fail(
+          "This server has no configured public URL, so it cannot tell the device where to connect.");
+      }
+
+      var relayAccessToken = ExtractAccessToken(sessionRequestDto.WebsocketUri);
+      if (string.IsNullOrWhiteSpace(relayAccessToken))
+      {
+        return HubResult.Fail("A relay access token is required.");
+      }
+
       var remoteIp = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
 
       var displayNameResult = await GetDisplayName(userId);
@@ -212,6 +227,13 @@ public partial class ViewerHub
 
       sessionRequestDto = sessionRequestDto with
       {
+        WebsocketUri = RelayUriBuilder.Build(
+          new Uri(baseUrl).ToWebsocketUri(),
+          AppConstants.WebSocketRelayPath,
+          sessionRequestDto.SessionId,
+          relayAccessToken,
+          RelayRole.Responder,
+          RemoteControlRelayTimeoutSeconds),
         NotifyUserOnSessionStart = notifyUser,
         ViewerConnectionId = Context.ConnectionId,
         ViewerName = displayName
