@@ -14,6 +14,7 @@
 - Single sign-on through any OpenID Connect provider, optionally limited to an allow-list of groups or roles.
 - Setting `AppOptions:DisableLocalAuth` turns off password and passkey sign-in and local registration, so only your external providers can sign in.
 - Browser sign-ins now end after 12 hours by default, so an account you remove from your identity provider stops working instead of staying signed in.
+- Signing out now also ends your session with your single sign-on provider.
 - A REST endpoint and a `ControlR.ApiClient` method now run one PowerShell command on a device and return its exit code and output.
 - The web server can now write its log files to a directory you set with `ServerLogging:LogDirectory`, and the Docker Compose files mount a volume for them.
 - Installer keys are now linked to the devices they install, so revoking a key can affect its installed agents.
@@ -34,6 +35,7 @@
 - The installer key usage dialog now shows the device name and alias each install was made under, so a device that has since been deleted is still identifiable.
 - The installer log now says why an install was refused, such as a revoked key or an exhausted limit.
 - A download archive no longer includes symlinked subfolders.
+- Permission descriptions now appear as tooltips where you assign permissions or view a user's effective permissions.
 
 ## Fixes
 
