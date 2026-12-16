@@ -85,6 +85,40 @@ public partial class InstallerKeys
     return _hasSelfWrite && _currentUserId == key.CreatorId;
   }
 
+  private async Task CreateKeyClicked()
+  {
+    try
+    {
+      var parameters = new DialogParameters
+      {
+        { nameof(CreateInstallerKeyDialog.TenantId), _tenantId }
+      };
+
+      var options = new DialogOptions
+      {
+        BackdropClick = false,
+        FullWidth = true,
+        MaxWidth = MaxWidth.Medium
+      };
+
+      var dialog = await DialogService.ShowAsync<CreateInstallerKeyDialog>("Create Installer Key", parameters, options);
+
+      var result = await dialog.Result;
+      if (result is null || result.Canceled || result.Data is not true)
+      {
+        return;
+      }
+
+      Snackbar.Add("Key created.", Severity.Success);
+      await LoadKeys();
+    }
+    catch (Exception ex)
+    {
+      Logger.LogError(ex, "Error creating installer key.");
+      Snackbar.Add("An error occurred while creating the key.", Severity.Error);
+    }
+  }
+
   private async Task DeleteKey(InstallerKeyDto key)
   {
     // A dimmed-but-hoverable row keeps the tooltip reachable, so the block is enforced here too.

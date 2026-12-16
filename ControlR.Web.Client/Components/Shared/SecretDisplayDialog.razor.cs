@@ -9,9 +9,6 @@ public partial class SecretDisplayDialog
     MaxWidth = MaxWidth.Small
   };
 
-  [Inject]
-  public required IClipboardManager ClipboardManager { get; set; }
-
   [CascadingParameter]
   public required IMudDialogInstance MudDialog { get; init; }
 
@@ -20,9 +17,6 @@ public partial class SecretDisplayDialog
 
   [Parameter]
   public string SecretLabel { get; set; } = "Secret Key";
-
-  [Inject]
-  public required ISnackbar Snackbar { get; set; }
 
   [Parameter]
   public string? Subtitle { get; set; }
@@ -36,18 +30,5 @@ public partial class SecretDisplayDialog
   private void Close()
   {
     MudDialog.Close(DialogResult.Ok(true));
-  }
-
-  private async Task CopyToClipboard()
-  {
-    try
-    {
-      await ClipboardManager.SetText(Secret);
-      Snackbar.Add("Copied to clipboard", Severity.Success);
-    }
-    catch (Exception ex)
-    {
-      Snackbar.Add($"Failed to copy to clipboard: {ex.Message}", Severity.Error);
-    }
   }
 }

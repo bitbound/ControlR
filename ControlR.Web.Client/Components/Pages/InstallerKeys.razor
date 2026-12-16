@@ -26,6 +26,13 @@
              Loading="@_loading"
              QuickFilter="@QuickFilter">
     <ToolBarContent>
+        @if (_hasSelfWrite)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="mr-4"
+                       StartIcon="@Icons.Material.Filled.Add" OnClick="CreateKeyClicked">
+                Create Key
+            </MudButton>
+        }
         <MudSpacer />
         <MudTextField @bind-Value="_searchString"
                       Placeholder="Search"
