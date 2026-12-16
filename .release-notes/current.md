@@ -1,3 +1,16 @@
+### ⚠️ Warning: Manual intervention required for macOS devices before upgrading the server.
+
+- macOS agents on version 0.30.10.0 or earlier cannot finish the automatic update to this release, and they cannot sign in to the upgraded server afterward.
+- Failure to do this will leave the macOS agents unable to update and unable to connect to the upgraded server.
+- Steps to follow before upgrading the server:
+  - Edit the agent's settings file on each Mac.
+    - It is `/etc/controlr/appsettings.json`, or `/etc/controlr/your-instance-id/appsettings.json` if you set an instance id.
+    - Set `DeveloperOptions:DisableAutoUpdate` to `true` and restart the Mac.
+  - Upgrade the server as usual.
+  - On each Mac, download the newest agent installer from the Deploy page and run it.
+  - After the reinstall, remove the `DisableAutoUpdate` setting so the device updates on its own again.
+- Windows and Linux devices are unaffected and will update automatically.
+
 ## Breaking Changes
 
 - Agent, desktop client, and Assist files now live under a publisher directory, for example `C:\Program Files\Bitbound\ControlR`. No action is needed, because an existing install moves itself during its next automatic update. Old logs stay where they are.
