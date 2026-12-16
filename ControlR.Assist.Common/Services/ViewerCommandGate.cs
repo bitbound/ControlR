@@ -39,7 +39,7 @@ public sealed class ViewerCommandGate(
     if (_neverAllowedDtoTypes.Contains(wrapper.DtoType))
     {
       logger.LogInformation("Ignored viewer request of type {DtoType}.", wrapper.DtoType);
-      return Result.Fail("This control is not available in a Quick Support session.");
+      return Result.Fail("This control is not available in a Flash Assist session.");
     }
 
     if (gate.IsViewOnly && _viewOnlyDroppedDtoTypes.Contains(wrapper.DtoType))
