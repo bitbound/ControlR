@@ -127,14 +127,17 @@ public class ViewerHubPermissionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RequestRemoteControlSession_AllowedDevice_ForwardsDtoDeviceIdentity()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "https://lab.example" });
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var device = await testApp.Services.CreateTestDevice(tenant.Id);
     await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceRemoteControlConnect);
+    var sessionId = Guid.NewGuid();
     var request = new RemoteControlSessionRequestDto(
-      Guid.NewGuid(),
-      new Uri("wss://localhost/remote-control"),
+      sessionId,
+      new Uri("wss://attacker.example/relay?sessionId=other&accessToken=abc123"),
       1,
       100,
       device.Id,
@@ -152,20 +155,25 @@ public class ViewerHubPermissionTests(ITestOutputHelper testOutput)
     agentClient.Verify(client => client.CreateRemoteControlSession(
       It.Is<RemoteControlSessionRequestDto>(forwarded =>
         forwarded.DeviceId == request.DeviceId &&
-        forwarded.ViewerConnectionId == hub.Context.ConnectionId)), Times.Once);
+        forwarded.ViewerConnectionId == hub.Context.ConnectionId &&
+        forwarded.WebsocketUri ==
+          new Uri($"wss://lab.example/relay?sessionId={sessionId}&accessToken=abc123&timeout=30&role=responder"))),
+      Times.Once);
   }
 
   [Fact]
   public async Task RequestRemoteControlSession_CompatibilityOverload_ForwardsDtoDeviceIdentity()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "https://lab.example" });
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var device = await testApp.Services.CreateTestDevice(tenant.Id);
     await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceRemoteControlConnect);
     var request = new RemoteControlSessionRequestDto(
       Guid.NewGuid(),
-      new Uri("wss://localhost/remote-control"),
+      new Uri("wss://attacker.example/relay?accessToken=abc123"),
       1,
       100,
       Guid.Empty,
@@ -189,14 +197,16 @@ public class ViewerHubPermissionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RequestRemoteControlSession_DoesNotReplaceAConnectionTheHandshakeAlreadyClaimed()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "https://lab.example" });
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var device = await testApp.Services.CreateTestDevice(tenant.Id);
     await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceRemoteControlConnect);
     var request = new RemoteControlSessionRequestDto(
       Guid.NewGuid(),
-      new Uri("wss://localhost/remote-control"),
+      new Uri("wss://attacker.example/relay?accessToken=abc123"),
       1,
       100,
       device.Id,
@@ -224,7 +234,9 @@ public class ViewerHubPermissionTests(ITestOutputHelper testOutput)
   [Fact]
   public async Task RequestRemoteControlSession_GrantForDifferentDevice_DoesNotForward()
   {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "https://lab.example" });
     var tenant = await testApp.Services.CreateTestTenant();
     var user = await testApp.Services.CreateTestUser(tenant.Id);
     var allowedDevice = await testApp.Services.CreateTestDevice(tenant.Id);
@@ -232,7 +244,7 @@ public class ViewerHubPermissionTests(ITestOutputHelper testOutput)
     await SeedAssignment(testApp, user.Id, allowedDevice.Id, tenant.Id, PermissionNames.DeviceRemoteControlConnect);
     var request = new RemoteControlSessionRequestDto(
       Guid.NewGuid(),
-      new Uri("wss://localhost/remote-control"),
+      new Uri("wss://localhost/remote-control?accessToken=abc123"),
       1,
       100,
       requestedDevice.Id,
@@ -240,6 +252,72 @@ public class ViewerHubPermissionTests(ITestOutputHelper testOutput)
       false);
 
     var (hub, agentClient) = CreateHub(testApp, user, tenant.Id);
+
+    var result = await hub.RequestRemoteControlSession2(request);
+
+    Assert.False(result.IsSuccess);
+    agentClient.Verify(
+      client => client.CreateRemoteControlSession(It.IsAny<RemoteControlSessionRequestDto>()),
+      Times.Never);
+  }
+
+  [Fact]
+  public async Task RequestRemoteControlSession_MissingPublicBaseUrl_RefusesWithoutTouchingTheAgent()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "" });
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+    var device = await testApp.Services.CreateTestDevice(tenant.Id);
+    await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceRemoteControlConnect);
+
+    var (hub, agentClient) = CreateHub(testApp, user, tenant.Id);
+    agentClient
+      .Setup(client => client.CreateRemoteControlSession(It.IsAny<RemoteControlSessionRequestDto>()))
+      .ReturnsAsync(HubResult.Ok());
+
+    var request = new RemoteControlSessionRequestDto(
+      Guid.NewGuid(),
+      new Uri("wss://attacker.example/relay?accessToken=abc123"),
+      1,
+      100,
+      device.Id,
+      false,
+      false);
+
+    var result = await hub.RequestRemoteControlSession2(request);
+
+    Assert.False(result.IsSuccess);
+    agentClient.Verify(
+      client => client.CreateRemoteControlSession(It.IsAny<RemoteControlSessionRequestDto>()),
+      Times.Never);
+  }
+
+  [Fact]
+  public async Task RequestRemoteControlSession_MissingRelayAccessToken_RefusesWithoutTouchingTheAgent()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(
+      _testOutput,
+      new Dictionary<string, string?> { ["AppOptions:PublicBaseUrl"] = "https://lab.example" });
+    var tenant = await testApp.Services.CreateTestTenant();
+    var user = await testApp.Services.CreateTestUser(tenant.Id);
+    var device = await testApp.Services.CreateTestDevice(tenant.Id);
+    await SeedAssignment(testApp, user.Id, device.Id, tenant.Id, PermissionNames.DeviceRemoteControlConnect);
+
+    var (hub, agentClient) = CreateHub(testApp, user, tenant.Id);
+    agentClient
+      .Setup(client => client.CreateRemoteControlSession(It.IsAny<RemoteControlSessionRequestDto>()))
+      .ReturnsAsync(HubResult.Ok());
+
+    var request = new RemoteControlSessionRequestDto(
+      Guid.NewGuid(),
+      new Uri("wss://attacker.example/relay"),
+      1,
+      100,
+      device.Id,
+      false,
+      false);
 
     var result = await hub.RequestRemoteControlSession2(request);
 
