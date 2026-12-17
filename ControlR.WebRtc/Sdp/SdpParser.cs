@@ -179,13 +179,13 @@ public static class SdpParser
 
         if (!IsIceUfrag(iceUfrag))
         {
-            error = "a=ice-ufrag must be 4 to 104 alphanumeric characters. RFC 8445 section 5.";
+            error = "a=ice-ufrag must be 4 to 256 alphanumeric characters. RFC 8839 section 5.4.";
             return false;
         }
 
         if (!IsIcePwd(icePwd))
         {
-            error = "a=ice-pwd must be 22 to 256 base64 characters. RFC 8445 section 5.";
+            error = "a=ice-pwd must be 22 to 256 characters of letters, digits, '+' or '/'. RFC 8839 section 5.4.";
             return false;
         }
 
@@ -215,7 +215,7 @@ public static class SdpParser
 
         if (!dataFingerprints.TryGetValue("sha-256", out var sha256Digest) && !sessionFingerprints.TryGetValue("sha-256", out sha256Digest))
         {
-            error = "The session has no sha-256 fingerprint. JSEP section 5.2.1 requires SHA-256 support.";
+            error = "The session has no sha-256 fingerprint. RFC 8122 section 5 defines the algorithms, and browsers always send sha-256.";
             return false;
         }
 
@@ -345,12 +345,12 @@ public static class SdpParser
 
     private static bool IsIcePwd(string value)
     {
-        return value.Length is >= 22 and <= 256 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '=');
+        return value.Length is >= 22 and <= 256 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/');
     }
 
     private static bool IsIceUfrag(string value)
     {
-        return value.Length is >= 4 and <= 104 && value.All(char.IsAsciiLetterOrDigit);
+        return value.Length is >= 4 and <= 256 && value.All(char.IsAsciiLetterOrDigit);
     }
 
     private static bool TryCollectFingerprint(string argument, Dictionary<string, byte[]> fingerprints, out string? error)

@@ -268,6 +268,7 @@ public class SdpParserTests
     [Theory]
     [InlineData("abc")]
     [InlineData("!!!!!!!!!!!!!!!!!!!!!!!!")]
+    [InlineData("dOTZKZNVlO9RSGsEGM63JXT2=")]
     public void Parse_WhenIcePwdMalformed_ReturnsFalse(string pwd)
     {
         var sdp = Rfc8841Offer.Replace("a=ice-pwd:dOTZKZNVlO9RSGsEGM63JXT2", "a=ice-pwd:" + pwd, StringComparison.Ordinal);
@@ -518,6 +519,28 @@ public class SdpParserTests
         var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
 
         Assert.Equal("0", model.Mid);
+    }
+
+    [Fact]
+    public void Parse_WhenUfragExceedsTwoHundredFiftySixChars_ReturnsFalse()
+    {
+        var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:" + new string('A', 257), StringComparison.Ordinal);
+
+        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+        Assert.False(parsed);
+        Assert.Contains("ice-ufrag", error);
+    }
+
+    [Fact]
+    public void Parse_WhenUfragIsTwoHundredFiftySixChars_Parses()
+    {
+        var ufrag = new string('A', 256);
+        var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:" + ufrag, StringComparison.Ordinal);
+
+        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+        Assert.Equal(ufrag, model.IceUfrag);
     }
 
     [Fact]

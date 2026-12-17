@@ -7,7 +7,7 @@ public static class SdpSerializer
     public const string Format = "webrtc-datachannel";
     public const string Proto = "UDP/DTLS/SCTP";
 
-    // Port 9 is the IANA discard port. Browsers and the RFC 8841 section 13.1 example use it for bundled data sections.
+    // Port 9 is the IANA discard port. Browsers put it in the m= line of a bundled data section.
     public const int RoutedPort = 9;
 
     public static string Serialize(DataSessionSdp model)
@@ -16,12 +16,12 @@ public static class SdpSerializer
         ThrowIfNotSerializable(model.OriginSessionId, nameof(model.OriginSessionId));
         if (!IsIceUfrag(model.IceUfrag))
         {
-            throw new ArgumentException("a=ice-ufrag must be 4 to 104 alphanumeric characters. RFC 8445 section 5.", nameof(model.IceUfrag));
+            throw new ArgumentException("a=ice-ufrag must be 4 to 256 alphanumeric characters. RFC 8839 section 5.4.", nameof(model.IceUfrag));
         }
 
         if (!IsIcePwd(model.IcePwd))
         {
-            throw new ArgumentException("a=ice-pwd must be 22 to 256 base64 characters. RFC 8445 section 5.", nameof(model.IcePwd));
+            throw new ArgumentException("a=ice-pwd must be 22 to 256 characters of letters, digits, '+' or '/'. RFC 8839 section 5.4.", nameof(model.IcePwd));
         }
 
         var builder = new StringBuilder();
@@ -42,9 +42,9 @@ public static class SdpSerializer
         return builder.ToString();
     }
 
-    private static bool IsIcePwd(string value) => value.Length is >= 22 and <= 256 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '=');
+    private static bool IsIcePwd(string value) => value.Length is >= 22 and <= 256 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/');
 
-    private static bool IsIceUfrag(string value) => value.Length is >= 4 and <= 104 && value.All(char.IsAsciiLetterOrDigit);
+    private static bool IsIceUfrag(string value) => value.Length is >= 4 and <= 256 && value.All(char.IsAsciiLetterOrDigit);
 
     private static string SetupToString(SdpSetupRole role) => role switch
     {

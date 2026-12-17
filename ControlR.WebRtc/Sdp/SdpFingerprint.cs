@@ -22,7 +22,7 @@ public sealed record SdpFingerprint
         Algorithm = algorithm.ToLowerInvariant();
         if (!_digestByteLengths.TryGetValue(Algorithm, out var expected))
         {
-            throw new ArgumentException($"Unsupported fingerprint algorithm '{algorithm}'. RFC 8122 section 4.", nameof(algorithm));
+            throw new ArgumentException($"Unsupported fingerprint algorithm '{algorithm}'. RFC 8122 section 5.", nameof(algorithm));
         }
 
         if (digest.Length != expected)
@@ -54,7 +54,7 @@ public sealed record SdpFingerprint
         var normalized = parts[0].ToLowerInvariant();
         if (!_digestByteLengths.TryGetValue(normalized, out var expected))
         {
-            error = $"Unsupported fingerprint algorithm '{parts[0]}'. RFC 8122 section 4.";
+            error = $"Unsupported fingerprint algorithm '{parts[0]}'. RFC 8122 section 5.";
             return false;
         }
 
