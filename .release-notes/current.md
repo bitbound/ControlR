@@ -5,6 +5,7 @@ None.
 ## Enhancements
 
 - An info button in the Avalonia Viewer control now shows which ControlR Docker image version to run for the best compatibility.
+- The Microsoft and GitHub buttons on the log in page show their own brand artwork again.
 
 ## Fixes
 
