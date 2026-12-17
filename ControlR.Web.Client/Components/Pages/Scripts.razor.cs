@@ -436,30 +436,11 @@ public partial class Scripts
       .Where(s => s.FolderId == folderId && s.OwnerUserId == node.LibraryOwnerId)
       .Select(s => s.Name)
       .ToHashSet(StringComparer.Ordinal);
-    var promptName = await DialogService.ShowPrompt(
-      "New Script",
-      inputLabel: "Name",
-      inputHintText: "Names must be unique within a folder.",
-      initialValue: UniqueName("Untitled script", takenNames),
-      validator: candidate => ScriptNameError(candidate, takenNames));
+    var requested = await DialogService.ShowCreateScriptDialog(
+      UniqueName("Untitled script", takenNames),
+      candidate => ScriptNameError(candidate, takenNames));
 
-    if (string.IsNullOrWhiteSpace(promptName))
-    {
-      return;
-    }
-
-    // There is no default timeout, so the author chooses one before the script exists.
-    var promptTimeout = await DialogService.ShowPrompt(
-      "New Script",
-      inputLabel: "Script timeout (seconds)",
-      inputHintText: "How long the script may run on a device before the agent stops it.",
-      validator: candidate => int.TryParse(candidate, out var seconds) &&
-        seconds >= DtoLimits.ScriptTimeoutSecondsMin &&
-        seconds <= DtoLimits.ScriptTimeoutSecondsMax
-          ? null
-          : $"Enter a whole number between {DtoLimits.ScriptTimeoutSecondsMin} and {DtoLimits.ScriptTimeoutSecondsMax}.");
-
-    if (!int.TryParse(promptTimeout, out var timeoutSeconds))
+    if (requested is null)
     {
       return;
     }
@@ -469,7 +450,7 @@ public partial class Scripts
     {
       var result = await ControlrApi.V1.Scripts.CreateScript(
         tenantId,
-        new ScriptCreateRequestDto(promptName.Trim(), null, string.Empty, folderId, timeoutSeconds, personal));
+        new ScriptCreateRequestDto(requested.Name, null, string.Empty, folderId, requested.TimeoutSeconds, personal));
 
       if (!result.IsSuccess)
       {
