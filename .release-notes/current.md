@@ -4,7 +4,7 @@ None.
 
 ## Enhancements
 
-- You can now create an installer key from the Installer Keys page.
+None.
 
 ## Fixes
 
@@ -16,4 +16,4 @@ None.
 
 ## Internal
 
-- Updated IPC libraries to use `MessagePackFormatter` instead of `NerdbankMessagePackFormatter`.
+None.
