@@ -100,13 +100,18 @@ public class IceCandidateTests
   }
 
   [Fact]
-  public void ToString_PeerReflexiveWithoutRelatedFields_OmitsTheBaseFields()
+  public void ToString_PeerReflexiveWithoutRelatedFields_WritesTheWithheldBasePlaceholders()
   {
-    // A remote peer-reflexive candidate learned from an inbound request has a base the receiver
-    // never learns. RFC 8445 section 7.3.1.3.
-    var candidate = Build(IceCandidateType.PeerReflexive) with { Priority = 1862270975 };
+    // A learned peer-reflexive candidate has a base the receiver never learns per RFC 8445
+    // section 7.3.1.3, and RFC 8839 section 5.1 requires the fields, so the line carries the
+    // placeholders it directs for a withheld base and must parse back as a valid candidate.
+    var v4 = Build(IceCandidateType.PeerReflexive) with { Priority = 1862270975 };
+    var v6 = Build(IceCandidateType.PeerReflexive) with { Priority = 1862270975, Address = IPAddress.Parse("2001:db8::3") };
 
-    Assert.Equal("candidate:1 1 udp 1862270975 192.168.0.107 45000 typ prflx", candidate.ToString());
+    Assert.Equal("candidate:1 1 udp 1862270975 192.168.0.107 45000 typ prflx raddr 0.0.0.0 rport 9", v4.ToString());
+    Assert.Equal("candidate:1 1 udp 1862270975 2001:db8::3 45000 typ prflx raddr :: rport 9", v6.ToString());
+    Assert.True(IceCandidateParser.TryParse(v4.ToString(), out var parsed, out _));
+    Assert.Equal(new IPEndPoint(IPAddress.Any, 9), parsed.RelatedEndPoint);
   }
 
   [Fact]
@@ -115,6 +120,26 @@ public class IceCandidateTests
     var candidate = Build(IceCandidateType.ServerReflexive);
 
     Assert.Throws<InvalidOperationException>(candidate.ToString);
+  }
+
+  [Fact]
+  public void ToString_WhenExtensionsPrecededTheRelatedFields_NormalizesTheOrder()
+  {
+    // The parser takes raddr and rport at any tail position and the serializer writes them
+    // before the extensions, as the RFC 8839 section 5.1 ABNF orders them.
+    Assert.True(IceCandidateParser.TryParse("candidate:2 1 udp 1694498815 192.0.2.3 45664 typ srflx generation 0 raddr 203.0.113.141 rport 8998", out var candidate, out _));
+
+    Assert.Equal("candidate:2 1 udp 1694498815 192.0.2.3 45664 typ srflx raddr 203.0.113.141 rport 8998 generation 0", candidate.ToString());
+  }
+
+  [Fact]
+  public void ToString_WhenOnlyOneRelatedFieldIsSet_ThrowsInvalidOperationException()
+  {
+    var addressOnly = Build(IceCandidateType.PeerReflexive) with { RelatedAddress = IPAddress.Any };
+    var portOnly = Build(IceCandidateType.ServerReflexive) with { RelatedPort = 4000 };
+
+    Assert.Throws<InvalidOperationException>(addressOnly.ToString);
+    Assert.Throws<InvalidOperationException>(portOnly.ToString);
   }
 
   private static IceCandidate Build(IceCandidateType type)

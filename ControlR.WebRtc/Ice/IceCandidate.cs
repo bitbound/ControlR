@@ -6,8 +6,8 @@ using System.Text;
 namespace ControlR.WebRtc.Ice;
 
 // One ICE candidate as carried by the a=candidate attribute of RFC 8839 section 5.1. The
-// Extensions property holds the unparsed trailing name/value pairs so a parsed candidate
-// serializes back byte-for-byte; unknown pairs are ignored per the same section.
+// Extensions property holds the unparsed trailing name/value pairs; the serializer writes
+// raddr and rport before them as the section 5.1 ABNF orders them. Unknown pairs are ignored.
 public sealed record IceCandidate
 {
   // RFC 8445 section 5.1.2.1 registry values.
@@ -95,20 +95,26 @@ public sealed record IceCandidate
         throw new InvalidOperationException("A host candidate must not carry raddr or rport. RFC 8839 section 5.1.");
       }
     }
-    else if (RelatedAddress is null || RelatedPort is null)
+    else if (RelatedAddress is null && RelatedPort is null)
     {
-      // A remote peer-reflexive candidate learned from an inbound request has a base the
-      // receiver never learns, so section 7.3.1.3 defines no raddr for it. Server-reflexive and
-      // relayed candidates always carry their base.
       if (Type != IceCandidateType.PeerReflexive)
       {
         throw new InvalidOperationException("A server-reflexive or relayed candidate requires both raddr and rport. RFC 8839 section 5.1.");
       }
+
+      // Section 7.3.1.3 gives the receiver no base for a learned peer-reflexive candidate and
+      // section 5.1 requires the fields for it, so the line carries the placeholders the section
+      // directs for a withheld base.
+      builder.Append(Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? " raddr :: rport 9" : " raddr 0.0.0.0 rport 9");
     }
-    else
+    else if (RelatedAddress is not null && RelatedPort is not null)
     {
       builder.Append(" raddr ").Append(RelatedAddress)
           .Append(" rport ").Append(RelatedPort.Value.ToString(CultureInfo.InvariantCulture));
+    }
+    else
+    {
+      throw new InvalidOperationException("The related address and the related port must be set together. RFC 8839 section 5.1.");
     }
 
     if (Extensions.Length > 0)
