@@ -4,7 +4,7 @@ None.
 
 ## Enhancements
 
-None.
+- An info button in the Avalonia Viewer control now shows which ControlR Docker image version to run for the best compatibility.
 
 ## Fixes
 
