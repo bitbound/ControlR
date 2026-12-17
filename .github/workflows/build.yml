@@ -703,10 +703,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $runtimes = ConvertFrom-Json $env:SERVER_RIDS
-          if (Test-Path ".release-notes/current.md") {
+          # A build from a release tag runs against the post-archive tree, where current.md is the reset template.
+          $archivedNotes = ".release-notes/v$env:VERSION.md"
+          if (Test-Path $archivedNotes) {
+            $notes = Get-Content -Path $archivedNotes -Raw
+          } elseif (Test-Path ".release-notes/current.md") {
             $notes = Get-Content -Path ".release-notes/current.md" -Raw
           } else {
-            Write-Host "No .release-notes/current.md found. Creating placeholder."
+            Write-Host "No release notes found for v$env:VERSION. Creating placeholder."
             $notes = "## $env:VERSION`n`n_No release notes available yet._`n"
           }
           foreach ($runtime in $runtimes) {
