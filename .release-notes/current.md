@@ -22,3 +22,4 @@ None.
 ## Internal
 
 - The desktop client now answers a viewer request to block input or blank the screen on a Linux or macOS device with a clear failure instead of staying silent.
+- PostgreSQL-backed server tests now start from a cloned, already-migrated database instead of replaying the full migration chain for each test.
