@@ -204,9 +204,21 @@ public partial class Dashboard : IAsyncDisposable
 
   private async Task HandleDeviceDtoReceived(object subscriber, DtoReceivedMessage<InternalDtos.DeviceResponseDto> message)
   {
-    var viewModel = new DeviceViewModel(message.Dto);
-    if (_dataGrid?.FilteredItems.Any(x => x.Id == viewModel.Id) == true ||
-        _dataGrid?.FilteredItems.Count() < _rowsPerPage)
+    if (_dataGrid is null)
+    {
+      return;
+    }
+
+    var existing = _dataGrid.FilteredItems.FirstOrDefault(x => x.Id == message.Dto.Id);
+    var hideOfflineActive = _hideOfflineDevices && !ShouldBypassHideOfflineDevices;
+    if (existing is not null && (!hideOfflineActive || message.Dto.IsOnline))
+    {
+      existing.UpdateDto(message.Dto);
+      await InvokeAsync(StateHasChanged);
+      return;
+    }
+
+    if (_dataGrid.FilteredItems.Count() < _rowsPerPage)
     {
       await ReloadGridData();
     }
