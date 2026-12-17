@@ -69,8 +69,10 @@ public static class IceCandidateGatherer
     {
       response = await host.Transport.SendRequestAsync(request, null, stunServer, cancellationToken).ConfigureAwait(false);
     }
-    catch (OperationCanceledException)
+    catch (Exception exception) when (exception is OperationCanceledException or SocketException)
     {
+      // A silent or unreachable server is a gathering miss, not a failure, so the caller keeps
+      // the host candidates it already has.
       return null;
     }
 
