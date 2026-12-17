@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:assets="using:ControlR.Viewer.Avalonia.Assets"
+             xmlns:dialogs="using:ControlR.Viewer.Avalonia.ViewModels.Dialogs"
+             x:Class="ControlR.Viewer.Avalonia.Views.Dialogs.VersionCompatibilityDialogView"
+             x:DataType="dialogs:IVersionCompatibilityDialogViewModel">
+
+  <StackPanel Spacing="16" MinWidth="420">
+    <TextBlock Text="{x:Static assets:Resources.VersionCompatibility_Message}"
+               TextWrapping="Wrap"
+               FontSize="16" />
+
+    <TextBlock Text="{Binding ViewerVersionText}"
+               Classes="Info"
+               FontWeight="SemiBold" />
+
+    <StackPanel Orientation="Horizontal"
+                HorizontalAlignment="Right"
+                Spacing="8">
+      <HyperlinkButton Command="{Binding OpenProjectUrlCommand}"
+                       Content="{x:Static assets:Resources.VersionCompatibility_OpenProject}" />
+      <Button Command="{Binding CloseCommand}"
+              Content="{x:Static assets:Resources.Close}" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>
