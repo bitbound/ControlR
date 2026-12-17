@@ -40,4 +40,30 @@ public class IceAgentTests
     await agent.DisposeAsync();
     await agent.DisposeAsync();
   }
+
+  [Fact]
+  public async Task StartAsync_AfterDisposeAsync_Throws()
+  {
+    var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await agent.StartAsync(cancellation.Token);
+    var candidates = agent.LocalCandidates.Count;
+    await agent.DisposeAsync();
+
+    await Assert.ThrowsAsync<ObjectDisposedException>(() => agent.StartAsync(cancellation.Token));
+    Assert.Equal(candidates, agent.LocalCandidates.Count);
+  }
+
+  [Fact]
+  public async Task StartAsync_WhenCalledTwice_Throws()
+  {
+    var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await agent.StartAsync(cancellation.Token);
+    var candidates = agent.LocalCandidates.Count;
+
+    await Assert.ThrowsAsync<InvalidOperationException>(() => agent.StartAsync(cancellation.Token));
+    Assert.Equal(candidates, agent.LocalCandidates.Count);
+    await agent.DisposeAsync();
+  }
 }

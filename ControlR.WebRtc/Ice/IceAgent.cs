@@ -47,6 +47,7 @@ public sealed class IceAgent : IAsyncDisposable
   private string? _remotePassword;
   private string? _remoteUsernameFragment;
   private IceCandidatePair? _selectedPair;
+  private int _started;
   private ulong _tieBreaker;
 
   public IceAgent(
@@ -158,7 +159,12 @@ public sealed class IceAgent : IAsyncDisposable
         }
       }
 
-      RebuildChecklist();
+      // Section 7.2.5.3.4: once a component is nominated its ICE processing is concluded, so a
+      // late trickled candidate must not reopen the checklist and re-trigger checks.
+      if (_selectedPair is null)
+      {
+        RebuildChecklist();
+      }
     }
   }
 
@@ -194,6 +200,12 @@ public sealed class IceAgent : IAsyncDisposable
   // wires each socket to answer inbound checks, then starts the Ta-paced check loop.
   public async Task StartAsync(CancellationToken cancellationToken = default)
   {
+    ObjectDisposedException.ThrowIf(_disposed != 0, this);
+    if (Interlocked.Exchange(ref _started, 1) != 0)
+    {
+      throw new InvalidOperationException("The agent is already started.");
+    }
+
     foreach (var host in IceCandidateGatherer.GatherHostCandidates(_includeLoopbackCandidates))
     {
       host.Transport.RequestVerificationPassword = LocalPassword;

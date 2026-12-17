@@ -5,8 +5,7 @@ using ControlR.WebRtc.Stun;
 namespace ControlR.WebRtc.Ice;
 
 // A UDP socket bound to a local endpoint that pumps every received datagram through one
-// StunClient and hands the leftovers to its owner as STUN requests, indications, or responses
-// no client transaction claimed.
+// StunClient and hands the leftover requests and indications to its owner.
 public sealed class IceUdpTransport : IAsyncDisposable
 {
   private readonly CancellationTokenSource _closed = new();
@@ -26,10 +25,6 @@ public sealed class IceUdpTransport : IAsyncDisposable
 
   // Fires for STUN requests and indications the transport received and no client transaction consumed.
   public event Action<StunMessage, IPEndPoint>? RequestReceived;
-
-  // Fires for responses whose transaction id no pending client transaction claims, which the
-  // ICE agent uses to discover peer-reflexive candidates and to drop stale answers.
-  public event Action<StunMessage, IPEndPoint>? UnmatchedResponseReceived;
 
   public StunClient Client { get; }
   public IPEndPoint LocalEndPoint { get; }
@@ -113,12 +108,6 @@ public sealed class IceUdpTransport : IAsyncDisposable
             && (message.IsRequest || message.IsIndication))
         {
           RequestReceived?.Invoke(message, received.RemoteEndPoint);
-          continue;
-        }
-
-        if (StunMessage.TryParse(received.Buffer, out var response, out _) && !response.IsRequest && !response.IsIndication)
-        {
-          UnmatchedResponseReceived?.Invoke(response, received.RemoteEndPoint);
         }
       }
     }

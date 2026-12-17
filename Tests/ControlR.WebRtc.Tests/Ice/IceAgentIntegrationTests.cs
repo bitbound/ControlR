@@ -11,6 +11,34 @@ namespace ControlR.WebRtc.Tests.Ice;
 public class IceAgentIntegrationTests
 {
   [Fact]
+  public async Task AddRemoteCandidates_AfterCompletion_KeepsTheConcludedChecklistClosed()
+  {
+    // RFC 8445 section 7.2.5.3.4: nomination concludes ICE processing for the component, so a
+    // late trickled candidate must not reopen the checklist or re-trigger checks.
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await using var offerer = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
+    await using var answerer = new IceAgent(IceRole.Controlled, includeLoopbackCandidates: true);
+    await offerer.StartAsync(cancellation.Token);
+    await answerer.StartAsync(cancellation.Token);
+    answerer.AddRemoteCandidates(offerer.LocalCandidates, offerer.LocalUsernameFragment, offerer.LocalPassword);
+    offerer.AddRemoteCandidates(answerer.LocalCandidates, answerer.LocalUsernameFragment, answerer.LocalPassword);
+    await offerer.Completion.WaitAsync(cancellation.Token);
+    await answerer.Completion.WaitAsync(cancellation.Token);
+
+    using var late = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    var lateEndPoint = (IPEndPoint)late.Client.LocalEndPoint!;
+    offerer.AddRemoteCandidates(
+        [new IceCandidate { Foundation = "late", Priority = 1694498815, Address = IPAddress.Loopback, Port = lateEndPoint.Port, Type = IceCandidateType.Host }],
+        answerer.LocalUsernameFragment,
+        answerer.LocalPassword);
+
+    await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
+
+    Assert.Equal(IceChecklistState.Completed, offerer.ChecklistState);
+    Assert.Equal(0, late.Available);
+  }
+
+  [Fact]
   public async Task AddRemoteCandidates_WhenNoPairCanEverForm_FaultsCompletionInsteadOfPacingForever()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
