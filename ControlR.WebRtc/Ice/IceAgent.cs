@@ -487,6 +487,13 @@ public sealed class IceAgent : IAsyncDisposable
     IceCandidatePair? selected = null;
     lock (_gate)
     {
+      if (_disposed != 0)
+      {
+        // A check completing after DisposeAsync must not raise PairSelected or start a
+        // keepalive on the token of the disposed source.
+        return;
+      }
+
       if (!TryGetMappedAddress(response, out var mapped))
       {
         OnCheckFailedCore(pair);

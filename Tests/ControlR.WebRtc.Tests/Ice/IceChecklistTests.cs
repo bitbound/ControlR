@@ -182,8 +182,10 @@ public class IceChecklistTests
   public void TakeNextCheck_WhenPrioritiesTie_PicksTheLowerComponentId()
   {
     var checklist = new IceChecklist();
-    var firstComponent = Add(checklist, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2", componentId: 1));
+    // The higher component id is added first so the tie-break, not the stable sort's insertion
+    // order, decides the outcome. RFC 8445 section 6.1.4.2 step 3.
     var secondComponent = Add(checklist, Pair(Host(300, "10.0.0.1", 40001, componentId: 2), "10.0.0.2", componentId: 2));
+    var firstComponent = Add(checklist, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2", componentId: 1));
     firstComponent.State = IceCandidatePairState.Waiting;
     secondComponent.State = IceCandidatePairState.Waiting;
 
