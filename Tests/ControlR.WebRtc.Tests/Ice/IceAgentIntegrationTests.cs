@@ -33,6 +33,46 @@ public class IceAgentIntegrationTests
     Assert.Equal(IceChecklistState.Failed, agent.ChecklistState);
   }
 
+  // RFC 8445 section 7.3.1.1: a controlled agent switches to controlling when its tiebreaker is
+  // larger than or equal to the ICE-CONTROLLED value and answers 487 retaining its role below it.
+  [Theory]
+  [InlineData(0ul, true)]
+  [InlineData(ulong.MaxValue, false)]
+  public async Task BindingRequest_WhenControlledAgentHasARoleConflict_RepairsPerTheTiebreakerRule(ulong peerTieBreaker, bool expectSwitch)
+  {
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await using var agent = new IceAgent(IceRole.Controlled, includeLoopbackCandidates: true);
+    await agent.StartAsync(cancellation.Token);
+    var local = agent.LocalCandidates.First(candidate => IPAddress.IsLoopback(candidate.Address));
+
+    var request = new StunMessage(
+        StunMessageType.BindingRequest,
+        StunMessage.GenerateTransactionId(),
+        [
+          StunAttribute.Create(StunAttributeType.Username, $"{agent.LocalUsernameFragment}:probeufrag"),
+          StunAttribute.Create(StunAttributeType.Priority, 1862270975u),
+          StunAttribute.Create(StunAttributeType.IceControlled, peerTieBreaker),
+        ]);
+    var datagram = request.WriteSigned(agent.LocalPassword, StunIntegrityAlgorithm.Sha1);
+    using var probe = new UdpClient(local.Address.AddressFamily);
+    probe.Send(datagram, datagram.Length, new IPEndPoint(local.Address, local.Port));
+
+    var received = await probe.ReceiveAsync(TestContext.Current.CancellationToken);
+
+    Assert.True(StunMessage.TryParse(received.Buffer, agent.LocalPassword, true, out var response, out _));
+    if (expectSwitch)
+    {
+      Assert.True(response.IsSuccessResponse);
+      Assert.Equal(IceRole.Controlling, agent.Role);
+      return;
+    }
+
+    Assert.False(response.IsSuccessResponse);
+    Assert.True(response.TryGetErrorCode(out var errorCode));
+    Assert.Equal(487, errorCode.Code);
+    Assert.Equal(IceRole.Controlled, agent.Role);
+  }
+
   [Fact]
   public async Task Checklist_WhenControlledAgentAwaitsNomination_StaysRunning()
   {

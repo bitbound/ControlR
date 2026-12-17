@@ -305,7 +305,10 @@ public sealed class IceAgent : IAsyncDisposable
       var conflicts = request.TryGetUInt64(roleAttribute, out var peerTieBreaker);
       if (conflicts)
       {
-        if (_tieBreaker >= peerTieBreaker)
+        // Section 7.3.1.1: the agent with the smaller tiebreaker answers 487 and retains its
+        // role, so a controlling agent retains on >= and a controlled agent retains on <.
+        var retainsRole = Role == IceRole.Controlling ? _tieBreaker >= peerTieBreaker : _tieBreaker < peerTieBreaker;
+        if (retainsRole)
         {
           host.Transport.SendSigned(BuildErrorResponse(request), LocalPassword, remote);
           return;
