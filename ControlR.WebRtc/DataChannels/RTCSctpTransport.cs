@@ -162,12 +162,15 @@ public sealed class RTCSctpTransport : IAsyncDisposable
 
   private ushort AllocateStreamIdentifierLocked()
   {
-    while (_nextStreamIdentifier <= MaximumStreamIdentifier && _channels.ContainsKey((ushort)_nextStreamIdentifier))
+    // RFC 8831 section 6.5 limits a channel to the streams the association negotiated, so an
+    // identifier beyond them could never carry a message.
+    var limit = Math.Min(MaximumStreamIdentifier, _association.OutboundStreamCount - 1);
+    while (_nextStreamIdentifier <= limit && _channels.ContainsKey((ushort)_nextStreamIdentifier))
     {
       _nextStreamIdentifier += 2;
     }
 
-    if (_nextStreamIdentifier > MaximumStreamIdentifier)
+    if (_nextStreamIdentifier > limit)
     {
       throw new InvalidOperationException("No stream identifier is left for another data channel.");
     }
@@ -242,7 +245,7 @@ public sealed class RTCSctpTransport : IAsyncDisposable
       DcepChannelType.ReliableUnordered => false,
       _ => (bool?)null,
     };
-    if (ordered is not { } isOrdered || streamId > MaximumStreamIdentifier)
+    if (ordered is not { } isOrdered || streamId > MaximumStreamIdentifier || streamId >= _association.InboundStreamCount)
     {
       return;
     }

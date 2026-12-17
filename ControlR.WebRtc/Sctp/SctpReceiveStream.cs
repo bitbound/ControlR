@@ -27,13 +27,10 @@ internal sealed class SctpReceiveStream
   {
     var ssn = chunk.StreamSequenceNumber;
 
-    // A new fragment for a stream sequence number this stream already delivered carries nothing
-    // to add. The TSN is still acknowledged, because the message it belongs to is gone.
-    if (unchecked((short)(ssn - _nextSsn)) < 0)
-    {
-      return true;
-    }
-
+    // RFC 9260 section 6.2 detects a repeated chunk by its TSN, which the receive window already
+    // did. A stream sequence number that looks behind the delivery point on a new TSN is either a
+    // sender that broke the rule against reusing one, or one that is more than half the sequence
+    // space ahead, and holding the message for ordering is right in both cases.
     if (!_orderedAssemblies.TryGetValue(ssn, out var assembly))
     {
       assembly = new SctpMessageAssembly();

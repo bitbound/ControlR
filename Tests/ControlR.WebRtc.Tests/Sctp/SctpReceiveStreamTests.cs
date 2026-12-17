@@ -39,6 +39,28 @@ public class SctpReceiveStreamTests
   }
 
   [Fact]
+  public void TryAccept_WhenAMessageIsMoreThanHalfTheSequenceSpaceAhead_HoldsItInsteadOfDroppingIt()
+  {
+    // RFC 9260 section 6.6 holds a message until every earlier one is delivered. A stream
+    // sequence number that looks behind the delivery point on a new TSN must not make the stream
+    // discard it, or the stream stalls for good once a gap outlives half the sequence space.
+    var stream = new SctpReceiveStream();
+    var delivered = new List<SctpReceivedMessage>();
+    for (ushort ssn = 1; ssn <= 40_000; ssn++)
+    {
+      Assert.True(stream.TryAccept(0, Fragment((uint)ssn, ssn, true, true, payload: [1]), delivered));
+    }
+
+    Assert.Empty(delivered);
+    Assert.Equal(40_000, stream.BufferedBytes);
+
+    Assert.True(stream.TryAccept(0, Fragment(0, 0, true, true, payload: [1]), delivered));
+
+    Assert.Equal(40_001, delivered.Count);
+    Assert.Equal(0, stream.BufferedBytes);
+  }
+
+  [Fact]
   public void TryAccept_WhenAMessageIsUnordered_DeliversItWithoutWaitingForItsPredecessor()
   {
     // RFC 9260 section 6.6 dispatches an unordered message as soon as it is reassembled.

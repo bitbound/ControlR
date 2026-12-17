@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using ControlR.WebRtc.Dtls;
 using ControlR.WebRtc.Sctp;
 using ControlR.WebRtc.Tests.Dtls;
 
@@ -87,6 +88,30 @@ public class SctpAssociationTests
 
     var reason = await rightFailed.Task.WaitAsync(_wait, TestContext.Current.CancellationToken);
     Assert.Contains("no user data", reason.Message);
+  }
+
+  [Fact]
+  public async Task DatagramReceived_WhenAHeartbeatCarriesALargeInformationField_EchoesItAndKeepsTheAssociation()
+  {
+    // RFC 9260 section 8.3 copies the information field into the answer, so an answer longer than
+    // the packets this endpoint sends must not end the association.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var failed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+    pair.Right.Failed += reason => failed.TrySetResult(reason);
+    var information = new byte[1200];
+    var packet = new byte[SctpPacketCodec.HeaderLength + SctpPacketCodec.ChunkHeaderLength + information.Length];
+    var length = SctpPacketCodec.WriteHeader(packet, 5000, 5000, ReadInitiateTag(pair.RightChannel));
+    length += SctpPacketCodec.WriteChunk(packet.AsSpan(length), SctpChunkType.Heartbeat, 0, information);
+    SctpPacketCodec.WriteChecksum(packet.AsSpan(0, length));
+
+    pair.RightChannel.Inject(packet);
+
+    await WaitUntilAsync(
+        () => pair.RightChannel.Sent.Any(sent => ContainsChunk(sent, SctpChunkType.HeartbeatAcknowledgement)),
+        _wait);
+    Assert.False(failed.Task.IsCompleted);
+    Assert.Equal(SctpAssociationState.Established, pair.Right.State);
   }
 
   [Fact]
@@ -215,6 +240,27 @@ public class SctpAssociationTests
   }
 
   [Fact]
+  public async Task Send_WhenThePeerAcknowledgesTheData_AdaptsTheRetransmissionTimeoutToTheRoundTrip()
+  {
+    // RFC 9260 section 6.3.1 rule C2 takes the first measurement as SRTT and half of it as RTTVAR,
+    // so a round trip of about 400 milliseconds lifts the timeout above RTO.Min. The datagram
+    // channel delays each way by 200 milliseconds to make that round trip.
+    var (leftChannel, rightChannel) = PipeDatagramTransport.CreatePair();
+    using var leftDatagrams = new DelayedDatagramTransport(leftChannel, TimeSpan.FromMilliseconds(200));
+    using var rightDatagrams = new DelayedDatagramTransport(rightChannel, TimeSpan.FromMilliseconds(200));
+    await using var left = new SctpAssociation(leftDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    await using var right = new SctpAssociation(rightDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    var token = TestContext.Current.CancellationToken;
+    await Task.WhenAll(left.ConnectAsync(token), right.ConnectAsync(token));
+    var before = left.RetransmissionTimeout;
+
+    left.Send(0, 53, new byte[] { 1 }, true);
+
+    await WaitUntilAsync(() => left.RetransmissionTimeout > before, _wait);
+    Assert.True(left.RetransmissionTimeout > TimeSpan.FromSeconds(1), "The timeout stayed at RTO.Min.");
+  }
+
+  [Fact]
   public async Task Send_WhenTheStreamIdentifierIsOutsideTheNegotiatedRange_Throws()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -310,6 +356,52 @@ public class SctpAssociationTests
     Assert.True(condition(), "The condition was not met before the timeout.");
   }
 
+  // Delivers each datagram after a fixed delay, so a test can give the association a round trip
+  // time it can measure.
+  private sealed class DelayedDatagramTransport : IDtlsDatagramTransport
+  {
+    private readonly CancellationTokenSource _closed = new();
+    private readonly TimeSpan _delay;
+    private readonly IDtlsDatagramTransport _inner;
+
+    public DelayedDatagramTransport(IDtlsDatagramTransport inner, TimeSpan delay)
+    {
+      _inner = inner;
+      _delay = delay;
+      _inner.DatagramReceived += OnInnerDatagramReceived;
+    }
+
+    public event Action<ReadOnlyMemory<byte>>? DatagramReceived;
+
+    public void Dispose()
+    {
+      _inner.DatagramReceived -= OnInnerDatagramReceived;
+      _closed.Cancel();
+      _inner.Dispose();
+    }
+
+    public void Send(ReadOnlySpan<byte> datagram)
+    {
+      _inner.Send(datagram);
+    }
+
+    private async Task DeliverAsync(byte[] datagram)
+    {
+      try
+      {
+        await Task.Delay(_delay, _closed.Token);
+        DatagramReceived?.Invoke(datagram);
+      }
+      catch (OperationCanceledException)
+      {
+      }
+    }
+
+    private void OnInnerDatagramReceived(ReadOnlyMemory<byte> datagram)
+    {
+      _ = DeliverAsync(datagram.ToArray());
+    }
+  }
   private sealed class TestPair : IAsyncDisposable
   {
     private TestPair(SctpAssociation left, SctpAssociation right, PipeDatagramTransport leftChannel, PipeDatagramTransport rightChannel)

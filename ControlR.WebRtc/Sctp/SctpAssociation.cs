@@ -12,6 +12,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
 {
   private const int AssociationMaxRetransmits = 10;
   private const uint DefaultReceiveBufferSize = 1024 * 1024;
+  private const int MaxBurst = 4;
   private const int MaximumStreams = 65535;
   private const int MaxInitRetransmits = 8;
   private const int MinimumAdvertisedReceiveWindow = 1500;
@@ -36,12 +37,14 @@ internal sealed class SctpAssociation : IAsyncDisposable
   private readonly Dictionary<ushort, ushort> _nextStreamSequenceNumbers = [];
   private readonly List<SctpOutboundChunk> _outbound = [];
   private readonly Dictionary<ushort, int> _outstandingOrderedMessages = [];
+  private readonly int _pathMaximumDataChunkSize;
   private readonly uint _receiveBufferSize;
   private readonly ushort _remotePort;
   private readonly byte[] _scratch;
   private readonly Dictionary<ushort, SctpReceiveStream> _streams = [];
   private readonly SctpTransmissionControl _transmission;
 
+  private bool _awaitingAcknowledgementAfterTimeout;
   private int _disposed;
   private uint? _highestRetransmittedTsn;
   private uint _inboundStreamCount;
@@ -100,10 +103,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
     _maximumUserDataLength = available - (available % 4);
     _scratch = new byte[maximumPacketLength];
 
-    var pathMaximumDataChunkSize = SctpPacketCodec.PaddedLength(SctpDataChunk.HeaderLength + _maximumUserDataLength);
+    _pathMaximumDataChunkSize = SctpPacketCodec.PaddedLength(SctpDataChunk.HeaderLength + _maximumUserDataLength);
     var initialTimeout = retransmissionTimeout ?? _defaultRetransmissionTimeout;
     _transmission = new SctpTransmissionControl(
-        pathMaximumDataChunkSize,
+        _pathMaximumDataChunkSize,
         initialTimeout,
         _minimumRetransmissionTimeout,
         _maximumRetransmissionTimeout);
@@ -139,6 +142,19 @@ internal sealed class SctpAssociation : IAsyncDisposable
       lock (_gate)
       {
         return (int)_outboundStreamCount;
+      }
+    }
+  }
+
+  // The timeout the association retransmits with, which RFC 9260 section 6.3.1 derives from the
+  // measured round trip time.
+  internal TimeSpan RetransmissionTimeout
+  {
+    get
+    {
+      lock (_gate)
+      {
+        return _transmission.RetransmissionTimeout;
       }
     }
   }
@@ -221,6 +237,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
 
     _datagrams.DatagramReceived -= OnDatagramReceived;
+    _datagrams.Dispose();
     await _closed.CancelAsync().ConfigureAwait(false);
     if (_timerTask is { } timer)
     {
@@ -382,9 +399,8 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
   // RFC 9260 section 3.2.1 Table 3 decides what an unrecognized parameter does. A parameter whose
   // type asks to be reported comes back in the INIT ACK inside an Unrecognized Parameter.
-  private static bool TryScanParameters(ReadOnlyMemory<byte> parameters, out byte[] unrecognized, out bool hasHostNameAddress)
+  private static bool TryScanParameters(ReadOnlyMemory<byte> parameters, out List<byte[]> unrecognized, out bool hasHostNameAddress)
   {
-    var reported = new List<byte>();
     unrecognized = [];
     hasHostNameAddress = false;
     var remaining = parameters;
@@ -409,7 +425,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
       {
         var buffer = new byte[SctpPacketCodec.PaddedLength(SctpParameterCodec.HeaderLength + raw.Length)];
         SctpParameterCodec.Write(buffer, SctpParameterType.UnrecognizedParameter, raw.Span);
-        reported.AddRange(buffer);
+        unrecognized.Add(buffer);
       }
 
       if (action is 0b00 or 0b01)
@@ -418,7 +434,6 @@ internal sealed class SctpAssociation : IAsyncDisposable
       }
     }
 
-    unrecognized = [.. reported];
     return true;
   }
 
@@ -430,7 +445,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
       out bool cumulativeAdvanced)
   {
     cumulativeAdvanced = false;
-    var flightsizeBefore = FlightsizeLocked();
+    var flightsizeBefore = OutstandingBytesLocked();
     uint newlyAcknowledgedBytes = 0;
     uint? highestNewlyAcknowledged = null;
 
@@ -439,6 +454,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
     while (index < _outbound.Count && SctpTsn.IsLessOrEqual(_outbound[index].Tsn, cumulativeTsnAck))
     {
       var acknowledged = _outbound[index];
+
+      // The chunk leaves the queue here, so it is marked acknowledged for the round trip
+      // measurement and for anything else that reads the flag after the removal.
+      acknowledged.Acknowledged = true;
       newlyAcknowledgedBytes += (uint)acknowledged.WireLength;
       highestNewlyAcknowledged = acknowledged.Tsn;
       if (acknowledged.Ending && !acknowledged.Unordered)
@@ -538,8 +557,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
     if (newlyAcknowledgedBytes > 0)
     {
-      // RFC 9260 section 8.1 clears the error counter whenever data is acknowledged.
+      // RFC 9260 section 8.1 clears the error counter whenever data is acknowledged, and section
+      // 7.2.3 lets new data flow again once an acknowledgement arrives.
       _transmission.ResetErrorCounter();
+      _awaitingAcknowledgementAfterTimeout = false;
     }
 
     MeasureRoundTripTimeLocked(now);
@@ -696,20 +717,6 @@ internal sealed class SctpAssociation : IAsyncDisposable
     var packet = _scratch.AsSpan(0, length).ToArray();
     SctpPacketCodec.WriteChecksum(packet);
     return packet;
-  }
-
-  private uint FlightsizeLocked()
-  {
-    uint flightsize = 0;
-    foreach (var chunk in _outbound)
-    {
-      if (chunk.Sent)
-      {
-        flightsize += (uint)chunk.WireLength;
-      }
-    }
-
-    return flightsize;
   }
 
   private void Flush(List<byte[]>? packets)
@@ -903,9 +910,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
   private void HandleHeartbeatLocked(SctpChunk chunk, List<byte[]> outbound)
   {
     // RFC 9260 section 8.3 answers a HEARTBEAT with a HEARTBEAT ACK that copies the information.
-    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
-    length += SctpPacketCodec.WriteChunk(_scratch.AsSpan(length), SctpChunkType.HeartbeatAcknowledgement, 0, chunk.Value.Span);
-    outbound.Add(FinishPacket(length));
+    TryAddOversizedPacketLocked(outbound, SctpChunkType.HeartbeatAcknowledgement, chunk.Value.Span);
   }
 
   private void HandleInitAcknowledgementLocked(SctpChunk chunk, DateTimeOffset now, List<byte[]> outbound)
@@ -1143,7 +1148,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     var chunkBytes = BuildChunkBytes(chunk);
     var causes = new byte[SctpPacketCodec.PaddedLength(SctpErrorCause.HeaderLength + chunkBytes.Length)];
     var causeLength = SctpErrorCause.WriteUnrecognizedChunkType(causes, chunkBytes);
-    SendErrorChunkLocked(outbound, causes.AsSpan(0, causeLength));
+    TryAddOversizedPacketLocked(outbound, SctpChunkType.OperationError, causes.AsSpan(0, causeLength));
   }
 
   private void MeasureRoundTripTimeLocked(DateTimeOffset now)
@@ -1225,12 +1230,16 @@ internal sealed class SctpAssociation : IAsyncDisposable
     RaisePendingNotifications();
   }
 
+  // RFC 9260 defines outstanding data as the chunks whose TSNs were sent and are not acknowledged
+  // yet, which leaves out a chunk a gap block covered and a chunk that was classified as lost and
+  // not retransmitted yet. The congestion window and the peer's window are both measured against
+  // this number.
   private uint OutstandingBytesLocked()
   {
     uint outstanding = 0;
     foreach (var chunk in _outbound)
     {
-      if (chunk.Sent && !chunk.Acknowledged)
+      if (chunk.Sent && !chunk.Acknowledged && !chunk.MarkedForRetransmission)
       {
         outstanding += (uint)chunk.WireLength;
       }
@@ -1394,6 +1403,8 @@ internal sealed class SctpAssociation : IAsyncDisposable
       SendChunksLocked(outstanding, now, outbound, 1);
     }
 
+    // RFC 9260 section 7.2.3 keeps the sender to that one packet until an acknowledgement arrives.
+    _awaitingAcknowledgementAfterTimeout = true;
     _t3Expiry = now + _transmission.RetransmissionTimeout;
   }
 
@@ -1515,7 +1526,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     outbound.Add(FinishPacket(length));
   }
 
-  private void SendChunksLocked(IReadOnlyList<SctpOutboundChunk> chunks, DateTimeOffset now, List<byte[]> outbound, int maximumPackets = int.MaxValue)
+  private void SendChunksLocked(IReadOnlyList<SctpOutboundChunk> chunks, DateTimeOffset now, List<byte[]> outbound, int maximumPackets = int.MaxValue, bool isWindowProbe = false)
   {
     var index = 0;
     var packets = 0;
@@ -1556,7 +1567,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
       {
         chunk.Sent = true;
         chunk.FirstSentAt = now;
-        _roundTripCandidate ??= chunk;
+        if (!isWindowProbe)
+        {
+          _roundTripCandidate ??= chunk;
+        }
       }
       else
       {
@@ -1572,7 +1586,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
       chunk.MarkedForRetransmission = false;
     }
 
-    if (index > 0)
+    if (index > 0 && !isWindowProbe)
     {
       // RFC 9260 section 6.3.2 rule R1 starts the timer when data goes out and it is not running.
       _t3Expiry ??= now + _transmission.RetransmissionTimeout;
@@ -1600,7 +1614,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     outbound.Add(FinishPacket(length));
   }
 
-  private void SendInitAcknowledgementLocked(List<byte[]> outbound, SctpInitChunk init, uint responderTag, ReadOnlySpan<byte> unrecognized, DateTimeOffset now)
+  private void SendInitAcknowledgementLocked(List<byte[]> outbound, SctpInitChunk init, uint responderTag, List<byte[]> unrecognized, DateTimeOffset now)
   {
     // RFC 9260 section 3.3.3 keeps the outbound stream count within what the INIT allowed.
     var outboundStreams = (ushort)Math.Min(MaximumStreams, (int)init.InboundStreams);
@@ -1621,17 +1635,34 @@ internal sealed class SctpAssociation : IAsyncDisposable
         (uint)_cookieLifespan.TotalMilliseconds);
     var cookie = SctpStateCookie.Create(_cookieSecret, contents);
 
-    // The cookie is mandatory, so a long list of reported parameters gives way to it.
+    // The cookie is mandatory, so a reported parameter that no longer fits is left out whole
+    // rather than cut in half, which would leave the peer unable to parse the parameter list.
     var available = _maximumPacketLength
         - SctpPacketCodec.HeaderLength
         - SctpPacketCodec.ChunkHeaderLength
         - SctpInitChunk.FixedValueLength;
     var stateCookieLength = SctpPacketCodec.PaddedLength(SctpParameterCodec.HeaderLength + cookie.Length);
-    var reportedLength = Math.Min(unrecognized.Length, Math.Max(0, available - stateCookieLength));
+    var reported = new List<byte[]>();
+    var reportedLength = 0;
+    foreach (var parameter in unrecognized)
+    {
+      if (stateCookieLength + reportedLength + parameter.Length > available)
+      {
+        break;
+      }
+
+      reported.Add(parameter);
+      reportedLength += parameter.Length;
+    }
 
     var parameters = new byte[stateCookieLength + reportedLength];
     SctpParameterCodec.Write(parameters, SctpParameterType.StateCookie, cookie);
-    unrecognized[..reportedLength].CopyTo(parameters.AsSpan(stateCookieLength));
+    var offset = stateCookieLength;
+    foreach (var parameter in reported)
+    {
+      parameter.CopyTo(parameters.AsSpan(offset));
+      offset += parameter.Length;
+    }
 
     var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, init.InitiateTag);
     length += SctpInitChunk.Encode(
@@ -1767,6 +1798,27 @@ internal sealed class SctpAssociation : IAsyncDisposable
     return buffered;
   }
 
+  // Builds a packet whose length the peer decides, which is the shape of a heartbeat echo and of a
+  // report that quotes an unknown chunk. The scratch buffer holds the packets this endpoint
+  // sends, so such a response gets a buffer of its own. One that would exceed what the datagram
+  // channel carries is dropped, because a peer must not be able to end the association by sending
+  // a chunk that is merely large.
+  private void TryAddOversizedPacketLocked(List<byte[]> outbound, SctpChunkType type, ReadOnlySpan<byte> value)
+  {
+    var packetLength = SctpPacketCodec.HeaderLength
+        + SctpPacketCodec.PaddedLength(SctpPacketCodec.ChunkHeaderLength + value.Length);
+    if (packetLength > DtlsRecordCodec.MaxPlaintextLength)
+    {
+      return;
+    }
+
+    var packet = new byte[packetLength];
+    var length = SctpPacketCodec.WriteHeader(packet, _localPort, _remotePort, _peerTag ?? 0);
+    length += SctpPacketCodec.WriteChunk(packet.AsSpan(length), type, 0, value);
+    SctpPacketCodec.WriteChecksum(packet.AsSpan(0, length));
+    outbound.Add(packet);
+  }
+
   private void TryFinishShutdownLocked(DateTimeOffset now, List<byte[]> outbound)
   {
     if (_state is not (SctpAssociationState.ShutdownPending or SctpAssociationState.ShutdownReceived)
@@ -1819,30 +1871,37 @@ internal sealed class SctpAssociation : IAsyncDisposable
       toSend.Add(chunk);
     }
 
-    var flightsize = FlightsizeLocked();
+    // RFC 9260 section 6.1 rule D limits a burst of new data to Max.Burst packets, and section
+    // 7.2.3 keeps new data out until an acknowledgement follows a timeout.
+    var flightsize = OutstandingBytesLocked();
+    var burstLimit = flightsize + (uint)(MaxBurst * _pathMaximumDataChunkSize);
+    var allowed = Math.Min(_transmission.CongestionWindow, burstLimit);
     var window = PeerReceiveWindowLocked();
-    foreach (var chunk in _outbound)
+    if (!_awaitingAcknowledgementAfterTimeout)
     {
-      if (chunk.Sent)
+      foreach (var chunk in _outbound)
       {
-        continue;
-      }
+        if (chunk.Sent)
+        {
+          continue;
+        }
 
-      // Rule B stops new data once the congestion window is full.
-      if (flightsize >= _transmission.CongestionWindow)
-      {
-        break;
-      }
+        // Rule B stops new data once the congestion window is full.
+        if (flightsize >= allowed)
+        {
+          break;
+        }
 
-      // Rule A stops new data the peer's window cannot hold.
-      if (window < (uint)chunk.WireLength)
-      {
-        break;
-      }
+        // Rule A stops new data the peer's window cannot hold.
+        if (window < (uint)chunk.WireLength)
+        {
+          break;
+        }
 
-      toSend.Add(chunk);
-      flightsize += (uint)chunk.WireLength;
-      window -= (uint)chunk.WireLength;
+        toSend.Add(chunk);
+        flightsize += (uint)chunk.WireLength;
+        window -= (uint)chunk.WireLength;
+      }
     }
 
     if (toSend.Count == 0)
@@ -1869,8 +1928,11 @@ internal sealed class SctpAssociation : IAsyncDisposable
       return;
     }
 
-    // RFC 9260 section 6.1 rule A probes only when nothing is in flight and the window is closed.
-    if (FlightsizeLocked() > 0 || PeerReceiveWindowLocked() >= (uint)next.WireLength)
+    // RFC 9260 section 6.1 rule A probes only when nothing is in flight, the peer's window is
+    // closed, and the congestion window allows it.
+    if (_outbound.Exists(chunk => chunk.Sent)
+        || PeerReceiveWindowLocked() >= (uint)next.WireLength
+        || OutstandingBytesLocked() >= _transmission.CongestionWindow)
     {
       _zeroWindowProbeAt = null;
       return;
@@ -1882,7 +1944,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
       return;
     }
 
-    SendChunksLocked([next], now, outbound);
+    // Rule A keeps a probe out of the retransmission timer and the round trip measurement, because
+    // the receiver may hold its window closed for an indefinite time.
+    SendChunksLocked([next], now, outbound, isWindowProbe: true);
     _zeroWindowProbeInterval = TimeSpan.FromTicks(Math.Min(_maximumRetransmissionTimeout.Ticks, _zeroWindowProbeInterval.Ticks * 2));
     _zeroWindowProbeAt = now + _zeroWindowProbeInterval;
   }
