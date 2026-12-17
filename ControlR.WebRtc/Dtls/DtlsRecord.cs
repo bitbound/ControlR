@@ -19,7 +19,7 @@ internal readonly struct DtlsRecord
   public ulong SequenceNumber { get; }
   public DtlsContentType Type { get; }
 
-  // The version the record header carries, which RFC 6347 section 4.2.1 lets a server set to
-  // DTLS 1.0 on a HelloVerifyRequest.
+  // The version the record header carries. RFC 6347 section 4.2.1 lets a peer label a HelloVerifyRequest DTLS 1.0,
+  // and OpenSSL labels its ClientHello that way too.
   public ushort Version { get; }
 }

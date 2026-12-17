@@ -10,16 +10,12 @@ internal abstract class DtlsHandshake
 {
   private const string Sha256 = "sha-256";
 
-  private int _deliveredCount;
-
   protected DtlsHandshake(RTCCertificate localCertificate, SdpFingerprint? remoteFingerprint)
   {
     LocalCertificate = localCertificate;
     RemoteFingerprint = remoteFingerprint;
   }
 
-  // Rises whenever a whole new message arrives, which lets the transport tell progress from a retransmission.
-  public int DeliveredCount => _deliveredCount;
   public abstract bool IsComplete { get; }
   public DtlsConnectionKeys? Keys { get; protected set; }
   public X509Certificate2? RemoteCertificate { get; protected set; }
@@ -54,7 +50,6 @@ internal abstract class DtlsHandshake
         var step = DtlsHandshakeStep.None;
         while (Inbound.TryTakeReady(out var message))
         {
-          _deliveredCount++;
           step = Merge(step, ProcessDelivered(message, maxFragmentLength));
         }
 

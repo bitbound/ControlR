@@ -17,11 +17,8 @@ public class RTCDtlsTransportTests
     await using var pair = TestPair.Create();
     await pair.ConnectAsync();
 
-    var clientDatagrams = pair.ClientChannel.Sent.ToArray();
-    var serverDatagrams = pair.ServerChannel.Sent.ToArray();
-
-    // The first ClientHello carries no cookie at record sequence 0.
-    var firstHelloRecord = FirstRecord(clientDatagrams[0]);
+    // Retransmission may add datagrams under load, so each message is found by content rather than position.
+    var firstHelloRecord = FirstRecord(pair.ClientChannel.Sent.First());
     var firstHello = FirstFragment(firstHelloRecord);
     Assert.Equal(DtlsHandshakeType.ClientHello, firstHello.Type);
     Assert.Equal((ushort)0, firstHello.MessageSequence);
@@ -30,27 +27,46 @@ public class RTCDtlsTransportTests
     Assert.Empty(firstHelloBody.Cookie);
 
     // RFC 6347 section 4.2.1 has the reply take the record sequence number of the ClientHello it answers.
-    var verifyRecord = FirstRecord(serverDatagrams[0]);
+    var verifyRecord = FirstRecord(pair.ServerChannel.Sent.First());
     Assert.Equal(DtlsHandshakeType.HelloVerifyRequest, FirstFragment(verifyRecord).Type);
     Assert.Equal((ushort)0, FirstFragment(verifyRecord).MessageSequence);
     Assert.Equal(firstHelloRecord.SequenceNumber, verifyRecord.SequenceNumber);
 
     // The second ClientHello repeats every other parameter and adds the cookie at message_seq 1.
-    var cookieRecord = FirstRecord(clientDatagrams[1]);
+    var cookieRecord = FirstHandshakeRecord(pair.ClientChannel.Sent, DtlsHandshakeType.ClientHello, 1);
     var cookieHello = FirstFragment(cookieRecord);
-    Assert.Equal(DtlsHandshakeType.ClientHello, cookieHello.Type);
-    Assert.Equal((ushort)1, cookieHello.MessageSequence);
     Assert.True(DtlsClientHello.TryParse(cookieHello.Body.Span, out var cookieHelloBody));
     Assert.NotEmpty(cookieHelloBody.Cookie);
     Assert.Equal(firstHelloBody.Random, cookieHelloBody.Random);
     Assert.Equal(firstHelloBody.CipherSuites, cookieHelloBody.CipherSuites);
 
-    // The server numbers its first message and its first record after the cookie ClientHello.
-    var serverHelloRecord = FirstRecord(serverDatagrams[1]);
-    var serverHello = FirstFragment(serverHelloRecord);
-    Assert.Equal(DtlsHandshakeType.ServerHello, serverHello.Type);
-    Assert.Equal(cookieHello.MessageSequence, serverHello.MessageSequence);
+    // The server numbers its first message with the ClientHello's message_seq and its first record with that ClientHello's record sequence number.
+    var serverHelloRecord = FirstHandshakeRecord(pair.ServerChannel.Sent, DtlsHandshakeType.ServerHello, 1);
+    Assert.Equal(cookieHello.MessageSequence, FirstFragment(serverHelloRecord).MessageSequence);
     Assert.Equal(cookieRecord.SequenceNumber, serverHelloRecord.SequenceNumber);
+  }
+
+  [Fact]
+  public async Task ConnectAsync_WhenAForgedRecordClaimsTheHighestSequenceNumber_StillCompletes()
+  {
+    // RFC 6347 section 4.1.2.6 moves its window only for a validated record, and no epoch 0 record is one.
+    // A single forged datagram must not shut out the real records that follow it.
+    await using var pair = TestPair.Create(handshakeTimeout: TimeSpan.FromSeconds(5));
+    var hold = 1;
+    pair.ServerChannel.Drop = _ => Volatile.Read(ref hold) == 1;
+    var connecting = pair.ConnectAsync();
+    await WaitUntilAsync(() => pair.ClientChannel.Sent.Count >= 1, _wait);
+
+    var forged = new byte[DtlsRecordCodec.HeaderLength + DtlsHandshakeCodec.HeaderLength];
+    DtlsRecordCodec.WriteHeader(forged, DtlsContentType.Handshake, 0, 0x0000_FFFF_FFFF_FFFF, DtlsHandshakeCodec.HeaderLength);
+    _ = DtlsHandshakeCodec.Encode(forged.AsSpan(DtlsRecordCodec.HeaderLength), DtlsHandshakeType.HelloRequest, 0, 0, [], 0);
+    pair.ClientChannel.Inject(forged);
+    pair.ServerChannel.Inject(forged);
+    Volatile.Write(ref hold, 0);
+
+    await connecting;
+    Assert.Equal(RTCDtlsTransportState.Connected, pair.Client.State);
+    Assert.Equal(RTCDtlsTransportState.Connected, pair.Server.State);
   }
 
   [Fact]
@@ -104,6 +120,28 @@ public class RTCDtlsTransportTests
   }
 
   [Fact]
+  public async Task ConnectAsync_WhenTheClientFingerprintIsAnotherCertificates_FailsTheHandshakeOnTheServer()
+  {
+    using var stranger = RTCCertificate.GenerateCertificate();
+    await using var pair = TestPair.Create(serverExpectation: stranger.Fingerprint);
+    var token = TestContext.Current.CancellationToken;
+    var serverConnecting = pair.Server.ConnectAsync(token);
+    var clientConnecting = pair.Client.ConnectAsync(token);
+
+    var exception = await Assert.ThrowsAsync<DtlsException>(() => serverConnecting);
+
+    Assert.Contains("does not match the fingerprint", exception.Message);
+    Assert.Equal(RTCDtlsTransportState.Failed, pair.Server.State);
+    try
+    {
+      await clientConnecting;
+    }
+    catch (DtlsException)
+    {
+    }
+  }
+
+  [Fact]
   public async Task ConnectAsync_WhenTheFinalFlightIsLost_TheServerResendsItWhenTheClientRetransmits()
   {
     await using var pair = TestPair.Create();
@@ -111,10 +149,11 @@ public class RTCDtlsTransportTests
 
     await pair.ConnectAsync();
 
-    // One final flight was lost and one was sent in answer to the client's retransmitted flight.
+    // One final flight was lost, and the server answered the client's retransmission with it. Under load
+    // the client may retransmit more than once before that answer arrives, so these are lower bounds.
     Assert.Equal(1, pair.ServerChannel.Dropped);
-    Assert.Equal(2, CountDatagramsWith(pair.ServerChannel.Sent, DtlsContentType.ChangeCipherSpec));
-    Assert.Equal(2, CountDatagramsWith(pair.ClientChannel.Sent, DtlsContentType.ChangeCipherSpec));
+    Assert.True(CountDatagramsWith(pair.ServerChannel.Sent, DtlsContentType.ChangeCipherSpec) >= 2);
+    Assert.True(CountDatagramsWith(pair.ClientChannel.Sent, DtlsContentType.ChangeCipherSpec) >= 2);
   }
 
   [Fact]
@@ -307,6 +346,28 @@ public class RTCDtlsTransportTests
     return fragment;
   }
 
+  private static DtlsRecord FirstHandshakeRecord(IEnumerable<byte[]> datagrams, DtlsHandshakeType type, ushort messageSequence)
+  {
+    foreach (var datagram in datagrams)
+    {
+      var remaining = datagram;
+      while (DtlsRecordCodec.TryRead(remaining, out var record, out var consumed))
+      {
+        if (record.Type == DtlsContentType.Handshake
+            && DtlsHandshakeCodec.TryRead(record.Fragment, record.SequenceNumber, out var fragment, out _)
+            && fragment.Type == type
+            && fragment.MessageSequence == messageSequence)
+        {
+          return record;
+        }
+
+        remaining = remaining[consumed..];
+      }
+    }
+
+    throw new InvalidOperationException($"No datagram carried a {type} at message_seq {messageSequence}.");
+  }
+
   private static DtlsRecord FirstRecord(byte[] datagram)
   {
     Assert.True(DtlsRecordCodec.TryRead(datagram, out var record, out _));
@@ -354,6 +415,7 @@ public class RTCDtlsTransportTests
         TimeSpan? retransmissionInterval = null,
         int? maxHandshakeFragmentLength = null,
         SdpFingerprint? clientExpectation = null,
+        SdpFingerprint? serverExpectation = null,
         bool clientFingerprintOmitted = false)
     {
       var (left, right) = PipeDatagramTransport.CreatePair();
@@ -371,7 +433,7 @@ public class RTCDtlsTransportTests
       var server = new RTCDtlsTransport(
           DtlsRole.Server,
           serverCertificate,
-          clientCertificate.Fingerprint,
+          serverExpectation ?? clientCertificate.Fingerprint,
           right,
           retransmissionInterval ?? _retransmissionInterval,
           handshakeTimeout,
@@ -381,9 +443,12 @@ public class RTCDtlsTransportTests
 
     public async Task ConnectAsync()
     {
-      await Task.WhenAll(
-          Client.ConnectAsync(TestContext.Current.CancellationToken),
-          Server.ConnectAsync(TestContext.Current.CancellationToken));
+      // The server must be listening before the client's first datagram can reach it. Calling it
+      // first is enough, because ConnectAsync enters the Connecting state before its first await.
+      var token = TestContext.Current.CancellationToken;
+      var serverConnecting = Server.ConnectAsync(token);
+      var clientConnecting = Client.ConnectAsync(token);
+      await Task.WhenAll(clientConnecting, serverConnecting);
     }
 
     public async ValueTask DisposeAsync()

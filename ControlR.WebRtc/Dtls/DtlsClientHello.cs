@@ -17,6 +17,7 @@ internal sealed class DtlsClientHello
   public required byte[] Cookie { get; init; }
   public required IReadOnlyList<DtlsExtension> Extensions { get; init; }
   public required byte[] Random { get; init; }
+  public required byte[] SessionId { get; init; }
   public required ushort Version { get; init; }
 
   public static DtlsClientHello Create(byte[] random)
@@ -25,6 +26,7 @@ internal sealed class DtlsClientHello
     {
       Version = DtlsVersion.Dtls12,
       Random = random,
+      SessionId = [],
       Cookie = [],
       CipherSuites = [(ushort)DtlsCipherSuite.TlsEcdheEcdsaWithAes128GcmSha256],
       CompressionMethods = [0],
@@ -38,7 +40,7 @@ internal sealed class DtlsClientHello
     var reader = new DtlsByteReader(body);
     if (!reader.TryReadUInt16(out var version)
         || !reader.TryRead(RandomLength, out var random)
-        || !reader.TryReadVector8(out _)
+        || !reader.TryReadVector8(out var sessionId)
         || !reader.TryReadVector8(out var cookie)
         || !reader.TryReadVector16(out var suites))
     {
@@ -66,6 +68,7 @@ internal sealed class DtlsClientHello
     {
       Version = version,
       Random = random.ToArray(),
+      SessionId = sessionId.ToArray(),
       Cookie = cookie.ToArray(),
       CipherSuites = cipherSuites,
       CompressionMethods = compression.ToArray(),
@@ -82,10 +85,10 @@ internal sealed class DtlsClientHello
       extensionLength += 4 + extension.Data.Length;
     }
 
-    var writer = new DtlsByteWriter(new byte[RandomLength + Cookie.Length + (CipherSuites.Count * 2) + CompressionMethods.Length + extensionLength + 16]);
+    var writer = new DtlsByteWriter(new byte[RandomLength + SessionId.Length + Cookie.Length + (CipherSuites.Count * 2) + CompressionMethods.Length + extensionLength + 16]);
     writer.WriteUInt16(Version);
     writer.Write(Random);
-    writer.WriteVector8([]);
+    writer.WriteVector8(SessionId);
     writer.WriteVector8(Cookie);
     writer.WriteUInt16((ushort)(CipherSuites.Count * 2));
     foreach (var suite in CipherSuites)
@@ -105,7 +108,22 @@ internal sealed class DtlsClientHello
     {
       Version = Version,
       Random = Random,
+      SessionId = SessionId,
       Cookie = cookie,
+      CipherSuites = CipherSuites,
+      CompressionMethods = CompressionMethods,
+      Extensions = Extensions,
+    };
+  }
+
+  public DtlsClientHello WithSessionId(byte[] sessionId)
+  {
+    return new DtlsClientHello
+    {
+      Version = Version,
+      Random = Random,
+      SessionId = sessionId,
+      Cookie = Cookie,
       CipherSuites = CipherSuites,
       CompressionMethods = CompressionMethods,
       Extensions = Extensions,

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using ControlR.WebRtc.Dtls;
 using ControlR.WebRtc.Ice;
+using ControlR.WebRtc.Tests.Ice;
 
 namespace ControlR.WebRtc.Tests.Dtls;
 
@@ -21,8 +22,7 @@ public class RTCDtlsTransportIntegrationTests
     await answerer.StartAsync(cancellation.Token);
     answerer.AddRemoteCandidates(offerer.LocalCandidates, offerer.LocalUsernameFragment, offerer.LocalPassword);
     offerer.AddRemoteCandidates(answerer.LocalCandidates, answerer.LocalUsernameFragment, answerer.LocalPassword);
-    await offerer.Completion.WaitAsync(cancellation.Token);
-    await answerer.Completion.WaitAsync(cancellation.Token);
+    await IceAgentDiagnostics.WaitForConclusionAsync(offerer, answerer, cancellation.Token);
     using var clientCertificate = RTCCertificate.GenerateCertificate();
     using var serverCertificate = RTCCertificate.GenerateCertificate();
     await using var client = new RTCDtlsTransport(

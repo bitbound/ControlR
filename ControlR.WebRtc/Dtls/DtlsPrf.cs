@@ -44,27 +44,36 @@ internal static class DtlsPrf
 
     var key = secret.ToArray();
     var output = new byte[length];
+    var block = Array.Empty<byte>();
+    var chunk = Array.Empty<byte>();
+    var input = Array.Empty<byte>();
     try
     {
       // A(1) = HMAC(secret, label + seed), then each block is HMAC(secret, A(i) + label + seed).
-      var block = HmacSha256(key, labelAndSeed);
+      block = HmacSha256(key, labelAndSeed);
       var offset = 0;
       while (offset < output.Length)
       {
-        var input = new byte[block.Length + labelAndSeed.Length];
+        input = new byte[block.Length + labelAndSeed.Length];
         block.CopyTo(input, 0);
         labelAndSeed.CopyTo(input, block.Length);
-        var chunk = HmacSha256(key, input);
+        chunk = HmacSha256(key, input);
         chunk.AsSpan(0, Math.Min(Sha256Length, output.Length - offset)).CopyTo(output.AsSpan(offset));
         offset += Sha256Length;
         block = HmacSha256(key, block);
+        CryptographicOperations.ZeroMemory(input);
+        CryptographicOperations.ZeroMemory(chunk);
       }
 
       return output;
     }
     finally
     {
+      // Every intermediate here is derived from the secret, so none of them outlives the call.
       CryptographicOperations.ZeroMemory(key);
+      CryptographicOperations.ZeroMemory(block);
+      CryptographicOperations.ZeroMemory(chunk);
+      CryptographicOperations.ZeroMemory(input);
     }
   }
 

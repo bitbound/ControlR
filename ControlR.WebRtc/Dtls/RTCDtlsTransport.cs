@@ -24,6 +24,7 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
 
   private readonly CancellationTokenSource _closed = new();
   private readonly IDtlsDatagramTransport _datagrams;
+  private readonly DtlsSeenRecords _epochZeroSeen = new();
   private readonly object _gate = new();
   private readonly DtlsHandshake _handshake;
   private readonly TaskCompletionSource _handshakeComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -32,7 +33,6 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
   private readonly int _maxHandshakeFragmentLength;
   private readonly ulong[] _nextWriteSequence = new ulong[2];
   private readonly DtlsRecordCipher?[] _readCiphers = new DtlsRecordCipher?[2];
-  private readonly DtlsReplayWindow[] _replayWindows = [new(), new()];
   private readonly DtlsRole _role;
   private readonly DtlsRecordCipher?[] _writeCiphers = new DtlsRecordCipher?[2];
 
@@ -44,7 +44,9 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
   private byte[] _outboundBuffer = new byte[MaxDatagramLength];
   private DtlsFlight? _pendingFlight;
   private int _pendingFlightGeneration;
-  private int _pendingFlightRetransmissions;
+
+  // A struct, so the field must not be readonly. Mark would then mutate a copy and the window would never move.
+  private DtlsReplayWindow _replayWindow = new();
   private TimeSpan _retransmissionInterval;
   private Task? _retransmitTask;
   private int _started;
@@ -104,7 +106,6 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
       }
     }
   }
-
   public RTCDtlsTransportState State
   {
     get
@@ -335,7 +336,7 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
 
   private void HandleRecordLocked(DtlsRecord record, ref List<ReadOnlyMemory<byte>>? delivered, ref bool resendRequested)
   {
-    if (record.Epoch >= _readCiphers.Length || !_replayWindows[record.Epoch].IsEligible(record.SequenceNumber))
+    if (record.Epoch >= _readCiphers.Length)
     {
       return;
     }
@@ -349,10 +350,21 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
     var payload = record.Fragment;
     if (record.Epoch == 0)
     {
-      _replayWindows[0].Mark(record.SequenceNumber);
+      // No MAC authenticates an epoch 0 record, so it may repeat-check but never move a window edge.
+      if (!_epochZeroSeen.IsNew(record.SequenceNumber))
+      {
+        return;
+      }
+
+      _epochZeroSeen.Add(record.SequenceNumber);
     }
     else
     {
+      if (!_replayWindow.IsEligible(record.SequenceNumber))
+      {
+        return;
+      }
+
       // A server decrypts the peer's Finished before it ever sends an encrypted record of its own.
       InstallKeysLocked();
       if (_readCiphers[record.Epoch] is not { } cipher)
@@ -377,7 +389,7 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
       }
 
       // RFC 6347 section 4.1.2.6 advances the replay window only once the record has authenticated.
-      _replayWindows[record.Epoch].Mark(record.SequenceNumber);
+      _replayWindow.Mark(record.SequenceNumber);
       payload = _decodeBuffer.AsMemory(0, plaintextLength);
     }
 
@@ -427,7 +439,6 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
         return;
       }
 
-      var deliveredBefore = _handshake.DeliveredCount;
       var resendRequested = false;
       try
       {
@@ -471,12 +482,6 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
         // An exception must not escape into the channel's receive loop, which would end delivery.
         FailLocked(new DtlsException("The DTLS transport failed while processing a datagram.", exception));
       }
-
-      // RFC 6347 section 4.2.4.1 keeps the timer value until a transmission goes through, then returns it to the initial value.
-      if (_handshake.DeliveredCount != deliveredBefore && _pendingFlightRetransmissions == 0)
-      {
-        _retransmissionInterval = _initialRetransmissionInterval;
-      }
     }
 
     if (delivered is null)
@@ -514,7 +519,6 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
           }
 
           TransmitFlightLocked(_pendingFlight);
-          _pendingFlightRetransmissions++;
 
           // RFC 6347 section 4.2.4.1 doubles the timer at each retransmission, up to 60 seconds.
           _retransmissionInterval = interval = interval >= _maxRetransmissionInterval
@@ -554,8 +558,9 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
     _pendingFlightGeneration++;
     if (flight.ExpectsReply)
     {
+      // RFC 6347 section 4.2.4.1 returns the timer to its initial value once a transmission goes through. A new flight means the peer answered.
+      _retransmissionInterval = _initialRetransmissionInterval;
       _pendingFlight = flight;
-      _pendingFlightRetransmissions = 0;
       ArmRetransmissionTimerLocked();
     }
   }
