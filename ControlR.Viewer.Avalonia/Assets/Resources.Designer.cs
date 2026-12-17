@@ -2588,7 +2588,7 @@ namespace ControlR.Viewer.Avalonia.Assets {
                 return ResourceManager.GetString("VersionCompatibility_Message", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to View the project on GitHub.
         /// </summary>
@@ -2597,7 +2597,7 @@ namespace ControlR.Viewer.Avalonia.Assets {
                 return ResourceManager.GetString("VersionCompatibility_OpenProject", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Version Compatibility.
         /// </summary>
@@ -2606,7 +2606,7 @@ namespace ControlR.Viewer.Avalonia.Assets {
                 return ResourceManager.GetString("VersionCompatibility_Title", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Version compatibility.
         /// </summary>
@@ -2615,7 +2615,7 @@ namespace ControlR.Viewer.Avalonia.Assets {
                 return ResourceManager.GetString("VersionCompatibility_ToolTip", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Viewer version: {0}.
         /// </summary>
@@ -2624,7 +2624,7 @@ namespace ControlR.Viewer.Avalonia.Assets {
                 return ResourceManager.GetString("VersionCompatibility_ViewerVersion", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to View.
         /// </summary>
