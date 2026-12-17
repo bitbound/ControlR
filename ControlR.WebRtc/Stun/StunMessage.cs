@@ -9,13 +9,13 @@ namespace ControlR.WebRtc.Stun;
 // A STUN message of the single Binding method. RFC 8489.
 public sealed class StunMessage
 {
+  internal const int HeaderLength = 20;
   internal const uint MagicCookie = 0x2112A442;
   internal const int TransactionIdLength = 12;
 
   private const ushort BindingMethod = 0x0001;
   private const ushort ClassBitsMask = 0x0110;
   private const uint FingerprintXor = 0x5354554e;
-  private const int HeaderLength = 20;
   private const int IntegritySha1Length = 20;
   private const int IntegritySha256Length = 32;
 
@@ -80,7 +80,7 @@ public sealed class StunMessage
   // requireMessageIntegrity is set, at least one must be present. RFC 8489 section 9.1.3
   // validates MESSAGE-INTEGRITY-SHA256 and falls back to MESSAGE-INTEGRITY only when absent;
   // validating both when both are present is strictly stronger and permitted.
-  public static bool TryParse(ReadOnlySpan<byte> data, string? password, bool requireMessageIntegrity, out StunMessage? message, out string? error)
+  public static bool TryParse(ReadOnlySpan<byte> data, string? password, bool requireMessageIntegrity, [NotNullWhen(true)] out StunMessage? message, out string? error)
   {
     if (requireMessageIntegrity && password is null)
     {

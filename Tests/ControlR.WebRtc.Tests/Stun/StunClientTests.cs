@@ -1,0 +1,209 @@
+using System.Net;
+using ControlR.WebRtc.Stun;
+
+namespace ControlR.WebRtc.Tests.Stun;
+
+public class StunClientTests
+{
+  [Theory]
+  [InlineData(-1)]
+  public void Ctor_WhenRetransmissionBudgetInvalid_ThrowsArgumentOutOfRangeException(int maxRetransmissions)
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => new StunClient(static (_, _) => Task.CompletedTask, static (_, _) => Task.CompletedTask, TimeSpan.FromMilliseconds(500), maxRetransmissions));
+  }
+
+  [Fact]
+  public void Ctor_WhenRetransmissionTimeoutNotPositive_ThrowsArgumentOutOfRangeException()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => new StunClient(static (_, _) => Task.CompletedTask, static (_, _) => Task.CompletedTask, TimeSpan.Zero, 7));
+  }
+
+  [Fact]
+  public async Task RequestAsync_WhenAuthenticated_SendsIntegrityAndDemandsItOnTheResponse()
+  {
+    const string password = "VOkJxbRl1RmTxUk/WvJxBt";
+    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var (client, sends) = BuildClient(gate.Task);
+    var request = BuildRequest();
+
+    var pendingRequest = client.RequestAsync(request, password, CancellationToken.None);
+    Assert.Equal(request.WriteSigned(password, StunIntegrityAlgorithm.Sha1), Assert.Single(sends));
+
+    var unsigned = BuildSuccessResponse(request.TransactionId.ToArray());
+    Assert.False(client.TryHandleResponse(unsigned.Write()));
+
+    var signed = BuildSuccessResponse(request.TransactionId.ToArray());
+    Assert.True(client.TryHandleResponse(signed.WriteSigned(password, StunIntegrityAlgorithm.Sha1)));
+
+    var result = await pendingRequest;
+    Assert.Equal(StunMessageType.BindingSuccessResponse, result!.MessageType);
+    gate.SetResult();
+  }
+
+  [Fact]
+  public async Task RequestAsync_WhenCancelled_ThrowsOperationCanceled()
+  {
+    using var cancellation = new CancellationTokenSource();
+    var (client, _) = BuildClient(delayOverride: (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token));
+    var request = BuildRequest();
+
+    var pendingRequest = client.RequestAsync(request, null, cancellation.Token);
+    cancellation.Cancel();
+
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pendingRequest);
+  }
+
+  [Fact]
+  public async Task RequestAsync_WhenErrorResponseArrives_CompletesWithItUninterpreted()
+  {
+    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var (client, _) = BuildClient(gate.Task);
+    var request = BuildRequest();
+
+    var pendingRequest = client.RequestAsync(request, null, CancellationToken.None);
+    var error = new StunMessage(StunMessageType.BindingErrorResponse, request.TransactionId, [StunAttribute.ErrorCode(487, "Role Conflict")]);
+    Assert.True(client.TryHandleResponse(error.Write()));
+
+    var result = await pendingRequest;
+    Assert.True(result!.TryGetErrorCode(out var errorCode));
+    Assert.Equal(487, errorCode!.Code);
+    gate.SetResult();
+  }
+
+  [Fact]
+  public async Task RequestAsync_WhenMatchingResponseArrives_CompletesWithIt()
+  {
+    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var (client, sends) = BuildClient(gate.Task);
+    var request = BuildRequest();
+    var response = BuildSuccessResponse(request.TransactionId.ToArray());
+
+    var pendingRequest = client.RequestAsync(request, null, CancellationToken.None);
+    Assert.True(client.TryHandleResponse(response.Write()));
+
+    var result = await pendingRequest;
+    Assert.Equal(StunMessageType.BindingSuccessResponse, result!.MessageType);
+    Assert.Single(sends);
+    gate.SetResult();
+  }
+
+  [Fact]
+  public async Task RequestAsync_WhenNeverAnswered_ReturnsNullAfterRetransmittingWithDoublingBackoff()
+  {
+    var delays = new List<TimeSpan>();
+    var (client, sends) = BuildClient(delayOverride: (timeout, _) =>
+    {
+      delays.Add(timeout);
+      return Task.CompletedTask;
+    });
+
+    var result = await client.RequestAsync(BuildRequest(), null, CancellationToken.None);
+
+    Assert.Null(result);
+
+    // Initial send plus Rc of 7 retransmissions, RFC 8489 section 6.2.1.
+    Assert.Equal(8, sends.Count);
+    Assert.Equal(7, delays.Count);
+    Assert.Equal(TimeSpan.FromMilliseconds(500), delays[0]);
+    Assert.Equal(TimeSpan.FromSeconds(16), delays[5]);
+    Assert.Equal(TimeSpan.FromSeconds(32), delays[6]);
+  }
+
+  [Fact]
+  public async Task RequestAsync_WhenNotARequest_ThrowsArgumentException()
+  {
+    var (client, _) = BuildClient();
+    var response = BuildSuccessResponse(StunMessage.GenerateTransactionId());
+
+    await Assert.ThrowsAsync<ArgumentException>(() => client.RequestAsync(response, null, CancellationToken.None));
+  }
+
+  [Fact]
+  public async Task RequestAsync_WhenSecondRequestReusesTheTransactionId_ThrowsArgumentException()
+  {
+    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var (client, _) = BuildClient(gate.Task);
+    var request = BuildRequest();
+
+    var pendingRequest = client.RequestAsync(request, null, CancellationToken.None);
+
+    await Assert.ThrowsAsync<ArgumentException>(() => client.RequestAsync(request, null, CancellationToken.None));
+
+    gate.SetResult();
+    Assert.Null(await pendingRequest);
+  }
+
+  [Fact]
+  public async Task RequestAsync_WhenUnauthenticated_IgnoresResponsesCarryingIntegrity()
+  {
+    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var (client, _) = BuildClient(gate.Task);
+    var request = BuildRequest();
+
+    var pendingRequest = client.RequestAsync(request, null, CancellationToken.None);
+    var signed = BuildSuccessResponse(request.TransactionId.ToArray());
+
+    Assert.False(client.TryHandleResponse(signed.WriteSigned("other", StunIntegrityAlgorithm.Sha1)));
+
+    gate.SetResult();
+    Assert.Null(await pendingRequest);
+  }
+
+  [Fact]
+  public void TryHandleResponse_WhenGarbage_ReturnsFalse()
+  {
+    var (client, _) = BuildClient();
+
+    Assert.False(client.TryHandleResponse("not a stun message at all"u8));
+    Assert.False(client.TryHandleResponse([]));
+  }
+
+  [Theory]
+  [InlineData(StunMessageType.BindingRequest)]
+  [InlineData(StunMessageType.BindingIndication)]
+  public void TryHandleResponse_WhenNotAResponse_ReturnsFalse(StunMessageType messageType)
+  {
+    var (client, _) = BuildClient();
+    var message = new StunMessage(messageType, StunMessage.GenerateTransactionId(), []);
+
+    Assert.False(client.TryHandleResponse(message.Write()));
+  }
+
+  [Fact]
+  public void TryHandleResponse_WhenTransactionIdUnknown_ReturnsFalse()
+  {
+    var (client, _) = BuildClient();
+
+    Assert.False(client.TryHandleResponse(BuildSuccessResponse(StunMessage.GenerateTransactionId()).Write()));
+  }
+
+  private static (StunClient Client, List<byte[]> Sends) BuildClient(Task? holdUntilDelay = null, Func<TimeSpan, CancellationToken, Task>? delayOverride = null)
+  {
+    var sends = new List<byte[]>();
+    Func<TimeSpan, CancellationToken, Task> delayAsync = delayOverride
+        ?? ((_, _) => holdUntilDelay is null ? Task.CompletedTask : holdUntilDelay);
+    var client = new StunClient(
+        (datagram, _) =>
+        {
+          sends.Add(datagram);
+          return Task.CompletedTask;
+        },
+        delayAsync,
+        TimeSpan.FromMilliseconds(500),
+        7);
+    return (client, sends);
+  }
+
+  private static StunMessage BuildRequest()
+  {
+    return new StunMessage(StunMessageType.BindingRequest, StunMessage.GenerateTransactionId(), [StunAttribute.Create(StunAttributeType.Software, "client")]);
+  }
+
+  private static StunMessage BuildSuccessResponse(byte[] transactionId)
+  {
+    return new StunMessage(
+        StunMessageType.BindingSuccessResponse,
+        transactionId,
+        [StunAttribute.XorMappedAddress(new IPEndPoint(IPAddress.Parse("203.0.113.9"), 40000), transactionId)]);
+  }
+}
