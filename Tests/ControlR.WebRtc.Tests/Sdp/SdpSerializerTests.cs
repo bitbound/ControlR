@@ -61,15 +61,33 @@ public class SdpSerializerTests
     }
 
     [Fact]
+    public void Serialize_WhenIceUfragTooShort_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { IceUfrag = "ab1" }));
+    }
+
+    [Fact]
     public void Serialize_WhenMidContainsLineBreak_ThrowsArgumentException()
     {
         Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { Mid = "0\r\na=setup:active" }));
     }
 
     [Fact]
+    public void Serialize_WhenMidContainsSpace_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { Mid = "0 1" }));
+    }
+
+    [Fact]
     public void Serialize_WhenMidIsBlank_ThrowsArgumentException()
     {
         Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { Mid = " " }));
+    }
+
+    [Fact]
+    public void Serialize_WhenOriginSessionIdContainsSpace_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { OriginSessionId = "1234567890 evil" }));
     }
 
     [Fact]
