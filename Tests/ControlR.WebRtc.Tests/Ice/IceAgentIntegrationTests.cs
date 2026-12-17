@@ -23,8 +23,7 @@ public class IceAgentIntegrationTests
     await answerer.StartAsync(cancellation.Token);
     answerer.AddRemoteCandidates(offerer.LocalCandidates, offerer.LocalUsernameFragment, offerer.LocalPassword);
     offerer.AddRemoteCandidates(answerer.LocalCandidates, answerer.LocalUsernameFragment, answerer.LocalPassword);
-    await offerer.Completion.WaitAsync(cancellation.Token);
-    await answerer.Completion.WaitAsync(cancellation.Token);
+    await IceAgentDiagnostics.WaitForConclusionAsync(offerer, answerer, cancellation.Token);
 
     using var late = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
     var lateEndPoint = (IPEndPoint)late.Client.LocalEndPoint!;

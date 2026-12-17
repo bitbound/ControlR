@@ -668,14 +668,22 @@ public sealed class IceAgent : IAsyncDisposable
         return;
       }
 
-      // Section 7.3.1.4: a triggered recheck replaced this transaction, so its result is
-      // cancelled rather than applied.
-      if (!expectedTransactionId.AsSpan().SequenceEqual((response ?? request).TransactionId.Span))
+      if (expectedTransactionId.AsSpan().SequenceEqual((response ?? request).TransactionId.Span))
       {
+        _pendingChecks.Remove(pair);
+      }
+      else if (response is null)
+      {
+        // RFC 8445 section 7.3.1.4: a triggered check cancels an In-Progress transaction, and the silence of a cancelled one is not a failure.
         return;
       }
-
-      _pendingChecks.Remove(pair);
+      else
+      {
+        // RFC 8445 section 7.3.1.4: a cancelled transaction still waits for its response, so this
+        // one counts, and it retires the triggered recheck that replaced it.
+        _pendingChecks.Remove(pair);
+        host.Transport.CancelRequest(expectedTransactionId);
+      }
     }
 
     if (response is null || response.IsIndication)
