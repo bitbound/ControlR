@@ -210,18 +210,24 @@ public partial class Dashboard : IAsyncDisposable
     }
 
     var existing = _dataGrid.FilteredItems.FirstOrDefault(x => x.Id == message.Dto.Id);
-    var hideOfflineActive = _hideOfflineDevices && !ShouldBypassHideOfflineDevices;
-    if (existing is not null && (!hideOfflineActive || message.Dto.IsOnline))
+    if (existing is null)
     {
-      existing.UpdateDto(message.Dto);
-      await InvokeAsync(StateHasChanged);
+      if (_dataGrid.FilteredItems.Count() < _rowsPerPage)
+      {
+        await ReloadGridData();
+      }
       return;
     }
 
-    if (_dataGrid.FilteredItems.Count() < _rowsPerPage)
+    var hideOfflineActive = _hideOfflineDevices && !ShouldBypassHideOfflineDevices;
+    if (hideOfflineActive && !message.Dto.IsOnline)
     {
       await ReloadGridData();
+      return;
     }
+
+    existing.UpdateDto(message.Dto);
+    await InvokeAsync(StateHasChanged);
   }
 
   private async Task HandleHubConnectionStateChangedMessage(object subscriber, HubConnectionStateChangedMessage message)
