@@ -13,6 +13,7 @@ public class SdpParserTests
         o=- 1234567890 1 IN IP4 127.0.0.1
         s=-
         t=0 0
+        a=ice-options:trickle ice2
         a=ice-ufrag:7sFv
         a=ice-pwd:dOTZKZNVlO9RSGsEGM63JXT2
         a=fingerprint:SHA-256 12:DF:3E:5D:49:6B:19:E5:7C:AB:4A:AD:B9:B1:3F:82:18:3B:54:02:12:DF:
@@ -38,6 +39,19 @@ public class SdpParserTests
   }
 
   [Fact]
+  public void ParseSerializeRoundTrip_WhenIceLiteOffer_DropsIceLiteBecauseGenerationForbidsIt()
+  {
+    var parsed = SdpParser.Parse(Rfc8841Offer, RTCSdpType.Offer) with { IceLite = true };
+
+    var reparsed = SdpParser.Parse(SdpSerializer.Serialize(parsed), RTCSdpType.Offer);
+
+    Assert.True(parsed.IceLite);
+    Assert.DoesNotContain("a=ice-lite", SdpSerializer.Serialize(parsed));
+    Assert.False(reparsed.IceLite);
+    Assert.Equal(parsed with { IceLite = false }, reparsed);
+  }
+
+  [Fact]
   public void ParseSerializeRoundTrip_WhenMaxMessageSizeAbsent_StaysAtTheDefault()
   {
     var parsed = SdpParser.Parse(WithoutLine("a=max-message-size"), RTCSdpType.Offer);
@@ -45,7 +59,7 @@ public class SdpParserTests
     var reparsed = SdpParser.Parse(SdpSerializer.Serialize(parsed), RTCSdpType.Offer);
 
     Assert.Equal(parsed, reparsed);
-    Assert.Equal(65536u, reparsed.MaxMessageSize);
+    Assert.Equal(65536ul, reparsed.MaxMessageSize);
   }
 
   [Fact]
@@ -55,7 +69,7 @@ public class SdpParserTests
 
     Assert.Equal("0", model.Mid);
     Assert.Equal((ushort)5000, model.SctpPort);
-    Assert.Equal(100000u, model.MaxMessageSize);
+    Assert.Equal(100000ul, model.MaxMessageSize);
     Assert.Equal("7sFv", model.IceUfrag);
     Assert.Equal("dOTZKZNVlO9RSGsEGM63JXT2", model.IcePwd);
     Assert.Equal("abc3de65cddef001be82", model.TlsId);
@@ -125,7 +139,7 @@ public class SdpParserTests
     Assert.Equal("d1", model.Mid);
     Assert.Equal(SdpSetupRole.Actpass, model.Setup);
     Assert.Equal(0x7B, model.Fingerprint.Digest[0]);
-    Assert.Equal(65536u, model.MaxMessageSize);
+    Assert.Equal(65536ul, model.MaxMessageSize);
   }
 
   [Fact]
@@ -257,6 +271,17 @@ public class SdpParserTests
   }
 
   [Fact]
+  public void Parse_WhenIceLiteAtMediaLevel_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("a=mid:0", "a=mid:0\na=ice-lite", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("session-level", error);
+  }
+
+  [Fact]
   public void Parse_WhenIceLitePresent_ParsesWithIceLiteSet()
   {
     var sdp = Rfc8841Offer.Replace("t=0 0", "t=0 0\na=ice-lite", StringComparison.Ordinal);
@@ -267,14 +292,22 @@ public class SdpParserTests
   }
 
   [Fact]
-  public void Parse_WhenIceLiteRoundTripped_FlagSurvives()
+  public void Parse_WhenIceOptionsHasInvalidTag_ReturnsFalse()
   {
-    var parsed = SdpParser.Parse(Rfc8841Offer, RTCSdpType.Offer) with { IceLite = true };
+    var sdp = Rfc8841Offer.Replace("a=ice-options:trickle ice2", "a=ice-options:trickle! ice2", StringComparison.Ordinal);
 
-    var reparsed = SdpParser.Parse(SdpSerializer.Serialize(parsed), RTCSdpType.Offer);
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
 
-    Assert.True(reparsed.IceLite);
-    Assert.Equal(parsed, reparsed);
+    Assert.False(parsed);
+    Assert.Contains("ice-options", error);
+  }
+
+  [Fact]
+  public void Parse_WhenIceOptionsPresent_ParsesTags()
+  {
+    var model = SdpParser.Parse(Rfc8841Offer, RTCSdpType.Offer);
+
+    Assert.Equal<IEnumerable<string>>(["trickle", "ice2"], model.IceOptions);
   }
 
   [Theory]
@@ -323,7 +356,17 @@ public class SdpParserTests
 
     var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
 
-    Assert.Equal(65536u, model.MaxMessageSize);
+    Assert.Equal(65536ul, model.MaxMessageSize);
+  }
+
+  [Fact]
+  public void Parse_WhenMaxMessageSizeExceedsUInt32_Parses()
+  {
+    var sdp = Rfc8841Offer.Replace("a=max-message-size:100000", "a=max-message-size:4294967296", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal(4294967296ul, model.MaxMessageSize);
   }
 
   [Fact]
@@ -344,7 +387,7 @@ public class SdpParserTests
 
     var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
 
-    Assert.Equal(0u, model.MaxMessageSize);
+    Assert.Equal(0ul, model.MaxMessageSize);
   }
 
   [Fact]
@@ -416,6 +459,17 @@ public class SdpParserTests
 
     Assert.False(parsed);
     Assert.Contains("o=", error);
+  }
+
+  [Fact]
+  public void Parse_WhenOriginSessionIdHasLeadingZero_ParsesCanonicalized()
+  {
+    var sdp = Rfc8841Offer.Replace("o=- 1234567890 1 IN IP4 127.0.0.1", "o=- 01234567890 0001 IN IP4 127.0.0.1", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("1234567890", model.OriginSessionId);
+    Assert.Equal(1ul, model.OriginSessionVersion);
   }
 
   [Fact]
@@ -606,6 +660,16 @@ public class SdpParserTests
     var model = SdpParser.Parse(WithoutLine("a=tls-id"), RTCSdpType.Offer);
 
     Assert.Null(model.TlsId);
+  }
+
+  [Fact]
+  public void Parse_WhenTlsIdAtSessionLevel_ParsesWithTlsId()
+  {
+    var sdp = WithoutLine("a=tls-id").Replace("t=0 0", "t=0 0\na=tls-id:abc3de65cddef001be82", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("abc3de65cddef001be82", model.TlsId);
   }
 
   [Theory]

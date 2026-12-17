@@ -13,6 +13,7 @@ public static class SdpSerializer
 
   public static string Serialize(DataSessionSdp model)
   {
+    ArgumentNullException.ThrowIfNull(model);
     ThrowIfNotSerializable(model.Mid, nameof(model.Mid));
     if (!SdpParser.IsCanonicalDigits(model.OriginSessionId, 19)
         || !long.TryParse(model.OriginSessionId, NumberStyles.None, CultureInfo.InvariantCulture, out var originSessionId)
@@ -36,18 +37,34 @@ public static class SdpSerializer
       throw new ArgumentException("a=tls-id must be 20 to 255 characters of letters, digits, '+', '/', '-' or '_'. RFC 8842 section 4.", nameof(model.TlsId));
     }
 
+    if (model.Fingerprint.Algorithm != "sha-256")
+    {
+      throw new ArgumentException("The negotiated fingerprint must use sha-256. The parser accepts no other algorithm, and browsers always send sha-256.", nameof(model.Fingerprint));
+    }
+
+    if (model.IceOptions is not null)
+    {
+      foreach (var tag in model.IceOptions)
+      {
+        if (tag.Length == 0 || !tag.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/'))
+        {
+          throw new ArgumentException("a=ice-options tags must be letters, digits, '+' or '/'. RFC 8839 section 5.6.", nameof(model.IceOptions));
+        }
+      }
+    }
+
     var builder = new StringBuilder();
     builder.Append("v=0\r\n");
     builder.Append($"o=- {model.OriginSessionId} {model.OriginSessionVersion} IN IP4 127.0.0.1\r\n");
     builder.Append("s=-\r\n");
     builder.Append("t=0 0\r\n");
-    if (model.IceLite)
+
+    // The default list satisfies RFC 9429 section 5.2.1; an answerer narrows it per section 5.3.1.
+    if (model.IceOptions is { Count: > 0 })
     {
-      builder.Append("a=ice-lite\r\n");
+      builder.Append($"a=ice-options:{string.Join(' ', model.IceOptions)}\r\n");
     }
 
-    // RFC 9429 section 5.2.1 requires the trickle and ice2 options when generating an offer.
-    builder.Append("a=ice-options:trickle ice2\r\n");
     builder.Append($"a=group:BUNDLE {model.Mid}\r\n");
     builder.Append($"m=application {RoutedPort} {Proto} {Format}\r\n");
     builder.Append("c=IN IP4 0.0.0.0\r\n");

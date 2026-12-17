@@ -7,7 +7,7 @@ namespace ControlR.WebRtc.Sdp;
 // verification live on the connection, not on the negotiated model.
 public sealed record DataSessionSdp
 {
-  public const uint DefaultMaxMessageSize = 65536;
+  public const ulong DefaultMaxMessageSize = 65536;
 
   public required string Mid { get; init; }
   public required ushort SctpPort { get; init; }
@@ -18,15 +18,71 @@ public sealed record DataSessionSdp
 
   // RFC 8841 section 6 defines the 64K default, so an absent attribute is stored as that value.
   // A zero value means any size subject to memory.
-  public uint MaxMessageSize { get; init; } = DefaultMaxMessageSize;
-  public string OriginSessionId { get; init; } = Random.Shared.NextInt64(1, long.MaxValue).ToString(CultureInfo.InvariantCulture);
+  public ulong MaxMessageSize { get; init; } = DefaultMaxMessageSize;
+
+  // RFC 9429 section 5.2.1 recommends 63 cryptographically random bits for the sess-id.
+  public string OriginSessionId { get; init; } = GenerateOriginSessionId();
+
   public ulong OriginSessionVersion { get; init; }
+
+  // Receive state only; RFC 9429 section 5.2.1 forbids generating a=ice-lite.
   public bool IceLite { get; init; }
 
-  // Nullable because RFC 8842 section 5.3 forbids an answerer from inserting a tls-id the offer omitted.
-  public string? TlsId { get; init; } = GenerateTlsId();
+  // An answerer narrows or nulls this to echo only the options the offer carried. RFC 9429 section 5.3.1.
+  public IReadOnlyList<string>? IceOptions { get; init; } = ["trickle", "ice2"];
+
+  // An offerer must set one before serializing (RFC 9429 section 5.2.1). An answerer leaves it
+  // null when the offer omitted it, per the RFC 8842 section 5.3 MUST NOT.
+  public string? TlsId { get; init; }
 
   // RFC 8842 section 4 demands at least 120 bits of randomness. Eighteen bytes in base64 carry
   // 144 bits, divide evenly so no '=' padding appears, and stay inside the tls-id character set.
-  private static string GenerateTlsId() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
+  public static string GenerateTlsId() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
+
+  // Sequence comparison for IceOptions; the record default would compare list references.
+  public bool Equals(DataSessionSdp? other)
+  {
+    return other is not null
+        && Mid == other.Mid
+        && SctpPort == other.SctpPort
+        && IceUfrag == other.IceUfrag
+        && IcePwd == other.IcePwd
+        && Fingerprint == other.Fingerprint
+        && Setup == other.Setup
+        && MaxMessageSize == other.MaxMessageSize
+        && OriginSessionId == other.OriginSessionId
+        && OriginSessionVersion == other.OriginSessionVersion
+        && IceLite == other.IceLite
+        && (IceOptions is null
+            ? other.IceOptions is null
+            : other.IceOptions is not null && IceOptions.SequenceEqual(other.IceOptions))
+        && TlsId == other.TlsId;
+  }
+
+  public override int GetHashCode()
+  {
+    var hash = new HashCode();
+    hash.Add(Mid, StringComparer.Ordinal);
+    hash.Add(SctpPort);
+    hash.Add(IceUfrag, StringComparer.Ordinal);
+    hash.Add(IcePwd, StringComparer.Ordinal);
+    hash.Add(Fingerprint);
+    hash.Add(Setup);
+    hash.Add(MaxMessageSize);
+    hash.Add(OriginSessionId, StringComparer.Ordinal);
+    hash.Add(OriginSessionVersion);
+    hash.Add(IceLite);
+    if (IceOptions is not null)
+    {
+      foreach (var tag in IceOptions)
+      {
+        hash.Add(tag, StringComparer.Ordinal);
+      }
+    }
+
+    hash.Add(TlsId, StringComparer.Ordinal);
+    return hash.ToHashCode();
+  }
+
+  private static string GenerateOriginSessionId() => (BitConverter.ToInt64(RandomNumberGenerator.GetBytes(8)) & long.MaxValue).ToString(CultureInfo.InvariantCulture);
 }

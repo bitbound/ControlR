@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text;
 
 namespace ControlR.WebRtc.Sdp;
 
@@ -80,17 +81,19 @@ public static class SdpParser
 
           var origin = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
           if (origin.Length != 6
-              || !IsCanonicalDigits(origin[1], 19)
+              || !IsDigits(origin[1])
               || !long.TryParse(origin[1], NumberStyles.None, CultureInfo.InvariantCulture, out var originSessionIdValue)
               || originSessionIdValue >= long.MaxValue
-              || !IsCanonicalDigits(origin[2], 20)
+              || !IsDigits(origin[2])
               || !ulong.TryParse(origin[2], NumberStyles.None, CultureInfo.InvariantCulture, out originVersion))
           {
             error = $"Malformed o= line: {line}";
             return false;
           }
 
-          originSessionId = origin[1];
+          // RFC 4566 section 9 allows any 1*DIGIT here. Stored canonicalized so the stricter
+          // generation rule the serializer applies (RFC 9429 section 5.2.1) round-trips.
+          originSessionId = originSessionIdValue.ToString(CultureInfo.InvariantCulture);
           continue;
         case "s":
           if (sessionNameSeen)
@@ -168,11 +171,11 @@ public static class SdpParser
       return false;
     }
 
-    uint maxMessageSize = DataSessionSdp.DefaultMaxMessageSize;
+    ulong maxMessageSize = DataSessionSdp.DefaultMaxMessageSize;
     if (dataAttributes.TryGetValue("max-message-size", out var maxMessageSizeText))
     {
-      if (!IsCanonicalDigits(maxMessageSizeText, 10)
-          || !uint.TryParse(maxMessageSizeText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedSize))
+      if (!IsCanonicalDigits(maxMessageSizeText, 20)
+          || !ulong.TryParse(maxMessageSizeText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedSize))
       {
         error = $"a=max-message-size has an invalid value: {maxMessageSizeText}";
         return false;
@@ -182,7 +185,8 @@ public static class SdpParser
     }
 
     string? tlsId = null;
-    if (dataAttributes.TryGetValue("tls-id", out var tlsIdText))
+    var tlsIdText = Resolve("tls-id");
+    if (tlsIdText is not null)
     {
       if (!IsTlsId(tlsIdText))
       {
@@ -191,6 +195,20 @@ public static class SdpParser
       }
 
       tlsId = tlsIdText;
+    }
+
+    IReadOnlyList<string>? iceOptions = null;
+    var iceOptionsText = Resolve("ice-options");
+    if (iceOptionsText is not null)
+    {
+      var tags = iceOptionsText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+      if (tags.Length == 0 || !tags.All(static tag => tag.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/')))
+      {
+        error = "a=ice-options must list space-separated tags of letters, digits, '+' or '/'. RFC 8839 section 5.6.";
+        return false;
+      }
+
+      iceOptions = [.. tags.Select(static tag => tag.ToLowerInvariant())];
     }
 
     var iceUfrag = Resolve("ice-ufrag");
@@ -258,6 +276,7 @@ public static class SdpParser
       OriginSessionId = originSessionId,
       OriginSessionVersion = originVersion,
       IceLite = sessionAttributes.ContainsKey("ice-lite"),
+      IceOptions = iceOptions,
       TlsId = tlsId,
     };
     return true;
@@ -274,6 +293,11 @@ public static class SdpParser
         && text.Length <= maxDigits
         && text.All(char.IsAsciiDigit)
         && (text.Length == 1 || text[0] != '0');
+  }
+
+  internal static bool IsDigits(string? text)
+  {
+    return !string.IsNullOrEmpty(text) && text.All(char.IsAsciiDigit);
   }
 
   private static bool HandleAttribute(
@@ -316,6 +340,12 @@ public static class SdpParser
     {
       error = null;
       return true;
+    }
+
+    if (name == "ice-lite")
+    {
+      error = "a=ice-lite is a session-level attribute only. RFC 8839 section 5.3.";
+      return false;
     }
 
     if (name == "fingerprint")
@@ -448,9 +478,12 @@ public static class SdpParser
 
   // RFC 4566 defines no folding; the wrapped attribute values in the RFC examples are display
   // artifacts. Joining leading-space continuations anyway lets pasted example SDP parse.
+  // The per-line StringBuilder keeps peer-controlled fold runs linear rather than quadratic.
   private static IEnumerable<string> UnfoldLines(string sdp)
   {
     var lines = new List<string>();
+    var current = new StringBuilder();
+    var hasCurrent = false;
     foreach (var raw in sdp.Split('\n'))
     {
       var line = raw.TrimEnd('\r');
@@ -459,13 +492,25 @@ public static class SdpParser
         continue;
       }
 
-      if (line[0] == ' ' && lines.Count > 0)
+      if (line[0] == ' ' && hasCurrent)
       {
-        lines[^1] += line[1..];
+        current.Append(line, 1, line.Length - 1);
         continue;
       }
 
-      lines.Add(line);
+      if (hasCurrent)
+      {
+        lines.Add(current.ToString());
+      }
+
+      current.Clear();
+      current.Append(line);
+      hasCurrent = true;
+    }
+
+    if (hasCurrent)
+    {
+      lines.Add(current.ToString());
     }
 
     return lines;

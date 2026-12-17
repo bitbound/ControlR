@@ -37,6 +37,14 @@ public class SdpSerializerTests
   }
 
   [Fact]
+  public void Serialize_NeverEmitsIceLite()
+  {
+    var sdp = SdpSerializer.Serialize(_model with { IceLite = true });
+
+    Assert.DoesNotContain("a=ice-lite", sdp);
+  }
+
+  [Fact]
   public void Serialize_Offer_EmitsDataOnlyConstants()
   {
     var sdp = SdpSerializer.Serialize(_model);
@@ -69,14 +77,31 @@ public class SdpSerializerTests
   }
 
   [Fact]
-  public void Serialize_WhenIceLite_EmitsSessionLevelIceLite()
+  public void Serialize_WhenFingerprintNotSha256_ThrowsArgumentException()
   {
-    var lines = SdpSerializer.Serialize(_model with { IceLite = true }).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+    Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { Fingerprint = new SdpFingerprint("sha-384", new byte[48]) }));
+  }
 
-    var mediaIndex = Array.FindIndex(lines, static line => line.StartsWith("m=application", StringComparison.Ordinal));
-    var iceLiteIndex = Array.FindIndex(lines, static line => line == "a=ice-lite");
+  [Fact]
+  public void Serialize_WhenIceOptionsEmpty_OmitsIceOptions()
+  {
+    var sdp = SdpSerializer.Serialize(_model with { IceOptions = [] });
 
-    Assert.True(iceLiteIndex >= 0 && iceLiteIndex < mediaIndex, "a=ice-lite must be session-level, before the m= line.");
+    Assert.DoesNotContain("a=ice-options", sdp);
+  }
+
+  [Fact]
+  public void Serialize_WhenIceOptionsHasBlankTag_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { IceOptions = ["trickle", ""] }));
+  }
+
+  [Fact]
+  public void Serialize_WhenIceOptionsNull_OmitsIceOptions()
+  {
+    var sdp = SdpSerializer.Serialize(_model with { IceOptions = null });
+
+    Assert.DoesNotContain("a=ice-options", sdp);
   }
 
   [Fact]
@@ -116,6 +141,14 @@ public class SdpSerializerTests
   }
 
   [Fact]
+  public void Serialize_WhenModelNull_ThrowsArgumentNullException()
+  {
+#pragma warning disable CS8625 // Testing the runtime guard for a null argument.
+    Assert.Throws<ArgumentNullException>(() => SdpSerializer.Serialize(null));
+#pragma warning restore CS8625
+  }
+
+  [Fact]
   public void Serialize_WhenOriginSessionIdContainsSpace_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { OriginSessionId = "1234567890 evil" }));
@@ -133,32 +166,20 @@ public class SdpSerializerTests
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { OriginSessionId = "abc" }));
   }
 
+  [Fact]
+  public void Serialize_WhenTlsIdGenerated_SurvivesRoundTrip()
+  {
+    var reparsed = SdpParser.Parse(SdpSerializer.Serialize(_model with { TlsId = DataSessionSdp.GenerateTlsId() }), RTCSdpType.Offer);
+
+    Assert.NotNull(reparsed.TlsId);
+  }
+
   [Theory]
   [InlineData("short")]
   [InlineData("!!!!!!!!!!!!!!!!!!!!!!!!")]
   public void Serialize_WhenTlsIdMalformed_ThrowsArgumentException(string tlsId)
   {
     Assert.Throws<ArgumentException>(() => SdpSerializer.Serialize(_model with { TlsId = tlsId }));
-  }
-
-  [Fact]
-  public void Serialize_WhenTlsIdNotSet_EmitsGeneratedTlsId()
-  {
-    var model = new DataSessionSdp
-    {
-      Mid = "0",
-      SctpPort = 5000,
-      IceUfrag = "7sFv",
-      IcePwd = "dOTZKZNVlO9RSGsEGM63JXT2",
-      Fingerprint = new SdpFingerprint("sha-256", Convert.FromHexString("12DF3E5D496B19E57CAB4AADB9B13F82183B540212DF3E5D496B19E57CAB4AAD")),
-      Setup = SdpSetupRole.Actpass,
-      OriginSessionId = "1234567890",
-    };
-
-    var reparsed = SdpParser.Parse(SdpSerializer.Serialize(model), RTCSdpType.Offer);
-
-    Assert.NotNull(reparsed.TlsId);
-    Assert.Equal(model.TlsId, reparsed.TlsId);
   }
 
   [Fact]

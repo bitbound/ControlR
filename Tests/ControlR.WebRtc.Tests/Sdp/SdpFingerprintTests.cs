@@ -56,4 +56,12 @@ public class SdpFingerprintTests
 
     Assert.False(parsed);
   }
+
+  [Fact]
+  public void TryParse_WhenValueNull_ThrowsArgumentNullException()
+  {
+#pragma warning disable CS8625 // Testing the runtime guard for a null argument.
+    Assert.Throws<ArgumentNullException>(() => SdpFingerprint.TryParse(null, out _, out _, out _));
+#pragma warning restore CS8625
+  }
 }

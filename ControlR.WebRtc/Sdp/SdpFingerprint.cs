@@ -42,6 +42,7 @@ public sealed record SdpFingerprint
 
   public static bool TryParse(string value, out string algorithm, out byte[] digest, out string? error)
   {
+    ArgumentNullException.ThrowIfNull(value);
     algorithm = string.Empty;
     digest = [];
 
