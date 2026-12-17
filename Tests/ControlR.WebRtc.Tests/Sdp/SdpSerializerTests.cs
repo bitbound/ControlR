@@ -83,11 +83,11 @@ public class SdpSerializerTests
   }
 
   [Fact]
-  public void Serialize_WhenIceOptionsEmpty_OmitsIceOptions()
+  public void Serialize_WhenIceOptionsEmpty_ThrowsArgumentException()
   {
-    var sdp = SdpSerializer.Serialize(_model with { IceOptions = [] });
+    var ex = Assert.Throws<ArgumentException>(() => SdpSerializer.Serialize(_model with { IceOptions = [] }));
 
-    Assert.DoesNotContain("a=ice-options", sdp);
+    Assert.Contains("null", ex.Message, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -163,9 +163,33 @@ public class SdpSerializerTests
   }
 
   [Fact]
+  public void Serialize_WhenOriginSessionIdGenerated_SurvivesRoundTrip()
+  {
+    var model = new DataSessionSdp
+    {
+      Mid = "0",
+      SctpPort = 5000,
+      IceUfrag = "7sFv",
+      IcePwd = "dOTZKZNVlO9RSGsEGM63JXT2",
+      Fingerprint = new SdpFingerprint("sha-256", Convert.FromHexString("12DF3E5D496B19E57CAB4AADB9B13F82183B540212DF3E5D496B19E57CAB4AAD")),
+      Setup = SdpSetupRole.Actpass,
+    };
+
+    var reparsed = SdpParser.Parse(SdpSerializer.Serialize(model), RTCSdpType.Offer);
+
+    Assert.Equal(model, reparsed);
+  }
+
+  [Fact]
   public void Serialize_WhenOriginSessionIdHasLeadingZero_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { OriginSessionId = "0123" }));
+  }
+
+  [Fact]
+  public void Serialize_WhenOriginSessionIdIsInt64Max_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(() => SdpSerializer.Serialize(_model with { OriginSessionId = "9223372036854775807" }));
   }
 
   [Fact]

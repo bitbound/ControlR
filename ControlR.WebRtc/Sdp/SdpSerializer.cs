@@ -16,7 +16,7 @@ public static class SdpSerializer
     ArgumentNullException.ThrowIfNull(model);
     if (!SdpParser.IsToken(model.Mid))
     {
-      throw new ArgumentException("The mid must be an RFC 4566 token: no spaces or control characters. RFC 5888 section 4.", nameof(model.Mid));
+      throw new ArgumentException("The mid must be an RFC 4566 token. RFC 5888 section 4.", nameof(model.Mid));
     }
 
     if (!SdpParser.IsCanonicalDigits(model.OriginSessionId, 19)
@@ -48,6 +48,11 @@ public static class SdpSerializer
 
     if (model.IceOptions is not null)
     {
+      if (model.IceOptions.Count == 0)
+      {
+        throw new ArgumentException("An a=ice-options list must carry at least one tag. RFC 8839 section 5.6. Leave the property null to omit the attribute.", nameof(model.IceOptions));
+      }
+
       foreach (var tag in model.IceOptions)
       {
         if (tag.Length == 0 || !tag.All(static c => (char.IsAsciiLetterOrDigit(c) || c is '+' or '/') && !char.IsAsciiLetterUpper(c)))

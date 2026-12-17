@@ -127,6 +127,28 @@ public class SdpParserTests
   }
 
   [Fact]
+  public void Parse_WhenBundleGroupListsExtraMids_Parses()
+  {
+    var sdp = Rfc8841Offer.Replace("a=group:BUNDLE 0", "a=group:BUNDLE 0 1", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("0", model.Mid);
+  }
+
+  [Fact]
+  public void Parse_WhenBundleGroupOmitsDataMid_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("a=group:BUNDLE 0", "a=group:BUNDLE 1", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("BUNDLE", error);
+  }
+
+  [Fact]
   public void Parse_WhenCredentialsAtMediaLevel_Parses()
   {
     var sdp = """
@@ -283,11 +305,22 @@ public class SdpParserTests
   [Fact]
   public void Parse_WhenFoldLineFollowsBlankLine_StillJoinsTheLogicalLineBeforeIt()
   {
-    var sdp = Rfc8841Offer.Replace("a=mid:0", "a=mid:0\n\n x", StringComparison.Ordinal);
+    var sdp = Rfc8841Offer.Replace("a=sctp-port:5000", "a=sctp-port:500\n\n 0", StringComparison.Ordinal);
 
     var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
 
-    Assert.Equal("0x", model.Mid);
+    Assert.Equal((ushort)5000, model.SctpPort);
+  }
+
+  [Fact]
+  public void Parse_WhenGroupAtMediaLevel_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("a=mid:0", "a=mid:0\na=group:BUNDLE 0", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("session-level", error);
   }
 
   [Fact]
@@ -473,6 +506,8 @@ public class SdpParserTests
   [Theory]
   [InlineData("0 1")]
   [InlineData("0\t1")]
+  [InlineData("0/1")]
+  [InlineData("0;1")]
   public void Parse_WhenMidIsNotAToken_ReturnsFalse(string mid)
   {
     var sdp = Rfc8841Offer.Replace("a=mid:0", $"a=mid:{mid}", StringComparison.Ordinal);

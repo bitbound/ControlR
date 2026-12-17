@@ -163,6 +163,20 @@ public static class SdpParser
       return false;
     }
 
+    // A BUNDLE group that omits the data mid contradicts the m-section the model is built from.
+    // The serializer always names the model's mid, so accepting a mismatch would break round-trip.
+    if (sessionAttributes.TryGetValue("group", out var groupValue))
+    {
+      var groupFields = groupValue.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+      if (groupFields.Length < 2
+          || !groupFields[0].Equals("BUNDLE", StringComparison.OrdinalIgnoreCase)
+          || !groupFields[1..].Contains(mid, StringComparer.Ordinal))
+      {
+        error = "The a=group:BUNDLE line does not name the data section's mid. RFC 5888 section 5 and JSEP section 4.3.1.";
+        return false;
+      }
+    }
+
     if (!dataAttributes.TryGetValue("sctp-port", out var sctpPortText)
         || !IsCanonicalDigits(sctpPortText, 5)
         || !ushort.TryParse(sctpPortText, NumberStyles.None, CultureInfo.InvariantCulture, out var sctpPort))
@@ -294,11 +308,17 @@ public static class SdpParser
     return !string.IsNullOrEmpty(text) && text.All(char.IsAsciiDigit);
   }
 
-  // RFC 5888 section 4 makes the mid value an RFC 4566 token: any character other than space
-  // and controls. The serializer applies the same predicate so a parsed model always round-trips.
+  // The set is RFC 4566 section 9 token-char, required for mid values by RFC 5888 section 4.
+  // The serializer applies the same predicate so a parsed model always round-trips.
   internal static bool IsToken(string? value)
   {
-    return !string.IsNullOrEmpty(value) && value.All(static c => c >= '!' && c != 0x7F);
+    return !string.IsNullOrEmpty(value) && value.All(static c => c is '!'
+        or >= '#' and <= '\''
+        or >= '*' and <= '+'
+        or >= '-' and <= '.'
+        or >= '0' and <= '9'
+        or >= 'A' and <= 'Z'
+        or >= '^' and <= '~');
   }
 
   private static bool HandleAttribute(
@@ -358,6 +378,12 @@ public static class SdpParser
     if (name == "ice-lite")
     {
       error = "a=ice-lite is a session-level attribute only. RFC 8839 section 5.3.";
+      return false;
+    }
+
+    if (name == "group")
+    {
+      error = "a=group is a session-level attribute only. RFC 5888 section 5.";
       return false;
     }
 
