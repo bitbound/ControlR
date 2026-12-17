@@ -307,12 +307,34 @@ public sealed class StunMessage
     if (includeFingerprint)
     {
       BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2), (ushort)(total - HeaderLength));
-      BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(fingerprintOffset), StunAttributeType.Fingerprint);
-      BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(fingerprintOffset + 2), 4);
-      BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(fingerprintOffset + 4), Crc32(bytes.AsSpan(0, fingerprintOffset)) ^ FingerprintXor);
+      AppendFingerprintAttribute(bytes, fingerprintOffset);
     }
 
     return bytes;
+  }
+
+  // Writes the message with FINGERPRINT appended and no integrity attribute. The keepalive
+  // Binding indication of RFC 8445 section 11 must not authenticate and should fingerprint.
+  public byte[] WriteWithFingerprint()
+  {
+    if (Contains(StunAttributeType.Fingerprint))
+    {
+      throw new InvalidOperationException("Build the message without a fingerprint attribute; this method appends it.");
+    }
+
+    var fingerprintOffset = HeaderLength + AttributesLength();
+    var bytes = new byte[fingerprintOffset + 8];
+    WriteHeader(bytes, (ushort)(bytes.Length - HeaderLength));
+    WriteAttributes(bytes);
+    AppendFingerprintAttribute(bytes, fingerprintOffset);
+    return bytes;
+  }
+
+  private static void AppendFingerprintAttribute(byte[] bytes, int fingerprintOffset)
+  {
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(fingerprintOffset), StunAttributeType.Fingerprint);
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(fingerprintOffset + 2), 4);
+    BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(fingerprintOffset + 4), Crc32(bytes.AsSpan(0, fingerprintOffset)) ^ FingerprintXor);
   }
 
   private static bool ContainsType(IReadOnlyList<StunAttribute> attributes, ushort type)

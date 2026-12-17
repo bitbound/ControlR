@@ -33,6 +33,12 @@ public sealed class IceUdpTransport : IAsyncDisposable
   public StunClient Client { get; }
   public IPEndPoint LocalEndPoint { get; }
 
+  // When set, inbound requests are parsed with this password and only authenticated requests
+  // reach the RequestReceived event. Connectivity checks carry MESSAGE-INTEGRITY computed with
+  // the receiving agent's own password, which is the short-term credential mechanism of
+  // RFC 8445 section 7.3.
+  public string? RequestVerificationPassword { get; set; }
+
   public async ValueTask DisposeAsync()
   {
     _closed.Cancel();
@@ -55,7 +61,7 @@ public sealed class IceUdpTransport : IAsyncDisposable
   public Task<StunMessage?> SendRequestAsync(StunMessage request, string? password, IPEndPoint remote, CancellationToken cancellationToken)
   {
     ArgumentNullException.ThrowIfNull(remote);
-    return Client.RequestAsync(request, password, (datagram, token) => _udp.SendAsync(datagram, remote, token).AsTask(), cancellationToken);
+    return Client.RequestAsync(request, password, (datagram, token) => _udp.SendAsync(datagram, remote, token).AsTask(), cancellationToken, remote);
   }
 
   public void SendSigned(StunMessage message, string password, IPEndPoint remote)
@@ -79,23 +85,22 @@ public sealed class IceUdpTransport : IAsyncDisposable
       {
         cancellationToken.ThrowIfCancellationRequested();
         var received = await _udp.ReceiveAsync(cancellationToken).ConfigureAwait(false);
-        if (Client.TryHandleResponse(received.Buffer))
+        if (Client.TryHandleResponse(received.Buffer, received.RemoteEndPoint))
         {
           continue;
         }
 
-        if (!StunMessage.TryParse(received.Buffer, out var message, out _))
-        {
-          continue;
-        }
-
-        if (message.IsRequest || message.IsIndication)
+        var verificationPassword = RequestVerificationPassword;
+        if (StunMessage.TryParse(received.Buffer, verificationPassword, verificationPassword is not null, out var message, out _)
+            && (message.IsRequest || message.IsIndication))
         {
           RequestReceived?.Invoke(message, received.RemoteEndPoint);
+          continue;
         }
-        else
+
+        if (StunMessage.TryParse(received.Buffer, out var response, out _) && !response.IsRequest && !response.IsIndication)
         {
-          UnmatchedResponseReceived?.Invoke(message, received.RemoteEndPoint);
+          UnmatchedResponseReceived?.Invoke(response, received.RemoteEndPoint);
         }
       }
     }

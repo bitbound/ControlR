@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Net;
 
 namespace ControlR.WebRtc.Stun;
 
@@ -51,11 +52,14 @@ public sealed class StunClient
   // Sends the request and completes when its response arrives, the retransmission budget is
   // spent (null), or the token cancels. A request with a password is authenticated, and its
   // response must then carry a valid MESSAGE-INTEGRITY or MESSAGE-INTEGRITY-SHA256 attribute.
+  // When expectedRemoteEndPoint is given, only a datagram from that address completes the
+  // transaction, which is the connectivity-check symmetry of RFC 8445 section 7.2.5.2.1.
   public async Task<StunMessage?> RequestAsync(
       StunMessage request,
       string? password,
       Func<byte[], CancellationToken, Task> sendAsync,
-      CancellationToken cancellationToken)
+      CancellationToken cancellationToken,
+      IPEndPoint? expectedRemoteEndPoint = null)
   {
     ArgumentNullException.ThrowIfNull(request);
     ArgumentNullException.ThrowIfNull(sendAsync);
@@ -71,6 +75,7 @@ public sealed class StunClient
     var pending = new PendingTransaction(
         key,
         password,
+        expectedRemoteEndPoint,
         new TaskCompletionSource<StunMessage?>(TaskCreationOptions.RunContinuationsAsynchronously));
     if (!_pending.TryAdd(key, pending))
     {
@@ -82,8 +87,9 @@ public sealed class StunClient
   }
 
   // Feeds a received datagram in. Returns true when it completed a client transaction, so the
-  // owner knows the message was consumed and does not route it to its request handlers.
-  public bool TryHandleResponse(ReadOnlySpan<byte> data)
+  // owner knows the message was consumed and does not route it to its request handlers. A
+  // transaction with an expected remote endpoint only completes on a datagram from that address.
+  public bool TryHandleResponse(ReadOnlySpan<byte> data, IPEndPoint? remoteEndPoint = null)
   {
     // The transaction id is read straight from the fixed header so the pending transaction can
     // supply its password before the full parse; a probe parse without the password would reject
@@ -97,6 +103,11 @@ public sealed class StunClient
 
     var key = ToKey(data[8..20]);
     if (!_pending.TryGetValue(key, out var pending))
+    {
+      return false;
+    }
+
+    if (pending.ExpectedRemoteEndPoint is not null && !pending.ExpectedRemoteEndPoint.Equals(remoteEndPoint))
     {
       return false;
     }
@@ -165,5 +176,6 @@ public sealed class StunClient
   private sealed record PendingTransaction(
       string Key,
       string? Password,
+      IPEndPoint? ExpectedRemoteEndPoint,
       TaskCompletionSource<StunMessage?> Completion);
 }

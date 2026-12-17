@@ -393,6 +393,30 @@ public class StunMessageTests
   }
 
   [Fact]
+  public void WriteWithFingerprint_AppendsAValidFingerprintWithoutIntegrity()
+  {
+    // The keepalive Binding indication of RFC 8445 section 11: no authentication, fingerprint
+    // for demultiplexing.
+    var message = new StunMessage(StunMessageType.BindingIndication, StunMessage.GenerateTransactionId(), []);
+
+    var bytes = message.WriteWithFingerprint();
+
+    Assert.True(StunMessage.TryParse(bytes, out var parsed, out _));
+    Assert.True(parsed!.IsIndication);
+    Assert.True(parsed.Contains(StunAttributeType.Fingerprint));
+    bytes[^1] ^= 0xFF;
+    Assert.False(StunMessage.TryParse(bytes, out _, out _));
+  }
+
+  [Fact]
+  public void WriteWithFingerprint_WhenFingerprintAlreadyPresent_ThrowsInvalidOperationException()
+  {
+    var message = new StunMessage(StunMessageType.BindingIndication, StunMessage.GenerateTransactionId(), [StunAttribute.Create(StunAttributeType.Fingerprint, 0u)]);
+
+    Assert.Throws<InvalidOperationException>(message.WriteWithFingerprint);
+  }
+
+  [Fact]
   public void Write_ThenTryParse_PreservesAttributes()
   {
     var message = BuildErrorResponse([StunAttribute.ErrorCode(487, "Role Conflict"), StunAttribute.Create(StunAttributeType.UnknownAttributes, new byte[] { 0x00, 0x2E, 0x00, 0x00 })]);

@@ -71,6 +71,44 @@ public class StunClientTests
   }
 
   [Fact]
+  public async Task RequestAsync_WhenExpectedRemoteEndPointSetAndSourceUnknown_IgnoresTheResponse()
+  {
+    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var (client, _) = BuildClient(gate.Task);
+    var request = BuildRequest();
+    var response = BuildSuccessResponse(request.TransactionId.ToArray());
+
+    var pendingRequest = client.RequestAsync(request, null, Send([]), CancellationToken.None, new IPEndPoint(IPAddress.Parse("203.0.113.9"), 3478));
+
+    Assert.False(client.TryHandleResponse(response.Write()));
+
+    gate.SetResult();
+    Assert.Null(await pendingRequest);
+  }
+
+  [Fact]
+  public async Task RequestAsync_WhenExpectedRemoteEndPointSet_CompletesOnlyForThatSourceAddress()
+  {
+    // RFC 8445 section 7.2.5.2.1: a response whose source is not the destination of the request
+    // is not symmetric and must not complete the check's transaction.
+    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var (client, _) = BuildClient(gate.Task);
+    var request = BuildRequest();
+    var response = BuildSuccessResponse(request.TransactionId.ToArray());
+    var expected = new IPEndPoint(IPAddress.Parse("203.0.113.9"), 3478);
+    var other = new IPEndPoint(IPAddress.Parse("203.0.113.10"), 3478);
+
+    var pendingRequest = client.RequestAsync(request, null, Send([]), CancellationToken.None, expected);
+
+    Assert.False(client.TryHandleResponse(response.Write(), other));
+    Assert.True(client.TryHandleResponse(response.Write(), expected));
+
+    var result = await pendingRequest;
+    Assert.Equal(StunMessageType.BindingSuccessResponse, result!.MessageType);
+    gate.SetResult();
+  }
+
+  [Fact]
   public async Task RequestAsync_WhenMatchingResponseArrives_CompletesWithIt()
   {
     var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
