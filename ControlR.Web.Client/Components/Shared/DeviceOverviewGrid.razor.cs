@@ -6,6 +6,7 @@ namespace ControlR.Web.Client.Components.Shared;
 public partial class DeviceOverviewGrid
 {
   private string? _aliasValue;
+  private Guid _editDeviceId;
   private bool _isEditingAlias;
   private bool _isSavingAlias;
 
@@ -35,9 +36,10 @@ public partial class DeviceOverviewGrid
 
   protected override void OnParametersSet()
   {
-    // Device heartbeats re-render this component with a fresh DTO; keep the in-progress edit.
-    if (!_isEditingAlias)
+    // A reused instance can be handed a different device, so abandon an edit that belongs to another one.
+    if (!_isEditingAlias || _editDeviceId != Device.Id)
     {
+      _isEditingAlias = false;
       _aliasValue = Device.Alias;
     }
     base.OnParametersSet();
@@ -162,6 +164,7 @@ public partial class DeviceOverviewGrid
 
   private void StartEditAlias()
   {
+    _editDeviceId = Device.Id;
     _isEditingAlias = true;
   }
 }
