@@ -6,13 +6,14 @@ using ControlR.WebRtc.Stun;
 
 namespace ControlR.WebRtc.Ice;
 
-// Gathers the host candidates of RFC 8445 section 4.1.1.1 and the server-reflexive candidates
-// of section 4.1.1.2. Link-local addresses are never gathered and loopback is opt-in because
+// Gathers the host candidates of RFC 8445 section 5.1.1.1 and the server-reflexive candidates
+// of section 5.1.1.2. Link-local addresses are never gathered and loopback is opt-in because
 // neither is reachable by a remote peer in the deployments this stack serves.
 public static class IceCandidateGatherer
 {
-  // RFC 8445 section 4.1.2.1 recommends one local preference per interface type. A single
-  // stack-independent value is used because the agent has one candidate family per address.
+  // RFC 8445 section 5.1.2.1 requires the local preference to be unique among same-type
+  // candidates of one component, so host and server-reflexive candidates take descending
+  // values from this top of the allowed range.
   public const ushort DefaultLocalPreference = 65535;
 
   // Binds one socket per usable unicast address so each candidate has the dedicated socket the
@@ -20,6 +21,7 @@ public static class IceCandidateGatherer
   public static IReadOnlyList<GatheredHostCandidate> GatherHostCandidates(bool includeLoopback = false)
   {
     var gathered = new List<GatheredHostCandidate>();
+    var localPreference = DefaultLocalPreference;
     foreach (var networkInterface in NetworkInterface.GetAllNetworkInterfaces())
     {
       if (networkInterface.OperationalStatus != OperationalStatus.Up)
@@ -44,12 +46,13 @@ public static class IceCandidateGatherer
         var candidate = new IceCandidate
         {
           Foundation = IceCandidate.ComputeFoundation(IceCandidateType.Host, transport.LocalEndPoint.Address, null),
-          Priority = IceCandidate.ComputePriority(IceCandidateType.Host, DefaultLocalPreference, 1),
+          Priority = IceCandidate.ComputePriority(IceCandidateType.Host, localPreference, 1),
           Address = transport.LocalEndPoint.Address,
           Port = transport.LocalEndPoint.Port,
           Type = IceCandidateType.Host,
         };
         gathered.Add(new GatheredHostCandidate(transport, candidate));
+        localPreference--;
       }
     }
 
@@ -59,7 +62,7 @@ public static class IceCandidateGatherer
   // Sends one Binding request from the host candidate's socket and turns the mapped address of
   // the response into the srflx candidate whose base is that socket. Null means the server gave
   // no usable answer, which is a gathering miss rather than a failure.
-  public static async Task<IceCandidate?> GatherServerReflexiveAsync(GatheredHostCandidate host, IPEndPoint stunServer, CancellationToken cancellationToken)
+  public static async Task<IceCandidate?> GatherServerReflexiveAsync(GatheredHostCandidate host, IPEndPoint stunServer, CancellationToken cancellationToken, ushort localPreference = DefaultLocalPreference)
   {
     ArgumentNullException.ThrowIfNull(host);
     ArgumentNullException.ThrowIfNull(stunServer);
@@ -85,7 +88,7 @@ public static class IceCandidateGatherer
     return new IceCandidate
     {
       Foundation = IceCandidate.ComputeFoundation(IceCandidateType.ServerReflexive, baseEndpoint.Address, stunServer.Address),
-      Priority = IceCandidate.ComputePriority(IceCandidateType.ServerReflexive, DefaultLocalPreference, 1),
+      Priority = IceCandidate.ComputePriority(IceCandidateType.ServerReflexive, localPreference, 1),
       Address = mapped.Address,
       Port = mapped.Port,
       Type = IceCandidateType.ServerReflexive,

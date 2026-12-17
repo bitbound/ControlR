@@ -19,7 +19,7 @@ public class IceCandidateGathererTests
         Assert.False(candidate.Address.IsIPv6LinkLocal);
         Assert.NotEqual(IceCandidateType.ServerReflexive, candidate.Type);
         Assert.Equal(IceCandidateType.Host, candidate.Type);
-        Assert.Equal(2130706431u, candidate.Priority);
+        Assert.InRange(candidate.Priority, 1u, 2130706431u);
         Assert.Equal(IceCandidate.ComputeFoundation(IceCandidateType.Host, candidate.Address, null), candidate.Foundation);
         Assert.Null(candidate.RelatedAddress);
         Assert.True(candidate.Port > 0);
@@ -38,6 +38,23 @@ public class IceCandidateGathererTests
     try
     {
       Assert.Contains(gathered, static host => host.Candidate.Address.Equals(IPAddress.Loopback));
+    }
+    finally
+    {
+      await DisposeAllAsync(gathered);
+    }
+  }
+
+  [Fact]
+  public async Task GatherHostCandidates_WhenTheHostHasSeveralAddresses_GivesEachADistinctPriority()
+  {
+    // RFC 8445 section 5.1.2.1: the local preference MUST be unique among same-type candidates
+    // of one component, and the priorities inherit that uniqueness.
+    var gathered = IceCandidateGatherer.GatherHostCandidates(includeLoopback: true);
+    try
+    {
+      Assert.NotEmpty(gathered);
+      Assert.Equal(gathered.Count, gathered.Select(static host => host.Candidate.Priority).Distinct().Count());
     }
     finally
     {

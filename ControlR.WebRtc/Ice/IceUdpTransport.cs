@@ -107,7 +107,14 @@ public sealed class IceUdpTransport : IAsyncDisposable
         if (StunMessage.TryParse(received.Buffer, verificationPassword, verificationPassword is not null, out var message, out _)
             && (message.IsRequest || message.IsIndication))
         {
-          RequestReceived?.Invoke(message, received.RemoteEndPoint);
+          try
+          {
+            RequestReceived?.Invoke(message, received.RemoteEndPoint);
+          }
+          catch (Exception)
+          {
+            // A faulty subscriber must not leave the socket deaf for the rest of the session.
+          }
         }
       }
     }

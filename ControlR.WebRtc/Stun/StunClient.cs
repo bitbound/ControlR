@@ -40,7 +40,7 @@ public sealed class StunClient
     ArgumentNullException.ThrowIfNull(delayAsync);
     if (initialRetransmissionTimeout <= TimeSpan.Zero)
     {
-      throw new ArgumentOutOfRangeException(nameof(initialRetransmissionTimeout), "The retransmission timeout must be positive. RFC 8489 section 7.2.1 requires at least 500 ms in practice.");
+      throw new ArgumentOutOfRangeException(nameof(initialRetransmissionTimeout), "The retransmission timeout must be positive. RFC 8489 section 6.2.1 says the initial RTO SHOULD be at least 500 ms over UDP.");
     }
 
     if (requestCount < 1)

@@ -218,12 +218,12 @@ public sealed class IceAgent : IAsyncDisposable
         _localCandidates.Add(host.Candidate);
       }
 
-      LocalCandidateDiscovered?.Invoke(host.Candidate);
+      Raise(LocalCandidateDiscovered, host.Candidate);
     }
 
     if (_stunServer is not null)
     {
-      var gathered = await Task.WhenAll(_hosts.Select(host => IceCandidateGatherer.GatherServerReflexiveAsync(host, _stunServer, cancellationToken))).ConfigureAwait(false);
+      var gathered = await Task.WhenAll(_hosts.Select((host, index) => IceCandidateGatherer.GatherServerReflexiveAsync(host, _stunServer, cancellationToken, (ushort)(IceCandidateGatherer.DefaultLocalPreference - index)))).ConfigureAwait(false);
       foreach (var candidate in gathered)
       {
         if (candidate is null)
@@ -239,7 +239,7 @@ public sealed class IceAgent : IAsyncDisposable
           }
         }
 
-        LocalCandidateDiscovered?.Invoke(candidate);
+        Raise(LocalCandidateDiscovered, candidate);
       }
     }
 
@@ -276,6 +276,19 @@ public sealed class IceAgent : IAsyncDisposable
   private static ulong NextTieBreaker()
   {
     return BinaryPrimitives.ReadUInt64BigEndian(RandomNumberGenerator.GetBytes(8));
+  }
+
+  // A faulty subscriber must not fault the receive loop, the pacing loop or the caller of
+  // StartAsync, so handler exceptions are dropped at the event boundary.
+  private static void Raise<T>(Action<T>? handler, T argument)
+  {
+    try
+    {
+      handler?.Invoke(argument);
+    }
+    catch (Exception)
+    {
+    }
   }
 
   private static bool TryGetMappedAddress(StunMessage response, [NotNullWhen(true)] out IPEndPoint? mapped)
@@ -408,12 +421,12 @@ public sealed class IceAgent : IAsyncDisposable
 
     if (learned is not null)
     {
-      RemoteCandidateLearned?.Invoke(learned);
+      Raise(RemoteCandidateLearned, learned);
     }
 
     if (selected is not null)
     {
-      PairSelected?.Invoke(selected);
+      Raise(PairSelected, selected);
       _ = RunKeepaliveAsync(selected, _closed.Token);
     }
   }
@@ -517,12 +530,12 @@ public sealed class IceAgent : IAsyncDisposable
 
     if (learned is not null)
     {
-      LocalCandidateDiscovered?.Invoke(learned);
+      Raise(LocalCandidateDiscovered, learned);
     }
 
     if (selected is not null)
     {
-      PairSelected?.Invoke(selected);
+      Raise(PairSelected, selected);
       _ = RunKeepaliveAsync(selected, _closed.Token);
     }
   }
