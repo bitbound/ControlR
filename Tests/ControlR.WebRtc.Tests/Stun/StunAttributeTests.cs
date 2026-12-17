@@ -33,6 +33,17 @@ public class StunAttributeTests
   }
 
   [Fact]
+  public void Ctor_CopiesTheBufferSoLaterMutationDoesNotChangeTheValue()
+  {
+    var buffer = new byte[] { 0x01, 0x02, 0x03, 0x04 };
+    var attribute = new StunAttribute(0x0006, 4, buffer);
+
+    buffer[0] = 0xFF;
+
+    Assert.Equal(new byte[] { 0x01, 0x02, 0x03, 0x04 }, attribute.PaddedValue.ToArray());
+  }
+
+  [Fact]
   public void Ctor_WhenLengthNegative_ThrowsArgumentOutOfRangeException()
   {
     Assert.Throws<ArgumentOutOfRangeException>(() => new StunAttribute(0x0006, -1, new byte[0]));

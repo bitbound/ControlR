@@ -19,7 +19,9 @@ public sealed class StunAttribute
 
     Type = type;
     Length = length;
-    PaddedValue = paddedValue;
+
+    // A copy, so later mutation of the caller's buffer cannot change the attribute value.
+    PaddedValue = paddedValue.ToArray();
   }
 
   public int Length { get; }

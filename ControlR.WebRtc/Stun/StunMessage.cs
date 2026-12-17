@@ -76,10 +76,9 @@ public sealed class StunMessage
     return TryParse(data, null, false, out message, out error);
   }
 
-  // With a password, every integrity attribute present is validated and, when
-  // requireMessageIntegrity is set, at least one must be present. RFC 8489 section 9.1.3
-  // validates MESSAGE-INTEGRITY-SHA256 and falls back to MESSAGE-INTEGRITY only when absent;
-  // validating both when both are present is strictly stronger and permitted.
+  // With a password, the integrity is validated the way RFC 8489 section 9.1.3 prescribes:
+  // MESSAGE-INTEGRITY-SHA256 alone when it is present, otherwise MESSAGE-INTEGRITY. When
+  // requireMessageIntegrity is set, one of the two must be present.
   public static bool TryParse(ReadOnlySpan<byte> data, string? password, bool requireMessageIntegrity, [NotNullWhen(true)] out StunMessage? message, out string? error)
   {
     if (requireMessageIntegrity && password is null)
@@ -147,15 +146,17 @@ public sealed class StunMessage
         return false;
       }
     }
-    else
+    else if (integritySha256Offset >= 0)
     {
-      if (integritySha256Offset >= 0 && !ValidateIntegrity(data, integritySha256Offset, IntegritySha256Length, StunAttributeType.MessageIntegritySha256, password))
+      if (!ValidateIntegrity(data, integritySha256Offset, IntegritySha256Length, StunAttributeType.MessageIntegritySha256, password))
       {
         error = "The MESSAGE-INTEGRITY-SHA256 attribute does not match the message. RFC 8489 section 14.6.";
         return false;
       }
-
-      if (integrityOffset >= 0 && !ValidateIntegrity(data, integrityOffset, IntegritySha1Length, StunAttributeType.MessageIntegrity, password))
+    }
+    else
+    {
+      if (!ValidateIntegrity(data, integrityOffset, IntegritySha1Length, StunAttributeType.MessageIntegrity, password))
       {
         error = "The MESSAGE-INTEGRITY attribute does not match the message. RFC 8489 section 14.5.";
         return false;
@@ -356,7 +357,6 @@ public sealed class StunMessage
     integrityOffset = -1;
     integritySha256Offset = -1;
     fingerprintOffset = -1;
-    var seenComprehensionRequired = new HashSet<ushort>();
     var offset = HeaderLength;
     while (offset < data.Length)
     {
@@ -383,10 +383,15 @@ public sealed class StunMessage
         return false;
       }
 
-      if (StunAttributeType.IsComprehensionRequired(type) && !seenComprehensionRequired.Add(type))
+      var afterIntegrity = integrityOffset >= 0 || integritySha256Offset >= 0;
+      if (afterIntegrity
+          && type is not (StunAttributeType.MessageIntegrity or StunAttributeType.MessageIntegritySha256 or StunAttributeType.Fingerprint))
       {
-        error = $"Attribute {type} appears more than once. RFC 8489 section 6.3.4.";
-        return false;
+        // Agents MUST ignore all attributes that follow MESSAGE-INTEGRITY except
+        // MESSAGE-INTEGRITY-SHA256 and FINGERPRINT, and the same beyond MESSAGE-INTEGRITY-SHA256
+        // when MESSAGE-INTEGRITY is absent. RFC 8489 section 9.
+        offset += 4 + paddedLength;
+        continue;
       }
 
       if (type == StunAttributeType.MessageIntegrity)
@@ -397,6 +402,13 @@ public sealed class StunMessage
           return false;
         }
 
+        if (integrityOffset >= 0)
+        {
+          // Only the first occurrence needs processing. RFC 8489 section 14.
+          offset += 4 + paddedLength;
+          continue;
+        }
+
         integrityOffset = offset;
       }
       else if (type == StunAttributeType.MessageIntegritySha256)
@@ -405,6 +417,12 @@ public sealed class StunMessage
         {
           error = "MESSAGE-INTEGRITY-SHA256 must carry the full 32 bytes; ICE allows no truncation. RFC 8489 section 14.6.";
           return false;
+        }
+
+        if (integritySha256Offset >= 0)
+        {
+          offset += 4 + paddedLength;
+          continue;
         }
 
         integritySha256Offset = offset;

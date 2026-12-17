@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using ControlR.WebRtc.Stun;
 
@@ -155,6 +156,51 @@ public class StunMessageTests
   }
 
   [Fact]
+  public void TryParse_WhenAttributeDuplicated_ProcessesTheFirstOccurrence()
+  {
+    // Any attribute type may appear more than once; only the first occurrence is processed.
+    // RFC 8489 section 14.
+    var message = BuildRequest([
+      StunAttribute.Create(StunAttributeType.Username, "remote:local"),
+      StunAttribute.Create(StunAttributeType.Username, "remote:other"),
+    ]);
+
+    Assert.True(TryParse(message.Write(), (string?)null, false, out var parsed, out _));
+    Assert.True(parsed!.TryGetAttribute(StunAttributeType.Username, out var username));
+    Assert.Equal("remote:local"u8.ToArray(), username!.PaddedValue[..username.Length].ToArray());
+  }
+
+  [Fact]
+  public void TryParse_WhenAttributeFollowsFingerprint_Fails()
+  {
+    // RFC 8489 section 14.7: when present, FINGERPRINT MUST be the last attribute.
+    var message = BuildResponse([SoftwareAttribute("test vector", 0x20)]);
+    var signed = message.WriteSigned(IceRequestPassword, StunIntegrityAlgorithm.Sha1);
+    var withTrailing = AppendAttributeTail(signed, StunAttribute.Create(StunAttributeType.Software, "trailing"));
+
+    Assert.False(TryParse(withTrailing, IceRequestPassword, false, out _, out var error));
+    Assert.Contains("must be the last attribute", error, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void TryParse_WhenAttributeFollowsIntegrity_IsIgnored()
+  {
+    // Attributes that follow MESSAGE-INTEGRITY, except MESSAGE-INTEGRITY-SHA256 and
+    // FINGERPRINT, MUST be ignored. RFC 8489 section 9. A forged trailing XOR-MAPPED-ADDRESS
+    // therefore must not reach the caller.
+    var message = BuildResponse([SoftwareAttribute("test vector", 0x20)]);
+    var signed = message.WriteSigned(IceRequestPassword, StunIntegrityAlgorithm.Sha1, includeFingerprint: false);
+    var forged = AppendAttributeTail(
+        signed,
+        StunAttribute.XorMappedAddress(new IPEndPoint(IPAddress.Parse("10.0.0.1"), 3478), _responseTransactionId));
+
+    Assert.True(TryParse(forged, IceRequestPassword, true, out var parsed, out _));
+
+    Assert.Equal(2, parsed!.Attributes.Count);
+    Assert.False(parsed.TryGetEndpoint(StunAttributeType.XorMappedAddress, out _));
+  }
+
+  [Fact]
   public void TryParse_WhenAttributeLengthNotMultipleOfFour_ParsesAndIgnoresPadding()
   {
     // The Length field is the value length prior to padding, so 11 is legal; only the padded span
@@ -177,15 +223,20 @@ public class StunMessageTests
   }
 
   [Fact]
-  public void TryParse_WhenComprehensionRequiredAttributeDuplicated_Fails()
+  public void TryParse_WhenBothIntegrityAttributesPresentAndSha256IsBroken_Fails()
   {
-    var message = BuildRequest([
-      StunAttribute.Create(StunAttributeType.Username, "remote:local"),
-      StunAttribute.Create(StunAttributeType.Username, "remote:other"),
-    ]);
+    Assert.False(TryParse(BuildDualIntegrityResponse(false, true), IceRequestPassword, true, out _, out var error));
+    Assert.Contains("MESSAGE-INTEGRITY-SHA256", error, StringComparison.Ordinal);
+  }
 
-    Assert.False(TryParse(message.Write(), (string?)null, false, out _, out var error));
-    Assert.Contains("more than once", error, StringComparison.Ordinal);
+  [Theory]
+  [InlineData(true, true)]
+  [InlineData(true, false)]
+  public void TryParse_WhenBothIntegrityAttributesPresent_ValidatesSha256Alone(bool sha256Valid, bool sha1Valid)
+  {
+    // RFC 8489 section 9.1.3 uses only MESSAGE-INTEGRITY-SHA256 when it is present, so a stale
+    // MESSAGE-INTEGRITY beside a valid SHA256 must not reject the message.
+    Assert.True(TryParse(BuildDualIntegrityResponse(sha256Valid, sha1Valid), IceRequestPassword, true, out _, out _));
   }
 
   [Fact]
@@ -196,21 +247,6 @@ public class StunMessageTests
 
     Assert.False(TryParse(data, IceRequestPassword, false, out _, out var error));
     Assert.Contains("4-byte", error, StringComparison.Ordinal);
-  }
-
-  [Fact]
-  public void TryParse_WhenFingerprintAttributeNotLast_Fails()
-  {
-    var data = _rfc5769Ipv4Response[..^8];
-    var trailing = new byte[data.Length + 8];
-    data.CopyTo(trailing, 0);
-    trailing[^8] = 0x80;
-    trailing[^7] = 0x22;
-    trailing[^2] = 0x04;
-    trailing[^1] = 0x41;
-
-    Assert.False(TryParse(trailing, out _, out var error));
-    Assert.NotNull(error);
   }
 
   [Fact]
@@ -369,6 +405,69 @@ public class StunMessageTests
     Assert.Equal(4, unknown!.Length);
   }
 
+  private static byte[] AppendAttributeTail(byte[] message, StunAttribute attribute)
+  {
+    var bytes = new byte[message.Length + 4 + attribute.PaddedValue.Length];
+    message.CopyTo(bytes, 0);
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(message.Length), attribute.Type);
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(message.Length + 2), (ushort)attribute.Length);
+    attribute.PaddedValue.Span.CopyTo(bytes.AsSpan(message.Length + 4));
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2), (ushort)(bytes.Length - 20));
+    return bytes;
+  }
+
+  private static byte[] BuildDualIntegrityResponse(bool sha256Valid, bool sha1Valid)
+  {
+    // Layout: header at 0, SOFTWARE at 20, MESSAGE-INTEGRITY-SHA256 at 28, MESSAGE-INTEGRITY
+    // at 64, FINGERPRINT at 88. Each HMAC covers the prefix with the header length set to the
+    // end of its own attribute. RFC 8489 sections 14.5 through 14.7.
+    const int SoftwareOffset = 20;
+    const int Sha256Offset = 28;
+    const int Sha1Offset = 64;
+    const int FingerprintOffset = 88;
+    var bytes = new byte[96];
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(0), (ushort)StunMessageType.BindingSuccessResponse);
+    BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(4), 0x2112A442);
+    _responseTransactionId.CopyTo(bytes, 8);
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(SoftwareOffset), StunAttributeType.Software);
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(SoftwareOffset + 2), 4);
+    "dual"u8.CopyTo(bytes.AsSpan(SoftwareOffset + 4));
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(Sha256Offset), StunAttributeType.MessageIntegritySha256);
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(Sha256Offset + 2), 32);
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(Sha1Offset), StunAttributeType.MessageIntegrity);
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(Sha1Offset + 2), 20);
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(FingerprintOffset), StunAttributeType.Fingerprint);
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(FingerprintOffset + 2), 4);
+
+    var key = Encoding.UTF8.GetBytes(IceRequestPassword);
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2), (ushort)(Sha256Offset + 4 + 32 - 20));
+    var mac256 = HMACSHA256.HashData(key, bytes.AsSpan(0, Sha256Offset));
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2), (ushort)(Sha1Offset + 4 + 20 - 20));
+    var mac1 = HMACSHA1.HashData(key, bytes.AsSpan(0, Sha1Offset));
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2), 76);
+
+    if (sha256Valid)
+    {
+      mac256.CopyTo(bytes, Sha256Offset + 4);
+    }
+    else
+    {
+      bytes.AsSpan(Sha256Offset + 4, 32).Fill(0x11);
+    }
+
+    if (sha1Valid)
+    {
+      mac1.CopyTo(bytes, Sha1Offset + 4);
+    }
+    else
+    {
+      bytes.AsSpan(Sha1Offset + 4, 20).Fill(0x22);
+    }
+
+    BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(FingerprintOffset + 4), Crc32(bytes.AsSpan(0, FingerprintOffset)) ^ 0x5354554e);
+    return bytes;
+  }
+
   private static StunMessage BuildErrorResponse(IEnumerable<StunAttribute> attributes)
   {
     return new StunMessage(StunMessageType.BindingErrorResponse, _responseTransactionId, [.. attributes]);
@@ -382,6 +481,22 @@ public class StunMessageTests
   private static StunMessage BuildResponse(IEnumerable<StunAttribute> attributes)
   {
     return new StunMessage(StunMessageType.BindingSuccessResponse, _responseTransactionId, [.. attributes]);
+  }
+
+  private static uint Crc32(ReadOnlySpan<byte> data)
+  {
+    // ITU V.42 reflected polynomial from RFC 8489 section 14.7.
+    var crc = 0xFFFFFFFFu;
+    foreach (var current in data)
+    {
+      crc ^= current;
+      for (var bit = 0; bit < 8; bit++)
+      {
+        crc = (crc >> 1) ^ (0xEDB88320u & (uint)(-(crc & 1)));
+      }
+    }
+
+    return crc ^ 0xFFFFFFFFu;
   }
 
   private static StunAttribute SoftwareAttribute(string value, byte padding)
