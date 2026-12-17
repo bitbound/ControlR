@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using ControlR.WebRtc.Ice;
@@ -102,6 +103,39 @@ public class IceAgentIntegrationTests
   }
 
   [Fact]
+  public async Task BindingRequest_WhenItCarriesAnUnknownComprehensionRequiredAttribute_AnswersWith420()
+  {
+    // RFC 8489 section 6.3.1: a server seeing unknown comprehension-required attributes
+    // answers 420 listing them, and this agent must also learn and check nothing from it.
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await using var agent = new IceAgent(IceRole.Controlled, includeLoopbackCandidates: true);
+    await agent.StartAsync(cancellation.Token);
+    var local = agent.LocalCandidates.First(candidate => IPAddress.IsLoopback(candidate.Address));
+
+    var request = new StunMessage(
+        StunMessageType.BindingRequest,
+        StunMessage.GenerateTransactionId(),
+        [
+          StunAttribute.Create(StunAttributeType.Username, $"{agent.LocalUsernameFragment}:probeufrag"),
+          StunAttribute.Create(StunAttributeType.Priority, 1862270975u),
+          StunAttribute.Create(0x002E, "opaque"),
+        ]);
+    var datagram = request.WriteSigned(agent.LocalPassword, StunIntegrityAlgorithm.Sha1);
+    using var probe = new UdpClient(local.Address.AddressFamily);
+    probe.Send(datagram, datagram.Length, new IPEndPoint(local.Address, local.Port));
+
+    var received = await probe.ReceiveAsync(TestContext.Current.CancellationToken);
+
+    Assert.True(StunMessage.TryParse(received.Buffer, agent.LocalPassword, true, out var response, out _));
+    Assert.True(response.TryGetErrorCode(out var errorCode));
+    Assert.Equal(420, errorCode.Code);
+    Assert.True(response.TryGetAttribute(StunAttributeType.UnknownAttributes, out var unknown));
+    Assert.Equal(0x002E, BinaryPrimitives.ReadUInt16BigEndian(unknown.PaddedValue.Span[..unknown.Length]));
+    await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
+    Assert.Empty(agent.RemoteCandidates);
+  }
+
+  [Fact]
   public async Task Checklist_WhenControlledAgentAwaitsNomination_StaysRunning()
   {
     // RFC 8445 section 7.2.5.4 leaves an all-terminal checklist Running while a nomination is
@@ -200,6 +234,69 @@ public class IceAgentIntegrationTests
 
     await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
     Assert.Equal(1, selections);
+  }
+
+  [Fact]
+  public async Task RoleConflict_WhenControllingRoleIsLost_TheControlledAgentNeverSelfNominates()
+  {
+    // RFC 8445 section 7.2.5.3.4: only the controlling agent nominates through its own
+    // checks, so checks retried after a 487-driven switch to the controlled role must not
+    // conclude the session.
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    const string remotePassword = "peerpassword0123456789ab";
+    using var peer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    var peerEndPoint = (IPEndPoint)peer.Client.LocalEndPoint!;
+    await using var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
+
+    // The peer refuses every nomination with a 487 and answers ordinary checks with success,
+    // so the agent can only conclude by nominating from its own side.
+    var responder = Task.Run(async () =>
+    {
+      try
+      {
+        while (true)
+        {
+          var received = await peer.ReceiveAsync(TestContext.Current.CancellationToken);
+          if (!StunMessage.TryParse(received.Buffer, remotePassword, true, out var request, out _) || !request.IsRequest)
+          {
+            continue;
+          }
+
+          var response = request.Contains(StunAttributeType.UseCandidate)
+              ? new StunMessage(
+                  StunMessageType.BindingErrorResponse,
+                  request.TransactionId,
+                  [StunAttribute.ErrorCode(487, "Role Conflict")])
+              : new StunMessage(
+                  StunMessageType.BindingSuccessResponse,
+                  request.TransactionId,
+                  [StunAttribute.XorMappedAddress(received.RemoteEndPoint, request.TransactionId.Span)]);
+          await peer.SendAsync(response.WriteSigned(remotePassword, StunIntegrityAlgorithm.Sha1), received.RemoteEndPoint, TestContext.Current.CancellationToken);
+        }
+      }
+      catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException or SocketException)
+      {
+      }
+    }, TestContext.Current.CancellationToken);
+
+    await agent.StartAsync(cancellation.Token);
+    agent.AddRemoteCandidates(
+        [new IceCandidate { Foundation = "1", Priority = 2130706431, Address = IPAddress.Loopback, Port = peerEndPoint.Port, Type = IceCandidateType.Host }],
+        "peerfrag",
+        remotePassword);
+
+    for (var tick = 0; tick < 500 && agent.Role == IceRole.Controlling; tick++)
+    {
+      await Task.Delay(TimeSpan.FromMilliseconds(20), TestContext.Current.CancellationToken);
+    }
+
+    Assert.Equal(IceRole.Controlled, agent.Role);
+
+    await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
+
+    Assert.False(agent.Completion.IsCompleted);
+    Assert.Equal(IceChecklistState.Running, agent.ChecklistState);
+    Assert.All(agent.ValidPairs, pair => Assert.False(pair.Nominated));
   }
 
   [Fact]

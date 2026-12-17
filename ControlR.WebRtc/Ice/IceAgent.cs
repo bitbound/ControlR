@@ -262,6 +262,20 @@ public sealed class IceAgent : IAsyncDisposable
     return new StunMessage(StunMessageType.BindingSuccessResponse, request.TransactionId, [StunAttribute.XorMappedAddress(remote, request.TransactionId.Span)]);
   }
 
+  private static StunMessage BuildUnknownAttributesErrorResponse(StunMessage request, IReadOnlyList<ushort> unknownTypes)
+  {
+    var value = new byte[unknownTypes.Count * 2];
+    for (var index = 0; index < unknownTypes.Count; index++)
+    {
+      BinaryPrimitives.WriteUInt16BigEndian(value.AsSpan(index * 2), unknownTypes[index]);
+    }
+
+    return new StunMessage(
+        StunMessageType.BindingErrorResponse,
+        request.TransactionId,
+        [StunAttribute.ErrorCode(420, "Unknown Attribute"), StunAttribute.Create(StunAttributeType.UnknownAttributes, value)]);
+  }
+
   private static string GenerateCredential(int length)
   {
     var chars = new char[length];
@@ -329,6 +343,15 @@ public sealed class IceAgent : IAsyncDisposable
     if (!request.TryGetUInt32(StunAttributeType.Priority, out var peerPriority))
     {
       // Section 7.1.1: the PRIORITY attribute is required in a connectivity check.
+      return;
+    }
+
+    var unknownTypes = request.GetUnknownComprehensionRequiredAttributes();
+    if (unknownTypes.Count > 0)
+    {
+      // RFC 8489 section 6.3.1: unknown comprehension-required attributes draw a 420 listing
+      // them, and nothing is learned or triggered from such a request.
+      host.Transport.SendSigned(BuildUnknownAttributesErrorResponse(request, unknownTypes), LocalPassword, remote);
       return;
     }
 
@@ -771,11 +794,14 @@ public sealed class IceAgent : IAsyncDisposable
   }
 
   // A role switch ends the current nomination round. Section 8.1.1 makes nomination a
-  // controlling-role procedure, so an agent regaining that role must be able to run it again.
+  // controlling-role procedure, so an agent regaining that role must be able to run it again,
+  // and an agent losing the role must not complete through its own checks, so the pending
+  // nomination targets die with the round.
   private void SwitchRoleLocked()
   {
     Role = Role == IceRole.Controlling ? IceRole.Controlled : IceRole.Controlling;
     _nominatedOnce = false;
+    _nominationTargets.Clear();
   }
 
   // RFC 8445 section 7.2.5.4 with section 6.1.2.1: conclude once every component has a
