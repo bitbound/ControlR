@@ -162,15 +162,18 @@ internal sealed class RemoteControlViewerCommandHandler(
           }
         case RemoteControlDtoType.ToggleBlockInput:
           {
-            if (!_systemEnvironment.IsWindows())
-            {
-              _logger.LogWarning("ToggleBlockInput is only supported on Windows. Ignoring request.");
-              break;
-            }
-
             var payload = wrapper.GetPayload<ToggleBlockInputDto>();
             _logger.LogInformation("Toggling block input to {isEnabled}.", payload.IsEnabled);
-            var success = await _inputSimulator.SetBlockInput(payload.IsEnabled);
+            var success = false;
+            if (_systemEnvironment.IsWindows())
+            {
+              success = await _inputSimulator.SetBlockInput(payload.IsEnabled);
+            }
+            else
+            {
+              _logger.LogWarning("ToggleBlockInput is only supported on Windows.");
+            }
+
             _isInputBlocked = success ? payload.IsEnabled : _isInputBlocked;
             var resultDto = new BlockInputResultDto(success, _isInputBlocked);
             await SendDtoToViewer(RemoteControlDtoWrapper.Create(resultDto, RemoteControlDtoType.BlockInputResult));
@@ -178,16 +181,20 @@ internal sealed class RemoteControlViewerCommandHandler(
           }
         case RemoteControlDtoType.TogglePrivacyScreen:
           {
-            if (!_systemEnvironment.IsWindows())
-            {
-              _logger.LogWarning("TogglePrivacyScreen is only supported on Windows. Ignoring request.");
-              break;
-            }
-
             var payload = wrapper.GetPayload<TogglePrivacyScreenDto>();
             _logger.LogInformation("Toggling privacy screen to {isEnabled}.", payload.IsEnabled);
-            var result = await _displayManager.SetPrivacyScreen(payload.IsEnabled);
-            var resultDto = new PrivacyScreenResultDto(result.IsSuccess, _displayManager.IsPrivacyScreenEnabled);
+            var success = false;
+            if (_systemEnvironment.IsWindows())
+            {
+              var result = await _displayManager.SetPrivacyScreen(payload.IsEnabled);
+              success = result.IsSuccess;
+            }
+            else
+            {
+              _logger.LogWarning("TogglePrivacyScreen is only supported on Windows.");
+            }
+
+            var resultDto = new PrivacyScreenResultDto(success, _displayManager.IsPrivacyScreenEnabled);
             await SendDtoToViewer(
               RemoteControlDtoWrapper.Create(resultDto, RemoteControlDtoType.PrivacyScreenResult));
             break;
