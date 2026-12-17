@@ -4,10 +4,11 @@ namespace ControlR.WebRtc.Tests.Sdp;
 
 public class SdpParserTests
 {
-    // Shape derived from the RFC 8841 section 13.1 offer example. Browsers place the ICE
-    // credentials and fingerprint at session level. RFC 8839 section 5.4 and RFC 8122 section 5
-    // allow that scope, while the RFC 9429 examples use media level.
-    private const string Rfc8841Offer = """
+  // Shape derived from the RFC 8841 section 13.1 offer example. Browsers place the ICE
+  // credentials and fingerprint at session level. RFC 8839 section 5.4 and RFC 8122 section 5
+  // allow that scope, while the RFC 9429 examples use media level. The fingerprint keeps the
+  // RFC's printed line wrap so the fold tolerance stays pinned.
+  private const string Rfc8841Offer = """
         v=0
         o=- 1234567890 1 IN IP4 127.0.0.1
         s=-
@@ -26,84 +27,84 @@ public class SdpParserTests
         a=max-message-size:100000
         """;
 
-    [Fact]
-    public void ParseSerializeRoundTrip_PreservesAllFields()
-    {
-        var parsed = SdpParser.Parse(Rfc8841Offer, RTCSdpType.Offer);
+  [Fact]
+  public void ParseSerializeRoundTrip_PreservesAllFields()
+  {
+    var parsed = SdpParser.Parse(Rfc8841Offer, RTCSdpType.Offer);
 
-        var reparsed = SdpParser.Parse(SdpSerializer.Serialize(parsed), RTCSdpType.Offer);
+    var reparsed = SdpParser.Parse(SdpSerializer.Serialize(parsed), RTCSdpType.Offer);
 
-        Assert.Equal(parsed, reparsed);
-    }
+    Assert.Equal(parsed, reparsed);
+  }
 
-    [Fact]
-    public void ParseSerializeRoundTrip_WhenMaxMessageSizeAbsent_StaysAtTheDefault()
-    {
-        var parsed = SdpParser.Parse(WithoutLine("a=max-message-size"), RTCSdpType.Offer);
+  [Fact]
+  public void ParseSerializeRoundTrip_WhenMaxMessageSizeAbsent_StaysAtTheDefault()
+  {
+    var parsed = SdpParser.Parse(WithoutLine("a=max-message-size"), RTCSdpType.Offer);
 
-        var reparsed = SdpParser.Parse(SdpSerializer.Serialize(parsed), RTCSdpType.Offer);
+    var reparsed = SdpParser.Parse(SdpSerializer.Serialize(parsed), RTCSdpType.Offer);
 
-        Assert.Equal(parsed, reparsed);
-        Assert.Equal(65536u, reparsed.MaxMessageSize);
-    }
+    Assert.Equal(parsed, reparsed);
+    Assert.Equal(65536u, reparsed.MaxMessageSize);
+  }
 
-    [Fact]
-    public void Parse_Rfc8841Offer_ExtractsAllFields()
-    {
-        var model = SdpParser.Parse(Rfc8841Offer, RTCSdpType.Offer);
+  [Fact]
+  public void Parse_Rfc8841Offer_ExtractsAllFields()
+  {
+    var model = SdpParser.Parse(Rfc8841Offer, RTCSdpType.Offer);
 
-        Assert.Equal("0", model.Mid);
-        Assert.Equal((ushort)5000, model.SctpPort);
-        Assert.Equal(100000u, model.MaxMessageSize);
-        Assert.Equal("7sFv", model.IceUfrag);
-        Assert.Equal("dOTZKZNVlO9RSGsEGM63JXT2", model.IcePwd);
-        Assert.Equal(SdpSetupRole.Actpass, model.Setup);
-        Assert.Equal("1234567890", model.OriginSessionId);
-        Assert.Equal(1u, model.OriginSessionVersion);
-        Assert.Equal("sha-256", model.Fingerprint.Algorithm);
-        Assert.Equal(32, model.Fingerprint.Digest.Length);
-        Assert.Equal(0x12, model.Fingerprint.Digest[0]);
-        Assert.Equal(0xDF, model.Fingerprint.Digest[1]);
-        Assert.Equal(0x4A, model.Fingerprint.Digest[^2]);
-        Assert.Equal(0xAD, model.Fingerprint.Digest[^1]);
-    }
+    Assert.Equal("0", model.Mid);
+    Assert.Equal((ushort)5000, model.SctpPort);
+    Assert.Equal(100000u, model.MaxMessageSize);
+    Assert.Equal("7sFv", model.IceUfrag);
+    Assert.Equal("dOTZKZNVlO9RSGsEGM63JXT2", model.IcePwd);
+    Assert.Equal(SdpSetupRole.Actpass, model.Setup);
+    Assert.Equal("1234567890", model.OriginSessionId);
+    Assert.Equal(1u, model.OriginSessionVersion);
+    Assert.Equal("sha-256", model.Fingerprint.Algorithm);
+    Assert.Equal(32, model.Fingerprint.Digest.Length);
+    Assert.Equal(0x12, model.Fingerprint.Digest[0]);
+    Assert.Equal(0xDF, model.Fingerprint.Digest[1]);
+    Assert.Equal(0x4A, model.Fingerprint.Digest[^2]);
+    Assert.Equal(0xAD, model.Fingerprint.Digest[^1]);
+  }
 
-    [Fact]
-    public void Parse_WhenAnswerCarriesActive_Succeeds()
-    {
-        var sdp = Rfc8841Offer.Replace("a=setup:actpass", "a=setup:active", StringComparison.Ordinal);
+  [Fact]
+  public void Parse_WhenAnswerCarriesActive_Succeeds()
+  {
+    var sdp = Rfc8841Offer.Replace("a=setup:actpass", "a=setup:active", StringComparison.Ordinal);
 
-        var model = SdpParser.Parse(sdp, RTCSdpType.Answer);
+    var model = SdpParser.Parse(sdp, RTCSdpType.Answer);
 
-        Assert.Equal(SdpSetupRole.Active, model.Setup);
-    }
+    Assert.Equal(SdpSetupRole.Active, model.Setup);
+  }
 
-    [Fact]
-    public void Parse_WhenAnswerCarriesActpass_ReturnsFalse()
-    {
-        var parsed = SdpParser.TryParse(Rfc8841Offer, RTCSdpType.Answer, out var model, out var error);
+  [Fact]
+  public void Parse_WhenAnswerCarriesActpass_ReturnsFalse()
+  {
+    var parsed = SdpParser.TryParse(Rfc8841Offer, RTCSdpType.Answer, out var model, out var error);
 
-        Assert.False(parsed);
-        Assert.Null(model);
-        Assert.Contains("actpass", error);
-    }
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("actpass", error);
+  }
 
-    [Fact]
-    public void Parse_WhenAudioSectionPresent_ReturnsFalse()
-    {
-        var sdp = Rfc8841Offer + "\r\nm=audio 9 UDP/TLS/RTP/SAVPF 96";
+  [Fact]
+  public void Parse_WhenAudioSectionPresent_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer + "\r\nm=audio 9 UDP/TLS/RTP/SAVPF 96";
 
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
 
-        Assert.False(parsed);
-        Assert.Null(model);
-        Assert.Contains("m=audio", error);
-    }
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("m=audio", error);
+  }
 
-    [Fact]
-    public void Parse_WhenCredentialsAtMediaLevel_Parses()
-    {
-        var sdp = """
+  [Fact]
+  public void Parse_WhenCredentialsAtMediaLevel_Parses()
+  {
+    var sdp = """
             v=0
             o=- 1234567890 1 IN IP4 127.0.0.1
             s=-
@@ -118,474 +119,486 @@ public class SdpParserTests
             a=sctp-port:5000
             """;
 
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
 
-        Assert.Equal("d1", model.Mid);
-        Assert.Equal(SdpSetupRole.Actpass, model.Setup);
-        Assert.Equal(0x7B, model.Fingerprint.Digest[0]);
-        Assert.Equal(65536u, model.MaxMessageSize);
-    }
+    Assert.Equal("d1", model.Mid);
+    Assert.Equal(SdpSetupRole.Actpass, model.Setup);
+    Assert.Equal(0x7B, model.Fingerprint.Digest[0]);
+    Assert.Equal(65536u, model.MaxMessageSize);
+  }
 
-    [Fact]
-    public void Parse_WhenDataAttributeDuplicated_ReturnsFalse()
+  [Fact]
+  public void Parse_WhenDataAttributeDuplicated_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer + "\r\na=sctp-port:6000";
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("Duplicate", error);
+  }
+
+  [Fact]
+  public void Parse_WhenDataSectionPortIsNotNumeric_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("m=application 54111", "m=application banana", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out _);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+  }
+
+  [Fact]
+  public void Parse_WhenDataSectionPortIsZero_TreatedAsNotOffered()
+  {
+    var sdp = Rfc8841Offer.Replace("m=application 54111", "m=application 0", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("No offered", error);
+  }
+
+  [Fact]
+  public void Parse_WhenEndOfCandidatesEmbedded_Parses()
+  {
+    var sdp = Rfc8841Offer + "\r\na=end-of-candidates";
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("0", model.Mid);
+  }
+
+  [Fact]
+  public void Parse_WhenFingerprintAtSessionLevelAndSha1AlsoPresent_SelectsSha256()
+  {
+    var sdp = Rfc8841Offer + "\r\na=fingerprint:sha-1 " + string.Join(':', Enumerable.Repeat("AB", 20));
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("sha-256", model.Fingerprint.Algorithm);
+    Assert.Equal(32, model.Fingerprint.Digest.Length);
+  }
+
+  [Fact]
+  public void Parse_WhenFingerprintDigestHasOddOctetLength_ReturnsFalse()
+  {
+    var sdp = WithoutLine("a=fingerprint") + "\r\na=fingerprint:sha-256 " + string.Join(':', Enumerable.Repeat("D", 32));
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out _);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+  }
+
+  [Theory]
+  [InlineData("sha-256 DE:AD")]
+  [InlineData("md5 AB:CD")]
+  public void Parse_WhenFingerprintDigestShapeInvalid_ReturnsFalse(string digest)
+  {
+    var sdp = WithoutLine("a=fingerprint") + "\r\na=fingerprint:" + digest;
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out _);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+  }
+
+  [Fact]
+  public void Parse_WhenFingerprintDuplicatedInSameScope_ReturnsFalse()
+  {
+    var sha1 = "\r\na=fingerprint:sha-1 " + string.Join(':', Enumerable.Repeat("AB", 20));
+
+    var parsed = SdpParser.TryParse(Rfc8841Offer + sha1 + sha1, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("Duplicate", error);
+  }
+
+  [Fact]
+  public void Parse_WhenFingerprintMissing_ReturnsFalse()
+  {
+    var sdp = WithoutLine("a=fingerprint");
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("fingerprint", error);
+  }
+
+  [Fact]
+  public void Parse_WhenFingerprintOnlySha1Present_ReturnsFalse()
+  {
+    var sdp = WithoutLine("a=fingerprint") + "\r\na=fingerprint:sha-1 " + string.Join(':', Enumerable.Repeat("AB", 20));
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("sha-256", error);
+  }
+
+  [Fact]
+  public void Parse_WhenFingerprintSameAlgorithmInBothScopes_MediaWins()
+  {
+    var sdp = Rfc8841Offer + "\r\na=fingerprint:sha-256 " + string.Join(':', Enumerable.Repeat("AB", 32));
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal(0xAB, model.Fingerprint.Digest[0]);
+  }
+
+  [Fact]
+  public void Parse_WhenFingerprintsOfDifferentAlgorithmsShareScope_Parses()
+  {
+    var sdp = WithoutLine("a=fingerprint")
+        + "\r\na=fingerprint:sha-256 " + string.Join(':', Enumerable.Repeat("CD", 32))
+        + "\r\na=fingerprint:sha-1 " + string.Join(':', Enumerable.Repeat("AB", 20));
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("sha-256", model.Fingerprint.Algorithm);
+    Assert.Equal(0xCD, model.Fingerprint.Digest[0]);
+  }
+
+  [Theory]
+  [InlineData("abc")]
+  [InlineData("!!!!!!!!!!!!!!!!!!!!!!!!")]
+  [InlineData("dOTZKZNVlO9RSGsEGM63JXT2=")]
+  public void Parse_WhenIcePwdMalformed_ReturnsFalse(string pwd)
+  {
+    var sdp = Rfc8841Offer.Replace("a=ice-pwd:dOTZKZNVlO9RSGsEGM63JXT2", "a=ice-pwd:" + pwd, StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("ice-pwd", error);
+  }
+
+  [Fact]
+  public void Parse_WhenIceUfragTooShort_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:ab1", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("ice-ufrag", error);
+  }
+
+  [Theory]
+  [InlineData("crypto")]
+  [InlineData("key-mgmt")]
+  [InlineData("ice-lite")]
+  public void Parse_WhenJsepForbiddenAttributePresent_ReturnsFalse(string attribute)
+  {
+    var sdp = Rfc8841Offer + "\r\na=" + attribute + ":1 FIPS-HMAC-SHA1_80:0x000000000000000000000000";
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains(attribute, error);
+  }
+
+  [Fact]
+  public void Parse_WhenMaxMessageSizeAbsent_DefaultsToSixtyFourK()
+  {
+    var sdp = WithoutLine("a=max-message-size");
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal(65536u, model.MaxMessageSize);
+  }
+
+  [Fact]
+  public void Parse_WhenMaxMessageSizeZero_KeepsZeroForUnlimited()
+  {
+    var sdp = Rfc8841Offer.Replace("a=max-message-size:100000", "a=max-message-size:0", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal(0u, model.MaxMessageSize);
+  }
+
+  [Fact]
+  public void Parse_WhenMediaAttributeOverridesSession_ValueFromMediaWins()
+  {
+    var sdp = Rfc8841Offer + "\r\na=ice-ufrag:Z9kQ";
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("Z9kQ", model.IceUfrag);
+  }
+
+  [Fact]
+  public void Parse_WhenNoDataSection_ReturnsFalse()
+  {
+    var parsed = SdpParser.TryParse("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n", RTCSdpType.Offer, out var model, out _);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+  }
+
+  [Fact]
+  public void Parse_WhenOfferCarriesActiveRole_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("a=setup:actpass", "a=setup:active", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("actpass", error);
+  }
+
+  [Theory]
+  [InlineData("o=- x y IN IP4 127.0.0.1")]
+  [InlineData("o=- 1234567890 x IN IP4 127.0.0.1")]
+  [InlineData("o=- 1x 1 IN IP4 127.0.0.1")]
+  [InlineData("o=- 1234567890 1 IN IP4 127.0.0.1 extra")]
+  public void Parse_WhenOriginLineMalformed_ReturnsFalse(string origin)
+  {
+    var sdp = Rfc8841Offer.Replace("o=- 1234567890 1 IN IP4 127.0.0.1", origin, StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("o=", error);
+  }
+
+  [Fact]
+  public void Parse_WhenPrAnswerCarriesActpass_ReturnsFalse()
+  {
+    var parsed = SdpParser.TryParse(Rfc8841Offer, RTCSdpType.PrAnswer, out var model, out _);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+  }
+
+  [Fact]
+  public void Parse_WhenRejectedMediaSectionPresent_IgnoresIt()
+  {
+    var sdp = Rfc8841Offer + "\r\nm=audio 0 UDP/TLS/RTP/SAVPF 0";
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("0", model.Mid);
+  }
+
+  [Fact]
+  public void Parse_WhenRollbackType_ReturnsFalse()
+  {
+    var parsed = SdpParser.TryParse(Rfc8841Offer, RTCSdpType.Rollback, out _, out _);
+
+    Assert.False(parsed);
+  }
+
+  [Fact]
+  public void Parse_WhenSctpPortAbsent_ReturnsFalseWithRfcReason()
+  {
+    var sdp = WithoutLine("a=sctp-port");
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("8841", error);
+  }
+
+  [Fact]
+  public void Parse_WhenSctpPortIsZero_ParsesWithZeroForM4ToInterpret()
+  {
+    var sdp = Rfc8841Offer.Replace("a=sctp-port:5000", "a=sctp-port:0", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal((ushort)0, model.SctpPort);
+  }
+
+  [Fact]
+  public void Parse_WhenSecondDataSectionPresent_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer + "\r\nm=application 54112 UDP/DTLS/SCTP webrtc-datachannel";
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out _);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+  }
+
+  [Fact]
+  public void Parse_WhenSessionAttributeDuplicated_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace(
+        "a=ice-pwd:dOTZKZNVlO9RSGsEGM63JXT2",
+        "a=ice-pwd:dOTZKZNVlO9RSGsEGM63JXT2\na=ice-pwd:dOTZKZNVlO9RSGsEGM63JXT3",
+        StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("Duplicate", error);
+  }
+
+  [Theory]
+  [InlineData("v=0")]
+  [InlineData("o=-")]
+  [InlineData("s=-")]
+  [InlineData("t=0 0")]
+  public void Parse_WhenSessionLineDuplicated_ReturnsFalse(string prefix)
+  {
+    var line = Rfc8841Offer.Split('\n').First(l => l.StartsWith(prefix, StringComparison.Ordinal));
+    var sdp = Rfc8841Offer.Replace(line, line + "\n" + line, StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("Duplicate", error);
+  }
+
+  [Theory]
+  [InlineData("v=0")]
+  [InlineData("o=-")]
+  [InlineData("s=-")]
+  [InlineData("t=0 0")]
+  public void Parse_WhenSessionLineMissing_ReturnsFalse(string prefix)
+  {
+    var sdp = WithoutLine(prefix);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("session line", error);
+  }
+
+  [Fact]
+  public void Parse_WhenSessionNameEmpty_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("s=-", "s=", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("s=", error);
+  }
+
+  [Fact]
+  public void Parse_WhenSetupInvalidValue_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("a=setup:actpass", "a=setup:holdconn", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("holdconn", error);
+  }
+
+  [Fact]
+  public void Parse_WhenSetupMissing_ReturnsFalse()
+  {
+    var sdp = WithoutLine("a=setup");
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("a=setup", error);
+  }
+
+  [Fact]
+  public void Parse_WhenTimingLineInvalid_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("t=0 0", "t=garbage", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("t=", error);
+  }
+
+  [Fact]
+  public void Parse_WhenTrickleCandidateLinesEmbedded_Parses()
+  {
+    var sdp = Rfc8841Offer
+        + "\r\na=candidate:1 1 udp 2113929471 203.0.113.200 10200 typ host"
+        + "\r\na=candidate:2 1 udp 1845494015 198.51.100.200 11200 typ srflx raddr 203.0.113.200 rport 10200";
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("0", model.Mid);
+  }
+
+  [Fact]
+  public void Parse_WhenUfragContainsIceCharSymbols_Parses()
+  {
+    var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:aB+/dEF", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("aB+/dEF", model.IceUfrag);
+  }
+
+  [Fact]
+  public void Parse_WhenUfragExceedsTwoHundredFiftySixChars_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:" + new string('A', 257), StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("ice-ufrag", error);
+  }
+
+  [Fact]
+  public void Parse_WhenUfragIsTwoHundredFiftySixChars_Parses()
+  {
+    var ufrag = new string('A', 256);
+    var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:" + ufrag, StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal(ufrag, model.IceUfrag);
+  }
+
+  [Fact]
+  public void Parse_WhenUfragMalformed_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:ab!", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("ice-ufrag", error);
+  }
+
+  private static string WithoutLine(string prefix)
+  {
+    var kept = new List<string>();
+    var removedPrevious = false;
+    foreach (var line in Rfc8841Offer.Split('\n'))
     {
-        var sdp = Rfc8841Offer + "\r\na=sctp-port:6000";
+      if (line.StartsWith(prefix, StringComparison.Ordinal))
+      {
+        removedPrevious = true;
+        continue;
+      }
 
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+      if (removedPrevious && line.StartsWith(' '))
+      {
+        removedPrevious = false;
+        continue;
+      }
 
-        Assert.False(parsed);
-        Assert.Null(model);
-        Assert.Contains("Duplicate", error);
+      removedPrevious = false;
+      kept.Add(line);
     }
 
-    [Fact]
-    public void Parse_WhenDataSectionPortIsNotNumeric_ReturnsFalse()
-    {
-        var sdp = Rfc8841Offer.Replace("m=application 54111", "m=application banana", StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out _);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-    }
-
-    [Fact]
-    public void Parse_WhenDataSectionPortIsZero_TreatedAsNotOffered()
-    {
-        var sdp = Rfc8841Offer.Replace("m=application 54111", "m=application 0", StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-        Assert.Contains("No offered", error);
-    }
-
-    [Fact]
-    public void Parse_WhenEndOfCandidatesEmbedded_Parses()
-    {
-        var sdp = Rfc8841Offer + "\r\na=end-of-candidates";
-
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-        Assert.Equal("0", model.Mid);
-    }
-
-    [Fact]
-    public void Parse_WhenFingerprintAtSessionLevelAndSha1AlsoPresent_SelectsSha256()
-    {
-        var sdp = Rfc8841Offer + "\r\na=fingerprint:sha-1 " + string.Join(':', Enumerable.Repeat("AB", 20));
-
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-        Assert.Equal("sha-256", model.Fingerprint.Algorithm);
-        Assert.Equal(32, model.Fingerprint.Digest.Length);
-    }
-
-    [Fact]
-    public void Parse_WhenFingerprintDigestHasOddOctetLength_ReturnsFalse()
-    {
-        var sdp = WithoutLine("a=fingerprint") + "\r\na=fingerprint:sha-256 " + string.Join(':', Enumerable.Repeat("D", 32));
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out _);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-    }
-
-    [Theory]
-    [InlineData("sha-256 DE:AD")]
-    [InlineData("md5 AB:CD")]
-    public void Parse_WhenFingerprintDigestShapeInvalid_ReturnsFalse(string digest)
-    {
-        var sdp = WithoutLine("a=fingerprint") + "\r\na=fingerprint:" + digest;
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out _);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-    }
-
-    [Fact]
-    public void Parse_WhenFingerprintDuplicatedInSameScope_ReturnsFalse()
-    {
-        var sha1 = "\r\na=fingerprint:sha-1 " + string.Join(':', Enumerable.Repeat("AB", 20));
-
-        var parsed = SdpParser.TryParse(Rfc8841Offer + sha1 + sha1, RTCSdpType.Offer, out var model, out var error);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-        Assert.Contains("Duplicate", error);
-    }
-
-    [Fact]
-    public void Parse_WhenFingerprintMissing_ReturnsFalse()
-    {
-        var sdp = WithoutLine("a=fingerprint");
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-        Assert.Contains("fingerprint", error);
-    }
-
-    [Fact]
-    public void Parse_WhenFingerprintOnlySha1Present_ReturnsFalse()
-    {
-        var sdp = WithoutLine("a=fingerprint") + "\r\na=fingerprint:sha-1 " + string.Join(':', Enumerable.Repeat("AB", 20));
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-        Assert.Contains("sha-256", error);
-    }
-
-    [Fact]
-    public void Parse_WhenFingerprintSameAlgorithmInBothScopes_MediaWins()
-    {
-        var sdp = Rfc8841Offer + "\r\na=fingerprint:sha-256 " + string.Join(':', Enumerable.Repeat("AB", 32));
-
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-        Assert.Equal(0xAB, model.Fingerprint.Digest[0]);
-    }
-
-    [Fact]
-    public void Parse_WhenFingerprintsOfDifferentAlgorithmsShareScope_Parses()
-    {
-        var sdp = WithoutLine("a=fingerprint")
-            + "\r\na=fingerprint:sha-256 " + string.Join(':', Enumerable.Repeat("CD", 32))
-            + "\r\na=fingerprint:sha-1 " + string.Join(':', Enumerable.Repeat("AB", 20));
-
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-        Assert.Equal("sha-256", model.Fingerprint.Algorithm);
-        Assert.Equal(0xCD, model.Fingerprint.Digest[0]);
-    }
-
-    [Theory]
-    [InlineData("abc")]
-    [InlineData("!!!!!!!!!!!!!!!!!!!!!!!!")]
-    [InlineData("dOTZKZNVlO9RSGsEGM63JXT2=")]
-    public void Parse_WhenIcePwdMalformed_ReturnsFalse(string pwd)
-    {
-        var sdp = Rfc8841Offer.Replace("a=ice-pwd:dOTZKZNVlO9RSGsEGM63JXT2", "a=ice-pwd:" + pwd, StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
-
-        Assert.False(parsed);
-        Assert.Contains("ice-pwd", error);
-    }
-
-    [Fact]
-    public void Parse_WhenIceUfragTooShort_ReturnsFalse()
-    {
-        var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:ab1", StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
-
-        Assert.False(parsed);
-        Assert.Contains("ice-ufrag", error);
-    }
-
-    [Theory]
-    [InlineData("crypto")]
-    [InlineData("key-mgmt")]
-    [InlineData("ice-lite")]
-    public void Parse_WhenJsepForbiddenAttributePresent_ReturnsFalse(string attribute)
-    {
-        var sdp = Rfc8841Offer + "\r\na=" + attribute + ":1 FIPS-HMAC-SHA1_80:0x000000000000000000000000";
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-        Assert.Contains(attribute, error);
-    }
-
-    [Fact]
-    public void Parse_WhenMaxMessageSizeAbsent_DefaultsToSixtyFourK()
-    {
-        var sdp = WithoutLine("a=max-message-size");
-
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-        Assert.Equal(65536u, model.MaxMessageSize);
-    }
-
-    [Fact]
-    public void Parse_WhenMaxMessageSizeZero_KeepsZeroForUnlimited()
-    {
-        var sdp = Rfc8841Offer.Replace("a=max-message-size:100000", "a=max-message-size:0", StringComparison.Ordinal);
-
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-        Assert.Equal(0u, model.MaxMessageSize);
-    }
-
-    [Fact]
-    public void Parse_WhenMediaAttributeOverridesSession_ValueFromMediaWins()
-    {
-        var sdp = Rfc8841Offer + "\r\na=ice-ufrag:Z9kQ";
-
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-        Assert.Equal("Z9kQ", model.IceUfrag);
-    }
-
-    [Fact]
-    public void Parse_WhenNoDataSection_ReturnsFalse()
-    {
-        var parsed = SdpParser.TryParse("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n", RTCSdpType.Offer, out var model, out _);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-    }
-
-    [Fact]
-    public void Parse_WhenOfferCarriesActiveRole_ReturnsFalse()
-    {
-        var sdp = Rfc8841Offer.Replace("a=setup:actpass", "a=setup:active", StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-        Assert.Contains("actpass", error);
-    }
-
-    [Theory]
-    [InlineData("o=- x y IN IP4 127.0.0.1")]
-    [InlineData("o=- 1234567890 1 IN IP4 127.0.0.1 extra")]
-    public void Parse_WhenOriginLineMalformed_ReturnsFalse(string origin)
-    {
-        var sdp = Rfc8841Offer.Replace("o=- 1234567890 1 IN IP4 127.0.0.1", origin, StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
-
-        Assert.False(parsed);
-        Assert.Contains("o=", error);
-    }
-
-    [Fact]
-    public void Parse_WhenPrAnswerCarriesActpass_ReturnsFalse()
-    {
-        var parsed = SdpParser.TryParse(Rfc8841Offer, RTCSdpType.PrAnswer, out var model, out _);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-    }
-
-    [Fact]
-    public void Parse_WhenRejectedMediaSectionPresent_IgnoresIt()
-    {
-        var sdp = Rfc8841Offer + "\r\nm=audio 0 UDP/TLS/RTP/SAVPF 0";
-
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-        Assert.Equal("0", model.Mid);
-    }
-
-    [Fact]
-    public void Parse_WhenRollbackType_ReturnsFalse()
-    {
-        var parsed = SdpParser.TryParse(Rfc8841Offer, RTCSdpType.Rollback, out _, out _);
-
-        Assert.False(parsed);
-    }
-
-    [Fact]
-    public void Parse_WhenSctpPortAbsent_ReturnsFalseWithRfcReason()
-    {
-        var sdp = WithoutLine("a=sctp-port");
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-        Assert.Contains("8841", error);
-    }
-
-    [Fact]
-    public void Parse_WhenSecondDataSectionPresent_ReturnsFalse()
-    {
-        var sdp = Rfc8841Offer + "\r\nm=application 54112 UDP/DTLS/SCTP webrtc-datachannel";
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out _);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-    }
-
-    [Fact]
-    public void Parse_WhenSessionAttributeDuplicated_ReturnsFalse()
-    {
-        var sdp = Rfc8841Offer.Replace(
-            "a=ice-pwd:dOTZKZNVlO9RSGsEGM63JXT2",
-            "a=ice-pwd:dOTZKZNVlO9RSGsEGM63JXT2\na=ice-pwd:dOTZKZNVlO9RSGsEGM63JXT3",
-            StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
-
-        Assert.False(parsed);
-        Assert.Contains("Duplicate", error);
-    }
-
-    [Theory]
-    [InlineData("v=0")]
-    [InlineData("o=-")]
-    [InlineData("s=-")]
-    [InlineData("t=0 0")]
-    public void Parse_WhenSessionLineDuplicated_ReturnsFalse(string prefix)
-    {
-        var line = Rfc8841Offer.Split('\n').First(l => l.StartsWith(prefix, StringComparison.Ordinal));
-        var sdp = Rfc8841Offer.Replace(line, line + "\n" + line, StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
-
-        Assert.False(parsed);
-        Assert.Contains("Duplicate", error);
-    }
-
-    [Theory]
-    [InlineData("v=0")]
-    [InlineData("o=-")]
-    [InlineData("s=-")]
-    [InlineData("t=0 0")]
-    public void Parse_WhenSessionLineMissing_ReturnsFalse(string prefix)
-    {
-        var sdp = WithoutLine(prefix);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
-
-        Assert.False(parsed);
-        Assert.Null(model);
-        Assert.Contains("session line", error);
-    }
-
-    [Fact]
-    public void Parse_WhenSessionNameEmpty_ReturnsFalse()
-    {
-        var sdp = Rfc8841Offer.Replace("s=-", "s=", StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
-
-        Assert.False(parsed);
-        Assert.Contains("s=", error);
-    }
-
-    [Fact]
-    public void Parse_WhenSetupInvalidValue_ReturnsFalse()
-    {
-        var sdp = Rfc8841Offer.Replace("a=setup:actpass", "a=setup:holdconn", StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
-
-        Assert.False(parsed);
-        Assert.Contains("holdconn", error);
-    }
-
-    [Fact]
-    public void Parse_WhenSetupMissing_ReturnsFalse()
-    {
-        var sdp = WithoutLine("a=setup");
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
-
-        Assert.False(parsed);
-        Assert.Contains("a=setup", error);
-    }
-
-    [Fact]
-    public void Parse_WhenTimingLineInvalid_ReturnsFalse()
-    {
-        var sdp = Rfc8841Offer.Replace("t=0 0", "t=garbage", StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
-
-        Assert.False(parsed);
-        Assert.Contains("t=", error);
-    }
-
-    [Fact]
-    public void Parse_WhenTrickleCandidateLinesEmbedded_Parses()
-    {
-        var sdp = Rfc8841Offer
-            + "\r\na=candidate:1 1 udp 2113929471 203.0.113.200 10200 typ host"
-            + "\r\na=candidate:2 1 udp 1845494015 198.51.100.200 11200 typ srflx raddr 203.0.113.200 rport 10200";
-
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-        Assert.Equal("0", model.Mid);
-    }
-
-    [Fact]
-    public void Parse_WhenUfragContainsIceCharSymbols_Parses()
-    {
-        var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:aB+/dEF", StringComparison.Ordinal);
-
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-        Assert.Equal("aB+/dEF", model.IceUfrag);
-    }
-
-    [Fact]
-    public void Parse_WhenUfragExceedsTwoHundredFiftySixChars_ReturnsFalse()
-    {
-        var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:" + new string('A', 257), StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
-
-        Assert.False(parsed);
-        Assert.Contains("ice-ufrag", error);
-    }
-
-    [Fact]
-    public void Parse_WhenUfragIsTwoHundredFiftySixChars_Parses()
-    {
-        var ufrag = new string('A', 256);
-        var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:" + ufrag, StringComparison.Ordinal);
-
-        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-        Assert.Equal(ufrag, model.IceUfrag);
-    }
-
-    [Fact]
-    public void Parse_WhenUfragMalformed_ReturnsFalse()
-    {
-        var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:ab!", StringComparison.Ordinal);
-
-        var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
-
-        Assert.False(parsed);
-        Assert.Contains("ice-ufrag", error);
-    }
-
-    private static string WithoutLine(string prefix)
-    {
-        var kept = new List<string>();
-        var removedPrevious = false;
-        foreach (var line in Rfc8841Offer.Split('\n'))
-        {
-            if (line.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                removedPrevious = true;
-                continue;
-            }
-
-            if (removedPrevious && line.StartsWith(' '))
-            {
-                removedPrevious = false;
-                continue;
-            }
-
-            removedPrevious = false;
-            kept.Add(line);
-        }
-
-        return string.Join('\n', kept);
-    }
+    return string.Join('\n', kept);
+  }
 }
