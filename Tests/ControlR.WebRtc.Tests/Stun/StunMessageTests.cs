@@ -372,6 +372,37 @@ public class StunMessageTests
   }
 
   [Fact]
+  public void WriteSigned_Sha1AndSha256_CarriesBothAttributesInOrderAndAuthenticates()
+  {
+    // RFC 8489 section 9.1.2 requires both attributes on a request when no external mechanism
+    // has narrowed the algorithm, with MESSAGE-INTEGRITY ahead of MESSAGE-INTEGRITY-SHA256.
+    var message = BuildRequest([StunAttribute.Create(StunAttributeType.Username, "remote:local")]);
+
+    var signed = message.WriteSigned("passw0rd", StunIntegrityAlgorithm.Sha1AndSha256);
+    Assert.True(StunMessage.TryParse(signed, "passw0rd", true, out var parsed, out _));
+    Assert.True(parsed.Contains(StunAttributeType.MessageIntegrity));
+    Assert.True(parsed.Contains(StunAttributeType.MessageIntegritySha256));
+
+    var order = new List<ushort>();
+    var offset = 20;
+    while (offset < signed.Length)
+    {
+      var type = BinaryPrimitives.ReadUInt16BigEndian(signed.AsSpan(offset));
+      var length = BinaryPrimitives.ReadUInt16BigEndian(signed.AsSpan(offset + 2));
+      order.Add(type);
+      offset += 4 + ((length + 3) / 4) * 4;
+    }
+
+    Assert.Equal(
+        [StunAttributeType.Username, StunAttributeType.MessageIntegrity, StunAttributeType.MessageIntegritySha256, StunAttributeType.Fingerprint],
+        order);
+
+    var tampered = message.WriteSigned("passw0rd", StunIntegrityAlgorithm.Sha1AndSha256, includeFingerprint: false);
+    tampered[24] ^= 0x01;
+    Assert.False(StunMessage.TryParse(tampered, "passw0rd", true, out _, out _));
+  }
+
+  [Fact]
   public void WriteSigned_Sha256RoundTrip_VerifiesAndTamperingFails()
   {
     var message = BuildRequest([StunAttribute.Create(StunAttributeType.Username, "remote:local")]);

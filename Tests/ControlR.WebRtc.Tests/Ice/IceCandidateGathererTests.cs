@@ -12,6 +12,7 @@ public class IceCandidateGathererTests
     var gathered = IceCandidateGatherer.GatherHostCandidates();
     try
     {
+      Assert.NotEmpty(gathered);
       foreach (var host in gathered)
       {
         var candidate = host.Candidate;

@@ -273,10 +273,9 @@ public sealed class StunMessage
     return bytes;
   }
 
-  // Appends the integrity attribute and then FINGERPRINT, which must be last. RFC 8489
-  // sections 14.5, 14.6, and 14.7. The HMAC input ends before the integrity attribute with the
-  // header length adjusted to the end of that attribute, so the fingerprint changes the length
-  // the HMAC was computed under, exactly as the RFC requires.
+  // Appends the integrity attributes and then FINGERPRINT, which must be last. RFC 8489 sections
+  // 14.5 to 14.7 compute each HMAC over the message with the header length adjusted to the end of
+  // its own attribute. With both algorithms SHA-1 precedes SHA-256, the section 9.1.2 request form.
   public byte[] WriteSigned(string password, StunIntegrityAlgorithm algorithm, bool includeFingerprint = true)
   {
     ArgumentNullException.ThrowIfNull(password);
@@ -285,24 +284,36 @@ public sealed class StunMessage
       throw new InvalidOperationException("Build the message without integrity or fingerprint attributes; this method appends them.");
     }
 
-    var integrityLength = algorithm == StunIntegrityAlgorithm.Sha1 ? IntegritySha1Length : IntegritySha256Length;
-    var integrityType = algorithm == StunIntegrityAlgorithm.Sha1 ? StunAttributeType.MessageIntegrity : StunAttributeType.MessageIntegritySha256;
-    var attributesLength = AttributesLength();
-    var integrityOffset = HeaderLength + attributesLength;
-    var fingerprintOffset = integrityOffset + 4 + integrityLength;
+    var attributesEnd = HeaderLength + AttributesLength();
+    var sha1Offset = algorithm is StunIntegrityAlgorithm.Sha1 or StunIntegrityAlgorithm.Sha1AndSha256 ? attributesEnd : -1;
+    var sha256Offset = algorithm is not (StunIntegrityAlgorithm.Sha256 or StunIntegrityAlgorithm.Sha1AndSha256)
+        ? -1
+        : attributesEnd + (sha1Offset >= 0 ? 4 + IntegritySha1Length : 0);
+    var fingerprintOffset = Math.Max(
+        sha1Offset >= 0 ? sha1Offset + 4 + IntegritySha1Length : 0,
+        sha256Offset >= 0 ? sha256Offset + 4 + IntegritySha256Length : 0);
     var total = includeFingerprint ? fingerprintOffset + 8 : fingerprintOffset;
 
     var bytes = new byte[total];
     WriteHeader(bytes, (ushort)(total - HeaderLength));
     WriteAttributes(bytes);
-    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(integrityOffset), integrityType);
-    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(integrityOffset + 2), (ushort)integrityLength);
+    var key = Encoding.UTF8.GetBytes(password);
 
-    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2), (ushort)(integrityOffset + 4 + integrityLength - HeaderLength));
-    var mac = algorithm == StunIntegrityAlgorithm.Sha1
-      ? HMACSHA1.HashData(Encoding.UTF8.GetBytes(password), bytes.AsSpan(0, integrityOffset))
-      : HMACSHA256.HashData(Encoding.UTF8.GetBytes(password), bytes.AsSpan(0, integrityOffset));
-    mac.AsSpan(0, integrityLength).CopyTo(bytes.AsSpan(integrityOffset + 4));
+    if (sha1Offset >= 0)
+    {
+      BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(sha1Offset), StunAttributeType.MessageIntegrity);
+      BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(sha1Offset + 2), (ushort)IntegritySha1Length);
+      BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2), (ushort)(sha1Offset + 4 + IntegritySha1Length - HeaderLength));
+      HMACSHA1.HashData(key, bytes.AsSpan(0, sha1Offset)).AsSpan(0, IntegritySha1Length).CopyTo(bytes.AsSpan(sha1Offset + 4));
+    }
+
+    if (sha256Offset >= 0)
+    {
+      BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(sha256Offset), StunAttributeType.MessageIntegritySha256);
+      BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(sha256Offset + 2), (ushort)IntegritySha256Length);
+      BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2), (ushort)(sha256Offset + 4 + IntegritySha256Length - HeaderLength));
+      HMACSHA256.HashData(key, bytes.AsSpan(0, sha256Offset)).CopyTo(bytes.AsSpan(sha256Offset + 4));
+    }
 
     if (includeFingerprint)
     {

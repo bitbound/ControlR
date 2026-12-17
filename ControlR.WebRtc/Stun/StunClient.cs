@@ -93,7 +93,7 @@ public sealed class StunClient
     var key = ToKey(request.TransactionId.Span);
     var datagram = password is null
         ? request.Write()
-        : request.WriteSigned(password, StunIntegrityAlgorithm.Sha1);
+        : request.WriteSigned(password, StunIntegrityAlgorithm.Sha1AndSha256);
     var pending = new PendingTransaction(
         key,
         password,

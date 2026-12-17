@@ -47,7 +47,9 @@ public class StunClientTests
     var request = BuildRequest();
 
     var pendingRequest = client.RequestAsync(request, password, Send(sends), CancellationToken.None);
-    Assert.Equal(request.WriteSigned(password, StunIntegrityAlgorithm.Sha1), Assert.Single(sends));
+
+    // RFC 8489 section 9.1.2: a signed request carries both integrity attributes.
+    Assert.Equal(request.WriteSigned(password, StunIntegrityAlgorithm.Sha1AndSha256), Assert.Single(sends));
 
     var unsigned = BuildSuccessResponse(request.TransactionId.ToArray());
     Assert.False(client.TryHandleResponse(unsigned.Write()));

@@ -77,12 +77,12 @@ public sealed class IceUdpTransport : IAsyncDisposable
     return Client.RequestAsync(request, password, (datagram, token) => _udp.SendAsync(datagram, remote, token).AsTask(), cancellationToken, remote);
   }
 
-  public void SendSigned(StunMessage message, string password, IPEndPoint remote)
+  public void SendSigned(StunMessage message, string password, StunIntegrityAlgorithm algorithm, IPEndPoint remote)
   {
     ArgumentNullException.ThrowIfNull(message);
     ArgumentNullException.ThrowIfNull(password);
     ArgumentNullException.ThrowIfNull(remote);
-    _udp.Send(message.WriteSigned(password, StunIntegrityAlgorithm.Sha1), remote);
+    _udp.Send(message.WriteSigned(password, algorithm), remote);
   }
 
   public void Start()

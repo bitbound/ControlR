@@ -143,6 +143,36 @@ public class IceAgentIntegrationTests
   }
 
   [Fact]
+  public async Task BindingRequest_WhenSignedWithSha256_TheAnswerCarriesTheSameIntegrityAttribute()
+  {
+    // RFC 8489 section 9.1.3: a response to a request carrying MESSAGE-INTEGRITY-SHA256 carries
+    // that attribute, no MESSAGE-INTEGRITY, and no USERNAME.
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await using var agent = new IceAgent(IceRole.Controlled, includeLoopbackCandidates: true);
+    await agent.StartAsync(cancellation.Token);
+    var local = agent.LocalCandidates.First(candidate => IPAddress.IsLoopback(candidate.Address));
+
+    var request = new StunMessage(
+        StunMessageType.BindingRequest,
+        StunMessage.GenerateTransactionId(),
+        [
+          StunAttribute.Create(StunAttributeType.Username, $"{agent.LocalUsernameFragment}:probeufrag"),
+          StunAttribute.Create(StunAttributeType.Priority, 1862270975u),
+        ]);
+    var datagram = request.WriteSigned(agent.LocalPassword, StunIntegrityAlgorithm.Sha256);
+    using var probe = new UdpClient(local.Address.AddressFamily);
+    probe.Send(datagram, datagram.Length, new IPEndPoint(local.Address, local.Port));
+
+    var received = await probe.ReceiveAsync(TestContext.Current.CancellationToken);
+
+    Assert.True(StunMessage.TryParse(received.Buffer, agent.LocalPassword, true, out var response, out _));
+    Assert.True(response.IsSuccessResponse);
+    Assert.True(response.Contains(StunAttributeType.MessageIntegritySha256));
+    Assert.False(response.Contains(StunAttributeType.MessageIntegrity));
+    Assert.False(response.Contains(StunAttributeType.Username));
+  }
+
+  [Fact]
   public async Task Checklist_WhenControlledAgentAwaitsNomination_StaysRunning()
   {
     // RFC 8445 section 7.2.5.4 leaves an all-terminal checklist Running while a nomination is

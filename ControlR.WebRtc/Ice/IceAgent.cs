@@ -340,12 +340,18 @@ public sealed class IceAgent : IAsyncDisposable
       return;
     }
 
+    // RFC 8489 section 9.1.3 answers with the integrity attribute the request itself carried,
+    // and the transport admits only authenticated requests to this handler.
+    var answerAlgorithm = request.Contains(StunAttributeType.MessageIntegritySha256)
+        ? StunIntegrityAlgorithm.Sha256
+        : StunIntegrityAlgorithm.Sha1;
+
     // RFC 8489 section 6.3.1 answers unknown comprehension-required attributes with 420 before
     // the method-usage checking, so this gate precedes the required-attribute checks below.
     var unknownTypes = request.GetUnknownComprehensionRequiredAttributes();
     if (unknownTypes.Count > 0)
     {
-      host.Transport.SendSigned(BuildUnknownAttributesErrorResponse(request, unknownTypes), LocalPassword, remote);
+      host.Transport.SendSigned(BuildUnknownAttributesErrorResponse(request, unknownTypes), LocalPassword, answerAlgorithm, remote);
       return;
     }
 
@@ -368,7 +374,7 @@ public sealed class IceAgent : IAsyncDisposable
         var retainsRole = Role == IceRole.Controlling ? _tieBreaker >= peerTieBreaker : _tieBreaker < peerTieBreaker;
         if (retainsRole)
         {
-          host.Transport.SendSigned(BuildErrorResponse(request), LocalPassword, remote);
+          host.Transport.SendSigned(BuildErrorResponse(request), LocalPassword, answerAlgorithm, remote);
           return;
         }
 
@@ -376,7 +382,7 @@ public sealed class IceAgent : IAsyncDisposable
         RebuildChecklist();
       }
 
-      host.Transport.SendSigned(BuildSuccessResponse(request, remote), LocalPassword, remote);
+      host.Transport.SendSigned(BuildSuccessResponse(request, remote), LocalPassword, answerAlgorithm, remote);
 
       var remoteCandidate = _remoteCandidates.FirstOrDefault(candidate => candidate.EndPoint.Equals(remote) && candidate.ComponentId == host.Candidate.ComponentId);
       if (remoteCandidate is null)
