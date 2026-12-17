@@ -143,6 +143,33 @@ public sealed class IceChecklist
     return _triggered.Count > 0 || _pairs.Any(static pair => pair.State is IceCandidatePairState.Waiting or IceCandidatePairState.Frozen or IceCandidatePairState.InProgress);
   }
 
+  // RFC 8445 section 8.1.2: once a pair of a component has been nominated, the other pairs of
+  // that component leave the checklist and the triggered-check queue. The nominated pair itself
+  // is kept so inbound checks for it still resolve to the Succeeded state instead of forming a
+  // fresh pair and re-triggering, a narrowing of the section's literal "all candidate pairs".
+  // The removed pairs come back so the caller can cancel their in-progress transactions.
+  public IReadOnlyList<IceCandidatePair> PruneComponent(int componentId, IceCandidatePair nominated)
+  {
+    ArgumentNullException.ThrowIfNull(nominated);
+
+    bool IsPruned(IceCandidatePair pair)
+    {
+      return pair.Local.ComponentId == componentId && !pair.Equals(nominated);
+    }
+
+    var removed = _pairs.Where(IsPruned).ToArray();
+    _pairs.RemoveAll(IsPruned);
+
+    var kept = _triggered.Where(pair => !IsPruned(pair)).ToArray();
+    _triggered.Clear();
+    foreach (var pair in kept)
+    {
+      _triggered.Enqueue(pair);
+    }
+
+    return removed;
+  }
+
   public void RemoveValidPair(IceCandidatePair pair)
   {
     ArgumentNullException.ThrowIfNull(pair);

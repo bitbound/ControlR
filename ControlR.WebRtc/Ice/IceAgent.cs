@@ -40,6 +40,7 @@ public sealed class IceAgent : IAsyncDisposable
 
   private IceChecklist _checklist;
   private bool _nominatedOnce;
+  private bool _nominatedSucceeded;
   private Task? _pacingLoop;
   private bool _remoteCredentialsSupplied;
   private string? _remotePassword;
@@ -357,6 +358,7 @@ public sealed class IceAgent : IAsyncDisposable
           if (valid is not null)
           {
             valid.Nominated = true;
+            PruneCheckedComponentLocked(valid);
           }
         }
       }
@@ -464,11 +466,15 @@ public sealed class IceAgent : IAsyncDisposable
       if (_nominationTargets.Remove(pair) || _nominationTargets.Remove(valid))
       {
         valid.Nominated = true;
+        // Section 8.1.1: a nomination that succeeded is final for the session, so the
+        // selection stays closed across any later role switch.
+        _nominatedSucceeded = true;
+        PruneCheckedComponentLocked(valid);
       }
 
       // Section 8.1.1: the controlling agent picks one valid pair for nomination and repeats its
       // check with USE-CANDIDATE. The stopping criterion here is the first succeeded pair.
-      if (Role == IceRole.Controlling && !_nominatedOnce)
+      if (Role == IceRole.Controlling && !_nominatedOnce && !_nominatedSucceeded)
       {
         var target = _checklist.ValidPairs
             .Where(candidate => !candidate.Nominated)
@@ -588,6 +594,23 @@ public sealed class IceAgent : IAsyncDisposable
     else
     {
       OnCheckFailed(pair);
+    }
+  }
+
+  // RFC 8445 section 8.1.2: nomination ends the checks for its component. The pruned pairs'
+  // in-progress transactions are cancelled, which retransmits no further and is not scored as a
+  // failure. Callers hold the gate.
+  private void PruneCheckedComponentLocked(IceCandidatePair nominated)
+  {
+    foreach (var removed in _checklist.PruneComponent(nominated.Local.ComponentId, nominated))
+    {
+      if (removed.State == IceCandidatePairState.InProgress
+          && _pendingChecks.TryGetValue(removed, out var transactionId)
+          && _hostsByBase.TryGetValue(removed.BaseEndPoint, out var host))
+      {
+        host.Transport.CancelRequest(transactionId);
+        _pendingChecks.Remove(removed);
+      }
     }
   }
 

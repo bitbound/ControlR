@@ -116,6 +116,26 @@ public class IceChecklistTests
   }
 
   [Fact]
+  public void PruneComponent_WhenOnePairIsNominated_RemovesTheOthersAndTheirQueuedChecks()
+  {
+    var checklist = new IceChecklist();
+    var nominated = Add(checklist, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
+    var doomed = Add(checklist, Pair(Host(200, "10.0.0.1", 40002), "10.0.0.3"));
+    var otherComponent = Add(checklist, Pair(Host(300, "10.0.0.1", 40001, componentId: 2), "10.0.0.2", componentId: 2));
+    nominated.State = IceCandidatePairState.Succeeded;
+    otherComponent.State = IceCandidatePairState.Succeeded;
+    checklist.EnqueueTriggered(doomed);
+
+    var removed = checklist.PruneComponent(1, nominated);
+
+    Assert.Same(doomed, Assert.Single(removed));
+    Assert.DoesNotContain(doomed, checklist.Pairs);
+    Assert.Contains(nominated, checklist.Pairs);
+    Assert.Contains(otherComponent, checklist.Pairs);
+    Assert.Null(checklist.TakeNextCheck());
+  }
+
+  [Fact]
   public void TakeNextCheck_FallsThroughTheFoundationsAndEndsEmpty()
   {
     var checklist = new IceChecklist();
