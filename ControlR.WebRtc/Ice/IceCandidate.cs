@@ -57,6 +57,14 @@ public sealed record IceCandidate
     return ((uint)typePreference << 24) + ((uint)localPreference << 8) + (uint)(256 - componentId);
   }
 
+  // RFC 8445 section 7.1.1: a connectivity check carries the section 5.1.2.1 priority value of
+  // the local candidate with the type preference replaced by the peer-reflexive one. The local
+  // preference and component fields occupy the low 24 bits, so only the type byte is swapped.
+  public uint ComputeCheckPriority()
+  {
+    return (Priority & 0x00FF_FFFFu) | ((uint)TypePreferencePeerReflexive << 24);
+  }
+
   // RFC 8445 section 5.1.1.3: two candidates share a foundation when they have the same type,
   // the same base, and came from the same STUN server. The transport is always UDP here, so it
   // cannot differentiate. The value itself is arbitrary, so a hash of the inputs is used.

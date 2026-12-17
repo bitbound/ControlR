@@ -5,6 +5,20 @@ namespace ControlR.WebRtc.Tests.Ice;
 
 public class IceCandidateTests
 {
+  [Theory]
+  [InlineData(2130706431u, 1862270975u)]
+  [InlineData(1694498815u, 1862270975u)]
+  [InlineData(1862270975u, 1862270975u)]
+  [InlineData(2130706430u, 1862270974u)]
+  public void ComputeCheckPriority_ReplacesTheTypeByteWithThePeerReflexivePreference(uint priority, uint expected)
+  {
+    // RFC 8445 section 7.1.1. The inputs are the section 5.1.2.1 host, srflx, and prflx values
+    // and the host value for component 2, which keeps the component term.
+    var candidate = Build(IceCandidateType.Host) with { Priority = priority };
+
+    Assert.Equal(expected, candidate.ComputeCheckPriority());
+  }
+
   [Fact]
   public void ComputeFoundation_DifferentTypeOrBaseOrServer_GivesDifferentFoundations()
   {
