@@ -1,0 +1,115 @@
+namespace ControlR.WebRtc.Sctp;
+
+// Reassembly and delivery order for the messages of one inbound stream, following RFC 9260
+// sections 6.5, 6.6, and 6.9.
+internal sealed class SctpReceiveStream
+{
+  private readonly Dictionary<ushort, SctpMessageAssembly> _orderedAssemblies = [];
+  private readonly Dictionary<ushort, (uint PayloadProtocolIdentifier, byte[] Payload)> _orderedCompleted = [];
+  private readonly List<SctpMessageAssembly> _unorderedAssemblies = [];
+
+  private ushort _nextSsn;
+
+  // The payload bytes held for messages that are not delivered yet.
+  public int BufferedBytes { get; private set; }
+
+  // Adds one fragment and appends every message that became deliverable. A false result means the
+  // fragment could not be placed, and the caller must leave its TSN unacknowledged so that the
+  // peer sends it again.
+  public bool TryAccept(ushort streamId, SctpDataChunk chunk, List<SctpReceivedMessage> delivered)
+  {
+    return chunk.Unordered
+        ? TryAcceptUnordered(streamId, chunk, delivered)
+        : TryAcceptOrdered(streamId, chunk, delivered);
+  }
+
+  private bool TryAcceptOrdered(ushort streamId, SctpDataChunk chunk, List<SctpReceivedMessage> delivered)
+  {
+    var ssn = chunk.StreamSequenceNumber;
+
+    // A new fragment for a stream sequence number this stream already delivered carries nothing
+    // to add. The TSN is still acknowledged, because the message it belongs to is gone.
+    if (unchecked((short)(ssn - _nextSsn)) < 0)
+    {
+      return true;
+    }
+
+    if (!_orderedAssemblies.TryGetValue(ssn, out var assembly))
+    {
+      assembly = new SctpMessageAssembly();
+      _orderedAssemblies[ssn] = assembly;
+    }
+
+    if (!assembly.TryAdd(chunk.Tsn, chunk.Beginning, chunk.Ending, chunk.Payload))
+    {
+      return false;
+    }
+
+    BufferedBytes += chunk.Payload.Length;
+    if (!assembly.IsComplete)
+    {
+      return true;
+    }
+
+    _orderedAssemblies.Remove(ssn);
+    _orderedCompleted[ssn] = (chunk.PayloadProtocolIdentifier, assembly.Reassemble());
+
+    // RFC 9260 section 6.6 holds an ordered message until every earlier one has been delivered.
+    while (_orderedCompleted.Remove(_nextSsn, out var message))
+    {
+      BufferedBytes -= message.Payload.Length;
+      delivered.Add(new SctpReceivedMessage(streamId, message.PayloadProtocolIdentifier, message.Payload));
+      _nextSsn = unchecked((ushort)(_nextSsn + 1));
+    }
+
+    return true;
+  }
+
+  private bool TryAcceptUnordered(ushort streamId, SctpDataChunk chunk, List<SctpReceivedMessage> delivered)
+  {
+    SctpMessageAssembly? assembly = null;
+    if (chunk.Beginning)
+    {
+      assembly = new SctpMessageAssembly();
+      _unorderedAssemblies.Add(assembly);
+    }
+    else
+    {
+      // An unordered fragment carries no stream sequence number, so it can only be placed behind
+      // the fragment that precedes it in the same message.
+      var predecessor = unchecked(chunk.Tsn - 1);
+      foreach (var candidate in _unorderedAssemblies)
+      {
+        if (!candidate.HasEnding && candidate.LastTsn == predecessor)
+        {
+          assembly = candidate;
+          break;
+        }
+      }
+
+      if (assembly is null)
+      {
+        return false;
+      }
+    }
+
+    if (!assembly.TryAdd(chunk.Tsn, chunk.Beginning, chunk.Ending, chunk.Payload))
+    {
+      return false;
+    }
+
+    BufferedBytes += chunk.Payload.Length;
+    if (!assembly.IsComplete)
+    {
+      return true;
+    }
+
+    _unorderedAssemblies.Remove(assembly);
+    var payload = assembly.Reassemble();
+
+    // RFC 9260 section 6.6 dispatches an unordered message as soon as it is reassembled.
+    BufferedBytes -= payload.Length;
+    delivered.Add(new SctpReceivedMessage(streamId, chunk.PayloadProtocolIdentifier, payload));
+    return true;
+  }
+}

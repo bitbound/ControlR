@@ -1,0 +1,123 @@
+namespace ControlR.WebRtc.Sctp;
+
+// The received TSN bookkeeping behind the SACK chunk of RFC 9260 section 3.3.4. The offsets hold
+// the TSNs above the cumulative point, so the gap blocks are offsets as the chunk defines them.
+internal sealed class SctpReceiveWindow
+{
+  private const int MaximumDuplicateTsns = 32;
+
+  private readonly List<uint> _duplicateTsns = [];
+  private readonly int _maximumOutOfOrderChunks;
+  private readonly List<uint> _offsets = [];
+
+  public SctpReceiveWindow(uint peerInitialTsn, int maximumOutOfOrderChunks)
+  {
+    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumOutOfOrderChunks);
+
+    // RFC 9260 section 3.3.4 sets the cumulative point to the peer's initial TSN minus one while
+    // no DATA chunk has arrived.
+    CumulativeTsnAck = unchecked(peerInitialTsn - 1);
+    _maximumOutOfOrderChunks = maximumOutOfOrderChunks;
+  }
+
+  public uint CumulativeTsnAck { get; private set; }
+
+  public IReadOnlyList<uint> DuplicateTsns => _duplicateTsns;
+
+  public void AddDuplicate(uint tsn)
+  {
+    if (_duplicateTsns.Count < MaximumDuplicateTsns)
+    {
+      _duplicateTsns.Add(tsn);
+    }
+  }
+
+  // Whether the window can hold one more out of order TSN. The next expected TSN takes no slot.
+  public bool CanRecord(uint tsn)
+  {
+    return tsn == SctpTsn.Add(CumulativeTsnAck, 1) || _offsets.Count < _maximumOutOfOrderChunks;
+  }
+
+  public void ClearDuplicates()
+  {
+    _duplicateTsns.Clear();
+  }
+
+  // RFC 9260 section 6.7 reports the blocks from the lowest TSN up and leaves the rest
+  // unacknowledged when they do not all fit.
+  public IReadOnlyList<SctpGapAckBlock> GetGapAckBlocks(int maximumBlocks)
+  {
+    var blocks = new List<SctpGapAckBlock>();
+    var index = 0;
+    while (index < _offsets.Count && blocks.Count < maximumBlocks)
+    {
+      var start = _offsets[index];
+      if (start > ushort.MaxValue)
+      {
+        break;
+      }
+
+      var end = start;
+      while (index + 1 < _offsets.Count && _offsets[index + 1] == end + 1)
+      {
+        index++;
+        end = _offsets[index];
+      }
+
+      blocks.Add(new SctpGapAckBlock((ushort)start, (ushort)end));
+      index++;
+    }
+
+    return blocks;
+  }
+
+  public bool IsReceived(uint tsn)
+  {
+    if (SctpTsn.IsLessOrEqual(tsn, CumulativeTsnAck))
+    {
+      return true;
+    }
+
+    var offset = unchecked(tsn - CumulativeTsnAck);
+    return _offsets.BinarySearch(offset) >= 0;
+  }
+
+  // Records a TSN the window has not seen. Use IsReceived and CanRecord first.
+  public void Record(uint tsn)
+  {
+    var offset = unchecked(tsn - CumulativeTsnAck);
+    if (offset == 0)
+    {
+      // The next expected TSN closes the gap at the cumulative point, which moves every offset.
+      CumulativeTsnAck = SctpTsn.Add(CumulativeTsnAck, 1);
+      for (var index = 0; index < _offsets.Count; index++)
+      {
+        _offsets[index] = unchecked(_offsets[index] - 1);
+      }
+    }
+    else
+    {
+      var index = _offsets.BinarySearch(offset);
+      if (index < 0)
+      {
+        _offsets.Insert(~index, offset);
+      }
+    }
+
+    Absorb();
+  }
+
+  private void Absorb()
+  {
+    // A run that starts right after the cumulative point belongs to it, so the point moves on.
+    while (_offsets.Count > 0 && _offsets[0] == 1)
+    {
+      _offsets.RemoveAt(0);
+      CumulativeTsnAck = SctpTsn.Add(CumulativeTsnAck, 1);
+      for (var index = 0; index < _offsets.Count; index++)
+      {
+        _offsets[index] = unchecked(_offsets[index] - 1);
+      }
+    }
+  }
+}
