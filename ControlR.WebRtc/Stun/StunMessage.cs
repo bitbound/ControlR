@@ -198,7 +198,7 @@ public sealed class StunMessage
     return false;
   }
 
-  public bool TryGetEndpoint(ushort type, out IPEndPoint? endpoint)
+  public bool TryGetEndpoint(ushort type, [NotNullWhen(true)] out IPEndPoint? endpoint)
   {
     if (!TryGetAttribute(type, out var attribute))
     {
@@ -209,7 +209,7 @@ public sealed class StunMessage
     return StunAddress.TryDecode(attribute, TransactionId.Span, type == StunAttributeType.XorMappedAddress, out endpoint);
   }
 
-  public bool TryGetErrorCode(out StunErrorCode? errorCode)
+  public bool TryGetErrorCode([NotNullWhen(true)] out StunErrorCode? errorCode)
   {
     errorCode = null;
     if (!TryGetAttribute(StunAttributeType.ErrorCode, out var attribute) || attribute.Length < 4)
@@ -229,7 +229,7 @@ public sealed class StunMessage
     return true;
   }
 
-  public bool TryGetString(ushort type, out string? value)
+  public bool TryGetString(ushort type, [NotNullWhen(true)] out string? value)
   {
     if (!TryGetRaw(type, out var raw))
     {

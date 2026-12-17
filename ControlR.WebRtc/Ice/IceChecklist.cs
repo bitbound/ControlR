@@ -113,6 +113,16 @@ public sealed class IceChecklist
     _triggered.Enqueue(pair);
   }
 
+  // RFC 8445 section 7.2.5.3.4 with 7.3.1.5: a failed nomination check fails the checklist
+  // outright, not only after the other checks reach a terminal state.
+  public void Fail()
+  {
+    if (State == IceChecklistState.Running)
+    {
+      State = IceChecklistState.Failed;
+    }
+  }
+
   public IceCandidatePair? FindPair(IceCandidatePair probe)
   {
     ArgumentNullException.ThrowIfNull(probe);
@@ -136,6 +146,20 @@ public sealed class IceChecklist
   {
     ArgumentNullException.ThrowIfNull(pair);
     _validPairs.RemoveAll(pair.Equals);
+  }
+
+  // Replays the triggered-check order of an earlier checklist after a rebuild.
+  public void RequeueTriggeredFrom(IceChecklist other)
+  {
+    ArgumentNullException.ThrowIfNull(other);
+    foreach (var pair in other._triggered)
+    {
+      var stored = FindPair(pair);
+      if (stored is not null)
+      {
+        EnqueueTriggered(stored);
+      }
+    }
   }
 
   // The scheduling of RFC 8445 section 6.1.4.2: the triggered-check queue first, then the

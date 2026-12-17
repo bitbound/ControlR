@@ -100,6 +100,16 @@ public class IceCandidateTests
   }
 
   [Fact]
+  public void ToString_PeerReflexiveWithoutRelatedFields_OmitsTheBaseFields()
+  {
+    // A remote peer-reflexive candidate learned from an inbound request has a base the receiver
+    // never learns. RFC 8445 section 7.3.1.3.
+    var candidate = Build(IceCandidateType.PeerReflexive) with { Priority = 1862270975 };
+
+    Assert.Equal("candidate:1 1 udp 1862270975 192.168.0.107 45000 typ prflx", candidate.ToString());
+  }
+
+  [Fact]
   public void ToString_ServerReflexiveWithoutRelatedFields_ThrowsInvalidOperationException()
   {
     var candidate = Build(IceCandidateType.ServerReflexive);

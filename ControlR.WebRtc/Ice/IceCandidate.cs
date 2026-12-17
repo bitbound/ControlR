@@ -68,10 +68,12 @@ public sealed record IceCandidate
   // RFC 8445 section 5.1.1.3: two candidates share a foundation when they have the same type,
   // the same base, and came from the same STUN server. The transport is always UDP here, so it
   // cannot differentiate. The value itself is arbitrary, so a hash of the inputs is used.
-  public static string ComputeFoundation(IceCandidateType type, IPAddress baseAddress, IPAddress? serverAddress)
+  // Learned peer-reflexive candidates pass a discriminator because section 7.3.1.3 demands a
+  // foundation distinct from every other remote candidate.
+  public static string ComputeFoundation(IceCandidateType type, IPAddress baseAddress, IPAddress? serverAddress, string? discriminator = null)
   {
     ArgumentNullException.ThrowIfNull(baseAddress);
-    var key = $"{(int)type}|{baseAddress}|{serverAddress}";
+    var key = $"{(int)type}|{baseAddress}|{serverAddress}{(discriminator is null ? string.Empty : $"|{discriminator}")}";
     return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16];
   }
 
@@ -95,7 +97,13 @@ public sealed record IceCandidate
     }
     else if (RelatedAddress is null || RelatedPort is null)
     {
-      throw new InvalidOperationException("A reflexive or relayed candidate requires both raddr and rport. RFC 8839 section 5.1.");
+      // A remote peer-reflexive candidate learned from an inbound request has a base the
+      // receiver never learns, so section 7.3.1.3 defines no raddr for it. Server-reflexive and
+      // relayed candidates always carry their base.
+      if (Type != IceCandidateType.PeerReflexive)
+      {
+        throw new InvalidOperationException("A server-reflexive or relayed candidate requires both raddr and rport. RFC 8839 section 5.1.");
+      }
     }
     else
     {

@@ -58,6 +58,13 @@ public sealed class IceUdpTransport : IAsyncDisposable
     _udp.Send(message.Write(), remote);
   }
 
+  public void Send(byte[] datagram, IPEndPoint remote)
+  {
+    ArgumentNullException.ThrowIfNull(datagram);
+    ArgumentNullException.ThrowIfNull(remote);
+    _udp.Send(datagram, remote);
+  }
+
   public Task<StunMessage?> SendRequestAsync(StunMessage request, string? password, IPEndPoint remote, CancellationToken cancellationToken)
   {
     ArgumentNullException.ThrowIfNull(remote);
