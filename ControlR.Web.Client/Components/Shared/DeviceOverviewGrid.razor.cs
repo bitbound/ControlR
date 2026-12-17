@@ -35,7 +35,11 @@ public partial class DeviceOverviewGrid
 
   protected override void OnParametersSet()
   {
-    _aliasValue = Device.Alias;
+    // Device heartbeats re-render this component with a fresh DTO; keep the in-progress edit.
+    if (!_isEditingAlias)
+    {
+      _aliasValue = Device.Alias;
+    }
     base.OnParametersSet();
   }
 
