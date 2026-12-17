@@ -5,11 +5,31 @@ namespace ControlR.WebRtc.Tests.Stun;
 
 public class StunClientTests
 {
+  [Fact]
+  public async Task CancelTransaction_WhenInFlight_StopsRetransmissionAndCancelsTheAwaitingRequest()
+  {
+    // RFC 8445 section 7.3.1.4: the cancelled transaction retransmits no further and is not
+    // scored as a timeout.
+    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var (client, sends) = BuildClient(gate.Task);
+    var request = BuildRequest();
+
+    var pendingRequest = client.RequestAsync(request, null, Send(sends), CancellationToken.None);
+    Assert.Single(sends);
+
+    client.CancelTransaction(request.TransactionId.Span);
+    gate.SetResult();
+
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pendingRequest);
+    Assert.Single(sends);
+  }
+
   [Theory]
   [InlineData(-1)]
-  public void Ctor_WhenRetransmissionBudgetInvalid_ThrowsArgumentOutOfRangeException(int maxRetransmissions)
+  [InlineData(0)]
+  public void Ctor_WhenRequestCountInvalid_ThrowsArgumentOutOfRangeException(int requestCount)
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => new StunClient(static (_, _) => Task.CompletedTask, TimeSpan.FromMilliseconds(500), maxRetransmissions));
+    Assert.Throws<ArgumentOutOfRangeException>(() => new StunClient(static (_, _) => Task.CompletedTask, TimeSpan.FromMilliseconds(500), requestCount));
   }
 
   [Fact]
@@ -139,12 +159,13 @@ public class StunClientTests
 
     Assert.Null(result);
 
-    // Initial send plus Rc of 7 retransmissions, RFC 8489 section 6.2.1.
-    Assert.Equal(8, sends.Count);
+    // Rc of 7 total requests, then Rm times the RTO of silence after the last one.
+    // RFC 8489 section 6.2.1.
+    Assert.Equal(7, sends.Count);
     Assert.Equal(7, delays.Count);
     Assert.Equal(TimeSpan.FromMilliseconds(500), delays[0]);
     Assert.Equal(TimeSpan.FromSeconds(16), delays[5]);
-    Assert.Equal(TimeSpan.FromSeconds(32), delays[6]);
+    Assert.Equal(TimeSpan.FromSeconds(8), delays[6]);
   }
 
   [Fact]

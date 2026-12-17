@@ -59,8 +59,9 @@ public sealed class IceChecklist
   }
 
   // RFC 8445 section 6.1.2.5 discards the lowest priorities once the cap is reached. The stored
-  // instance of an equal pair is kept so references elsewhere stay valid.
-  public IceCandidatePair AddPair(IceCandidatePair pair)
+  // instance of an equal pair is kept so references elsewhere stay valid. A pair that is itself
+  // discarded at the cap comes back null, so callers never check a pair outside the checklist.
+  public IceCandidatePair? AddPair(IceCandidatePair pair)
   {
     ArgumentNullException.ThrowIfNull(pair);
     var existing = FindPair(pair);
@@ -76,7 +77,7 @@ public sealed class IceChecklist
       _pairs.RemoveAt(_pairs.Count - 1);
     }
 
-    return pair;
+    return FindPair(pair);
   }
 
   // RFC 8445 section 7.2.5.3.2: a valid pair enters the valid list with the nominated flag

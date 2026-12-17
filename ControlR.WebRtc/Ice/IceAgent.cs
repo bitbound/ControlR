@@ -41,6 +41,7 @@ public sealed class IceAgent : IAsyncDisposable
   private IceChecklist _checklist;
   private bool _nominatedOnce;
   private Task? _pacingLoop;
+  private bool _remoteCredentialsSupplied;
   private string? _remotePassword;
   private string? _remoteUsernameFragment;
   private IceCandidatePair? _selectedPair;
@@ -138,6 +139,7 @@ public sealed class IceAgent : IAsyncDisposable
     {
       _remoteUsernameFragment = remoteUsernameFragment;
       _remotePassword = remotePassword;
+      _remoteCredentialsSupplied = true;
       foreach (var candidate in candidates)
       {
         // A peer-reflexive candidate learned from an inbound request is superseded by the
@@ -294,12 +296,12 @@ public sealed class IceAgent : IAsyncDisposable
       return;
     }
 
-    var roleAttribute = Role == IceRole.Controlling ? StunAttributeType.IceControlling : StunAttributeType.IceControlled;
-    var conflicts = request.TryGetUInt64(roleAttribute, out var peerTieBreaker);
     IceCandidate? learned = null;
     IceCandidatePair? selected = null;
     lock (_gate)
     {
+      var roleAttribute = Role == IceRole.Controlling ? StunAttributeType.IceControlling : StunAttributeType.IceControlled;
+      var conflicts = request.TryGetUInt64(roleAttribute, out var peerTieBreaker);
       if (conflicts)
       {
         if (_tieBreaker >= peerTieBreaker)
@@ -317,6 +319,12 @@ public sealed class IceAgent : IAsyncDisposable
       var remoteCandidate = _remoteCandidates.FirstOrDefault(candidate => candidate.EndPoint.Equals(remote) && candidate.ComponentId == host.Candidate.ComponentId);
       if (remoteCandidate is null)
       {
+        if (_remoteCandidates.Count >= _pairCountLimit)
+        {
+          // A peer spraying source addresses must not grow the tables past the pair budget.
+          return;
+        }
+
         // Section 7.3.1.3: the source address is a new peer-reflexive remote candidate whose
         // priority is the request's PRIORITY and whose foundation is arbitrary and distinct.
         remoteCandidate = new IceCandidate
@@ -335,6 +343,11 @@ public sealed class IceAgent : IAsyncDisposable
       // Section 7.3.1.4: look the constructed pair up in the checklist and trigger a check.
       var probe = new IceCandidatePair(host.Candidate, remoteCandidate, Role);
       var found = _checklist.FindPair(probe) ?? _checklist.AddPair(probe);
+      if (found is null)
+      {
+        return;
+      }
+
       var useCandidate = request.Contains(StunAttributeType.UseCandidate);
       if (found.State == IceCandidatePairState.Succeeded)
       {
@@ -347,8 +360,15 @@ public sealed class IceAgent : IAsyncDisposable
           }
         }
       }
-      else
+      else if (_checklist.State != IceChecklistState.Completed)
       {
+        if (found.State == IceCandidatePairState.InProgress && _pendingChecks.TryGetValue(found, out var supersededTransactionId))
+        {
+          // Section 7.3.1.4: the triggered check replaces the in-progress transaction, which
+          // stops retransmitting and must not be scored as a failure.
+          host.Transport.CancelRequest(supersededTransactionId);
+        }
+
         _checklist.EnqueueTriggered(found);
         if (useCandidate)
         {
@@ -408,6 +428,14 @@ public sealed class IceAgent : IAsyncDisposable
       var localMatch = _localCandidates.FirstOrDefault(candidate => candidate.EndPoint.Equals(mappedEndPoint));
       if (localMatch is null)
       {
+        if (_localCandidates.Count >= _pairCountLimit)
+        {
+          // A peer answering with fresh mapped addresses must not grow the tables past the
+          // pair budget.
+          OnCheckFailedCore(pair);
+          return;
+        }
+
         // Section 7.2.5.3.1: the mapped address is a new peer-reflexive local candidate whose
         // base is the local candidate that sent the request and whose priority is the PRIORITY
         // the request carried.
@@ -511,9 +539,18 @@ public sealed class IceAgent : IAsyncDisposable
     }
     catch (OperationCanceledException)
     {
+      lock (_gate)
+      {
+        // Drop only this transaction's id; a triggered recheck may already own the pair again.
+        if (_pendingChecks.TryGetValue(pair, out var recorded) && recorded.AsSpan().SequenceEqual(request.TransactionId.Span))
+        {
+          _pendingChecks.Remove(pair);
+        }
+      }
+
       return;
     }
-    catch (SocketException)
+    catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
     {
       response = null;
     }
@@ -563,7 +600,11 @@ public sealed class IceAgent : IAsyncDisposable
     var fresh = new IceChecklist(_pairCountLimit);
     foreach (var formed in IceChecklist.FormPairs([.. _localCandidates], [.. _remoteCandidates], Role, _pairCountLimit))
     {
-      var stored = fresh.AddPair(formed);
+      if (fresh.AddPair(formed) is not { } stored)
+      {
+        continue;
+      }
+
       var earlier = previous.FindPair(stored);
       if (earlier is not null)
       {
@@ -619,7 +660,7 @@ public sealed class IceAgent : IAsyncDisposable
     catch (OperationCanceledException)
     {
     }
-    catch (SocketException)
+    catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
     {
     }
   }
@@ -633,20 +674,29 @@ public sealed class IceAgent : IAsyncDisposable
       {
         cancellationToken.ThrowIfCancellationRequested();
         IceCandidatePair? pair;
-        IceChecklistState state;
         lock (_gate)
         {
           pair = _checklist.TakeNextCheck();
-          state = _checklist.State;
+          if (pair is null)
+          {
+            if (_checklist.State != IceChecklistState.Running)
+            {
+              return;
+            }
+
+            if (_remoteCredentialsSupplied && !_checklist.HasPendingWork())
+            {
+              // No pair can ever form, so the checklist fails instead of pacing forever.
+              _checklist.Fail();
+              TryCompleteLocked();
+              return;
+            }
+          }
         }
 
         if (pair is not null)
         {
           _ = PerformCheckAsync(pair, cancellationToken);
-        }
-        else if (state != IceChecklistState.Running)
-        {
-          return;
         }
 
         await _delayAsync(PacingInterval, cancellationToken).ConfigureAwait(false);
@@ -665,12 +715,13 @@ public sealed class IceAgent : IAsyncDisposable
     _checklist.UpdateState();
     if (_checklist.State == IceChecklistState.Completed)
     {
-      if (_selectedPair is null)
+      if (_selectedPair is not null)
       {
-        _selectedPair = _checklist.ValidPairs.First(static candidate => candidate.Nominated);
-        _completion.TrySetResult(_selectedPair);
+        return null;
       }
 
+      _selectedPair = _checklist.ValidPairs.First(static candidate => candidate.Nominated);
+      _completion.TrySetResult(_selectedPair);
       return _selectedPair;
     }
 

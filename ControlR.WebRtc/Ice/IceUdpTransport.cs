@@ -39,6 +39,11 @@ public sealed class IceUdpTransport : IAsyncDisposable
   // RFC 8445 section 7.3.
   public string? RequestVerificationPassword { get; set; }
 
+  public void CancelRequest(ReadOnlySpan<byte> transactionId)
+  {
+    Client.CancelTransaction(transactionId);
+  }
+
   public async ValueTask DisposeAsync()
   {
     _closed.Cancel();

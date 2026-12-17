@@ -11,18 +11,21 @@ namespace ControlR.WebRtc.Stun;
 // connectivity checks to candidate addresses.
 public sealed class StunClient
 {
-  // RFC 8489 section 6.2.1: RTO of 500 ms and Rc of 7 retransmissions recommended for clients.
-  private const int DefaultMaxRetransmissions = 7;
+  // RFC 8489 section 6.2.1: Rc of 7 total requests and Rm of 16 RTO of silence after the last
+  // request before the transaction is considered failed.
+  private const int DefaultFailureTimeoutFactor = 16;
+  private const int DefaultRequestCount = 7;
 
   private static readonly TimeSpan _defaultInitialRetransmissionTimeout = TimeSpan.FromMilliseconds(500);
 
   private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
+  private readonly int _failureTimeoutFactor;
   private readonly TimeSpan _initialRetransmissionTimeout;
-  private readonly int _maxRetransmissions;
   private readonly ConcurrentDictionary<string, PendingTransaction> _pending = [];
+  private readonly int _requestCount;
 
   public StunClient()
-      : this(Task.Delay, _defaultInitialRetransmissionTimeout, DefaultMaxRetransmissions)
+      : this(Task.Delay, _defaultInitialRetransmissionTimeout, DefaultRequestCount, DefaultFailureTimeoutFactor)
   {
   }
 
@@ -31,7 +34,8 @@ public sealed class StunClient
   public StunClient(
       Func<TimeSpan, CancellationToken, Task> delayAsync,
       TimeSpan initialRetransmissionTimeout,
-      int maxRetransmissions)
+      int requestCount,
+      int failureTimeoutFactor = DefaultFailureTimeoutFactor)
   {
     ArgumentNullException.ThrowIfNull(delayAsync);
     if (initialRetransmissionTimeout <= TimeSpan.Zero)
@@ -39,21 +43,39 @@ public sealed class StunClient
       throw new ArgumentOutOfRangeException(nameof(initialRetransmissionTimeout), "The retransmission timeout must be positive. RFC 8489 section 7.2.1 requires at least 500 ms in practice.");
     }
 
-    if (maxRetransmissions < 0)
+    if (requestCount < 1)
     {
-      throw new ArgumentOutOfRangeException(nameof(maxRetransmissions), "The retransmission count cannot be negative.");
+      throw new ArgumentOutOfRangeException(nameof(requestCount), "The request count must be positive. Rc counts the initial request too.");
+    }
+
+    if (failureTimeoutFactor < 0)
+    {
+      throw new ArgumentOutOfRangeException(nameof(failureTimeoutFactor), "The failure timeout factor cannot be negative.");
     }
 
     _delayAsync = delayAsync;
     _initialRetransmissionTimeout = initialRetransmissionTimeout;
-    _maxRetransmissions = maxRetransmissions;
+    _requestCount = requestCount;
+    _failureTimeoutFactor = failureTimeoutFactor;
+  }
+
+  // RFC 8445 section 7.3.1.4: a triggered check cancels the in-progress transaction of the same
+  // pair. Retransmission stops, a late response is dropped, and the awaiting RequestAsync throws
+  // instead of reporting the null result a timeout produces.
+  public void CancelTransaction(ReadOnlySpan<byte> transactionId)
+  {
+    if (_pending.Remove(ToKey(transactionId), out var pending))
+    {
+      pending.Cancelled.TrySetResult(true);
+    }
   }
 
   // Sends the request and completes when its response arrives, the retransmission budget is
-  // spent (null), or the token cancels. A request with a password is authenticated, and its
-  // response must then carry a valid MESSAGE-INTEGRITY or MESSAGE-INTEGRITY-SHA256 attribute.
-  // When expectedRemoteEndPoint is given, only a datagram from that address completes the
-  // transaction, which is the connectivity-check symmetry of RFC 8445 section 7.2.5.2.1.
+  // spent (null), or the token or an owner cancellation ends it. A request with a password is
+  // authenticated, and its response must then carry a valid MESSAGE-INTEGRITY or
+  // MESSAGE-INTEGRITY-SHA256 attribute. When expectedRemoteEndPoint is given, only a datagram
+  // from that address completes the transaction, which is the connectivity-check symmetry of
+  // RFC 8445 section 7.2.5.2.1.
   public async Task<StunMessage?> RequestAsync(
       StunMessage request,
       string? password,
@@ -83,7 +105,13 @@ public sealed class StunClient
     }
 
     _ = RetransmitAsync(pending, datagram, sendAsync, cancellationToken);
-    return await pending.Completion.Task.ConfigureAwait(false);
+    var completed = await Task.WhenAny(pending.Completion.Task, pending.Cancelled.Task).ConfigureAwait(false);
+    if (completed == pending.Completion.Task)
+    {
+      return await pending.Completion.Task.ConfigureAwait(false);
+    }
+
+    throw new OperationCanceledException("The owner cancelled the transaction. RFC 8445 section 7.3.1.4.");
   }
 
   // Feeds a received datagram in. Returns true when it completed a client transaction, so the
@@ -142,12 +170,12 @@ public sealed class StunClient
     try
     {
       var timeout = _initialRetransmissionTimeout;
-      for (var attempt = 0; attempt <= _maxRetransmissions; attempt++)
+      for (var attempt = 1; attempt <= _requestCount; attempt++)
       {
-        if (attempt > 0)
+        if (attempt > 1)
         {
           await _delayAsync(timeout, cancellationToken).ConfigureAwait(false);
-          if (pending.Completion.Task.IsCompleted)
+          if (pending.Completion.Task.IsCompleted || pending.Cancelled.Task.IsCompleted)
           {
             return;
           }
@@ -158,6 +186,9 @@ public sealed class StunClient
         await sendAsync(datagram, cancellationToken).ConfigureAwait(false);
       }
 
+      // Section 6.2.1: after the last request the client waits Rm times the RTO so a late
+      // response to that final request still wins the race against failure.
+      await _delayAsync(_failureTimeoutFactor * _initialRetransmissionTimeout, cancellationToken).ConfigureAwait(false);
       _pending.TryRemove(pending.Key, out _);
       pending.Completion.TrySetResult(null);
     }
@@ -177,5 +208,8 @@ public sealed class StunClient
       string Key,
       string? Password,
       IPEndPoint? ExpectedRemoteEndPoint,
-      TaskCompletionSource<StunMessage?> Completion);
+      TaskCompletionSource<StunMessage?> Completion)
+  {
+    public TaskCompletionSource<bool> Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+  }
 }

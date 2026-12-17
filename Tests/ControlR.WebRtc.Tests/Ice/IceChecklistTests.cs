@@ -9,11 +9,22 @@ public class IceChecklistTests
   public void AddPair_WhenAnEqualPairIsListed_KeepsTheStoredInstance()
   {
     var checklist = new IceChecklist();
-    var stored = checklist.AddPair(Pair(Host(2130706431, "10.0.0.1", 40000), "10.0.0.2"));
+    var stored = Add(checklist, Pair(Host(2130706431, "10.0.0.1", 40000), "10.0.0.2"));
     var equalButDistinct = Pair(Host(2130706431, "10.0.0.1", 40000), "10.0.0.2");
 
-    Assert.Same(stored, checklist.AddPair(equalButDistinct));
+    Assert.Same(stored, Add(checklist, equalButDistinct));
     Assert.Single(checklist.Pairs);
+  }
+
+  [Fact]
+  public void AddPair_WhenTheNewPairIsPrunedByTheCap_ReturnsNull()
+  {
+    var checklist = new IceChecklist(pairCountLimit: 1);
+    var kept = Add(checklist, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
+
+    Assert.Null(checklist.AddPair(Pair(Host(100, "10.0.0.1", 40002), "10.0.0.3")));
+    Assert.Single(checklist.Pairs);
+    Assert.Same(kept, checklist.Pairs[0]);
   }
 
   [Fact]
@@ -31,7 +42,7 @@ public class IceChecklistTests
   public void EnqueueTriggered_WhenAlreadyQueued_DoesNotDuplicateThePair()
   {
     var checklist = new IceChecklist();
-    var pair = checklist.AddPair(Pair(Host(2130706431, "10.0.0.1", 40000), "10.0.0.2"));
+    var pair = Add(checklist, Pair(Host(2130706431, "10.0.0.1", 40000), "10.0.0.2"));
 
     checklist.EnqueueTriggered(pair);
     checklist.EnqueueTriggered(Pair(Host(2130706431, "10.0.0.1", 40000), "10.0.0.2"));
@@ -108,8 +119,8 @@ public class IceChecklistTests
   public void TakeNextCheck_FallsThroughTheFoundationsAndEndsEmpty()
   {
     var checklist = new IceChecklist();
-    var first = checklist.AddPair(Pair(Host(300, "10.0.0.1", 40001, foundation: "f1"), "10.0.0.2"));
-    var second = checklist.AddPair(Pair(Host(200, "10.0.0.1", 40002, foundation: "f2"), "10.0.0.2"));
+    var first = Add(checklist, Pair(Host(300, "10.0.0.1", 40001, foundation: "f1"), "10.0.0.2"));
+    var second = Add(checklist, Pair(Host(200, "10.0.0.1", 40002, foundation: "f2"), "10.0.0.2"));
 
     first.State = IceCandidatePairState.Waiting;
 
@@ -122,9 +133,9 @@ public class IceChecklistTests
   public void TakeNextCheck_KeepsFoundationsFrozenWhileTheFoundationHasWorkInFlight()
   {
     var checklist = new IceChecklist();
-    var inFoundationOne = checklist.AddPair(Pair(Host(300, "10.0.0.1", 40001, foundation: "f1"), "10.0.0.2"));
-    var alsoFoundationOne = checklist.AddPair(Pair(Host(250, "10.0.0.1", 40002, foundation: "f1"), "10.0.0.3"));
-    var otherFoundation = checklist.AddPair(Pair(Host(200, "10.0.0.4", 40003, foundation: "f2"), "10.0.0.2"));
+    var inFoundationOne = Add(checklist, Pair(Host(300, "10.0.0.1", 40001, foundation: "f1"), "10.0.0.2"));
+    var alsoFoundationOne = Add(checklist, Pair(Host(250, "10.0.0.1", 40002, foundation: "f1"), "10.0.0.3"));
+    var otherFoundation = Add(checklist, Pair(Host(200, "10.0.0.4", 40003, foundation: "f2"), "10.0.0.2"));
     inFoundationOne.State = IceCandidatePairState.Waiting;
 
     Assert.Equal(inFoundationOne, checklist.TakeNextCheck());
@@ -136,8 +147,8 @@ public class IceChecklistTests
   public void TakeNextCheck_PicksTheTriggeredPairBeforeTheHighestPriorityWaitingPair()
   {
     var checklist = new IceChecklist();
-    var high = checklist.AddPair(Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
-    var triggered = checklist.AddPair(Pair(Host(100, "10.0.0.1", 40002), "10.0.0.2"));
+    var high = Add(checklist, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
+    var triggered = Add(checklist, Pair(Host(100, "10.0.0.1", 40002), "10.0.0.2"));
     high.State = IceCandidatePairState.Waiting;
 
     checklist.EnqueueTriggered(triggered);
@@ -151,8 +162,8 @@ public class IceChecklistTests
   public void TakeNextCheck_WhenPrioritiesTie_PicksTheLowerComponentId()
   {
     var checklist = new IceChecklist();
-    var firstComponent = checklist.AddPair(Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2", componentId: 1));
-    var secondComponent = checklist.AddPair(Pair(Host(300, "10.0.0.1", 40001, componentId: 2), "10.0.0.2", componentId: 2));
+    var firstComponent = Add(checklist, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2", componentId: 1));
+    var secondComponent = Add(checklist, Pair(Host(300, "10.0.0.1", 40001, componentId: 2), "10.0.0.2", componentId: 2));
     firstComponent.State = IceCandidatePairState.Waiting;
     secondComponent.State = IceCandidatePairState.Waiting;
 
@@ -164,8 +175,8 @@ public class IceChecklistTests
   public void UnfreezeFoundation_MovesOnlyTheSameFoundationFromFrozenToWaiting()
   {
     var checklist = new IceChecklist();
-    var same = checklist.AddPair(Pair(Host(300, "10.0.0.1", 40002, foundation: "f1"), "10.0.0.3"));
-    var other = checklist.AddPair(Pair(Host(200, "10.0.0.1", 40003, foundation: "f2"), "10.0.0.2"));
+    var same = Add(checklist, Pair(Host(300, "10.0.0.1", 40002, foundation: "f1"), "10.0.0.3"));
+    var other = Add(checklist, Pair(Host(200, "10.0.0.1", 40003, foundation: "f2"), "10.0.0.2"));
 
     checklist.UnfreezeFoundation("f1|remotef");
 
@@ -177,7 +188,7 @@ public class IceChecklistTests
   public void UpdateState_WhenEveryComponentHasANominatedValidPair_Completes()
   {
     var checklist = new IceChecklist();
-    var pair = checklist.AddPair(Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
+    var pair = Add(checklist, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
     checklist.AddValidPair(pair).Nominated = true;
 
     checklist.UpdateState();
@@ -189,7 +200,7 @@ public class IceChecklistTests
   public void UpdateState_WhenPairsAreTerminalWithoutAValidPairForAComponent_Fails()
   {
     var checklist = new IceChecklist();
-    var pair = checklist.AddPair(Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
+    var pair = Add(checklist, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
     pair.State = IceCandidatePairState.Failed;
 
     checklist.UpdateState();
@@ -201,7 +212,7 @@ public class IceChecklistTests
   public void UpdateState_WhenValidPairIsNotNominated_StaysRunning()
   {
     var checklist = new IceChecklist();
-    var pair = checklist.AddPair(Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
+    var pair = Add(checklist, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
     checklist.AddValidPair(pair);
     pair.State = IceCandidatePairState.Succeeded;
 
@@ -214,13 +225,18 @@ public class IceChecklistTests
   public void UpdateState_WhileAnyPairHasChecksRemaining_StaysRunning()
   {
     var checklist = new IceChecklist();
-    var failed = checklist.AddPair(Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
-    checklist.AddPair(Pair(Host(200, "10.0.0.1", 40002), "10.0.0.2"));
+    var failed = Add(checklist, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
+    Add(checklist, Pair(Host(200, "10.0.0.1", 40002), "10.0.0.2"));
     failed.State = IceCandidatePairState.Failed;
 
     checklist.UpdateState();
 
     Assert.Equal(IceChecklistState.Running, checklist.State);
+  }
+
+  private static IceCandidatePair Add(IceChecklist checklist, IceCandidatePair pair)
+  {
+    return checklist.AddPair(pair) ?? throw new InvalidOperationException("The pair was expected to survive the cap.");
   }
 
   private static IceCandidate Host(uint priority, string address, int port, int componentId = 1, string foundation = "localf")
