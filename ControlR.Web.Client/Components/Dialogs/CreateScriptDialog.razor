@@ -1,0 +1,22 @@
+@* Collects both values a new script cannot exist without, so the author sees them together instead
+   of answering one prompt per field. *@
+<MudDialog>
+  <DialogContent>
+    <MudStack Spacing="3">
+      <MudTextField T="string" Value="@_name" ValueChanged="OnNameChanged" Label="Name"
+                    Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                    MaxLength="@DtoLimits.ScriptNameMaxLength"
+                    HelperText="Names must be unique within a folder."
+                    Validation="@NameValidator" Required="true" OnKeyUp="InputKeyUp" />
+      <MudNumericField T="int?" @bind-Value="_timeoutSeconds" Label="Script timeout (seconds)"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                       Min="@DtoLimits.ScriptTimeoutSecondsMin" Max="@DtoLimits.ScriptTimeoutSecondsMax"
+                       HelperText="How long the script may run on a device before the agent stops it."
+                       OnKeyUp="InputKeyUp" />
+    </MudStack>
+  </DialogContent>
+  <DialogActions>
+    <MudButton OnClick="Cancel">Cancel</MudButton>
+    <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit" Disabled="@(!CanSubmit)">Create</MudButton>
+  </DialogActions>
+</MudDialog>
