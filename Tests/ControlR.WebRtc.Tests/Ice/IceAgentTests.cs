@@ -45,6 +45,17 @@ public class IceAgentTests
   }
 
   [Fact]
+  public async Task OpenSelectedPair_BeforeAPairIsSelected_ReturnsNull()
+  {
+    var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await agent.StartAsync(cancellation.Token);
+
+    Assert.Null(agent.OpenSelectedPair());
+    await agent.DisposeAsync();
+  }
+
+  [Fact]
   public async Task RemoteCandidateLearned_WhenTheSubscriberThrows_TheAgentKeepsAnsweringInboundChecks()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));

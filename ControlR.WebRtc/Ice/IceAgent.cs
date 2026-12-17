@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using ControlR.WebRtc.Dtls;
 using ControlR.WebRtc.Stun;
 
 namespace ControlR.WebRtc.Ice;
@@ -194,6 +195,23 @@ public sealed class IceAgent : IAsyncDisposable
 
     _completion.TrySetCanceled(_closed.Token);
     _closed.Dispose();
+  }
+
+  // Returns the selected pair's socket as a datagram channel to the peer, or null until a pair
+  // is selected.
+  public IDtlsDatagramTransport? OpenSelectedPair()
+  {
+    lock (_gate)
+    {
+      if (_selectedPair is null
+          || !_hostsByBase.TryGetValue(_selectedPair.BaseEndPoint, out var host)
+          || host is null)
+      {
+        return null;
+      }
+
+      return new IcePairDatagramTransport(host.Transport, _selectedPair.Remote.EndPoint);
+    }
   }
 
   // Gathers host candidates and, with a STUN server configured, the server-reflexive ones,

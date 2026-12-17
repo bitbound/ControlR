@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using ControlR.WebRtc.Dtls;
 using ControlR.WebRtc.Stun;
 
 namespace ControlR.WebRtc.Ice;
@@ -22,6 +23,10 @@ public sealed class IceUdpTransport : IAsyncDisposable
     LocalEndPoint = (IPEndPoint)_udp.Client.LocalEndPoint!;
     Client = new StunClient();
   }
+
+  // Fires for datagrams whose first byte falls in the DTLS range of RFC 7983 section 7. STUN
+  // never reaches this event.
+  public event Action<ReadOnlyMemory<byte>, IPEndPoint>? DtlsDatagramReceived;
 
   // Fires for STUN requests and indications the transport received and no client transaction consumed.
   public event Action<StunMessage, IPEndPoint>? RequestReceived;
@@ -71,6 +76,12 @@ public sealed class IceUdpTransport : IAsyncDisposable
     _udp.Send(datagram, remote);
   }
 
+  public void Send(ReadOnlySpan<byte> datagram, IPEndPoint remote)
+  {
+    ArgumentNullException.ThrowIfNull(remote);
+    _udp.Send(datagram, remote);
+  }
+
   public Task<StunMessage?> SendRequestAsync(StunMessage request, string? password, IPEndPoint remote, CancellationToken cancellationToken)
   {
     ArgumentNullException.ThrowIfNull(remote);
@@ -98,6 +109,20 @@ public sealed class IceUdpTransport : IAsyncDisposable
       {
         cancellationToken.ThrowIfCancellationRequested();
         var received = await _udp.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+        if (DtlsRecordCodec.IsDtlsDatagram(received.Buffer.AsSpan()))
+        {
+          try
+          {
+            DtlsDatagramReceived?.Invoke(received.Buffer, received.RemoteEndPoint);
+          }
+          catch (Exception)
+          {
+            // A faulty subscriber must not leave the socket deaf for the rest of the session.
+          }
+
+          continue;
+        }
+
         if (Client.TryHandleResponse(received.Buffer, received.RemoteEndPoint))
         {
           continue;
