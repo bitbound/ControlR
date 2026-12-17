@@ -41,7 +41,7 @@ public static class IceCandidateParser
       return false;
     }
 
-    if (!IsCanonicalDigits(fields[1], 3) || fields[1] != "1")
+    if (!IsDigits(fields[1], 3) || !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var componentId) || componentId != 1)
     {
       error = $"The data channel has the single component 1. RFC 8839 section 5.1. Found: {fields[1]}";
       return false;
@@ -53,11 +53,11 @@ public static class IceCandidateParser
       return false;
     }
 
-    if (!IsCanonicalDigits(fields[3], 10)
+    if (!IsDigits(fields[3], 10)
         || !uint.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out var priority)
         || priority is < 1 or > int.MaxValue)
     {
-      error = $"The priority must be 1 to 2147483647 written without leading zeros. RFC 8839 section 5.1. Found: {fields[3]}";
+      error = $"The priority must be 1 to 2147483647. RFC 8839 section 5.1. Found: {fields[3]}";
       return false;
     }
 
@@ -115,9 +115,9 @@ public static class IceCandidateParser
       }
       else
       {
-        if (remaining < 2 || !IsToken(fields[index]) || !IsToken(fields[index + 1]))
+        if (remaining < 2 || !IsToken(fields[index]) || !IsVchar(fields[index + 1]))
         {
-          error = $"Every candidate extension is a name and a value token. RFC 8839 section 5.1. Found: {candidate}";
+          error = $"Every candidate extension is a token name and a printable value. RFC 8839 section 5.1. Found: {candidate}";
           return false;
         }
 
@@ -163,12 +163,11 @@ public static class IceCandidateParser
     return true;
   }
 
-  private static bool IsCanonicalDigits(string text, int maxDigits)
+  // The DIGIT productions of RFC 8839 section 5.1 admit leading zeros, so the value bound is
+  // the parse, not the digit count.
+  private static bool IsDigits(string text, int maxDigits)
   {
-    return text.Length is >= 1
-        && text.Length <= maxDigits
-        && text.All(char.IsAsciiDigit)
-        && (text.Length == 1 || text[0] != '0');
+    return text.Length is >= 1 && text.Length <= maxDigits && text.All(char.IsAsciiDigit);
   }
 
   // ice-char of RFC 8839 section 5.1.
@@ -177,7 +176,7 @@ public static class IceCandidateParser
     return text.Length is >= 1 and <= 32 && text.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/');
   }
 
-  // The RFC 4566 token character set, which bounds what an extension name or value may hold.
+  // The RFC 4566 token character set, which bounds an extension name.
   private static bool IsToken(string text)
   {
     return text.Length > 0 && text.All(static c => c is '!'
@@ -187,6 +186,12 @@ public static class IceCandidateParser
         or >= '0' and <= '9'
         or >= 'A' and <= 'Z'
         or >= '^' and <= '~');
+  }
+
+  // extension-att-value of RFC 8839 section 5.1 is *VCHAR, printable ASCII without space.
+  private static bool IsVchar(string text)
+  {
+    return text.Length > 0 && text.All(static c => c is >= '\u0021' and <= '\u007E');
   }
 
   // The grammar distinguishes the families by the presence of a colon, and the RFC makes an
@@ -218,7 +223,7 @@ public static class IceCandidateParser
   private static bool TryParsePort(string text, out int port)
   {
     port = 0;
-    if (!IsCanonicalDigits(text, 5) || !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
+    if (!IsDigits(text, 5) || !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
     {
       return false;
     }

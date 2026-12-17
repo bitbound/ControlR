@@ -102,24 +102,31 @@ public class IceAgentIntegrationTests
     Assert.Equal(IceRole.Controlled, agent.Role);
   }
 
-  [Fact]
-  public async Task BindingRequest_WhenItCarriesAnUnknownComprehensionRequiredAttribute_AnswersWith420()
+  // RFC 8489 section 6.3.1 answers unknown comprehension-required attributes with 420 before
+  // the method-usage checks, so the answer comes even without the ICE-required PRIORITY.
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public async Task BindingRequest_WhenItCarriesAnUnknownComprehensionRequiredAttribute_AnswersWith420(bool includePriority)
   {
-    // RFC 8489 section 6.3.1: a server seeing unknown comprehension-required attributes
-    // answers 420 listing them, and this agent must also learn and check nothing from it.
+    // A server seeing unknown comprehension-required attributes answers 420 listing them, and
+    // this agent must also learn and check nothing from it.
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     await using var agent = new IceAgent(IceRole.Controlled, includeLoopbackCandidates: true);
     await agent.StartAsync(cancellation.Token);
     var local = agent.LocalCandidates.First(candidate => IPAddress.IsLoopback(candidate.Address));
 
-    var request = new StunMessage(
-        StunMessageType.BindingRequest,
-        StunMessage.GenerateTransactionId(),
-        [
-          StunAttribute.Create(StunAttributeType.Username, $"{agent.LocalUsernameFragment}:probeufrag"),
-          StunAttribute.Create(StunAttributeType.Priority, 1862270975u),
-          StunAttribute.Create(0x002E, "opaque"),
-        ]);
+    var attributes = new List<StunAttribute>
+    {
+      StunAttribute.Create(StunAttributeType.Username, $"{agent.LocalUsernameFragment}:probeufrag"),
+      StunAttribute.Create(0x002E, "opaque"),
+    };
+    if (includePriority)
+    {
+      attributes.Add(StunAttribute.Create(StunAttributeType.Priority, 1862270975u));
+    }
+
+    var request = new StunMessage(StunMessageType.BindingRequest, StunMessage.GenerateTransactionId(), attributes);
     var datagram = request.WriteSigned(agent.LocalPassword, StunIntegrityAlgorithm.Sha1);
     using var probe = new UdpClient(local.Address.AddressFamily);
     probe.Send(datagram, datagram.Length, new IPEndPoint(local.Address, local.Port));

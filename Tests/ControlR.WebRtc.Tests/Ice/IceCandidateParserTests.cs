@@ -8,11 +8,23 @@ public class IceCandidateParserTests
   [Theory]
   [InlineData("2")]
   [InlineData("0")]
-  [InlineData("01")]
   [InlineData("1a")]
   public void TryParse_ComponentIdOtherThanOne_Fails(string component)
   {
     Assert.False(IceCandidateParser.TryParse($"candidate:1 {component} udp 1 192.0.2.1 5000 typ host", out _, out _));
+  }
+
+  [Fact]
+  public void TryParse_DigitFieldsWithLeadingZeros_AreAcceptedAndNormalized()
+  {
+    // The 1*DIGIT productions of RFC 8839 section 5.1 admit leading zeros within their digit
+    // bounds, so the limit is the parsed value and the serializer normalizes the field.
+    Assert.True(IceCandidateParser.TryParse("candidate:1 01 udp 0213070643 192.0.2.1 00080 typ host", out var candidate, out _));
+
+    Assert.Equal(1, candidate!.ComponentId);
+    Assert.Equal(213070643u, candidate.Priority);
+    Assert.Equal(80, candidate.Port);
+    Assert.Equal("candidate:1 1 udp 213070643 192.0.2.1 80 typ host", candidate.ToString());
   }
 
   [Fact]
@@ -28,6 +40,17 @@ public class IceCandidateParserTests
 
     Assert.Equal("generation 0 ufrag abcd network-id 3", candidate!.Extensions);
     Assert.Equal("candidate:1 1 udp 1 192.0.2.1 5000 typ host generation 0 ufrag abcd network-id 3", candidate.ToString());
+  }
+
+  [Fact]
+  public void TryParse_ExtensionValueWithPrintableNonTokenCharacters_Accepts()
+  {
+    // extension-att-value of RFC 8839 section 5.1 is *VCHAR, which admits ':' although the
+    // RFC 4566 token set does not.
+    Assert.True(IceCandidateParser.TryParse("candidate:1 1 udp 1 192.0.2.1 5000 typ host ufrag ab:cd", out var candidate, out _));
+
+    Assert.Equal("ufrag ab:cd", candidate!.Extensions);
+    Assert.Equal("candidate:1 1 udp 1 192.0.2.1 5000 typ host ufrag ab:cd", candidate.ToString());
   }
 
   [Theory]
@@ -89,7 +112,6 @@ public class IceCandidateParserTests
   [InlineData("0")]
   [InlineData("65536")]
   [InlineData("abc")]
-  [InlineData("00080")]
   public void TryParse_PortOutsideOneTo65535_Fails(string port)
   {
     Assert.False(IceCandidateParser.TryParse($"candidate:1 1 udp 1 192.0.2.1 {port} typ host", out _, out _));
@@ -98,7 +120,6 @@ public class IceCandidateParserTests
   [Theory]
   [InlineData("0")]
   [InlineData("2147483648")]
-  [InlineData("0100")]
   [InlineData("99999999999")]
   public void TryParse_PriorityOutsideOneTo2Power31MinusOne_Fails(string priority)
   {

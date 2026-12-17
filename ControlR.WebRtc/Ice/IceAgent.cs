@@ -340,18 +340,18 @@ public sealed class IceAgent : IAsyncDisposable
       return;
     }
 
-    if (!request.TryGetUInt32(StunAttributeType.Priority, out var peerPriority))
-    {
-      // Section 7.1.1: the PRIORITY attribute is required in a connectivity check.
-      return;
-    }
-
+    // RFC 8489 section 6.3.1 answers unknown comprehension-required attributes with 420 before
+    // the method-usage checking, so this gate precedes the required-attribute checks below.
     var unknownTypes = request.GetUnknownComprehensionRequiredAttributes();
     if (unknownTypes.Count > 0)
     {
-      // RFC 8489 section 6.3.1: unknown comprehension-required attributes draw a 420 listing
-      // them, and nothing is learned or triggered from such a request.
       host.Transport.SendSigned(BuildUnknownAttributesErrorResponse(request, unknownTypes), LocalPassword, remote);
+      return;
+    }
+
+    if (!request.TryGetUInt32(StunAttributeType.Priority, out var peerPriority))
+    {
+      // Section 7.1.1: the PRIORITY attribute is required in a connectivity check.
       return;
     }
 
