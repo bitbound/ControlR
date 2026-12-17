@@ -97,14 +97,16 @@ public static class IceCandidateGatherer
     };
   }
 
-  private static bool IsGatherableAddress(IPAddress address, bool includeLoopback)
+  internal static bool IsGatherableAddress(IPAddress address, bool includeLoopback)
   {
     if (address.AddressFamily is not (AddressFamily.InterNetwork or AddressFamily.InterNetworkV6))
     {
       return false;
     }
 
-    if (address.IsIPv6LinkLocal)
+    // RFC 8445 section 5.1.1.1: link-local and the deprecated IPv6 site-local range MUST NOT
+    // be gathered.
+    if (address.IsIPv6LinkLocal || address.IsIPv6SiteLocal)
     {
       return false;
     }
@@ -119,8 +121,30 @@ public static class IceCandidateGatherer
         return false;
       }
     }
+    else if (address.IsIPv4MappedToIPv6 || IsDeprecatedIpv4CompatibleAddress(address))
+    {
+      // RFC 8445 section 5.1.1.1: IPv4-mapped addresses SHOULD NOT be gathered on a stack that
+      // also supports IPv4, which this one always does, and the RFC 4291 IPv4-compatible form
+      // MUST NOT be gathered.
+      return false;
+    }
 
     return includeLoopback || !IPAddress.IsLoopback(address);
+  }
+
+  // The deprecated RFC 4291 form is twelve zero bytes followed by an IPv4 address.
+  private static bool IsDeprecatedIpv4CompatibleAddress(IPAddress address)
+  {
+    var bytes = address.GetAddressBytes();
+    for (var i = 0; i < 12; i++)
+    {
+      if (bytes[i] != 0)
+      {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   private static bool TryGetMappedAddress(StunMessage response, [NotNullWhen(true)] out IPEndPoint? mapped)

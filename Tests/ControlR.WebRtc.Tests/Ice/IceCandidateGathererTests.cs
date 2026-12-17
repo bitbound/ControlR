@@ -132,6 +132,28 @@ public class IceCandidateGathererTests
     Assert.Null(srflx);
   }
 
+  [Theory]
+  [InlineData("2001:db8::1", true)]
+  [InlineData("192.0.2.1", true)]
+  [InlineData("fe80::1", false)]
+  [InlineData("169.254.1.1", false)]
+  [InlineData("fec0::1", false)]
+  [InlineData("::192.0.2.1", false)]
+  [InlineData("::ffff:192.0.2.1", false)]
+  [InlineData("127.0.0.1", false)]
+  [InlineData("::1", false)]
+  public void IsGatherableAddress_AppliesTheRfc8445Section5111Exclusions(string address, bool gatherable)
+  {
+    Assert.Equal(gatherable, IceCandidateGatherer.IsGatherableAddress(IPAddress.Parse(address), includeLoopback: false));
+  }
+
+  [Theory]
+  [InlineData("127.0.0.1")]
+  public void IsGatherableAddress_WhenLoopbackIsIncluded_AcceptsLoopbackAddresses(string address)
+  {
+    Assert.True(IceCandidateGatherer.IsGatherableAddress(IPAddress.Parse(address), includeLoopback: true));
+  }
+
   private static async Task DisposeAllAsync(IReadOnlyList<GatheredHostCandidate> gathered)
   {
     foreach (var host in gathered)
