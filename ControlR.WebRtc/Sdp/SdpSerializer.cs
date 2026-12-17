@@ -12,7 +12,10 @@ public static class SdpSerializer
 
     public static string Serialize(DataSessionSdp model)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(model.Mid);
+        ThrowIfNotSerializable(model.Mid, nameof(model.Mid));
+        ThrowIfNotSerializable(model.OriginSessionId, nameof(model.OriginSessionId));
+        ThrowIfNotSerializable(model.IceUfrag, nameof(model.IceUfrag));
+        ThrowIfNotSerializable(model.IcePwd, nameof(model.IcePwd));
 
         var builder = new StringBuilder();
         builder.Append("v=0\r\n");
@@ -24,7 +27,7 @@ public static class SdpSerializer
         builder.Append("c=IN IP4 0.0.0.0\r\n");
         builder.Append($"a=mid:{model.Mid}\r\n");
         builder.Append($"a=sctp-port:{model.SctpPort}\r\n");
-        builder.Append($"a=max-message-size:{model.MaxMessageSize ?? DataSessionSdp.DefaultMaxMessageSize}\r\n");
+        builder.Append($"a=max-message-size:{model.MaxMessageSize}\r\n");
         builder.Append($"a=ice-ufrag:{model.IceUfrag}\r\n");
         builder.Append($"a=ice-pwd:{model.IcePwd}\r\n");
         builder.Append($"a=fingerprint:{model.Fingerprint}\r\n");
@@ -39,4 +42,12 @@ public static class SdpSerializer
         SdpSetupRole.Passive => "passive",
         _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown setup role."),
     };
+
+    private static void ThrowIfNotSerializable(string? value, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Contains('\r') || value.Contains('\n'))
+        {
+            throw new ArgumentException("The value cannot be written into an SDP line.", paramName);
+        }
+    }
 }

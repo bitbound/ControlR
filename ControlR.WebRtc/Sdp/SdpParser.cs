@@ -73,7 +73,7 @@ public static class SdpParser
                     }
 
                     var origin = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    if (origin.Length < 6 || !uint.TryParse(origin[2], NumberStyles.None, CultureInfo.InvariantCulture, out originVersion))
+                    if (origin.Length != 6 || !uint.TryParse(origin[2], NumberStyles.None, CultureInfo.InvariantCulture, out originVersion))
                     {
                         error = $"Malformed o= line: {line}";
                         return false;
@@ -157,7 +157,7 @@ public static class SdpParser
             return false;
         }
 
-        uint? maxMessageSize = null;
+        uint maxMessageSize = DataSessionSdp.DefaultMaxMessageSize;
         if (dataAttributes.TryGetValue("max-message-size", out var maxMessageSizeText))
         {
             if (!uint.TryParse(maxMessageSizeText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedSize))
@@ -268,9 +268,9 @@ public static class SdpParser
 
         if (!seenMedia)
         {
-            if (name == "fingerprint" && !TryCollectFingerprint(argument, sessionFingerprints, out error))
+            if (name == "fingerprint")
             {
-                return false;
+                return TryCollectFingerprint(argument, sessionFingerprints, out error);
             }
 
             return TryRecord(sessionAttributes, name, argument, "session", out error);
@@ -282,9 +282,9 @@ public static class SdpParser
             return true;
         }
 
-        if (name == "fingerprint" && !TryCollectFingerprint(argument, dataFingerprints, out error))
+        if (name == "fingerprint")
         {
-            return false;
+            return TryCollectFingerprint(argument, dataFingerprints, out error);
         }
 
         return TryRecord(dataAttributes, name, argument, "data section", out error);

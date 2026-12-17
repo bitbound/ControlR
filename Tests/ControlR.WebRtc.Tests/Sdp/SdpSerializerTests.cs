@@ -55,6 +55,18 @@ public class SdpSerializerTests
     }
 
     [Fact]
+    public void Serialize_WhenIcePwdContainsLineBreak_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { IcePwd = "dOTZKZNVlO9RSGsEGM63JXT2\r\na=setup:active" }));
+    }
+
+    [Fact]
+    public void Serialize_WhenMidContainsLineBreak_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { Mid = "0\r\na=setup:active" }));
+    }
+
+    [Fact]
     public void Serialize_WhenMidIsBlank_ThrowsArgumentException()
     {
         Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { Mid = " " }));

@@ -37,6 +37,17 @@ public class SdpParserTests
     }
 
     [Fact]
+    public void ParseSerializeRoundTrip_WhenMaxMessageSizeAbsent_StaysAtTheDefault()
+    {
+        var parsed = SdpParser.Parse(WithoutLine("a=max-message-size"), RTCSdpType.Offer);
+
+        var reparsed = SdpParser.Parse(SdpSerializer.Serialize(parsed), RTCSdpType.Offer);
+
+        Assert.Equal(parsed, reparsed);
+        Assert.Equal(65536u, reparsed.MaxMessageSize);
+    }
+
+    [Fact]
     public void Parse_Rfc8841Offer_ExtractsAllFields()
     {
         var model = SdpParser.Parse(Rfc8841Offer, RTCSdpType.Offer);
@@ -112,7 +123,7 @@ public class SdpParserTests
         Assert.Equal("d1", model.Mid);
         Assert.Equal(SdpSetupRole.Actpass, model.Setup);
         Assert.Equal(0x7B, model.Fingerprint.Digest[0]);
-        Assert.Null(model.MaxMessageSize);
+        Assert.Equal(65536u, model.MaxMessageSize);
     }
 
     [Fact]
@@ -241,6 +252,19 @@ public class SdpParserTests
         Assert.Equal(0xAB, model.Fingerprint.Digest[0]);
     }
 
+    [Fact]
+    public void Parse_WhenFingerprintsOfDifferentAlgorithmsShareScope_Parses()
+    {
+        var sdp = WithoutLine("a=fingerprint")
+            + "\r\na=fingerprint:sha-256 " + string.Join(':', Enumerable.Repeat("CD", 32))
+            + "\r\na=fingerprint:sha-1 " + string.Join(':', Enumerable.Repeat("AB", 20));
+
+        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+        Assert.Equal("sha-256", model.Fingerprint.Algorithm);
+        Assert.Equal(0xCD, model.Fingerprint.Digest[0]);
+    }
+
     [Theory]
     [InlineData("abc")]
     [InlineData("!!!!!!!!!!!!!!!!!!!!!!!!")]
@@ -281,13 +305,13 @@ public class SdpParserTests
     }
 
     [Fact]
-    public void Parse_WhenMaxMessageSizeAbsent_IsNullForSixtyFourKDefault()
+    public void Parse_WhenMaxMessageSizeAbsent_DefaultsToSixtyFourK()
     {
         var sdp = WithoutLine("a=max-message-size");
 
         var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
 
-        Assert.Null(model.MaxMessageSize);
+        Assert.Equal(65536u, model.MaxMessageSize);
     }
 
     [Fact]
@@ -331,10 +355,12 @@ public class SdpParserTests
         Assert.Contains("actpass", error);
     }
 
-    [Fact]
-    public void Parse_WhenOriginLineMalformed_ReturnsFalse()
+    [Theory]
+    [InlineData("o=- x y IN IP4 127.0.0.1")]
+    [InlineData("o=- 1234567890 1 IN IP4 127.0.0.1 extra")]
+    public void Parse_WhenOriginLineMalformed_ReturnsFalse(string origin)
     {
-        var sdp = Rfc8841Offer.Replace("o=- 1234567890 1 IN IP4 127.0.0.1", "o=- x y IN IP4 127.0.0.1", StringComparison.Ordinal);
+        var sdp = Rfc8841Offer.Replace("o=- 1234567890 1 IN IP4 127.0.0.1", origin, StringComparison.Ordinal);
 
         var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
 
