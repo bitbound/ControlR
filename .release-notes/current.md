@@ -21,4 +21,4 @@ None.
 
 ## Internal
 
-None.
+- The desktop client now answers a viewer request to block input or blank the screen on a Linux or macOS device with a clear failure instead of staying silent.
