@@ -93,6 +93,8 @@ public static class AuthenticationRegistrationExtensions
       {
         options.ClientId = appOptions.GitHubClientId;
         options.ClientSecret = appOptions.GitHubClientSecret;
+        // The handler falls back to /user/emails for a private address only when this scope is present.
+        options.Scope.Add("user:email");
       });
     }
 
