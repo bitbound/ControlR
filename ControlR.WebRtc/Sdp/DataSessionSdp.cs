@@ -28,8 +28,10 @@ public sealed record DataSessionSdp
   // Receive state only; RFC 9429 section 5.2.1 forbids generating a=ice-lite.
   public bool IceLite { get; init; }
 
-  // An answerer narrows or nulls this to echo only the options the offer carried. RFC 9429 section 5.3.1.
-  public IReadOnlyList<string>? IceOptions { get; init; } = ["trickle", "ice2"];
+  // Offerers set the RFC 9429 section 5.2.1 set, typically trickle and ice2. The default is null
+  // because an answerer may list only options the offer carried (section 5.3.1), so a hand-built
+  // answer must not imply trickling that the peer never offered.
+  public IReadOnlyList<string>? IceOptions { get; init; }
 
   // An offerer must set one before serializing (RFC 9429 section 5.2.1). An answerer leaves it
   // null when the offer omitted it, per the RFC 8842 section 5.3 MUST NOT.

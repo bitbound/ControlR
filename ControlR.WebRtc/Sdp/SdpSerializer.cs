@@ -68,7 +68,8 @@ public static class SdpSerializer
     builder.Append("s=-\r\n");
     builder.Append("t=0 0\r\n");
 
-    // The default list satisfies RFC 9429 section 5.2.1; an answerer narrows it per section 5.3.1.
+    // Offerers set the RFC 9429 section 5.2.1 set; an answerer echoes only what the offer carried,
+    // per section 5.3.1.
     if (model.IceOptions is { Count: > 0 })
     {
       builder.Append($"a=ice-options:{string.Join(' ', model.IceOptions)}\r\n");

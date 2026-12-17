@@ -14,6 +14,7 @@ public class SdpSerializerTests
     Setup = SdpSetupRole.Actpass,
     OriginSessionId = "1234567890",
     OriginSessionVersion = 1,
+    IceOptions = ["trickle", "ice2"],
     TlsId = "abc3de65cddef001be82",
   };
 
@@ -94,6 +95,26 @@ public class SdpSerializerTests
   public void Serialize_WhenIceOptionsHasBlankTag_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { IceOptions = ["trickle", ""] }));
+  }
+
+  // A hand-built answer that never touches IceOptions must not advertise trickling (RFC 9429 section
+  // 5.3.1 allows the line only when the offer carried it), so the default has to be null.
+  [Fact]
+  public void Serialize_WhenIceOptionsLeftAtDefault_OmitsIceOptions()
+  {
+    var answer = new DataSessionSdp
+    {
+      Mid = "0",
+      SctpPort = 5000,
+      IceUfrag = "7sFv",
+      IcePwd = "dOTZKZNVlO9RSGsEGM63JXT2",
+      Fingerprint = new SdpFingerprint("sha-256", Convert.FromHexString("12DF3E5D496B19E57CAB4AADB9B13F82183B540212DF3E5D496B19E57CAB4AAD")),
+      Setup = SdpSetupRole.Active,
+    };
+
+    var sdp = SdpSerializer.Serialize(answer);
+
+    Assert.DoesNotContain("a=ice-options", sdp);
   }
 
   [Fact]

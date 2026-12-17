@@ -503,14 +503,21 @@ public class SdpParserTests
     Assert.Contains("media-level", error);
   }
 
+  // The session group is renamed to the mid as well, so the BUNDLE-mid check passes and the token
+  // check is the sole reason for rejection. Without this the non-token mids fail on the group check
+  // and the IsToken set stays unwitnessed.
   [Theory]
   [InlineData("0 1")]
   [InlineData("0\t1")]
   [InlineData("0/1")]
   [InlineData("0;1")]
+  [InlineData("0\"1")]
+  [InlineData("0:1")]
   public void Parse_WhenMidIsNotAToken_ReturnsFalse(string mid)
   {
-    var sdp = Rfc8841Offer.Replace("a=mid:0", $"a=mid:{mid}", StringComparison.Ordinal);
+    var sdp = Rfc8841Offer
+        .Replace("a=mid:0", $"a=mid:{mid}", StringComparison.Ordinal)
+        .Replace("a=group:BUNDLE 0", $"a=group:BUNDLE {mid}", StringComparison.Ordinal);
 
     var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
 
