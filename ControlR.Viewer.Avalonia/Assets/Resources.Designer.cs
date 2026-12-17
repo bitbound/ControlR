@@ -2581,6 +2581,51 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to This viewer is built for a specific release of ControlR. For the best compatibility, run the ControlR Docker image with this viewer&apos;s version tag..
+        /// </summary>
+        public static string VersionCompatibility_Message {
+            get {
+                return ResourceManager.GetString("VersionCompatibility_Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to View the project on GitHub.
+        /// </summary>
+        public static string VersionCompatibility_OpenProject {
+            get {
+                return ResourceManager.GetString("VersionCompatibility_OpenProject", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Version Compatibility.
+        /// </summary>
+        public static string VersionCompatibility_Title {
+            get {
+                return ResourceManager.GetString("VersionCompatibility_Title", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Version compatibility.
+        /// </summary>
+        public static string VersionCompatibility_ToolTip {
+            get {
+                return ResourceManager.GetString("VersionCompatibility_ToolTip", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Viewer version: {0}.
+        /// </summary>
+        public static string VersionCompatibility_ViewerVersion {
+            get {
+                return ResourceManager.GetString("VersionCompatibility_ViewerVersion", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to View.
         /// </summary>
         public static string View {

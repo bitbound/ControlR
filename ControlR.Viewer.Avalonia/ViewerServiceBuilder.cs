@@ -104,6 +104,7 @@ public static class ViewerServiceBuilder
     services.AddSingleton<TerminalViewModel>();
     services.AddSingleton<ITerminalViewModel>(serviceProvider => serviceProvider.GetRequiredService<TerminalViewModel>());
     services.AddSingleton<ITerminalKeyboardShortcutsDialogViewModel, TerminalKeyboardShortcutsDialogViewModel>();
+    services.AddSingleton<IVersionCompatibilityDialogViewModel, VersionCompatibilityDialogViewModel>();
 
     // Register Views.
     services.AddSingleton<ViewerShell>();
@@ -114,6 +115,7 @@ public static class ViewerServiceBuilder
     services.AddTransient<TerminalView>();
     services.AddTransient<ChatView>();
     services.AddSingleton<TerminalKeyboardShortcutsDialogView>();
+    services.AddSingleton<VersionCompatibilityDialogView>();
     services.AddTransient<ConfirmationDialogView>();
     services.AddTransient<TextPromptDialogView>();
     services.AddTransient<DesktopPreviewDialogView>();

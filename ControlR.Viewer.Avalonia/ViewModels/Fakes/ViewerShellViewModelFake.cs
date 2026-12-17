@@ -34,6 +34,7 @@ internal class ViewerShellViewModelFake : ViewModelBaseFake<ViewerShell>, IViewe
   public bool IsDeviceOffline => false;
   public IAsyncRelayCommand ReconnectCommand { get; }
   public bool ShowReconnectButton => false;
+  public IRelayCommand ShowVersionCompatibilityCommand { get; } = new RelayCommand(() => { });
 
   public Task ReinitializeCurrentView()
   {

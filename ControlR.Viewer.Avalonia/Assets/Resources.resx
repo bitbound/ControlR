@@ -1005,4 +1005,19 @@ Details: {0}</value>
   <data name="RemoteLogs_TabTitle" xml:space="preserve">
     <value>Remote Logs</value>
   </data>
+  <data name="VersionCompatibility_Title" xml:space="preserve">
+    <value>Version Compatibility</value>
+  </data>
+  <data name="VersionCompatibility_ToolTip" xml:space="preserve">
+    <value>Version compatibility</value>
+  </data>
+  <data name="VersionCompatibility_Message" xml:space="preserve">
+    <value>This viewer is built for a specific release of ControlR. For the best compatibility, run the ControlR Docker image with this viewer's version tag.</value>
+  </data>
+  <data name="VersionCompatibility_ViewerVersion" xml:space="preserve">
+    <value>Viewer version: {0}</value>
+  </data>
+  <data name="VersionCompatibility_OpenProject" xml:space="preserve">
+    <value>View the project on GitHub</value>
+  </data>
 </root>
