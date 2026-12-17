@@ -23,4 +23,6 @@ public class DeviceViewModel(InternalDtos.DeviceResponseDto deviceDto) : IEquata
   {
     return Id.GetHashCode();
   }
+
+  public void UpdateDto(InternalDtos.DeviceResponseDto newDto) => deviceDto = newDto;
 }

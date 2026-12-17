@@ -8,7 +8,7 @@ None.
 
 ## Fixes
 
-None.
+- Editing a device alias in the device list no longer loses the typed text when the list refreshes.
 
 ## Removals
 
