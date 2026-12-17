@@ -16,4 +16,4 @@ None.
 
 ## Internal
 
-None.
+- Updated IPC libraries to use `MessagePackFormatter` instead of `NerdbankMessagePackFormatter`.
