@@ -267,7 +267,7 @@ public sealed class IceAgent : IAsyncDisposable
   {
     lock (_gate)
     {
-      Role = Role == IceRole.Controlling ? IceRole.Controlled : IceRole.Controlling;
+      SwitchRoleLocked();
       _tieBreaker = NextTieBreaker();
       _checklist.EnqueueTriggered(pair);
       RebuildChecklist();
@@ -310,7 +310,7 @@ public sealed class IceAgent : IAsyncDisposable
           return;
         }
 
-        Role = Role == IceRole.Controlling ? IceRole.Controlled : IceRole.Controlling;
+        SwitchRoleLocked();
         RebuildChecklist();
       }
 
@@ -684,9 +684,11 @@ public sealed class IceAgent : IAsyncDisposable
               return;
             }
 
-            if (_remoteCredentialsSupplied && !_checklist.HasPendingWork())
+            if (_remoteCredentialsSupplied && _remoteCandidates.Count > 0 && _checklist.Pairs.Count == 0)
             {
-              // No pair can ever form, so the checklist fails instead of pacing forever.
+              // Signaled remote candidates formed no pair, so no check will ever run. A
+              // non-empty checklist reaching no pending work is instead the all-terminal state
+              // of section 7.2.5.4, which stays Running while a nomination is awaited.
               _checklist.Fail();
               TryCompleteLocked();
               return;
@@ -705,6 +707,14 @@ public sealed class IceAgent : IAsyncDisposable
     catch (OperationCanceledException)
     {
     }
+  }
+
+  // A role switch ends the current nomination round. Section 8.1.1 makes nomination a
+  // controlling-role procedure, so an agent regaining that role must be able to run it again.
+  private void SwitchRoleLocked()
+  {
+    Role = Role == IceRole.Controlling ? IceRole.Controlled : IceRole.Controlling;
+    _nominatedOnce = false;
   }
 
   // RFC 8445 section 7.2.5.4 with section 6.1.2.1: conclude once every component has a

@@ -34,6 +34,61 @@ public class IceAgentIntegrationTests
   }
 
   [Fact]
+  public async Task Checklist_WhenControlledAgentAwaitsNomination_StaysRunning()
+  {
+    // RFC 8445 section 7.2.5.4 leaves an all-terminal checklist Running while a nomination is
+    // outstanding, so the pacing loop must not conclude it.
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    const string remotePassword = "peerpassword0123456789ab";
+    using var peer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    var peerEndPoint = (IPEndPoint)peer.Client.LocalEndPoint!;
+    await using var agent = new IceAgent(IceRole.Controlled, includeLoopbackCandidates: true);
+
+    // A dumb responder signs success answers with the peer password and never sends
+    // USE-CANDIDATE, so nomination can never arrive.
+    var responder = Task.Run(async () =>
+    {
+      try
+      {
+        while (true)
+        {
+          var received = await peer.ReceiveAsync(TestContext.Current.CancellationToken);
+          if (!StunMessage.TryParse(received.Buffer, remotePassword, true, out var request, out _) || !request.IsRequest)
+          {
+            continue;
+          }
+
+          var response = new StunMessage(
+              StunMessageType.BindingSuccessResponse,
+              request.TransactionId,
+              [StunAttribute.XorMappedAddress(received.RemoteEndPoint, request.TransactionId.Span)]);
+          await peer.SendAsync(response.WriteSigned(remotePassword, StunIntegrityAlgorithm.Sha1), received.RemoteEndPoint, TestContext.Current.CancellationToken);
+        }
+      }
+      catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException or SocketException)
+      {
+      }
+    }, TestContext.Current.CancellationToken);
+
+    await agent.StartAsync(cancellation.Token);
+    agent.AddRemoteCandidates(
+        [new IceCandidate { Foundation = "1", Priority = 2130706431, Address = IPAddress.Loopback, Port = peerEndPoint.Port, Type = IceCandidateType.Host }],
+        "peerfrag",
+        remotePassword);
+
+    for (var tick = 0; tick < 500 && agent.ValidPairs.Count == 0; tick++)
+    {
+      await Task.Delay(TimeSpan.FromMilliseconds(20), TestContext.Current.CancellationToken);
+    }
+
+    Assert.NotEmpty(agent.ValidPairs);
+
+    await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
+    Assert.Equal(IceChecklistState.Running, agent.ChecklistState);
+    Assert.False(agent.Completion.IsCompleted);
+  }
+
+  [Fact]
   public async Task PairSelected_FiresOnceEvenWhenThePeerKeepsCheckingAfterCompletion()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
