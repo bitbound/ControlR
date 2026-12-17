@@ -179,7 +179,7 @@ public static class SdpParser
 
         if (!IsIceUfrag(iceUfrag))
         {
-            error = "a=ice-ufrag must be 4 to 256 alphanumeric characters. RFC 8839 section 5.4.";
+            error = "a=ice-ufrag must be 4 to 256 characters of letters, digits, '+' or '/'. RFC 8839 section 5.4.";
             return false;
         }
 
@@ -350,7 +350,7 @@ public static class SdpParser
 
     private static bool IsIceUfrag(string value)
     {
-        return value.Length is >= 4 and <= 256 && value.All(char.IsAsciiLetterOrDigit);
+        return value.Length is >= 4 and <= 256 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/');
     }
 
     private static bool TryCollectFingerprint(string argument, Dictionary<string, byte[]> fingerprints, out string? error)

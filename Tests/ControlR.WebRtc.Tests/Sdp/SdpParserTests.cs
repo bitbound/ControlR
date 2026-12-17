@@ -522,6 +522,16 @@ public class SdpParserTests
     }
 
     [Fact]
+    public void Parse_WhenUfragContainsIceCharSymbols_Parses()
+    {
+        var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:aB+/dEF", StringComparison.Ordinal);
+
+        var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+        Assert.Equal("aB+/dEF", model.IceUfrag);
+    }
+
+    [Fact]
     public void Parse_WhenUfragExceedsTwoHundredFiftySixChars_ReturnsFalse()
     {
         var sdp = Rfc8841Offer.Replace("a=ice-ufrag:7sFv", "a=ice-ufrag:" + new string('A', 257), StringComparison.Ordinal);

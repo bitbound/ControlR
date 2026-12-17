@@ -16,7 +16,7 @@ public static class SdpSerializer
         ThrowIfNotSerializable(model.OriginSessionId, nameof(model.OriginSessionId));
         if (!IsIceUfrag(model.IceUfrag))
         {
-            throw new ArgumentException("a=ice-ufrag must be 4 to 256 alphanumeric characters. RFC 8839 section 5.4.", nameof(model.IceUfrag));
+            throw new ArgumentException("a=ice-ufrag must be 4 to 256 characters of letters, digits, '+' or '/'. RFC 8839 section 5.4.", nameof(model.IceUfrag));
         }
 
         if (!IsIcePwd(model.IcePwd))
@@ -44,7 +44,7 @@ public static class SdpSerializer
 
     private static bool IsIcePwd(string value) => value.Length is >= 22 and <= 256 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/');
 
-    private static bool IsIceUfrag(string value) => value.Length is >= 4 and <= 256 && value.All(char.IsAsciiLetterOrDigit);
+    private static bool IsIceUfrag(string value) => value.Length is >= 4 and <= 256 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/');
 
     private static string SetupToString(SdpSetupRole role) => role switch
     {
