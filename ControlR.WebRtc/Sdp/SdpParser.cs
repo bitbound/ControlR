@@ -328,6 +328,18 @@ public static class SdpParser
 
     if (!seenMedia)
     {
+      if (name == "mid")
+      {
+        error = "a=mid is a media-level attribute only. RFC 5888 section 4.";
+        return false;
+      }
+
+      if (name == "sctp-port")
+      {
+        error = "a=sctp-port is a media-level attribute only. RFC 8841 section 5.1.";
+        return false;
+      }
+
       if (name == "fingerprint")
       {
         return TryCollectFingerprint(argument, sessionFingerprints, out error);

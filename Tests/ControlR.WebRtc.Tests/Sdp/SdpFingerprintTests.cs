@@ -50,6 +50,14 @@ public class SdpFingerprintTests
   }
 
   [Fact]
+  public void ToString_FormatsAlgorithmAndColonSeparatedDigest()
+  {
+    var fingerprint = new SdpFingerprint("sha-256", _sha256Digest);
+
+    Assert.Equal("sha-256 12:DF:3E:5D:49:6B:19:E5:7C:AB:4A:AD:B9:B1:3F:82:18:3B:54:02:12:DF:3E:5D:49:6B:19:E5:7C:AB:4A:AD", fingerprint.ToString());
+  }
+
+  [Fact]
   public void TryParse_WhenOctetNotTwoHexDigits_ReturnsFalse()
   {
     var parsed = SdpFingerprint.TryParse("sha-256 " + string.Join(':', Enumerable.Repeat("Z", 32)), out _, out _, out _);

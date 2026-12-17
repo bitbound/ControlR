@@ -425,6 +425,42 @@ public class SdpParserTests
   }
 
   [Fact]
+  public void Parse_WhenMediaFieldsAndAttributeNamesUseMixedCase_Parses()
+  {
+    var sdp = Rfc8841Offer
+        .Replace("UDP/DTLS/SCTP webrtc-datachannel", "UDP/DTLS/SCTP WEBRTC-DATACHANNEL", StringComparison.Ordinal)
+        .Replace("a=sctp-port:5000", "a=SCTP-Port:5000", StringComparison.Ordinal)
+        .Replace("a=fingerprint:SHA-256", "a=FINGERPRINT:SHA-256", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal((ushort)5000, model.SctpPort);
+    Assert.Equal("sha-256", model.Fingerprint.Algorithm);
+  }
+
+  [Fact]
+  public void Parse_WhenMidAbsent_ReturnsFalse()
+  {
+    var sdp = WithoutLine("a=mid");
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("mid", error);
+  }
+
+  [Fact]
+  public void Parse_WhenMidAtSessionLevel_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("t=0 0", "t=0 0\na=mid:1", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("media-level", error);
+  }
+
+  [Fact]
   public void Parse_WhenNoDataSection_ReturnsFalse()
   {
     var parsed = SdpParser.TryParse("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n", RTCSdpType.Offer, out var model, out _);
@@ -493,6 +529,26 @@ public class SdpParserTests
   }
 
   [Fact]
+  public void Parse_WhenOriginSessionVersionNotDigits_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("o=- 1234567890 1 IN IP4 127.0.0.1", "o=- 1234567890 abc IN IP4 127.0.0.1", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out _);
+
+    Assert.False(parsed);
+  }
+
+  [Fact]
+  public void Parse_WhenOriginSessionVersionUnrepresentable_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("o=- 1234567890 1 IN IP4 127.0.0.1", "o=- 1234567890 18446744073709551616 IN IP4 127.0.0.1", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out _);
+
+    Assert.False(parsed);
+  }
+
+  [Fact]
   public void Parse_WhenPrAnswerCarriesActpass_ReturnsFalse()
   {
     var parsed = SdpParser.TryParse(Rfc8841Offer, RTCSdpType.PrAnswer, out var model, out _);
@@ -529,6 +585,17 @@ public class SdpParserTests
     Assert.False(parsed);
     Assert.Null(model);
     Assert.Contains("8841", error);
+  }
+
+  [Fact]
+  public void Parse_WhenSctpPortAtSessionLevel_ReturnsFalse()
+  {
+    var sdp = WithoutLine("a=sctp-port").Replace("t=0 0", "t=0 0\na=sctp-port:5000", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("media-level", error);
   }
 
   [Theory]
