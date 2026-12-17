@@ -297,7 +297,7 @@ public partial class Scripts : JsInteropableComponent
       await WaitForJsModule(ComponentClosing);
 
       _saveShortcutRef = DotNetObjectReference.Create(this);
-      await JsModule.InvokeVoidAsync("registerSaveShortcut", _saveShortcutRef, ComponentClosing);
+      await JsModule.InvokeVoidAsync("registerSaveShortcut", _saveShortcutRef);
     }
   }
 
