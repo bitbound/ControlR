@@ -48,7 +48,19 @@ internal static class TestAppBuilder
     else
     {
       var connectionInfo = await PostgresTestContainer.GetConnectionInfo();
-      var databaseName = await PostgresTestContainer.CreateDatabase($"{uniqueDatabaseName}");
+      string databaseName;
+      if (applyMigrations)
+      {
+        await PostgresTemplateDatabase.EnsureTemplate();
+        databaseName = await PostgresTestContainer.CreateDatabase(
+          uniqueDatabaseName,
+          PostgresTemplateDatabase.TemplateDatabaseName);
+      }
+      else
+      {
+        databaseName = await PostgresTestContainer.CreateDatabase(uniqueDatabaseName);
+      }
+
       appConnectionString = connectionInfo.GetAppConnectionString(databaseName);
       _ = builder.Configuration.AddInMemoryCollection(
       [
