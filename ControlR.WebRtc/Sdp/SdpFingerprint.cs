@@ -13,6 +13,8 @@ public sealed record SdpFingerprint
         ["sha-512"] = 64,
     };
 
+    private readonly byte[] _digest;
+
     public SdpFingerprint(string algorithm, byte[] digest)
     {
         ArgumentNullException.ThrowIfNull(digest);
@@ -28,13 +30,14 @@ public sealed record SdpFingerprint
             throw new ArgumentException($"A {Algorithm} digest must be {expected} bytes.", nameof(digest));
         }
 
-        Digest = digest;
+        _digest = (byte[])digest.Clone();
     }
 
     public string Algorithm { get; }
-    public byte[] Digest { get; }
 
-    public string HexDigest => string.Join(':', Convert.ToHexString(Digest).Chunk(2).Select(static pair => new string(pair)));
+    public byte[] Digest => (byte[])_digest.Clone();
+
+    public string HexDigest => string.Join(':', Convert.ToHexString(_digest).Chunk(2).Select(static pair => new string(pair)));
 
     public static bool TryParse(string value, out string algorithm, out byte[] digest, out string? error)
     {
@@ -84,14 +87,14 @@ public sealed record SdpFingerprint
     {
         return other is not null
             && Algorithm == other.Algorithm
-            && Digest.AsSpan().SequenceEqual(other.Digest);
+            && _digest.AsSpan().SequenceEqual(other._digest);
     }
 
     public override int GetHashCode()
     {
         var hash = new HashCode();
         hash.Add(Algorithm, StringComparer.Ordinal);
-        foreach (var current in Digest)
+        foreach (var current in _digest)
         {
             hash.Add(current);
         }

@@ -26,7 +26,8 @@ public static class SdpParser
 
         var sessionAttributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var dataAttributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var fingerprints = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var sessionFingerprints = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var dataFingerprints = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var seenMedia = false;
         var inDataSection = false;
         var dataSections = 0;
@@ -50,6 +51,12 @@ public static class SdpParser
             switch (kind)
             {
                 case "v":
+                    if (versionSeen)
+                    {
+                        error = "Duplicate v= line.";
+                        return false;
+                    }
+
                     if (value != "0")
                     {
                         error = $"Only SDP v=0 is supported. Found: v={value}";
@@ -59,6 +66,12 @@ public static class SdpParser
                     versionSeen = true;
                     continue;
                 case "o":
+                    if (originSessionId is not null)
+                    {
+                        error = "Duplicate o= line.";
+                        return false;
+                    }
+
                     var origin = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                     if (origin.Length < 6 || !uint.TryParse(origin[2], NumberStyles.None, CultureInfo.InvariantCulture, out originVersion))
                     {
@@ -69,9 +82,36 @@ public static class SdpParser
                     originSessionId = origin[1];
                     continue;
                 case "s":
+                    if (sessionNameSeen)
+                    {
+                        error = "Duplicate s= line.";
+                        return false;
+                    }
+
+                    if (value.Length == 0)
+                    {
+                        error = "The s= line requires a session name of at least one character. RFC 4566 section 5.";
+                        return false;
+                    }
+
                     sessionNameSeen = true;
                     continue;
                 case "t":
+                    if (timingSeen)
+                    {
+                        error = "Duplicate t= line.";
+                        return false;
+                    }
+
+                    var timing = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (timing.Length != 2
+                        || !uint.TryParse(timing[0], NumberStyles.None, CultureInfo.InvariantCulture, out _)
+                        || !uint.TryParse(timing[1], NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                    {
+                        error = $"The t= line requires two numeric time fields. RFC 4566 section 5. Found: t={value}";
+                        return false;
+                    }
+
                     timingSeen = true;
                     continue;
                 case "m":
@@ -82,7 +122,7 @@ public static class SdpParser
 
                     continue;
                 case "a":
-                    if (!HandleAttribute(value, seenMedia, inDataSection, sessionAttributes, dataAttributes, fingerprints, out error))
+                    if (!HandleAttribute(value, seenMedia, inDataSection, sessionAttributes, dataAttributes, sessionFingerprints, dataFingerprints, out error))
                     {
                         return false;
                     }
@@ -167,13 +207,13 @@ public static class SdpParser
             return false;
         }
 
-        if (type == RTCSdpType.Answer && setupRole == SdpSetupRole.Actpass)
+        if (type is RTCSdpType.Answer or RTCSdpType.PrAnswer && setupRole == SdpSetupRole.Actpass)
         {
             error = "An answer must not use a=setup:actpass. JSEP section 5.3.2.";
             return false;
         }
 
-        if (!fingerprints.TryGetValue("sha-256", out var sha256Digest))
+        if (!dataFingerprints.TryGetValue("sha-256", out var sha256Digest) && !sessionFingerprints.TryGetValue("sha-256", out sha256Digest))
         {
             error = "The session has no sha-256 fingerprint. JSEP section 5.2.1 requires SHA-256 support.";
             return false;
@@ -205,7 +245,8 @@ public static class SdpParser
         bool inDataSection,
         Dictionary<string, string> sessionAttributes,
         Dictionary<string, string> dataAttributes,
-        Dictionary<string, byte[]> fingerprints,
+        Dictionary<string, byte[]> sessionFingerprints,
+        Dictionary<string, byte[]> dataFingerprints,
         out string? error)
     {
         var colon = value.IndexOf(':');
@@ -227,7 +268,7 @@ public static class SdpParser
 
         if (!seenMedia)
         {
-            if (name == "fingerprint" && !TryCollectFingerprint(argument, fingerprints, out error))
+            if (name == "fingerprint" && !TryCollectFingerprint(argument, sessionFingerprints, out error))
             {
                 return false;
             }
@@ -241,7 +282,7 @@ public static class SdpParser
             return true;
         }
 
-        if (name == "fingerprint" && !TryCollectFingerprint(argument, fingerprints, out error))
+        if (name == "fingerprint" && !TryCollectFingerprint(argument, dataFingerprints, out error))
         {
             return false;
         }
@@ -321,7 +362,7 @@ public static class SdpParser
 
         if (!fingerprints.TryAdd(algorithm, digest))
         {
-            error = $"Duplicate a=fingerprint for {algorithm}.";
+            error = $"Duplicate a=fingerprint for {algorithm} in the same scope.";
             return false;
         }
 

@@ -12,6 +12,8 @@ public static class SdpSerializer
 
     public static string Serialize(DataSessionSdp model)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(model.Mid);
+
         var builder = new StringBuilder();
         builder.Append("v=0\r\n");
         builder.Append($"o=- {model.OriginSessionId} {model.OriginSessionVersion} IN IP4 127.0.0.1\r\n");

@@ -19,6 +19,19 @@ public class SdpFingerprintTests
     }
 
     [Fact]
+    public void Digest_WhenSourceOrReturnedArrayMutated_StoredValueUnchanged()
+    {
+        var source = (byte[])_sha256Digest.Clone();
+        var fingerprint = new SdpFingerprint("sha-256", source);
+
+        source[0] = 0x00;
+        var handedOut = fingerprint.Digest;
+        handedOut[0] = 0x00;
+
+        Assert.Equal(0x12, fingerprint.Digest[0]);
+    }
+
+    [Fact]
     public void Equals_WhenDigestBytesAreEqualButDistinctArrays_ReturnsTrue()
     {
         var first = new SdpFingerprint("sha-256", (byte[])_sha256Digest.Clone());

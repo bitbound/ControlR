@@ -55,10 +55,24 @@ public class SdpSerializerTests
     }
 
     [Fact]
+    public void Serialize_WhenMidIsBlank_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { Mid = " " }));
+    }
+
+    [Fact]
     public void Serialize_WithExplicitMaxMessageSize_EmitsValue()
     {
         var sdp = SdpSerializer.Serialize(_model with { MaxMessageSize = 262144 });
 
         Assert.Contains("a=max-message-size:262144", sdp);
+    }
+
+    [Fact]
+    public void Serialize_WithMaxMessageSizeZero_EmitsZeroForUnlimited()
+    {
+        var sdp = SdpSerializer.Serialize(_model with { MaxMessageSize = 0 });
+
+        Assert.Contains("a=max-message-size:0", sdp);
     }
 }
