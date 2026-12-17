@@ -230,17 +230,52 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
 
+      # The commit is created through the API rather than git commit plus git push, so GitHub
+      # signs it itself and the signatures rule on the main ruleset accepts it. The author is
+      # whoever authenticates the call, which is why APP_TOKEN is the App token and not
+      # GITHUB_TOKEN: only the App token attributes the commit to bitbound-bot[bot].
       - name: Archive Release Notes
         if: ${{ steps.metadata.outputs.prerelease == 'false' }}
         shell: pwsh
         env:
           PRIMARY_RID: ${{ steps.metadata.outputs.primary_rid }}
           RELEASE_VERSION: ${{ steps.metadata.outputs.release_version }}
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          Copy-Item -Path "./server-publish/$env:PRIMARY_RID/wwwroot/downloads/release-notes.md" `
-            -Destination ".release-notes/v$env:RELEASE_VERSION.md" -Force
+          $ErrorActionPreference = 'Stop'
 
-          @'
+          if (-not $env:APP_TOKEN) {
+            throw 'The GitHub App token is empty, so the archive commit cannot be created.'
+          }
+
+          $jsonHeaders = @{
+            Authorization = "Bearer $env:APP_TOKEN"
+            Accept        = 'application/vnd.github+json'
+          }
+          $rawHeaders = @{
+            Authorization = "Bearer $env:APP_TOKEN"
+            Accept        = 'application/vnd.github.raw'
+          }
+
+          function Get-StoredText([string]$Path) {
+            # text=auto in .gitattributes stores these files with LF, so compare on LF.
+            return (Get-Content -Raw -LiteralPath $Path) -replace "`r`n", "`n"
+          }
+
+          function Get-RemoteText([string]$Path) {
+            try {
+              return Invoke-RestMethod -Headers $rawHeaders `
+                -Uri "https://api.github.com/repos/$env:REPOSITORY/contents/$($Path)?ref=$env:BRANCH"
+            }
+            catch {
+              if ($_.Exception.Response.StatusCode.value__ -eq 404) { return $null }
+              throw
+            }
+          }
+
+          $emptyReleaseNotes = @'
           ## Breaking Changes
 
           None.
@@ -260,24 +295,51 @@ jobs:
           ## Internal
 
           None.
-          '@ | Set-Content -Path .release-notes/current.md -Encoding utf8
+          '@
 
-          git config user.name "bitbound-bot[bot]"
-          git config user.email "bitbound-bot[bot]@users.noreply.github.com"
+          $files = [ordered]@{
+            ".release-notes/v$env:RELEASE_VERSION.md" =
+              (Get-StoredText "./server-publish/$env:PRIMARY_RID/wwwroot/downloads/release-notes.md")
+            '.release-notes/current.md' =
+              (($emptyReleaseNotes -replace "`r`n", "`n") + "`n")
+          }
 
-          git add .release-notes/
-          $Changes = git status --porcelain -- .release-notes/
-          if (-not $Changes) {
+          $head = (Invoke-RestMethod -Headers $jsonHeaders `
+            -Uri "https://api.github.com/repos/$env:REPOSITORY/git/ref/heads/$env:BRANCH").object.sha
+
+          $additions = [System.Collections.Generic.List[object]]::new()
+          foreach ($path in $files.Keys) {
+            if ((Get-RemoteText $path) -ceq $files[$path]) { continue }
+            $additions.Add(@{
+              path     = $path
+              contents = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($files[$path]))
+            })
+          }
+
+          if ($additions.Count -eq 0) {
             Write-Host "Release notes are already up to date; nothing to commit."
+            return
           }
-          else {
-            git commit -m "chore: archive release notes for v$env:RELEASE_VERSION"
-            if ($LASTEXITCODE -ne 0) {
-              throw "Failed to commit the archived release notes."
-            }
 
-            git push "https://x-access-token:${{ steps.app-token.outputs.token }}@github.com/${{ github.repository }}.git"
-            if ($LASTEXITCODE -ne 0) {
-              throw "Failed to push the archived release notes."
+          $body = @{
+            query     = 'mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid author { name user { login } } committer { name } signature { verified } } } }'
+            variables = @{
+              input = @{
+                branch          = @{ repositoryNameWithOwner = $env:REPOSITORY; branchName = $env:BRANCH }
+                # A head that moved during the release run is rejected instead of overwritten.
+                expectedHeadOid = $head
+                message         = @{ headline = "chore: archive release notes for v$env:RELEASE_VERSION" }
+                fileChanges     = @{ additions = @($additions) }
+              }
             }
+          } | ConvertTo-Json -Depth 10 -Compress
+
+          $response = Invoke-RestMethod -Method Post -ContentType 'application/json' `
+            -Headers $jsonHeaders -Uri 'https://api.github.com/graphql' -Body $body
+
+          if ($response.errors) {
+            throw "createCommitOnBranch failed: $($response.errors | ConvertTo-Json -Depth 5 -Compress)"
           }
+
+          $commit = $response.data.createCommitOnBranch.commit
+          Write-Host "Archived release notes in $($commit.oid) as $($commit.author.user.login), committer $($commit.committer.name), verified $($commit.signature.verified)."
