@@ -273,6 +273,60 @@ public class IceAgentIntegrationTests
     Assert.Equal(1, selections);
   }
 
+  // RFC 8445 section 6.1.2.2 forms pairs only within one address family, so a success response
+  // whose XOR-MAPPED-ADDRESS is of the other family yields no valid pair and the check must fail
+  // instead of escaping the fire-and-forget check task with the pair In Progress forever.
+  [Fact]
+  public async Task PerformCheck_WhenTheResponseMapsToTheOtherFamily_FailsTheCheckAndTheSession()
+  {
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    const string remotePassword = "peerpassword0123456789ab";
+    using var peer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    var peerEndPoint = (IPEndPoint)peer.Client.LocalEndPoint!;
+    var answered = 0;
+    await using var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
+
+    // A broken peer answers every check with a valid signature but an IPv6 mapped address while
+    // the only pair under check is IPv4 loopback.
+    var responder = Task.Run(async () =>
+    {
+      try
+      {
+        while (true)
+        {
+          var received = await peer.ReceiveAsync(TestContext.Current.CancellationToken);
+          if (!StunMessage.TryParse(received.Buffer, remotePassword, true, out var request, out _) || !request.IsRequest)
+          {
+            continue;
+          }
+
+          Interlocked.Increment(ref answered);
+          var response = new StunMessage(
+              StunMessageType.BindingSuccessResponse,
+              request.TransactionId,
+              [StunAttribute.XorMappedAddress(new IPEndPoint(IPAddress.Parse("2001:db8::1"), 4444), request.TransactionId.Span)]);
+          await peer.SendAsync(response.WriteSigned(remotePassword, StunIntegrityAlgorithm.Sha1AndSha256), received.RemoteEndPoint, TestContext.Current.CancellationToken);
+        }
+      }
+      catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException or SocketException)
+      {
+      }
+    }, TestContext.Current.CancellationToken);
+
+    await agent.StartAsync(cancellation.Token);
+    agent.AddRemoteCandidates(
+        [new IceCandidate { Foundation = "1", Priority = 2130706431, Address = IPAddress.Loopback, Port = peerEndPoint.Port, Type = IceCandidateType.Host }],
+        "peerfrag",
+        remotePassword);
+
+    await Assert.ThrowsAsync<IceConnectivityFailedException>(() => agent.Completion.WaitAsync(cancellation.Token));
+    Assert.Equal(IceChecklistState.Failed, agent.ChecklistState);
+    Assert.True(Volatile.Read(ref answered) >= 1);
+
+    // The rejected response must not leave a peer-reflexive local candidate behind either.
+    Assert.DoesNotContain(agent.LocalCandidates, candidate => candidate.Type == IceCandidateType.PeerReflexive);
+  }
+
   [Fact]
   public async Task RoleConflict_WhenControllingRoleIsLost_TheControlledAgentNeverSelfNominates()
   {

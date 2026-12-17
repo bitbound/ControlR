@@ -494,6 +494,14 @@ public sealed class IceAgent : IAsyncDisposable
       }
 
       var mappedEndPoint = mapped;
+      if (mappedEndPoint.Address.AddressFamily != pair.Remote.Address.AddressFamily)
+      {
+        // Section 6.1.2.2 forms pairs only within one address family, so a mapped address of
+        // the other family yields no valid pair and the check takes the failure path.
+        OnCheckFailedCore(pair);
+        return;
+      }
+
       var localMatch = _localCandidates.FirstOrDefault(candidate => candidate.EndPoint.Equals(mappedEndPoint));
       if (localMatch is null)
       {
