@@ -11,7 +11,7 @@ None.
 
 - Editing a device alias in the device list no longer loses the typed text when the list refreshes.
 - Signing in with GitHub now works when your GitHub email address is private.
-- The installer keys list shows the "infinity symbol" for unlimited allowed uses and Never for a key that does not expire.
+- The installer keys list shows an infinity symbol for unlimited allowed uses and the word "Never" for a key that does not expire.
 
 ## Removals
 
