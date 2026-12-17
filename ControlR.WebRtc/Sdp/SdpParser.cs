@@ -361,6 +361,12 @@ public static class SdpParser
         return false;
       }
 
+      if (name == "max-message-size")
+      {
+        error = "a=max-message-size is a media-level attribute only. RFC 8841 section 6.1.";
+        return false;
+      }
+
       if (name == "fingerprint")
       {
         return TryCollectFingerprint(argument, sessionFingerprints, out error);

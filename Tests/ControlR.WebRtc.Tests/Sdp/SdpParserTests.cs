@@ -403,6 +403,17 @@ public class SdpParserTests
   }
 
   [Fact]
+  public void Parse_WhenMaxMessageSizeAtSessionLevel_ReturnsFalse()
+  {
+    var sdp = WithoutLine("a=max-message-size").Replace("t=0 0", "t=0 0\na=max-message-size:100000", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("media-level", error);
+  }
+
+  [Fact]
   public void Parse_WhenMaxMessageSizeExceedsUInt32_Parses()
   {
     var sdp = Rfc8841Offer.Replace("a=max-message-size:100000", "a=max-message-size:4294967296", StringComparison.Ordinal);
@@ -503,9 +514,9 @@ public class SdpParserTests
     Assert.Contains("media-level", error);
   }
 
-  // The session group is renamed to the mid as well, so the BUNDLE-mid check passes and the token
-  // check is the sole reason for rejection. Without this the non-token mids fail on the group check
-  // and the IsToken set stays unwitnessed.
+  // The group is renamed to the mid so the BUNDLE-mid check does not mask the token check: were the
+  // group left naming mid 0, a mid like "0/1" that wrongly passed the token check would still be
+  // rejected by the group check (whose error also contains "mid"), leaving the token set unwitnessed.
   [Theory]
   [InlineData("0 1")]
   [InlineData("0\t1")]
