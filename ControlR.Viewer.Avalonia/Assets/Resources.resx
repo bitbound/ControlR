@@ -1012,7 +1012,7 @@ Details: {0}</value>
     <value>Version compatibility</value>
   </data>
   <data name="VersionCompatibility_Message" xml:space="preserve">
-    <value>This viewer is built for a specific release of ControlR. For the best compatibility, run the ControlR Docker image with this viewer's version tag.</value>
+    <value>This integration is built for a specific release of ControlR. For the best compatibility, run the ControlR Docker image with this integration's version tag.</value>
   </data>
   <data name="VersionCompatibility_ViewerVersion" xml:space="preserve">
     <value>Viewer version: {0}</value>

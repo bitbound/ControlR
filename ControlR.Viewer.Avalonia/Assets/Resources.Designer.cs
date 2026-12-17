@@ -2581,7 +2581,7 @@ namespace ControlR.Viewer.Avalonia.Assets {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to This viewer is built for a specific release of ControlR. For the best compatibility, run the ControlR Docker image with this viewer&apos;s version tag..
+        ///   Looks up a localized string similar to This integration is built for a specific release of ControlR. For the best compatibility, run the ControlR Docker image with this integration&apos;s version tag..
         /// </summary>
         public static string VersionCompatibility_Message {
             get {
