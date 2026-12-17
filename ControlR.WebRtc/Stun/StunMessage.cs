@@ -71,7 +71,7 @@ public sealed class StunMessage
     return RandomNumberGenerator.GetBytes(TransactionIdLength);
   }
 
-  public static bool TryParse(ReadOnlySpan<byte> data, out StunMessage? message, out string? error)
+  public static bool TryParse(ReadOnlySpan<byte> data, [NotNullWhen(true)] out StunMessage? message, out string? error)
   {
     return TryParse(data, null, false, out message, out error);
   }

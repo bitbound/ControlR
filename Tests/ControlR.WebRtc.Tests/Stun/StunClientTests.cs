@@ -9,13 +9,13 @@ public class StunClientTests
   [InlineData(-1)]
   public void Ctor_WhenRetransmissionBudgetInvalid_ThrowsArgumentOutOfRangeException(int maxRetransmissions)
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => new StunClient(static (_, _) => Task.CompletedTask, static (_, _) => Task.CompletedTask, TimeSpan.FromMilliseconds(500), maxRetransmissions));
+    Assert.Throws<ArgumentOutOfRangeException>(() => new StunClient(static (_, _) => Task.CompletedTask, TimeSpan.FromMilliseconds(500), maxRetransmissions));
   }
 
   [Fact]
   public void Ctor_WhenRetransmissionTimeoutNotPositive_ThrowsArgumentOutOfRangeException()
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => new StunClient(static (_, _) => Task.CompletedTask, static (_, _) => Task.CompletedTask, TimeSpan.Zero, 7));
+    Assert.Throws<ArgumentOutOfRangeException>(() => new StunClient(static (_, _) => Task.CompletedTask, TimeSpan.Zero, 7));
   }
 
   [Fact]
@@ -26,7 +26,7 @@ public class StunClientTests
     var (client, sends) = BuildClient(gate.Task);
     var request = BuildRequest();
 
-    var pendingRequest = client.RequestAsync(request, password, CancellationToken.None);
+    var pendingRequest = client.RequestAsync(request, password, Send(sends), CancellationToken.None);
     Assert.Equal(request.WriteSigned(password, StunIntegrityAlgorithm.Sha1), Assert.Single(sends));
 
     var unsigned = BuildSuccessResponse(request.TransactionId.ToArray());
@@ -47,7 +47,7 @@ public class StunClientTests
     var (client, _) = BuildClient(delayOverride: (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token));
     var request = BuildRequest();
 
-    var pendingRequest = client.RequestAsync(request, null, cancellation.Token);
+    var pendingRequest = client.RequestAsync(request, null, Send([]), cancellation.Token);
     cancellation.Cancel();
 
     await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pendingRequest);
@@ -60,7 +60,7 @@ public class StunClientTests
     var (client, _) = BuildClient(gate.Task);
     var request = BuildRequest();
 
-    var pendingRequest = client.RequestAsync(request, null, CancellationToken.None);
+    var pendingRequest = client.RequestAsync(request, null, Send([]), CancellationToken.None);
     var error = new StunMessage(StunMessageType.BindingErrorResponse, request.TransactionId, [StunAttribute.ErrorCode(487, "Role Conflict")]);
     Assert.True(client.TryHandleResponse(error.Write()));
 
@@ -78,7 +78,7 @@ public class StunClientTests
     var request = BuildRequest();
     var response = BuildSuccessResponse(request.TransactionId.ToArray());
 
-    var pendingRequest = client.RequestAsync(request, null, CancellationToken.None);
+    var pendingRequest = client.RequestAsync(request, null, Send(sends), CancellationToken.None);
     Assert.True(client.TryHandleResponse(response.Write()));
 
     var result = await pendingRequest;
@@ -97,7 +97,7 @@ public class StunClientTests
       return Task.CompletedTask;
     });
 
-    var result = await client.RequestAsync(BuildRequest(), null, CancellationToken.None);
+    var result = await client.RequestAsync(BuildRequest(), null, Send(sends), CancellationToken.None);
 
     Assert.Null(result);
 
@@ -115,19 +115,19 @@ public class StunClientTests
     var (client, _) = BuildClient();
     var response = BuildSuccessResponse(StunMessage.GenerateTransactionId());
 
-    await Assert.ThrowsAsync<ArgumentException>(() => client.RequestAsync(response, null, CancellationToken.None));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.RequestAsync(response, null, Send([]), CancellationToken.None));
   }
 
   [Fact]
   public async Task RequestAsync_WhenSecondRequestReusesTheTransactionId_ThrowsArgumentException()
   {
     var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-    var (client, _) = BuildClient(gate.Task);
+    var (client, sends) = BuildClient(gate.Task);
     var request = BuildRequest();
 
-    var pendingRequest = client.RequestAsync(request, null, CancellationToken.None);
+    var pendingRequest = client.RequestAsync(request, null, Send(sends), CancellationToken.None);
 
-    await Assert.ThrowsAsync<ArgumentException>(() => client.RequestAsync(request, null, CancellationToken.None));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.RequestAsync(request, null, Send(sends), CancellationToken.None));
 
     gate.SetResult();
     Assert.Null(await pendingRequest);
@@ -140,7 +140,7 @@ public class StunClientTests
     var (client, _) = BuildClient(gate.Task);
     var request = BuildRequest();
 
-    var pendingRequest = client.RequestAsync(request, null, CancellationToken.None);
+    var pendingRequest = client.RequestAsync(request, null, Send([]), CancellationToken.None);
     var signed = BuildSuccessResponse(request.TransactionId.ToArray());
 
     Assert.False(client.TryHandleResponse(signed.WriteSigned("other", StunIntegrityAlgorithm.Sha1)));
@@ -179,19 +179,10 @@ public class StunClientTests
 
   private static (StunClient Client, List<byte[]> Sends) BuildClient(Task? holdUntilDelay = null, Func<TimeSpan, CancellationToken, Task>? delayOverride = null)
   {
-    var sends = new List<byte[]>();
     Func<TimeSpan, CancellationToken, Task> delayAsync = delayOverride
         ?? ((_, _) => holdUntilDelay is null ? Task.CompletedTask : holdUntilDelay);
-    var client = new StunClient(
-        (datagram, _) =>
-        {
-          sends.Add(datagram);
-          return Task.CompletedTask;
-        },
-        delayAsync,
-        TimeSpan.FromMilliseconds(500),
-        7);
-    return (client, sends);
+    var client = new StunClient(delayAsync, TimeSpan.FromMilliseconds(500), 7);
+    return (client, []);
   }
 
   private static StunMessage BuildRequest()
@@ -205,5 +196,14 @@ public class StunClientTests
         StunMessageType.BindingSuccessResponse,
         transactionId,
         [StunAttribute.XorMappedAddress(new IPEndPoint(IPAddress.Parse("203.0.113.9"), 40000), transactionId)]);
+  }
+
+  private static Func<byte[], CancellationToken, Task> Send(List<byte[]> sends)
+  {
+    return (datagram, _) =>
+    {
+      sends.Add(datagram);
+      return Task.CompletedTask;
+    };
   }
 }

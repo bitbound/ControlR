@@ -1,0 +1,136 @@
+using System.Net;
+using ControlR.WebRtc.Ice;
+using ControlR.WebRtc.Stun;
+
+namespace ControlR.WebRtc.Tests.Ice;
+
+public class IceCandidateGathererTests
+{
+  [Fact]
+  public async Task GatherHostCandidates_ExcludesLoopbackAndLinkLocalAndCarriesTheHostFields()
+  {
+    var gathered = IceCandidateGatherer.GatherHostCandidates();
+    try
+    {
+      foreach (var host in gathered)
+      {
+        var candidate = host.Candidate;
+        Assert.False(IPAddress.IsLoopback(candidate.Address));
+        Assert.False(candidate.Address.IsIPv6LinkLocal);
+        Assert.NotEqual(IceCandidateType.ServerReflexive, candidate.Type);
+        Assert.Equal(IceCandidateType.Host, candidate.Type);
+        Assert.Equal(2130706431u, candidate.Priority);
+        Assert.Equal(IceCandidate.ComputeFoundation(IceCandidateType.Host, candidate.Address, null), candidate.Foundation);
+        Assert.Null(candidate.RelatedAddress);
+        Assert.True(candidate.Port > 0);
+      }
+    }
+    finally
+    {
+      await DisposeAllAsync(gathered);
+    }
+  }
+
+  [Fact]
+  public async Task GatherHostCandidates_WhenLoopbackIncluded_IncludesLoopback()
+  {
+    var gathered = IceCandidateGatherer.GatherHostCandidates(includeLoopback: true);
+    try
+    {
+      Assert.Contains(gathered, static host => host.Candidate.Address.Equals(IPAddress.Loopback));
+    }
+    finally
+    {
+      await DisposeAllAsync(gathered);
+    }
+  }
+
+  [Fact]
+  public async Task GatherServerReflexiveAsync_WhenServerEchoesTheSource_BuildsTheCandidateFromTheMappedAddress()
+  {
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    await using var clientTransport = new IceUdpTransport(new IPEndPoint(IPAddress.Loopback, 0));
+    await using var serverTransport = new IceUdpTransport(new IPEndPoint(IPAddress.Loopback, 0));
+    clientTransport.Start();
+    serverTransport.RequestReceived += (message, remote) =>
+    {
+      var response = new StunMessage(
+          StunMessageType.BindingSuccessResponse,
+          message.TransactionId,
+          [StunAttribute.XorMappedAddress(remote, message.TransactionId.ToArray())]);
+      serverTransport.Send(response, remote);
+    };
+    serverTransport.Start();
+
+    var host = new GatheredHostCandidate(clientTransport, HostCandidateFor(clientTransport));
+    var srflx = await IceCandidateGatherer.GatherServerReflexiveAsync(host, serverTransport.LocalEndPoint, timeout.Token);
+
+    Assert.NotNull(srflx);
+    Assert.Equal(IceCandidateType.ServerReflexive, srflx!.Type);
+    Assert.Equal(IPAddress.Loopback, srflx.Address);
+    Assert.Equal(clientTransport.LocalEndPoint.Port, srflx.Port);
+    Assert.Equal(clientTransport.LocalEndPoint, srflx.RelatedEndPoint);
+    Assert.Equal(1694498815u, srflx.Priority);
+    Assert.Equal(
+        IceCandidate.ComputeFoundation(IceCandidateType.ServerReflexive, IPAddress.Loopback, IPAddress.Loopback),
+        srflx.Foundation);
+  }
+
+  [Fact]
+  public async Task GatherServerReflexiveAsync_WhenServerIsSilent_ReturnsNullWhenTheDeadlinePasses()
+  {
+    using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+    await using var clientTransport = new IceUdpTransport(new IPEndPoint(IPAddress.Loopback, 0));
+    await using var serverTransport = new IceUdpTransport(new IPEndPoint(IPAddress.Loopback, 0));
+    clientTransport.Start();
+    serverTransport.Start();
+
+    var host = new GatheredHostCandidate(clientTransport, HostCandidateFor(clientTransport));
+    var srflx = await IceCandidateGatherer.GatherServerReflexiveAsync(host, serverTransport.LocalEndPoint, timeout.Token);
+
+    Assert.Null(srflx);
+  }
+
+  [Fact]
+  public async Task GatherServerReflexiveAsync_WhenServerRejects_ReturnsNull()
+  {
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    await using var clientTransport = new IceUdpTransport(new IPEndPoint(IPAddress.Loopback, 0));
+    await using var serverTransport = new IceUdpTransport(new IPEndPoint(IPAddress.Loopback, 0));
+    clientTransport.Start();
+    serverTransport.RequestReceived += (message, remote) =>
+    {
+      var error = new StunMessage(
+          StunMessageType.BindingErrorResponse,
+          message.TransactionId,
+          [StunAttribute.ErrorCode(401, "Unauthorized")]);
+      serverTransport.Send(error, remote);
+    };
+    serverTransport.Start();
+
+    var host = new GatheredHostCandidate(clientTransport, HostCandidateFor(clientTransport));
+    var srflx = await IceCandidateGatherer.GatherServerReflexiveAsync(host, serverTransport.LocalEndPoint, timeout.Token);
+
+    Assert.Null(srflx);
+  }
+
+  private static async Task DisposeAllAsync(IReadOnlyList<GatheredHostCandidate> gathered)
+  {
+    foreach (var host in gathered)
+    {
+      await host.Transport.DisposeAsync();
+    }
+  }
+
+  private static IceCandidate HostCandidateFor(IceUdpTransport transport)
+  {
+    return new IceCandidate
+    {
+      Foundation = "1",
+      Priority = 2130706431,
+      Address = transport.LocalEndPoint.Address,
+      Port = transport.LocalEndPoint.Port,
+      Type = IceCandidateType.Host,
+    };
+  }
+}

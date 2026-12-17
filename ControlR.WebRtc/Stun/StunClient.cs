@@ -6,8 +6,8 @@ namespace ControlR.WebRtc.Stun;
 // Drives Binding client transactions per RFC 8489 section 6.2: reliable delivery over UDP
 // through exponential retransmission, completion on the response whose transaction id matches,
 // and abandonment with a null result once the retransmission budget is spent. The send callback
-// is supplied per request because ICE checks go to candidate addresses while gathering requests
-// go to a STUN server.
+// is supplied per request because one transport sends gathering requests to a STUN server and
+// connectivity checks to candidate addresses.
 public sealed class StunClient
 {
   // RFC 8489 section 6.2.1: RTO of 500 ms and Rc of 7 retransmissions recommended for clients.
@@ -19,22 +19,19 @@ public sealed class StunClient
   private readonly TimeSpan _initialRetransmissionTimeout;
   private readonly int _maxRetransmissions;
   private readonly ConcurrentDictionary<string, PendingTransaction> _pending = [];
-  private readonly Func<byte[], CancellationToken, Task> _sendAsync;
 
-  public StunClient(Func<byte[], CancellationToken, Task> sendAsync)
-      : this(sendAsync, Task.Delay, _defaultInitialRetransmissionTimeout, DefaultMaxRetransmissions)
+  public StunClient()
+      : this(Task.Delay, _defaultInitialRetransmissionTimeout, DefaultMaxRetransmissions)
   {
   }
 
   // The delay and timing seams exist so tests witness the retransmission schedule without
   // waiting on real time.
   public StunClient(
-      Func<byte[], CancellationToken, Task> sendAsync,
       Func<TimeSpan, CancellationToken, Task> delayAsync,
       TimeSpan initialRetransmissionTimeout,
       int maxRetransmissions)
   {
-    ArgumentNullException.ThrowIfNull(sendAsync);
     ArgumentNullException.ThrowIfNull(delayAsync);
     if (initialRetransmissionTimeout <= TimeSpan.Zero)
     {
@@ -46,7 +43,6 @@ public sealed class StunClient
       throw new ArgumentOutOfRangeException(nameof(maxRetransmissions), "The retransmission count cannot be negative.");
     }
 
-    _sendAsync = sendAsync;
     _delayAsync = delayAsync;
     _initialRetransmissionTimeout = initialRetransmissionTimeout;
     _maxRetransmissions = maxRetransmissions;
@@ -55,9 +51,14 @@ public sealed class StunClient
   // Sends the request and completes when its response arrives, the retransmission budget is
   // spent (null), or the token cancels. A request with a password is authenticated, and its
   // response must then carry a valid MESSAGE-INTEGRITY or MESSAGE-INTEGRITY-SHA256 attribute.
-  public async Task<StunMessage?> RequestAsync(StunMessage request, string? password, CancellationToken cancellationToken)
+  public async Task<StunMessage?> RequestAsync(
+      StunMessage request,
+      string? password,
+      Func<byte[], CancellationToken, Task> sendAsync,
+      CancellationToken cancellationToken)
   {
     ArgumentNullException.ThrowIfNull(request);
+    ArgumentNullException.ThrowIfNull(sendAsync);
     if (!request.IsRequest)
     {
       throw new ArgumentException("Only requests start a client transaction. RFC 8489 section 6.2.", nameof(request));
@@ -76,7 +77,7 @@ public sealed class StunClient
       throw new ArgumentException($"A transaction with id {key} is already in flight.", nameof(request));
     }
 
-    _ = RetransmitAsync(pending, datagram, cancellationToken);
+    _ = RetransmitAsync(pending, datagram, sendAsync, cancellationToken);
     return await pending.Completion.Task.ConfigureAwait(false);
   }
 
@@ -125,7 +126,7 @@ public sealed class StunClient
     return Convert.ToHexStringLower(transactionId);
   }
 
-  private async Task RetransmitAsync(PendingTransaction pending, byte[] datagram, CancellationToken cancellationToken)
+  private async Task RetransmitAsync(PendingTransaction pending, byte[] datagram, Func<byte[], CancellationToken, Task> sendAsync, CancellationToken cancellationToken)
   {
     try
     {
@@ -143,7 +144,7 @@ public sealed class StunClient
           timeout *= 2;
         }
 
-        await _sendAsync(datagram, cancellationToken).ConfigureAwait(false);
+        await sendAsync(datagram, cancellationToken).ConfigureAwait(false);
       }
 
       _pending.TryRemove(pending.Key, out _);

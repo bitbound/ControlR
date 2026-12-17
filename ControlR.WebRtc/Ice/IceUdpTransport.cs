@@ -1,0 +1,114 @@
+using System.Net;
+using System.Net.Sockets;
+using ControlR.WebRtc.Stun;
+
+namespace ControlR.WebRtc.Ice;
+
+// A UDP socket bound to a local endpoint that pumps every received datagram through one
+// StunClient and hands the leftovers to its owner as STUN requests, indications, or responses
+// no client transaction claimed.
+public sealed class IceUdpTransport : IAsyncDisposable
+{
+  private readonly CancellationTokenSource _closed = new();
+  private readonly UdpClient _udp;
+
+  private Task? _receiveLoop;
+
+  public IceUdpTransport(IPEndPoint localEndpoint)
+  {
+    ArgumentNullException.ThrowIfNull(localEndpoint);
+    _udp = new UdpClient(localEndpoint.AddressFamily);
+    _udp.Client.Bind(localEndpoint);
+    LocalEndPoint = (IPEndPoint)_udp.Client.LocalEndPoint!;
+    Client = new StunClient();
+  }
+
+  // Fires for STUN requests and indications the transport received and no client transaction consumed.
+  public event Action<StunMessage, IPEndPoint>? RequestReceived;
+
+  // Fires for responses whose transaction id no pending client transaction claims, which the
+  // ICE agent uses to discover peer-reflexive candidates and to drop stale answers.
+  public event Action<StunMessage, IPEndPoint>? UnmatchedResponseReceived;
+
+  public StunClient Client { get; }
+  public IPEndPoint LocalEndPoint { get; }
+
+  public async ValueTask DisposeAsync()
+  {
+    _closed.Cancel();
+    _udp.Dispose();
+    if (_receiveLoop is not null)
+    {
+      await _receiveLoop.ConfigureAwait(false);
+    }
+
+    _closed.Dispose();
+  }
+
+  public void Send(StunMessage message, IPEndPoint remote)
+  {
+    ArgumentNullException.ThrowIfNull(message);
+    ArgumentNullException.ThrowIfNull(remote);
+    _udp.Send(message.Write(), remote);
+  }
+
+  public Task<StunMessage?> SendRequestAsync(StunMessage request, string? password, IPEndPoint remote, CancellationToken cancellationToken)
+  {
+    ArgumentNullException.ThrowIfNull(remote);
+    return Client.RequestAsync(request, password, (datagram, token) => _udp.SendAsync(datagram, remote, token).AsTask(), cancellationToken);
+  }
+
+  public void SendSigned(StunMessage message, string password, IPEndPoint remote)
+  {
+    ArgumentNullException.ThrowIfNull(message);
+    ArgumentNullException.ThrowIfNull(password);
+    ArgumentNullException.ThrowIfNull(remote);
+    _udp.Send(message.WriteSigned(password, StunIntegrityAlgorithm.Sha1), remote);
+  }
+
+  public void Start()
+  {
+    _receiveLoop ??= ReceiveLoopAsync(_closed.Token);
+  }
+
+  private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
+  {
+    try
+    {
+      while (true)
+      {
+        cancellationToken.ThrowIfCancellationRequested();
+        var received = await _udp.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+        if (Client.TryHandleResponse(received.Buffer))
+        {
+          continue;
+        }
+
+        if (!StunMessage.TryParse(received.Buffer, out var message, out _))
+        {
+          continue;
+        }
+
+        if (message.IsRequest || message.IsIndication)
+        {
+          RequestReceived?.Invoke(message, received.RemoteEndPoint);
+        }
+        else
+        {
+          UnmatchedResponseReceived?.Invoke(message, received.RemoteEndPoint);
+        }
+      }
+    }
+    catch (OperationCanceledException)
+    {
+    }
+    catch (ObjectDisposedException)
+    {
+    }
+    catch (SocketException)
+    {
+      // Closing the socket while a receive is in flight surfaces as a socket error on some
+      // platforms, and it means the transport is shutting down.
+    }
+  }
+}
