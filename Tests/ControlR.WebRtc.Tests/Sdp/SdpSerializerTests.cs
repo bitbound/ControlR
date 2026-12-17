@@ -14,6 +14,7 @@ public class SdpSerializerTests
     Setup = SdpSetupRole.Actpass,
     OriginSessionId = "1234567890",
     OriginSessionVersion = 1,
+    TlsId = "abc3de65cddef001be82",
   };
 
   [Fact]
@@ -22,6 +23,17 @@ public class SdpSerializerTests
     var sdp = SdpSerializer.Serialize(_model with { Setup = SdpSetupRole.Active });
 
     Assert.Contains("a=setup:active", sdp);
+  }
+
+  [Fact]
+  public void Serialize_EmitsSessionLevelIceOptions()
+  {
+    var lines = SdpSerializer.Serialize(_model).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+
+    var mediaIndex = Array.FindIndex(lines, static line => line.StartsWith("m=application", StringComparison.Ordinal));
+    var optionsIndex = Array.FindIndex(lines, static line => line == "a=ice-options:trickle ice2");
+
+    Assert.True(optionsIndex >= 0 && optionsIndex < mediaIndex, "a=ice-options must be session-level, before the m= line. RFC 9429 section 5.2.1.");
   }
 
   [Fact]
@@ -35,6 +47,8 @@ public class SdpSerializerTests
     Assert.Contains("a=group:BUNDLE 0", lines);
     Assert.Contains("a=setup:actpass", lines);
     Assert.Contains("a=max-message-size:65536", lines);
+    Assert.Contains("a=ice-options:trickle ice2", lines);
+    Assert.Contains("a=tls-id:abc3de65cddef001be82", lines);
     Assert.Contains("a=fingerprint:sha-256 12:DF:3E:5D:49:6B:19:E5:7C:AB:4A:AD:B9:B1:3F:82:18:3B:54:02:12:DF:3E:5D:49:6B:19:E5:7C:AB:4A:AD", lines);
   }
 
@@ -47,11 +61,22 @@ public class SdpSerializerTests
     var bundleIndex = Array.FindIndex(lines, static line => line.StartsWith("a=group:BUNDLE", StringComparison.Ordinal));
     Assert.True(bundleIndex >= 0 && bundleIndex < mediaIndex, "The BUNDLE group must be session-level, before the m= line.");
 
-    foreach (var attribute in new[] { "a=mid:", "a=sctp-port:", "a=max-message-size:", "a=ice-ufrag:", "a=ice-pwd:", "a=fingerprint:", "a=setup:" })
+    foreach (var attribute in new[] { "a=mid:", "a=sctp-port:", "a=max-message-size:", "a=ice-ufrag:", "a=ice-pwd:", "a=fingerprint:", "a=setup:", "a=tls-id:" })
     {
       var index = Array.FindIndex(lines, line => line.StartsWith(attribute, StringComparison.Ordinal));
       Assert.True(index > mediaIndex, $"{attribute} must follow the m= line.");
     }
+  }
+
+  [Fact]
+  public void Serialize_WhenIceLite_EmitsSessionLevelIceLite()
+  {
+    var lines = SdpSerializer.Serialize(_model with { IceLite = true }).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+
+    var mediaIndex = Array.FindIndex(lines, static line => line.StartsWith("m=application", StringComparison.Ordinal));
+    var iceLiteIndex = Array.FindIndex(lines, static line => line == "a=ice-lite");
+
+    Assert.True(iceLiteIndex >= 0 && iceLiteIndex < mediaIndex, "a=ice-lite must be session-level, before the m= line.");
   }
 
   [Fact]
@@ -94,6 +119,54 @@ public class SdpSerializerTests
   public void Serialize_WhenOriginSessionIdContainsSpace_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { OriginSessionId = "1234567890 evil" }));
+  }
+
+  [Fact]
+  public void Serialize_WhenOriginSessionIdHasLeadingZero_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { OriginSessionId = "0123" }));
+  }
+
+  [Fact]
+  public void Serialize_WhenOriginSessionIdNotDigits_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { OriginSessionId = "abc" }));
+  }
+
+  [Theory]
+  [InlineData("short")]
+  [InlineData("!!!!!!!!!!!!!!!!!!!!!!!!")]
+  public void Serialize_WhenTlsIdMalformed_ThrowsArgumentException(string tlsId)
+  {
+    Assert.Throws<ArgumentException>(() => SdpSerializer.Serialize(_model with { TlsId = tlsId }));
+  }
+
+  [Fact]
+  public void Serialize_WhenTlsIdNotSet_EmitsGeneratedTlsId()
+  {
+    var model = new DataSessionSdp
+    {
+      Mid = "0",
+      SctpPort = 5000,
+      IceUfrag = "7sFv",
+      IcePwd = "dOTZKZNVlO9RSGsEGM63JXT2",
+      Fingerprint = new SdpFingerprint("sha-256", Convert.FromHexString("12DF3E5D496B19E57CAB4AADB9B13F82183B540212DF3E5D496B19E57CAB4AAD")),
+      Setup = SdpSetupRole.Actpass,
+      OriginSessionId = "1234567890",
+    };
+
+    var reparsed = SdpParser.Parse(SdpSerializer.Serialize(model), RTCSdpType.Offer);
+
+    Assert.NotNull(reparsed.TlsId);
+    Assert.Equal(model.TlsId, reparsed.TlsId);
+  }
+
+  [Fact]
+  public void Serialize_WhenTlsIdNull_OmitsTlsId()
+  {
+    var sdp = SdpSerializer.Serialize(_model with { TlsId = null });
+
+    Assert.DoesNotContain("a=tls-id", sdp);
   }
 
   [Fact]

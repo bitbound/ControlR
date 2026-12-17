@@ -58,9 +58,10 @@ public class SdpParserTests
     Assert.Equal(100000u, model.MaxMessageSize);
     Assert.Equal("7sFv", model.IceUfrag);
     Assert.Equal("dOTZKZNVlO9RSGsEGM63JXT2", model.IcePwd);
+    Assert.Equal("abc3de65cddef001be82", model.TlsId);
     Assert.Equal(SdpSetupRole.Actpass, model.Setup);
     Assert.Equal("1234567890", model.OriginSessionId);
-    Assert.Equal(1u, model.OriginSessionVersion);
+    Assert.Equal(1ul, model.OriginSessionVersion);
     Assert.Equal("sha-256", model.Fingerprint.Algorithm);
     Assert.Equal(32, model.Fingerprint.Digest.Length);
     Assert.Equal(0x12, model.Fingerprint.Digest[0]);
@@ -173,17 +174,6 @@ public class SdpParserTests
   }
 
   [Fact]
-  public void Parse_WhenFingerprintAtSessionLevelAndSha1AlsoPresent_SelectsSha256()
-  {
-    var sdp = Rfc8841Offer + "\r\na=fingerprint:sha-1 " + string.Join(':', Enumerable.Repeat("AB", 20));
-
-    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-    Assert.Equal("sha-256", model.Fingerprint.Algorithm);
-    Assert.Equal(32, model.Fingerprint.Digest.Length);
-  }
-
-  [Fact]
   public void Parse_WhenFingerprintDigestHasOddOctetLength_ReturnsFalse()
   {
     var sdp = WithoutLine("a=fingerprint") + "\r\na=fingerprint:sha-256 " + string.Join(':', Enumerable.Repeat("D", 32));
@@ -266,6 +256,27 @@ public class SdpParserTests
     Assert.Equal(0xCD, model.Fingerprint.Digest[0]);
   }
 
+  [Fact]
+  public void Parse_WhenIceLitePresent_ParsesWithIceLiteSet()
+  {
+    var sdp = Rfc8841Offer.Replace("t=0 0", "t=0 0\na=ice-lite", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.True(model.IceLite);
+  }
+
+  [Fact]
+  public void Parse_WhenIceLiteRoundTripped_FlagSurvives()
+  {
+    var parsed = SdpParser.Parse(Rfc8841Offer, RTCSdpType.Offer) with { IceLite = true };
+
+    var reparsed = SdpParser.Parse(SdpSerializer.Serialize(parsed), RTCSdpType.Offer);
+
+    Assert.True(reparsed.IceLite);
+    Assert.Equal(parsed, reparsed);
+  }
+
   [Theory]
   [InlineData("abc")]
   [InlineData("!!!!!!!!!!!!!!!!!!!!!!!!")]
@@ -294,7 +305,6 @@ public class SdpParserTests
   [Theory]
   [InlineData("crypto")]
   [InlineData("key-mgmt")]
-  [InlineData("ice-lite")]
   public void Parse_WhenJsepForbiddenAttributePresent_ReturnsFalse(string attribute)
   {
     var sdp = Rfc8841Offer + "\r\na=" + attribute + ":1 FIPS-HMAC-SHA1_80:0x000000000000000000000000";
@@ -317,6 +327,17 @@ public class SdpParserTests
   }
 
   [Fact]
+  public void Parse_WhenMaxMessageSizeHasLeadingZero_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("a=max-message-size:100000", "a=max-message-size:00100000", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("max-message-size", error);
+  }
+
+  [Fact]
   public void Parse_WhenMaxMessageSizeZero_KeepsZeroForUnlimited()
   {
     var sdp = Rfc8841Offer.Replace("a=max-message-size:100000", "a=max-message-size:0", StringComparison.Ordinal);
@@ -334,6 +355,20 @@ public class SdpParserTests
     var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
 
     Assert.Equal("Z9kQ", model.IceUfrag);
+  }
+
+  [Fact]
+  public void Parse_WhenMediaDefinesOwnFingerprints_SessionScopeIgnored_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer
+        + "\r\na=fingerprint:sha-1 " + string.Join(':', Enumerable.Repeat("AB", 20))
+        + "\r\na=fingerprint:sha-384 " + string.Join(':', Enumerable.Repeat("AB", 48));
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("sha-256", error);
   }
 
   [Fact]
@@ -370,6 +405,27 @@ public class SdpParserTests
 
     Assert.False(parsed);
     Assert.Contains("o=", error);
+  }
+
+  [Fact]
+  public void Parse_WhenOriginSessionIdExceedsSignedSixtyFourBitRange_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("o=- 1234567890 1 IN IP4 127.0.0.1", "o=- 99999999999999999999999 1 IN IP4 127.0.0.1", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("o=", error);
+  }
+
+  [Fact]
+  public void Parse_WhenOriginSessionVersionExceedsUInt32_Parses()
+  {
+    var sdp = Rfc8841Offer.Replace("o=- 1234567890 1 IN IP4 127.0.0.1", "o=- 1234567890 4294967296 IN IP4 127.0.0.1", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal(4294967296ul, model.OriginSessionVersion);
   }
 
   [Fact]
@@ -411,6 +467,19 @@ public class SdpParserTests
     Assert.Contains("8841", error);
   }
 
+  [Theory]
+  [InlineData("05000")]
+  [InlineData("0000500")]
+  public void Parse_WhenSctpPortHasLeadingZero_ReturnsFalse(string value)
+  {
+    var sdp = Rfc8841Offer.Replace("a=sctp-port:5000", "a=sctp-port:" + value, StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("sctp-port", error);
+  }
+
   [Fact]
   public void Parse_WhenSctpPortIsZero_ParsesWithZeroForM4ToInterpret()
   {
@@ -419,6 +488,15 @@ public class SdpParserTests
     var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
 
     Assert.Equal((ushort)0, model.SctpPort);
+  }
+
+  [Fact]
+  public void Parse_WhenSdpIsNull_ReturnsFalse()
+  {
+    var parsed = SdpParser.TryParse(null, RTCSdpType.Offer, out var model, out _);
+
+    Assert.False(parsed);
+    Assert.Null(model);
   }
 
   [Fact]
@@ -520,6 +598,28 @@ public class SdpParserTests
 
     Assert.False(parsed);
     Assert.Contains("t=", error);
+  }
+
+  [Fact]
+  public void Parse_WhenTlsIdAbsent_ParsesWithNullTlsId()
+  {
+    var model = SdpParser.Parse(WithoutLine("a=tls-id"), RTCSdpType.Offer);
+
+    Assert.Null(model.TlsId);
+  }
+
+  [Theory]
+  [InlineData("short")]
+  [InlineData("!!!!!!!!!!!!!!!!!!!!!!!!")]
+  [InlineData("abc3de65cddef001be8")]
+  public void Parse_WhenTlsIdMalformed_ReturnsFalse(string tlsId)
+  {
+    var sdp = Rfc8841Offer.Replace("a=tls-id:abc3de65cddef001be82", "a=tls-id:" + tlsId, StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out var error);
+
+    Assert.False(parsed);
+    Assert.Contains("tls-id", error);
   }
 
   [Fact]

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace ControlR.WebRtc.Sdp;
@@ -13,7 +14,13 @@ public static class SdpSerializer
   public static string Serialize(DataSessionSdp model)
   {
     ThrowIfNotSerializable(model.Mid, nameof(model.Mid));
-    ThrowIfNotSerializable(model.OriginSessionId, nameof(model.OriginSessionId));
+    if (!SdpParser.IsCanonicalDigits(model.OriginSessionId, 19)
+        || !long.TryParse(model.OriginSessionId, NumberStyles.None, CultureInfo.InvariantCulture, out var originSessionId)
+        || originSessionId >= long.MaxValue)
+    {
+      throw new ArgumentException("The origin session id must be decimal digits below 2^63-1. RFC 9429 section 5.2.1.", nameof(model.OriginSessionId));
+    }
+
     if (!IsIceUfrag(model.IceUfrag))
     {
       throw new ArgumentException("a=ice-ufrag must be 4 to 32 characters of letters, digits, '+' or '/'. RFC 8839 section 5.4 caps the sent attribute at 32 characters.", nameof(model.IceUfrag));
@@ -24,11 +31,23 @@ public static class SdpSerializer
       throw new ArgumentException("a=ice-pwd must be 22 to 256 characters of letters, digits, '+' or '/'. RFC 8839 section 5.4.", nameof(model.IcePwd));
     }
 
+    if (model.TlsId is not null && !IsTlsId(model.TlsId))
+    {
+      throw new ArgumentException("a=tls-id must be 20 to 255 characters of letters, digits, '+', '/', '-' or '_'. RFC 8842 section 4.", nameof(model.TlsId));
+    }
+
     var builder = new StringBuilder();
     builder.Append("v=0\r\n");
     builder.Append($"o=- {model.OriginSessionId} {model.OriginSessionVersion} IN IP4 127.0.0.1\r\n");
     builder.Append("s=-\r\n");
     builder.Append("t=0 0\r\n");
+    if (model.IceLite)
+    {
+      builder.Append("a=ice-lite\r\n");
+    }
+
+    // RFC 9429 section 5.2.1 requires the trickle and ice2 options when generating an offer.
+    builder.Append("a=ice-options:trickle ice2\r\n");
     builder.Append($"a=group:BUNDLE {model.Mid}\r\n");
     builder.Append($"m=application {RoutedPort} {Proto} {Format}\r\n");
     builder.Append("c=IN IP4 0.0.0.0\r\n");
@@ -39,6 +58,11 @@ public static class SdpSerializer
     builder.Append($"a=ice-pwd:{model.IcePwd}\r\n");
     builder.Append($"a=fingerprint:{model.Fingerprint}\r\n");
     builder.Append($"a=setup:{SetupToString(model.Setup)}\r\n");
+    if (model.TlsId is not null)
+    {
+      builder.Append($"a=tls-id:{model.TlsId}\r\n");
+    }
+
     return builder.ToString();
   }
 
@@ -46,6 +70,8 @@ public static class SdpSerializer
 
   // The receive bound is 256 (parser); the send bound is 32 per RFC 8839 section 5.4.
   private static bool IsIceUfrag(string value) => value.Length is >= 4 and <= 32 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/');
+
+  private static bool IsTlsId(string value) => value.Length is >= 20 and <= 255 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '-' or '_');
 
   private static string SetupToString(SdpSetupRole role) => role switch
   {

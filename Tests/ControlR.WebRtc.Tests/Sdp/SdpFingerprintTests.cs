@@ -7,6 +7,14 @@ public class SdpFingerprintTests
   private static readonly byte[] _sha256Digest = Convert.FromHexString("12DF3E5D496B19E57CAB4AADB9B13F82183B540212DF3E5D496B19E57CAB4AAD");
 
   [Fact]
+  public void Constructor_WhenAlgorithmNull_ThrowsArgumentNullException()
+  {
+#pragma warning disable CS8625 // Testing the runtime guard for a null argument.
+    Assert.Throws<ArgumentNullException>(() => new SdpFingerprint(null, new byte[32]));
+#pragma warning restore CS8625
+  }
+
+  [Fact]
   public void Constructor_WhenAlgorithmUnsupported_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => new SdpFingerprint("md5", new byte[16]));

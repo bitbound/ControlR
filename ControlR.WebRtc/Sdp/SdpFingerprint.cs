@@ -17,6 +17,7 @@ public sealed record SdpFingerprint
 
   public SdpFingerprint(string algorithm, byte[] digest)
   {
+    ArgumentNullException.ThrowIfNull(algorithm);
     ArgumentNullException.ThrowIfNull(digest);
 
     Algorithm = algorithm.ToLowerInvariant();

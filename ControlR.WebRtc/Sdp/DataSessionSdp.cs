@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 
 namespace ControlR.WebRtc.Sdp;
 
@@ -19,5 +20,13 @@ public sealed record DataSessionSdp
   // A zero value means any size subject to memory.
   public uint MaxMessageSize { get; init; } = DefaultMaxMessageSize;
   public string OriginSessionId { get; init; } = Random.Shared.NextInt64(1, long.MaxValue).ToString(CultureInfo.InvariantCulture);
-  public uint OriginSessionVersion { get; init; }
+  public ulong OriginSessionVersion { get; init; }
+  public bool IceLite { get; init; }
+
+  // Nullable because RFC 8842 section 5.3 forbids an answerer from inserting a tls-id the offer omitted.
+  public string? TlsId { get; init; } = GenerateTlsId();
+
+  // RFC 8842 section 4 demands at least 120 bits of randomness. Eighteen bytes in base64 carry
+  // 144 bits, divide evenly so no '=' padding appears, and stay inside the tls-id character set.
+  private static string GenerateTlsId() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
 }

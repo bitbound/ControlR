@@ -5,7 +5,7 @@ namespace ControlR.WebRtc.Sdp;
 
 public static class SdpParser
 {
-  public static DataSessionSdp Parse(string sdp, RTCSdpType type)
+  public static DataSessionSdp Parse(string? sdp, RTCSdpType type)
   {
     if (!TryParse(sdp, type, out var model, out var error))
     {
@@ -15,9 +15,15 @@ public static class SdpParser
     return model;
   }
 
-  public static bool TryParse(string sdp, RTCSdpType type, [NotNullWhen(true)] out DataSessionSdp? model, out string? error)
+  public static bool TryParse(string? sdp, RTCSdpType type, [NotNullWhen(true)] out DataSessionSdp? model, out string? error)
   {
     model = null;
+    if (sdp is null)
+    {
+      error = "The SDP is null.";
+      return false;
+    }
+
     if (type == RTCSdpType.Rollback)
     {
       error = "Rollback carries no session description.";
@@ -33,7 +39,7 @@ public static class SdpParser
     var dataSections = 0;
     var versionSeen = false;
     string? originSessionId = null;
-    var originVersion = 0u;
+    var originVersion = 0ul;
     var sessionNameSeen = false;
     var timingSeen = false;
 
@@ -74,8 +80,11 @@ public static class SdpParser
 
           var origin = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
           if (origin.Length != 6
-              || !origin[1].All(char.IsAsciiDigit)
-              || !uint.TryParse(origin[2], NumberStyles.None, CultureInfo.InvariantCulture, out originVersion))
+              || !IsCanonicalDigits(origin[1], 19)
+              || !long.TryParse(origin[1], NumberStyles.None, CultureInfo.InvariantCulture, out var originSessionIdValue)
+              || originSessionIdValue >= long.MaxValue
+              || !IsCanonicalDigits(origin[2], 20)
+              || !ulong.TryParse(origin[2], NumberStyles.None, CultureInfo.InvariantCulture, out originVersion))
           {
             error = $"Malformed o= line: {line}";
             return false;
@@ -152,6 +161,7 @@ public static class SdpParser
     }
 
     if (!dataAttributes.TryGetValue("sctp-port", out var sctpPortText)
+        || !IsCanonicalDigits(sctpPortText, 5)
         || !ushort.TryParse(sctpPortText, NumberStyles.None, CultureInfo.InvariantCulture, out var sctpPort))
     {
       error = "The data m-section has no valid a=sctp-port attribute. RFC 8841 section 5 defines no default.";
@@ -161,13 +171,26 @@ public static class SdpParser
     uint maxMessageSize = DataSessionSdp.DefaultMaxMessageSize;
     if (dataAttributes.TryGetValue("max-message-size", out var maxMessageSizeText))
     {
-      if (!uint.TryParse(maxMessageSizeText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedSize))
+      if (!IsCanonicalDigits(maxMessageSizeText, 10)
+          || !uint.TryParse(maxMessageSizeText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedSize))
       {
         error = $"a=max-message-size has an invalid value: {maxMessageSizeText}";
         return false;
       }
 
       maxMessageSize = parsedSize;
+    }
+
+    string? tlsId = null;
+    if (dataAttributes.TryGetValue("tls-id", out var tlsIdText))
+    {
+      if (!IsTlsId(tlsIdText))
+      {
+        error = "a=tls-id must be 20 to 255 characters of letters, digits, '+', '/', '-' or '_'. RFC 8842 section 4.";
+        return false;
+      }
+
+      tlsId = tlsIdText;
     }
 
     var iceUfrag = Resolve("ice-ufrag");
@@ -214,9 +237,12 @@ public static class SdpParser
       return false;
     }
 
-    if (!dataFingerprints.TryGetValue("sha-256", out var sha256Digest) && !sessionFingerprints.TryGetValue("sha-256", out sha256Digest))
+    // RFC 8122 section 5 scopes the fingerprint per attribute: a media-level fingerprint
+    // supersedes every session-level one, it does not merge with them by algorithm.
+    var fingerprints = dataFingerprints.Count > 0 ? dataFingerprints : sessionFingerprints;
+    if (!fingerprints.TryGetValue("sha-256", out var sha256Digest))
     {
-      error = "The session has no sha-256 fingerprint. RFC 8122 section 5 defines the algorithms, and browsers always send sha-256.";
+      error = "The data section has no sha-256 fingerprint. RFC 8122 section 5 defines the algorithms, and browsers always send sha-256.";
       return false;
     }
 
@@ -231,6 +257,8 @@ public static class SdpParser
       MaxMessageSize = maxMessageSize,
       OriginSessionId = originSessionId,
       OriginSessionVersion = originVersion,
+      IceLite = sessionAttributes.ContainsKey("ice-lite"),
+      TlsId = tlsId,
     };
     return true;
 
@@ -238,6 +266,14 @@ public static class SdpParser
     {
       return dataAttributes.TryGetValue(name, out var mediaValue) ? mediaValue : sessionAttributes.GetValueOrDefault(name);
     }
+  }
+
+  internal static bool IsCanonicalDigits(string? text, int maxDigits)
+  {
+    return !string.IsNullOrEmpty(text)
+        && text.Length <= maxDigits
+        && text.All(char.IsAsciiDigit)
+        && (text.Length == 1 || text[0] != '0');
   }
 
   private static bool HandleAttribute(
@@ -258,7 +294,6 @@ public static class SdpParser
     {
       case "crypto":
       case "key-mgmt":
-      case "ice-lite":
         error = $"The attribute a={name} is forbidden on a data-channel session. JSEP section 5.2.1.";
         return false;
       case "candidate":
@@ -352,6 +387,11 @@ public static class SdpParser
   private static bool IsIceUfrag(string value)
   {
     return value.Length is >= 4 and <= 256 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/');
+  }
+
+  private static bool IsTlsId(string value)
+  {
+    return value.Length is >= 20 and <= 255 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '-' or '_');
   }
 
   private static bool TryCollectFingerprint(string argument, Dictionary<string, byte[]> fingerprints, out string? error)
