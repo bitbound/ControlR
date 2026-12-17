@@ -16,14 +16,36 @@ else
         <input type="hidden" name="ReturnUrl" value="@ReturnUrl" />
         <input type="hidden" name="provider" value="@provider.Name" />
 
-        <MudButton ButtonType="ButtonType.Submit"
-                   Color="Color.Info"
-                   Variant="Variant.Outlined"
-                   Size="Size.Large"
-                   FullWidth="true"
-                   StartIcon="@Icons.Material.Filled.Login">
-          Sign in with @provider.DisplayName
-        </MudButton>
+        @switch (provider.Name)
+        {
+          case "Microsoft":
+            <button type="submit" aria-label="Sign in with Microsoft"
+                    style="padding: 0; border: none; background: transparent; cursor: pointer;">
+              <img src="images/sign-in-microsoft.svg" alt="Sign in with Microsoft"
+                   style="height: 48px; width: auto; display: block;" />
+            </button>
+            break;
+          case "GitHub":
+            <MudButton ButtonType="ButtonType.Submit"
+                       Color="Color.Info"
+                       Variant="Variant.Outlined"
+                       Size="Size.Large"
+                       FullWidth="true"
+                       StartIcon="@(Icons.Custom.Brands.GitHub)">
+              Sign in with GitHub
+            </MudButton>
+            break;
+          default:
+            <MudButton ButtonType="ButtonType.Submit"
+                       Color="Color.Info"
+                       Variant="Variant.Outlined"
+                       Size="Size.Large"
+                       FullWidth="true"
+                       StartIcon="@Icons.Material.Filled.Login">
+              Sign in with @provider.DisplayName
+            </MudButton>
+            break;
+        }
       </form>
     }
   </div>
