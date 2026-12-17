@@ -14,7 +14,11 @@ public static class SdpSerializer
   public static string Serialize(DataSessionSdp model)
   {
     ArgumentNullException.ThrowIfNull(model);
-    ThrowIfNotSerializable(model.Mid, nameof(model.Mid));
+    if (!SdpParser.IsToken(model.Mid))
+    {
+      throw new ArgumentException("The mid must be an RFC 4566 token: no spaces or control characters. RFC 5888 section 4.", nameof(model.Mid));
+    }
+
     if (!SdpParser.IsCanonicalDigits(model.OriginSessionId, 19)
         || !long.TryParse(model.OriginSessionId, NumberStyles.None, CultureInfo.InvariantCulture, out var originSessionId)
         || originSessionId >= long.MaxValue)
@@ -46,9 +50,9 @@ public static class SdpSerializer
     {
       foreach (var tag in model.IceOptions)
       {
-        if (tag.Length == 0 || !tag.All(static c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/'))
+        if (tag.Length == 0 || !tag.All(static c => (char.IsAsciiLetterOrDigit(c) || c is '+' or '/') && !char.IsAsciiLetterUpper(c)))
         {
-          throw new ArgumentException("a=ice-options tags must be letters, digits, '+' or '/'. RFC 8839 section 5.6.", nameof(model.IceOptions));
+          throw new ArgumentException("a=ice-options tags must be lower-case letters, digits, '+' or '/'. RFC 8839 section 5.6 defines the tags, and the parser canonicalizes received tags.", nameof(model.IceOptions));
         }
       }
     }
@@ -97,12 +101,4 @@ public static class SdpSerializer
     SdpSetupRole.Passive => "passive",
     _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown setup role."),
   };
-
-  private static void ThrowIfNotSerializable(string? value, string paramName)
-  {
-    if (string.IsNullOrEmpty(value) || value.Any(char.IsWhiteSpace))
-    {
-      throw new ArgumentException("The value cannot be written into an SDP line.", paramName);
-    }
-  }
 }

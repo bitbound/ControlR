@@ -470,6 +470,20 @@ public class SdpParserTests
     Assert.Contains("media-level", error);
   }
 
+  [Theory]
+  [InlineData("0 1")]
+  [InlineData("0\t1")]
+  public void Parse_WhenMidIsNotAToken_ReturnsFalse(string mid)
+  {
+    var sdp = Rfc8841Offer.Replace("a=mid:0", $"a=mid:{mid}", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+
+    Assert.False(parsed);
+    Assert.Null(model);
+    Assert.Contains("mid", error);
+  }
+
   [Fact]
   public void Parse_WhenNoDataSection_ReturnsFalse()
   {
@@ -479,16 +493,16 @@ public class SdpParserTests
     Assert.Null(model);
   }
 
+  // RFC 8842 section 5.3 requires the answerer to accept offers with other a=setup values, so
+  // the actpass requirement from RFC 9429 section 5.2.1 is a generation rule, not a receive rule.
   [Fact]
-  public void Parse_WhenOfferCarriesActiveRole_ReturnsFalse()
+  public void Parse_WhenOfferCarriesActiveRole_Succeeds()
   {
     var sdp = Rfc8841Offer.Replace("a=setup:actpass", "a=setup:active", StringComparison.Ordinal);
 
-    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out var model, out var error);
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
 
-    Assert.False(parsed);
-    Assert.Null(model);
-    Assert.Contains("actpass", error);
+    Assert.Equal(SdpSetupRole.Active, model.Setup);
   }
 
   [Theory]

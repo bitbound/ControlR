@@ -157,9 +157,9 @@ public static class SdpParser
       return false;
     }
 
-    if (!dataAttributes.TryGetValue("mid", out var mid) || string.IsNullOrEmpty(mid))
+    if (!dataAttributes.TryGetValue("mid", out var mid) || !IsToken(mid))
     {
-      error = "The data m-section has no a=mid attribute.";
+      error = "The data m-section has no valid a=mid attribute. RFC 5888 section 4 defines the value as an RFC 4566 token.";
       return false;
     }
 
@@ -243,12 +243,6 @@ public static class SdpParser
       return false;
     }
 
-    if (type == RTCSdpType.Offer && setupRole != SdpSetupRole.Actpass)
-    {
-      error = "An offer must use a=setup:actpass. JSEP section 5.2.1.";
-      return false;
-    }
-
     if (type is RTCSdpType.Answer or RTCSdpType.PrAnswer && setupRole == SdpSetupRole.Actpass)
     {
       error = "An answer must not use a=setup:actpass. JSEP section 5.3.1.";
@@ -298,6 +292,13 @@ public static class SdpParser
   internal static bool IsDigits(string? text)
   {
     return !string.IsNullOrEmpty(text) && text.All(char.IsAsciiDigit);
+  }
+
+  // RFC 5888 section 4 makes the mid value an RFC 4566 token: any character other than space
+  // and controls. The serializer applies the same predicate so a parsed model always round-trips.
+  internal static bool IsToken(string? value)
+  {
+    return !string.IsNullOrEmpty(value) && value.All(static c => c >= '!' && c != 0x7F);
   }
 
   private static bool HandleAttribute(

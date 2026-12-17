@@ -105,6 +105,14 @@ public class SdpSerializerTests
   }
 
   [Fact]
+  public void Serialize_WhenIceOptionsTagNotLowerCase_ThrowsArgumentException()
+  {
+    var ex = Assert.Throws<ArgumentException>(() => SdpSerializer.Serialize(_model with { IceOptions = ["Trickle", "ice2"] }));
+
+    Assert.Contains("lower-case", ex.Message, StringComparison.Ordinal);
+  }
+
+  [Fact]
   public void Serialize_WhenIcePwdContainsLineBreak_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { IcePwd = "dOTZKZNVlO9RSGsEGM63JXT2\r\na=setup:active" }));
