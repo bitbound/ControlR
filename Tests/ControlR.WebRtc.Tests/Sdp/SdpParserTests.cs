@@ -4,9 +4,9 @@ namespace ControlR.WebRtc.Tests.Sdp;
 
 public class SdpParserTests
 {
-    // Shape derived from the RFC 8841 section 13.1 offer example. RFC 8839 section 5.4 and the
-    // RFC 9429 examples place the ICE credentials and fingerprint at session level, which is
-    // where browsers put them.
+    // Shape derived from the RFC 8841 section 13.1 offer example. Browsers place the ICE
+    // credentials and fingerprint at session level. RFC 8839 section 5.4 and RFC 8122 section 5
+    // allow that scope, while the RFC 9429 examples use media level.
     private const string Rfc8841Offer = """
         v=0
         o=- 1234567890 1 IN IP4 127.0.0.1

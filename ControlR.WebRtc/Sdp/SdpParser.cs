@@ -209,7 +209,7 @@ public static class SdpParser
 
         if (type is RTCSdpType.Answer or RTCSdpType.PrAnswer && setupRole == SdpSetupRole.Actpass)
         {
-            error = "An answer must not use a=setup:actpass. JSEP section 5.3.2.";
+            error = "An answer must not use a=setup:actpass. JSEP section 5.3.1.";
             return false;
         }
 
