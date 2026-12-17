@@ -12,6 +12,7 @@ public sealed class IceUdpTransport : IAsyncDisposable
   private readonly CancellationTokenSource _closed = new();
   private readonly UdpClient _udp;
 
+  private int _disposed;
   private Task? _receiveLoop;
 
   public IceUdpTransport(IPEndPoint localEndpoint)
@@ -46,6 +47,11 @@ public sealed class IceUdpTransport : IAsyncDisposable
 
   public async ValueTask DisposeAsync()
   {
+    if (Interlocked.Exchange(ref _disposed, 1) != 0)
+    {
+      return;
+    }
+
     _closed.Cancel();
     _udp.Dispose();
     if (_receiveLoop is not null)

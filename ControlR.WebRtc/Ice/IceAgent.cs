@@ -39,6 +39,7 @@ public sealed class IceAgent : IAsyncDisposable
   private readonly IPEndPoint? _stunServer;
 
   private IceChecklist _checklist;
+  private int _disposed;
   private bool _nominatedOnce;
   private bool _nominatedSucceeded;
   private Task? _pacingLoop;
@@ -62,6 +63,10 @@ public sealed class IceAgent : IAsyncDisposable
     _includeLoopbackCandidates = includeLoopbackCandidates;
     PacingInterval = pacingInterval ?? _defaultPacingInterval;
     KeepaliveInterval = keepaliveInterval ?? _defaultKeepaliveInterval;
+    // RFC 8445 section 11 forbids a Tr below 15 seconds and section 14.2 forbids checks sent
+    // more often than once every 5 ms.
+    ArgumentOutOfRangeException.ThrowIfLessThan(PacingInterval, TimeSpan.FromMilliseconds(5));
+    ArgumentOutOfRangeException.ThrowIfLessThan(KeepaliveInterval, TimeSpan.FromSeconds(15));
     _delayAsync = delayAsync ?? Task.Delay;
     _pairCountLimit = pairCountLimit;
     _checklist = new IceChecklist(pairCountLimit);
@@ -159,6 +164,11 @@ public sealed class IceAgent : IAsyncDisposable
 
   public async ValueTask DisposeAsync()
   {
+    if (Interlocked.Exchange(ref _disposed, 1) != 0)
+    {
+      return;
+    }
+
     _closed.Cancel();
     foreach (var host in _hosts)
     {
