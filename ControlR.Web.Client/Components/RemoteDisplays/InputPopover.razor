@@ -46,6 +46,31 @@
     </MudButton>
   }
 
+  <MudText Typo="Typo.caption" Class="mt-2">System Keys</MudText>
+
+  <MudTooltip
+    Text="While fullscreen, send OS shortcuts such as Win and Alt+Tab to the remote device instead of acting on them locally. Chromium-based browsers only.">
+    <MudSwitch @bind-Value:get="RemoteControlState.CaptureSystemShortcuts" @bind-Value:set="HandleSystemKeyCaptureToggled"
+               Color="Color.Secondary" Label="Capture in fullscreen"
+               ThumbIcon="@(Icons.Material.Filled.Keyboard)" />
+  </MudTooltip>
+  <MudText Typo="Typo.caption" Class="mud-text-secondary">
+    While capture is on in fullscreen, browser shortcuts such as Ctrl+W go to the remote device too. Hold Esc to exit
+    fullscreen.
+  </MudText>
+
+  @if (!RemoteControlState.IsViewOnlyEnabled && CurrentKeyChords.Length > 0)
+  {
+    <div class="d-flex flex-wrap gap-2">
+      @foreach (var chord in CurrentKeyChords)
+      {
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => HandleKeyChordClicked(chord))">
+          @chord.Label
+        </MudButton>
+      }
+    </div>
+  }
+
   @if (DeviceState.TryGetCurrentDevice()?.Platform == SystemPlatform.Windows && DeviceAccessPermissionsState.Permissions?.CanSendCtrlAltDel == true)
   {
     <MudText Typo="Typo.caption" Class="mt-2">Security</MudText>

@@ -15,6 +15,7 @@ public partial class RemoteDisplay : JsInteropableComponent
   private DotNetObjectReference<RemoteDisplay>? _componentRef;
   private ControlMode _controlMode = ControlMode.Mouse;
   private double _lastPinchDistance = -1;
+  private bool? _lastSyncedCaptureSystemShortcuts;
   private double _lastTouch0X = -1;
   private double _lastTouch0Y = -1;
   private double _lastTouch1X = -1;
@@ -231,6 +232,7 @@ public partial class RemoteDisplay : JsInteropableComponent
       }
 
       await JsModule.InvokeVoidAsync("initialize", _componentRef, _canvasId);
+      await SyncCaptureSystemShortcuts();
 
       if (RemoteControlStream.IsConnected)
       {
@@ -258,6 +260,7 @@ public partial class RemoteDisplay : JsInteropableComponent
       RemoteControlState.OnStateChanged(async () =>
       {
         await InvokeAsync(StateHasChanged);
+        await InvokeAsync(SyncCaptureSystemShortcuts);
       })
     );
 
@@ -269,6 +272,7 @@ public partial class RemoteDisplay : JsInteropableComponent
     var preferences = await UserPreferences.GetPreferences();
     RemoteControlState.KeyboardInputMode = preferences.KeyboardInputMode;
     RemoteControlState.ViewMode = preferences.ViewMode;
+    RemoteControlState.CaptureSystemShortcuts = preferences.CaptureSystemShortcuts;
   }
 
   private async Task DrawRegion(ScreenRegionDto dto)
@@ -751,6 +755,28 @@ public partial class RemoteDisplay : JsInteropableComponent
     {
       await SendKeyEvent(args.Key, args.Code, true, false, false, false, false);
       await SendKeyEvent(args.Key, args.Code, false, false, false, false, false);
+    }
+  }
+
+  private async Task SyncCaptureSystemShortcuts()
+  {
+    var isEnabled = RemoteControlState.CaptureSystemShortcuts;
+    if (_lastSyncedCaptureSystemShortcuts == isEnabled)
+    {
+      return;
+    }
+
+    _lastSyncedCaptureSystemShortcuts = isEnabled;
+
+    try
+    {
+      await WaitForJsModule(ComponentClosing);
+      await JsModule.InvokeVoidAsync("setSystemKeyCapture", _canvasId, isEnabled);
+    }
+    catch (Exception ex)
+    {
+      _lastSyncedCaptureSystemShortcuts = null;
+      Logger.LogError(ex, "Error while syncing the system shortcut capture state.");
     }
   }
 

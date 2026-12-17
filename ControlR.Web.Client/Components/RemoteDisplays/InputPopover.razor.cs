@@ -2,6 +2,26 @@ namespace ControlR.Web.Client.Components.RemoteDisplays;
 
 public partial class InputPopover : DisposableComponent
 {
+  private static readonly KeyChord[] _linuxKeyChords =
+  [
+    new("Super", [], KeyStroke.Meta),
+    new("Alt+Tab", [KeyStroke.Alt], KeyStroke.Tab),
+  ];
+
+  private static readonly KeyChord[] _macKeyChords =
+  [
+    new("Cmd+Tab", [KeyStroke.Meta], KeyStroke.Tab),
+    new("Cmd+Space", [KeyStroke.Meta], KeyStroke.Space),
+  ];
+
+  private static readonly KeyChord[] _windowsKeyChords =
+  [
+    new("Win", [], KeyStroke.Meta),
+    new("Win+R", [KeyStroke.Meta], KeyStroke.R),
+    new("Alt+Tab", [KeyStroke.Alt], KeyStroke.Tab),
+    new("Ctrl+Shift+Esc", [KeyStroke.Control, KeyStroke.Shift], KeyStroke.Escape),
+  ];
+
   private bool _isBlockInputDisabled;
 
   [Inject]
@@ -30,6 +50,15 @@ public partial class InputPopover : DisposableComponent
 
   [Inject]
   public required IHubConnection<IViewerHub> ViewerHub { get; init; }
+
+  private KeyChord[] CurrentKeyChords =>
+    DeviceState.TryGetCurrentDevice()?.Platform switch
+    {
+      SystemPlatform.Windows => _windowsKeyChords,
+      SystemPlatform.Linux => _linuxKeyChords,
+      SystemPlatform.MacOs => _macKeyChords,
+      _ => []
+    };
 
   protected override async Task OnAfterRenderAsync(bool firstRender)
   {
@@ -142,6 +171,19 @@ public partial class InputPopover : DisposableComponent
     RemoteControlState.KeyboardInputMode = mode;
   }
 
+  private async Task HandleKeyChordClicked(KeyChord chord)
+  {
+    try
+    {
+      await SendKeyChord(chord);
+    }
+    catch (Exception ex)
+    {
+      Logger.LogError(ex, "Error while sending {KeyChord}.", chord.Label);
+      Snackbar.Add($"An error occurred while sending {chord.Label}", Severity.Error);
+    }
+  }
+
   private async Task HandleReceiveClipboardClicked()
   {
     try
@@ -219,6 +261,12 @@ public partial class InputPopover : DisposableComponent
     }
   }
 
+  private void HandleSystemKeyCaptureToggled(bool isEnabled)
+  {
+    // Session-only, the same way the keyboard input mode and view mode behave in this popover.
+    RemoteControlState.CaptureSystemShortcuts = isEnabled;
+  }
+
   private async Task HandleTypeClipboardClicked()
   {
     try
@@ -244,5 +292,113 @@ public partial class InputPopover : DisposableComponent
       Logger.LogError(ex, "Error while sending clipboard.");
       Snackbar.Add("An error occurred while sending clipboard", Severity.Error);
     }
+  }
+
+  private async Task ResetRemoteKeyboard(CancellationToken cancellationToken)
+  {
+    try
+    {
+      await RemoteControlStream.SendKeyboardStateReset(cancellationToken);
+    }
+    catch (Exception ex)
+    {
+      Logger.LogError(ex, "Error while resetting the remote keyboard state.");
+    }
+  }
+
+  private async Task SendKeyChord(KeyChord chord)
+  {
+    if (RemoteControlState.IsViewOnlyEnabled)
+    {
+      Snackbar.Add("Input is disabled due to view-only mode", Severity.Warning);
+      return;
+    }
+
+    if (RemoteControlStream.State != System.Net.WebSockets.WebSocketState.Open)
+    {
+      Snackbar.Add("No active remote session", Severity.Error);
+      return;
+    }
+
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    var pressedModifiers = new List<KeyStroke>();
+    var isComplete = false;
+
+    try
+    {
+      foreach (var modifier in chord.Modifiers)
+      {
+        pressedModifiers.Add(modifier);
+        if (!await SendStroke(modifier, true, pressedModifiers, cts.Token))
+        {
+          return;
+        }
+      }
+
+      isComplete =
+        await SendStroke(chord.Key, true, pressedModifiers, cts.Token) &&
+        await SendStroke(chord.Key, false, pressedModifiers, cts.Token);
+    }
+    finally
+    {
+      // Whatever was pressed is released even when the sequence broke, so a lost session cannot
+      // strand a modifier on the remote device.
+      for (var i = pressedModifiers.Count - 1; i >= 0; i--)
+      {
+        var modifier = pressedModifiers[i];
+        pressedModifiers.RemoveAt(i);
+        await SendStroke(modifier, false, pressedModifiers, cts.Token);
+      }
+
+      if (!isComplete)
+      {
+        await ResetRemoteKeyboard(cts.Token);
+        Snackbar.Add($"Could not send {chord.Label}", Severity.Error);
+      }
+    }
+  }
+
+  private async Task<bool> SendStroke(
+    KeyStroke stroke,
+    bool isPressed,
+    IReadOnlyList<KeyStroke> heldModifiers,
+    CancellationToken cancellationToken)
+  {
+    if (RemoteControlStream.State != System.Net.WebSockets.WebSocketState.Open)
+    {
+      return false;
+    }
+
+    // The flags mirror what a browser reports. A modifier's own keydown carries it and its keyup
+    // does not.
+    var modifiers = new KeyEventModifiersDto(
+      heldModifiers.Contains(KeyStroke.Control),
+      heldModifiers.Contains(KeyStroke.Shift),
+      heldModifiers.Contains(KeyStroke.Alt),
+      heldModifiers.Contains(KeyStroke.Meta));
+
+    await RemoteControlStream.SendKeyEvent(
+      stroke.Key,
+      stroke.Code,
+      isPressed,
+      RemoteControlState.KeyboardInputMode,
+      modifiers,
+      cancellationToken);
+
+    return RemoteControlStream.State == System.Net.WebSockets.WebSocketState.Open;
+  }
+
+  private sealed record KeyChord(string Label, KeyStroke[] Modifiers, KeyStroke Key);
+
+  private sealed record KeyStroke(string Key, string Code)
+  {
+    public static readonly KeyStroke Alt = new("Alt", "AltLeft");
+    public static readonly KeyStroke Control = new("Control", "ControlLeft");
+    public static readonly KeyStroke Escape = new("Escape", "Escape");
+    public static readonly KeyStroke Meta = new("Meta", "MetaLeft");
+    public static readonly KeyStroke R = new("r", "KeyR");
+    public static readonly KeyStroke Shift = new("Shift", "ShiftLeft");
+    public static readonly KeyStroke Space = new(" ", "Space");
+    public static readonly KeyStroke Tab = new("Tab", "Tab");
   }
 }

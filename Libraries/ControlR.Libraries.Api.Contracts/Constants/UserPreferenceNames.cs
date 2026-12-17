@@ -7,6 +7,7 @@ public static class UserPreferenceNames
   public const string AutoQualityMinimum = "auto-quality-minimum";
   public const string AutoQualityUpperThresholdMbps = "auto-quality-upper-threshold-mbps";
   public const string CaptureCursor = "capture-cursor";
+  public const string CaptureSystemShortcuts = "capture-system-shortcuts";
   public const string EnableDirectX = "enable-directx";
   public const string EncodingFormat = "encoding-format";
   public const string HideOfflineDevices = "hide-offline-devices";

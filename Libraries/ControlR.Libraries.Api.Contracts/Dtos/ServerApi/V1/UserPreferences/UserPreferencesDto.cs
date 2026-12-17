@@ -6,6 +6,7 @@ public sealed record UserPreferencesDto(
   int AutoQualityMinimum,
   double AutoQualityUpperThresholdMbps,
   bool CaptureCursor,
+  bool CaptureSystemShortcuts,
   ImageFormat EncodingFormat,
   bool EnableDirectX,
   bool HideOfflineDevices,

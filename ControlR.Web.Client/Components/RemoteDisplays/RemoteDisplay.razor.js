@@ -13,10 +13,18 @@ class State {
   componentRef;
   /** @type {"touch" | "mouse"} */
   currentPointerType;
+  /** @type {WindowEventHandler[]} */
+  documentEventHandlers;
   /** @type {boolean} */
   isDragging;
   /** @type {boolean} */
+  isKeyboardLocked;
+  /** @type {boolean} */
   isPanning;
+  /** @type {boolean} */
+  isSystemKeyCaptureEnabled;
+  /** @type {Promise<void>} */
+  keyboardLockSync;
   /** @type {number} */
   lastMouseMove;
   /** @type {number} */
@@ -46,6 +54,10 @@ class State {
 
   constructor() {
     this.windowEventHandlers = [];
+    this.documentEventHandlers = [];
+    this.isKeyboardLocked = false;
+    this.isSystemKeyCaptureEnabled = false;
+    this.keyboardLockSync = Promise.resolve();
     this.touchList = { length: 0 };
     this.previousPinchDistance = -1;
     this.mouseMoveTimeout = -1;
@@ -556,6 +568,14 @@ export async function initialize(componentRef, canvasId) {
   window.addEventListener("blur", onBlur, { passive: false });
   state.windowEventHandlers.push(new WindowEventHandler("blur", onBlur));
 
+  // Fullscreen decides when the keyboard lock may be held, and the lock is only requested when
+  // the session asked for system shortcut capture.
+  const onFullscreenChange = () => {
+    queueKeyboardLockSync(state);
+  };
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+  state.documentEventHandlers.push(new WindowEventHandler("fullscreenchange", onFullscreenChange));
+
   console.log("Initialized with state: ", state);
 }
 
@@ -640,6 +660,17 @@ async function dispose(canvasId) {
     console.log("Removing event handler: ", x);
     window.removeEventListener(x.type, x.handler, { passive: false });
   })
+
+  state.documentEventHandlers.forEach(x => {
+    document.removeEventListener(x.type, x.handler);
+  });
+
+  if (state.isKeyboardLocked) {
+    state.isKeyboardLocked = false;
+    try { navigator.keyboard.unlock(); } catch (e) { console.warn("Failed to unlock the keyboard.", e); }
+    try { await state.invokeDotNet("SendKeyboardStateReset"); } catch (e) { console.warn("Failed to reset the remote keyboard state.", e); }
+  }
+
   delete window[`controlr-canvas-${canvasId}`];
 }
 
@@ -797,5 +828,73 @@ function stopPanInertia(state) {
   if (state.panAnimationFrameId !== -1) {
     cancelAnimationFrame(state.panAnimationFrameId);
     state.panAnimationFrameId = -1;
+  }
+}
+
+/**
+ * Sets whether the page should hold the keyboard lock while the document is fullscreen.
+ * @param {string} canvasId
+ * @param {boolean} isEnabled
+ * @returns {Promise<void>}
+ */
+export function setSystemKeyCapture(canvasId, isEnabled) {
+  const state = getState(canvasId);
+  state.isSystemKeyCaptureEnabled = isEnabled;
+  return queueKeyboardLockSync(state);
+}
+
+/**
+ * Runs each sync after the previous one settles. The browser applies the lock asynchronously, so
+ * an unqueued unlock can finish before a slow lock that was requested earlier.
+ * @param {State} state
+ * @returns {Promise<void>}
+ */
+function queueKeyboardLockSync(state) {
+  state.keyboardLockSync = state.keyboardLockSync
+    .then(() => applyKeyboardLock(state))
+    .catch(e => console.warn("Error while syncing the keyboard lock.", e));
+
+  return state.keyboardLockSync;
+}
+
+/**
+ * Locks or unlocks the keyboard to match the requested capture state and the current fullscreen
+ * state. The Keyboard Lock API is Chromium-only, so elsewhere this does nothing.
+ * @param {State} state
+ */
+async function applyKeyboardLock(state) {
+  const keyboard = navigator.keyboard;
+  if (!keyboard || typeof keyboard.lock !== "function") {
+    return;
+  }
+
+  const shouldLock = state.isSystemKeyCaptureEnabled && document.fullscreenElement !== null;
+  if (shouldLock === state.isKeyboardLocked) {
+    return;
+  }
+
+  if (shouldLock) {
+    try {
+      await keyboard.lock();
+      state.isKeyboardLocked = true;
+    } catch (e) {
+      console.warn("Failed to lock the keyboard.", e);
+    }
+    return;
+  }
+
+  state.isKeyboardLocked = false;
+  try {
+    keyboard.unlock();
+  } catch (e) {
+    console.warn("Failed to unlock the keyboard.", e);
+  }
+
+  // A key held as fullscreen ended never delivers its keyup, so the remote device is told to
+  // release everything the page may have left pressed.
+  try {
+    await state.invokeDotNet("SendKeyboardStateReset");
+  } catch (e) {
+    console.warn("Failed to reset the remote keyboard state.", e);
   }
 }

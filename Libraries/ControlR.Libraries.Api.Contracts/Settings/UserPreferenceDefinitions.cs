@@ -11,6 +11,7 @@ public static class UserPreferenceDefinitions
   public const int DefaultAutoQualityMinimum = 20;
   public const double DefaultAutoQualityUpperThresholdMbps = 15d;
   public const bool DefaultCaptureCursor = false;
+  public const bool DefaultCaptureSystemShortcuts = false;
   public const bool DefaultEnableDirectX = true;
   public const ImageFormat DefaultEncodingFormat = ImageFormat.Jpeg;
   public const bool DefaultHideOfflineDevices = true;
@@ -33,6 +34,7 @@ public static class UserPreferenceDefinitions
     AutoQualityMinimum,
     AutoQualityUpperThresholdMbps,
     CaptureCursor,
+    CaptureSystemShortcuts,
     EncodingFormat,
     EnableDirectX,
     HideOfflineDevices,
@@ -59,6 +61,8 @@ public static class UserPreferenceDefinitions
     SettingDefinition.CreateDouble(UserPreferenceNames.AutoQualityUpperThresholdMbps, DefaultAutoQualityUpperThresholdMbps, 0.1d);
   public static SettingDefinition<bool> CaptureCursor { get; } =
     SettingDefinition.CreateBoolean(UserPreferenceNames.CaptureCursor, DefaultCaptureCursor);
+  public static SettingDefinition<bool> CaptureSystemShortcuts { get; } =
+    SettingDefinition.CreateBoolean(UserPreferenceNames.CaptureSystemShortcuts, DefaultCaptureSystemShortcuts);
   public static SettingDefinition<bool> EnableDirectX { get; } =
     SettingDefinition.CreateBoolean(UserPreferenceNames.EnableDirectX, DefaultEnableDirectX);
   public static SettingDefinition<ImageFormat> EncodingFormat { get; } =
@@ -113,6 +117,7 @@ public static class UserPreferenceDefinitions
       Read(AutoQualityMinimum),
       Read(AutoQualityUpperThresholdMbps),
       Read(CaptureCursor),
+      Read(CaptureSystemShortcuts),
       Read(EncodingFormat),
       Read(EnableDirectX),
       Read(HideOfflineDevices),
@@ -154,6 +159,7 @@ public static class UserPreferenceDefinitions
       (AutoQualityMinimum.Name, AutoQualityMinimum.FormatValue(preferences.AutoQualityMinimum)),
       (AutoQualityUpperThresholdMbps.Name, AutoQualityUpperThresholdMbps.FormatValue(preferences.AutoQualityUpperThresholdMbps)),
       (CaptureCursor.Name, CaptureCursor.FormatValue(preferences.CaptureCursor)),
+      (CaptureSystemShortcuts.Name, CaptureSystemShortcuts.FormatValue(preferences.CaptureSystemShortcuts)),
       (EncodingFormat.Name, EncodingFormat.FormatValue(preferences.EncodingFormat)),
       (EnableDirectX.Name, EnableDirectX.FormatValue(preferences.EnableDirectX)),
       (HideOfflineDevices.Name, HideOfflineDevices.FormatValue(preferences.HideOfflineDevices)),
