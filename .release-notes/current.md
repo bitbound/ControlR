@@ -4,7 +4,7 @@ None.
 
 ## Enhancements
 
-None.
+- You can now create an installer key from the Installer Keys page.
 
 ## Fixes
 
