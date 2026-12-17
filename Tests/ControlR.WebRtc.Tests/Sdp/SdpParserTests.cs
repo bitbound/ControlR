@@ -63,6 +63,16 @@ public class SdpParserTests
   }
 
   [Fact]
+  public void ParseSerializeRoundTrip_WithPassiveAnswerRole_Survives()
+  {
+    var parsed = SdpParser.Parse(Rfc8841Offer, RTCSdpType.Offer) with { Setup = SdpSetupRole.Passive };
+
+    var reparsed = SdpParser.Parse(SdpSerializer.Serialize(parsed), RTCSdpType.Answer);
+
+    Assert.Equal(parsed, reparsed);
+  }
+
+  [Fact]
   public void Parse_Rfc8841Offer_ExtractsAllFields()
   {
     var model = SdpParser.Parse(Rfc8841Offer, RTCSdpType.Offer);
