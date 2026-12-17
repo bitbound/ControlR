@@ -230,10 +230,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
 
-      # The commit is created through the API rather than git commit plus git push, so GitHub
-      # signs it itself and the signatures rule on the main ruleset accepts it. The author is
-      # whoever authenticates the call, which is why APP_TOKEN is the App token and not
-      # GITHUB_TOKEN: only the App token attributes the commit to bitbound-bot[bot].
+      # GitHub signs a commit it creates through the API, which satisfies the signatures rule on
+      # main. The author is whoever authenticates the call, so this needs the App token rather
+      # than GITHUB_TOKEN to land as bitbound-bot[bot].
       - name: Archive Release Notes
         if: ${{ steps.metadata.outputs.prerelease == 'false' }}
         shell: pwsh
@@ -322,7 +321,7 @@ jobs:
           }
 
           $body = @{
-            query     = 'mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid author { name user { login } } committer { name } signature { verified } } } }'
+            query     = 'mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid author { name user { login } } committer { name } signature { isValid wasSignedByGitHub } } } }'
             variables = @{
               input = @{
                 branch          = @{ repositoryNameWithOwner = $env:REPOSITORY; branchName = $env:BRANCH }
@@ -342,4 +341,4 @@ jobs:
           }
 
           $commit = $response.data.createCommitOnBranch.commit
-          Write-Host "Archived release notes in $($commit.oid) as $($commit.author.user.login), committer $($commit.committer.name), verified $($commit.signature.verified)."
+          Write-Host "Archived release notes in $($commit.oid) as $($commit.author.user.login), committer $($commit.committer.name), signature valid $($commit.signature.isValid), signed by GitHub $($commit.signature.wasSignedByGitHub)."
