@@ -56,12 +56,11 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
     await testServer.Services.CreateTestUser(tenant.Id, email, PermissionPresets.TenantAdministrator, PermissionPresets.ServerAdministrator);
 
     using var client = await SignInAsync(testServer, email);
-    var page = await client.GetStringAsync("/Account/Manage", TestContext.Current.CancellationToken);
+    var nav = NavFromChrome(await client.GetStringAsync("/Account/Manage", TestContext.Current.CancellationToken));
 
     Assert.Multiple(
-      () => Assert.Contains(NavChromeMarker, page, StringComparison.Ordinal),
-      () => Assert.DoesNotContain(ScriptsLink, page, StringComparison.Ordinal),
-      () => Assert.DoesNotContain(FlashAssistLink, page, StringComparison.Ordinal));
+      () => Assert.DoesNotContain(ScriptsLink, nav, StringComparison.Ordinal),
+      () => Assert.DoesNotContain(FlashAssistLink, nav, StringComparison.Ordinal));
   }
 
   [Fact]
@@ -78,11 +77,12 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
     using var client = await SignInAsync(testServer, email);
     var page = await client.GetStringAsync("/Account/Manage", TestContext.Current.CancellationToken);
 
+    var nav = NavFromChrome(page);
+
     Assert.Multiple(
-      () => Assert.Contains(NavChromeMarker, page, StringComparison.Ordinal),
       () => Assert.Contains("Account", page, StringComparison.Ordinal),
-      () => Assert.DoesNotContain(TenantAdminHeading, page, StringComparison.Ordinal),
-      () => Assert.DoesNotContain(TenantServiceAccountsLink, page, StringComparison.Ordinal));
+      () => Assert.DoesNotContain(TenantAdminHeading, nav, StringComparison.Ordinal),
+      () => Assert.DoesNotContain(TenantServiceAccountsLink, nav, StringComparison.Ordinal));
   }
 
   [Fact]
@@ -121,11 +121,12 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
     using var response = await client.GetAsync("/Account/Manage", TestContext.Current.CancellationToken);
     var page = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
+    var nav = response.IsSuccessStatusCode ? NavFromChrome(page) : string.Empty;
+
     Assert.Multiple(
       () => Assert.True(response.IsSuccessStatusCode, $"Expected the page to render, got {(int)response.StatusCode}."),
-      () => Assert.Contains(NavChromeMarker, page, StringComparison.Ordinal),
-      () => Assert.DoesNotContain(TenantAdminHeading, page, StringComparison.Ordinal),
-      () => Assert.DoesNotContain(ScriptsLink, page, StringComparison.Ordinal));
+      () => Assert.DoesNotContain(TenantAdminHeading, nav, StringComparison.Ordinal),
+      () => Assert.DoesNotContain(ScriptsLink, nav, StringComparison.Ordinal));
   }
 
   [Fact]
@@ -138,12 +139,11 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
     await testServer.Services.CreateTestUser(tenant.Id, email, PermissionPresets.TenantAdministrator, PermissionPresets.ServerAdministrator);
 
     using var client = await SignInAsync(testServer, email);
-    var page = await client.GetStringAsync("/Account/Manage", TestContext.Current.CancellationToken);
+    var nav = NavFromChrome(await client.GetStringAsync("/Account/Manage", TestContext.Current.CancellationToken));
 
     Assert.Multiple(
-      () => Assert.Contains(NavChromeMarker, page, StringComparison.Ordinal),
-      () => Assert.Contains(ScriptsLink, page, StringComparison.Ordinal),
-      () => Assert.Contains(FlashAssistLink, page, StringComparison.Ordinal));
+      () => Assert.Contains(ScriptsLink, nav, StringComparison.Ordinal),
+      () => Assert.Contains(FlashAssistLink, nav, StringComparison.Ordinal));
   }
 
   [Fact]
@@ -155,11 +155,11 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
     await testServer.Services.CreateTestUser(tenant.Id, email, PermissionPresets.ServerAdministrator);
 
     using var client = await SignInAsync(testServer, email);
-    var page = await client.GetStringAsync("/Account/Manage", TestContext.Current.CancellationToken);
+    var nav = NavFromChrome(await client.GetStringAsync("/Account/Manage", TestContext.Current.CancellationToken));
 
     Assert.Multiple(
-      () => Assert.Contains(ServerAdminHeading, page, StringComparison.Ordinal),
-      () => Assert.Contains(ServerServiceAccountsLink, page, StringComparison.Ordinal));
+      () => Assert.Contains(ServerAdminHeading, nav, StringComparison.Ordinal),
+      () => Assert.Contains(ServerServiceAccountsLink, nav, StringComparison.Ordinal));
   }
 
   [Fact]
@@ -172,11 +172,11 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
     await testServer.Services.CreateTestUser(tenant.Id, email, PermissionPresets.TenantAdministrator);
 
     using var client = await SignInAsync(testServer, email);
-    var page = await client.GetStringAsync("/Account/Manage", TestContext.Current.CancellationToken);
+    var nav = NavFromChrome(await client.GetStringAsync("/Account/Manage", TestContext.Current.CancellationToken));
 
     Assert.Multiple(
-      () => Assert.Contains(TenantAdminHeading, page, StringComparison.Ordinal),
-      () => Assert.Contains(TenantServiceAccountsLink, page, StringComparison.Ordinal));
+      () => Assert.Contains(TenantAdminHeading, nav, StringComparison.Ordinal),
+      () => Assert.Contains(TenantServiceAccountsLink, nav, StringComparison.Ordinal));
   }
 
   private static IEnumerable<KeyValuePair<string, string>> HiddenInputs(string html)
@@ -198,6 +198,18 @@ public class ServerRenderedNavVisibilityTests(ITestOutputHelper testOutput)
       var value = _valueAttributeRegex.Match(attributes);
       yield return new(name.Groups[1].Value, value.Success ? value.Groups[1].Value : string.Empty);
     }
+  }
+
+  /// <summary>
+  /// The rendered markup from the nav's first element to the end of the document. Scoping link-label
+  /// checks here keeps the page head's asset manifest, which lists component file names, out of the
+  /// compared text.
+  /// </summary>
+  private static string NavFromChrome(string html)
+  {
+    var start = html.IndexOf(NavChromeMarker, StringComparison.Ordinal);
+    Assert.True(start >= 0, "Expected the nav to render, but the nav chrome marker was absent.");
+    return html[start..];
   }
 
   /// <summary>

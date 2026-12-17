@@ -1,11 +1,12 @@
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 using ControlR.Web.Client.Components.Shared;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.JSInterop;
 using System.Net;
 
 namespace ControlR.Web.Client.Components.Pages;
 
-public partial class Scripts
+public partial class Scripts : JsInteropableComponent
 {
   private const string MyScriptsLabel = "My Scripts";
   private const string TenantLibraryLabel = "Tenant Library";
@@ -29,6 +30,7 @@ public partial class Scripts
   private bool _isBusy;
   private bool _isLoadingTree = true;
   private (Guid? FolderId, Guid? LibraryOwnerId)? _loadedNode;
+  private DotNetObjectReference<Scripts>? _saveShortcutRef;
   private IDisposable? _scriptChangeRegistration;
   private ScriptFolderNode? _selectedFolderNode;
   private ScriptViewModel? _selectedScript;
@@ -196,11 +198,13 @@ public partial class Scripts
   public bool CanWriteLibrary(Guid? ownerId) =>
     ownerId is null ? _canWriteTenant : ownerId == _callerId && _canPersonal;
 
-  public void Dispose()
+  /// <summary>
+  /// The Ctrl+S shortcut handler. CanSave gates it so the shortcut is inert outside a savable edit.
+  /// </summary>
+  [JSInvokable]
+  public Task OnSaveShortcut()
   {
-    _disposed = true;
-    _scriptChangeRegistration?.Dispose();
-    _folderChangeRegistration?.Dispose();
+    return CanSave ? SaveScript() : Task.CompletedTask;
   }
 
   /// <summary>
@@ -256,8 +260,51 @@ public partial class Scripts
       : null;
   }
 
+  protected override void Dispose(bool disposing)
+  {
+    if (disposing)
+    {
+      _disposed = true;
+      _scriptChangeRegistration?.Dispose();
+      _folderChangeRegistration?.Dispose();
+    }
+
+    base.Dispose(disposing);
+  }
+
+  protected override async ValueTask DisposeAsync(bool disposing)
+  {
+    if (disposing)
+    {
+      if (IsJsModuleReady)
+      {
+        await JsModule.InvokeVoidAsync("unregisterSaveShortcut", ComponentClosing);
+      }
+
+      _saveShortcutRef?.Dispose();
+      _saveShortcutRef = null;
+    }
+
+    await base.DisposeAsync(disposing);
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    await base.OnAfterRenderAsync(firstRender);
+
+    if (firstRender)
+    {
+      await WaitForJsModule(ComponentClosing);
+
+      _saveShortcutRef = DotNetObjectReference.Create(this);
+      await JsModule.InvokeVoidAsync("registerSaveShortcut", _saveShortcutRef);
+    }
+  }
+
   protected override async Task OnInitializedAsync()
   {
+    await base.OnInitializedAsync();
+
     var state = await AuthState.GetAuthenticationStateAsync();
     _canReadTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsRead);
     _canWriteTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsWrite);
