@@ -1,0 +1,1889 @@
+using System.Buffers.Binary;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using ControlR.WebRtc.Dtls;
+
+namespace ControlR.WebRtc.Sctp;
+
+// One SCTP association of RFC 9260 over a DTLS datagram channel. RFC 8261 section 6.1 makes the
+// association single homed, and RFC 8841 section 9.3 has both endpoints open actively, so the
+// association also resolves the initialization collision of RFC 9260 section 5.2.1.
+internal sealed class SctpAssociation : IAsyncDisposable
+{
+  private const int AssociationMaxRetransmits = 10;
+  private const uint DefaultReceiveBufferSize = 1024 * 1024;
+  private const int MaximumStreams = 65535;
+  private const int MaxInitRetransmits = 8;
+  private const int MinimumAdvertisedReceiveWindow = 1500;
+  private const int MinimumChunkWireLength = 20;
+  private const int MinimumPacketLength = 256;
+
+  private static readonly TimeSpan _cookieLifespan = TimeSpan.FromSeconds(60);
+  private static readonly TimeSpan _defaultRetransmissionTimeout = TimeSpan.FromSeconds(1);
+  private static readonly TimeSpan _maximumRetransmissionTimeout = TimeSpan.FromSeconds(60);
+  private static readonly TimeSpan _minimumRetransmissionTimeout = TimeSpan.FromSeconds(1);
+  private static readonly TimeSpan _timerTick = TimeSpan.FromMilliseconds(25);
+
+  private readonly CancellationTokenSource _closed = new();
+  private readonly TaskCompletionSource _closedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+  private readonly byte[] _cookieSecret = RandomNumberGenerator.GetBytes(32);
+  private readonly IDtlsDatagramTransport _datagrams;
+  private readonly TaskCompletionSource _established = new(TaskCreationOptions.RunContinuationsAsynchronously);
+  private readonly object _gate = new();
+  private readonly ushort _localPort;
+  private readonly int _maximumPacketLength;
+  private readonly int _maximumUserDataLength;
+  private readonly Dictionary<ushort, ushort> _nextStreamSequenceNumbers = [];
+  private readonly List<SctpOutboundChunk> _outbound = [];
+  private readonly Dictionary<ushort, int> _outstandingOrderedMessages = [];
+  private readonly uint _receiveBufferSize;
+  private readonly ushort _remotePort;
+  private readonly byte[] _scratch;
+  private readonly Dictionary<ushort, SctpReceiveStream> _streams = [];
+  private readonly SctpTransmissionControl _transmission;
+
+  private int _disposed;
+  private uint? _highestRetransmittedTsn;
+  private uint _inboundStreamCount;
+  private int _initRetransmits;
+  private DateTimeOffset? _lastRetransmissionAt;
+  private uint _localInitialTsn;
+  private uint _localTag;
+  private uint _nextTsn;
+  private uint _outboundStreamCount;
+  private uint _peerAdvertisedWindow;
+  private uint _peerInitialTsn;
+  private uint? _peerTag;
+  private bool _pendingClose;
+  private byte[]? _pendingCookie;
+  private Exception? _pendingFailure;
+  private bool _receivedCookieEcho;
+  private SctpReceiveWindow? _receiveWindow;
+  private SctpOutboundChunk? _roundTripCandidate;
+  private uint _sendCumulativeAckPoint;
+  private int _shutdownRetransmits;
+  private int _started;
+  private SctpAssociationState _state = SctpAssociationState.New;
+  private bool _stopProcessingPacket;
+  private DateTimeOffset? _t1Expiry;
+  private TimeSpan _t1Interval;
+  private DateTimeOffset? _t2Expiry;
+  private TimeSpan _t2Interval;
+  private DateTimeOffset? _t3Expiry;
+  private Task? _timerTask;
+  private DateTimeOffset? _zeroWindowProbeAt;
+  private TimeSpan _zeroWindowProbeInterval;
+
+  public SctpAssociation(
+      IDtlsDatagramTransport datagramTransport,
+      ushort localPort,
+      ushort remotePort,
+      int maximumPacketLength = 1100,
+      uint receiveBufferSize = DefaultReceiveBufferSize,
+      TimeSpan? retransmissionTimeout = null)
+  {
+    ArgumentNullException.ThrowIfNull(datagramTransport);
+    ArgumentOutOfRangeException.ThrowIfZero(localPort);
+    ArgumentOutOfRangeException.ThrowIfZero(remotePort);
+    ArgumentOutOfRangeException.ThrowIfLessThan(maximumPacketLength, MinimumPacketLength);
+    ArgumentOutOfRangeException.ThrowIfLessThan(receiveBufferSize, (uint)MinimumAdvertisedReceiveWindow);
+
+    _datagrams = datagramTransport;
+    _localPort = localPort;
+    _remotePort = remotePort;
+    _maximumPacketLength = maximumPacketLength;
+    _receiveBufferSize = receiveBufferSize;
+
+    // RFC 8261 section 5 recommends a path MTU of at most 1200 bytes when the DF bit cannot be
+    // set, so one DATA chunk plus the common header has to fit inside that budget.
+    var available = maximumPacketLength - SctpPacketCodec.HeaderLength - SctpDataChunk.HeaderLength;
+    _maximumUserDataLength = available - (available % 4);
+    _scratch = new byte[maximumPacketLength];
+
+    var pathMaximumDataChunkSize = SctpPacketCodec.PaddedLength(SctpDataChunk.HeaderLength + _maximumUserDataLength);
+    var initialTimeout = retransmissionTimeout ?? _defaultRetransmissionTimeout;
+    _transmission = new SctpTransmissionControl(
+        pathMaximumDataChunkSize,
+        initialTimeout,
+        _minimumRetransmissionTimeout,
+        _maximumRetransmissionTimeout);
+    _t1Interval = initialTimeout;
+    _t2Interval = initialTimeout;
+    _zeroWindowProbeInterval = initialTimeout;
+    _datagrams.DatagramReceived += OnDatagramReceived;
+  }
+
+  // Fires once the association has ended by a graceful shutdown.
+  internal event Action? Closed;
+
+  // Fires when the association ended against this endpoint's will, with the reason.
+  internal event Action<Exception>? Failed;
+
+  // Fires for each reassembled user message, in the order the association delivers it.
+  internal event Action<SctpReceivedMessage>? MessageReceived;
+
+  internal int InboundStreamCount
+  {
+    get
+    {
+      lock (_gate)
+      {
+        return (int)_inboundStreamCount;
+      }
+    }
+  }
+  internal int OutboundStreamCount
+  {
+    get
+    {
+      lock (_gate)
+      {
+        return (int)_outboundStreamCount;
+      }
+    }
+  }
+  internal SctpAssociationState State
+  {
+    get
+    {
+      lock (_gate)
+      {
+        return _state;
+      }
+    }
+  }
+
+  // Sends an ABORT chunk and drops the association, which discards whatever is still queued.
+  public void Abort()
+  {
+    List<byte[]> outbound;
+    lock (_gate)
+    {
+      if (_state is SctpAssociationState.New or SctpAssociationState.Closed)
+      {
+        return;
+      }
+
+      outbound = [];
+      var reason = "The SCTP association was closed."u8;
+      var causes = new byte[SctpPacketCodec.PaddedLength(SctpErrorCause.HeaderLength + reason.Length)];
+      var causeLength = SctpErrorCause.WriteUserInitiatedAbort(causes, reason);
+
+      // RFC 9260 section 9.1 fills in the peer's tag and keeps DATA out of the packet.
+      var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
+      length += SctpAbortChunk.Encode(_scratch.AsSpan(length), false, causes.AsSpan(0, causeLength));
+      outbound.Add(FinishPacket(length));
+      CloseLocked();
+    }
+
+    Flush(outbound);
+    RaisePendingNotifications();
+  }
+
+  // Runs the four way handshake of RFC 9260 section 5.1. Both endpoints may call this at once.
+  public async Task ConnectAsync(CancellationToken cancellationToken = default)
+  {
+    if (Interlocked.Exchange(ref _started, 1) != 0)
+    {
+      throw new InvalidOperationException("The SCTP association was already started.");
+    }
+
+    List<byte[]> outbound;
+    lock (_gate)
+    {
+      if (_state != SctpAssociationState.New)
+      {
+        throw new InvalidOperationException("The SCTP association was closed before it started.");
+      }
+
+      // RFC 9260 section 5.3.1 randomizes the tag and section 3.3.2 the initial TSN.
+      _localTag = CreateTag();
+      _localInitialTsn = BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
+      _nextTsn = _localInitialTsn;
+      _sendCumulativeAckPoint = unchecked(_localInitialTsn - 1);
+      _state = SctpAssociationState.CookieWait;
+      outbound = [];
+      SendInitLocked(outbound);
+      _t1Expiry = DateTimeOffset.UtcNow + _t1Interval;
+    }
+
+    Flush(outbound);
+    _timerTask = TimerLoopAsync(_closed.Token);
+    await _established.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+  }
+
+  // Releases the datagram channel and the timers without sending anything.
+  public async ValueTask DisposeAsync()
+  {
+    if (Interlocked.Exchange(ref _disposed, 1) != 0)
+    {
+      return;
+    }
+
+    _datagrams.DatagramReceived -= OnDatagramReceived;
+    await _closed.CancelAsync().ConfigureAwait(false);
+    if (_timerTask is { } timer)
+    {
+      try
+      {
+        await timer.ConfigureAwait(false);
+      }
+      catch (OperationCanceledException)
+      {
+      }
+    }
+
+    lock (_gate)
+    {
+      _state = SctpAssociationState.Closed;
+    }
+
+    _established.TrySetException(new SctpException("The SCTP association was disposed before it completed."));
+    _closedCompletion.TrySetResult();
+    _closed.Dispose();
+  }
+
+  // Queues one user message, fragmented as RFC 9260 section 6.9 requires.
+  public void Send(ushort streamId, uint payloadProtocolIdentifier, ReadOnlyMemory<byte> payload, bool ordered)
+  {
+    List<byte[]> outbound;
+    lock (_gate)
+    {
+      // RFC 9260 section 9.2 has an endpoint refuse new data once a shutdown is under way.
+      if (_state != SctpAssociationState.Established)
+      {
+        throw new InvalidOperationException("User data can be sent only while the association is established.");
+      }
+
+      if (streamId >= _outboundStreamCount)
+      {
+        throw new ArgumentOutOfRangeException(nameof(streamId), "The stream identifier is outside the range the peer allows.");
+      }
+
+      // RFC 9260 section 3.3.1 requires a DATA chunk to carry user data.
+      if (payload.IsEmpty)
+      {
+        throw new ArgumentException("An SCTP user message cannot be empty.", nameof(payload));
+      }
+
+      outbound = [];
+      var now = DateTimeOffset.UtcNow;
+      EnqueueMessageLocked(streamId, payloadProtocolIdentifier, payload, ordered);
+      TryTransmitLocked(now, outbound);
+    }
+
+    Flush(outbound);
+  }
+
+  // Runs the graceful shutdown of RFC 9260 section 9.2, which delivers whatever is still queued.
+  public async Task ShutdownAsync(CancellationToken cancellationToken = default)
+  {
+    List<byte[]> outbound;
+    lock (_gate)
+    {
+      if (_state is SctpAssociationState.New or SctpAssociationState.Closed)
+      {
+        return;
+      }
+
+      outbound = [];
+      var now = DateTimeOffset.UtcNow;
+      if (_state is SctpAssociationState.CookieWait or SctpAssociationState.CookieEchoed)
+      {
+        // An association that never reached ESTABLISHED has nothing to deliver, so it is aborted.
+        var causes = new byte[SctpErrorCause.HeaderLength];
+        var causeLength = SctpErrorCause.WriteUserInitiatedAbort(causes, []);
+        var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
+        length += SctpAbortChunk.Encode(_scratch.AsSpan(length), false, causes.AsSpan(0, causeLength));
+        outbound.Add(FinishPacket(length));
+        CloseLocked();
+      }
+      else
+      {
+        if (_state == SctpAssociationState.Established)
+        {
+          _state = SctpAssociationState.ShutdownPending;
+        }
+
+        TryFinishShutdownLocked(now, outbound);
+      }
+    }
+
+    Flush(outbound);
+    RaisePendingNotifications();
+    await _closedCompletion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+  }
+
+  private static byte[] BuildChunkBytes(SctpChunk chunk)
+  {
+    var bytes = new byte[SctpPacketCodec.ChunkHeaderLength + chunk.Value.Length];
+    bytes[0] = (byte)chunk.Type;
+    bytes[1] = chunk.Flags;
+    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2), (ushort)bytes.Length);
+    chunk.Value.Span.CopyTo(bytes.AsSpan(SctpPacketCodec.ChunkHeaderLength));
+    return bytes;
+  }
+
+  private static byte[] BuildInvalidMandatoryParameterCause()
+  {
+    var causes = new byte[SctpErrorCause.HeaderLength];
+    SctpErrorCause.Write(causes, SctpErrorCauseCode.InvalidMandatoryParameter, []);
+    return causes;
+  }
+
+  private static byte[] BuildInvalidStreamCause(ushort streamId)
+  {
+    var causes = new byte[SctpPacketCodec.PaddedLength(SctpErrorCause.HeaderLength + 4)];
+    SctpErrorCause.WriteInvalidStreamIdentifier(causes, streamId);
+    return causes;
+  }
+
+  private static byte[] BuildMissingStateCookieCause()
+  {
+    var causes = new byte[SctpPacketCodec.PaddedLength(SctpErrorCause.HeaderLength + 4 + 2)];
+    SctpErrorCause.WriteMissingMandatoryParameter(causes, [(ushort)SctpParameterType.StateCookie]);
+    return causes;
+  }
+
+  private static byte[] BuildUnresolvableAddressCause()
+  {
+    var causes = new byte[SctpErrorCause.HeaderLength];
+    SctpErrorCause.Write(causes, SctpErrorCauseCode.UnresolvableAddress, []);
+    return causes;
+  }
+
+  private static uint CreateTag()
+  {
+    // RFC 9260 section 5.3.1 allows any value except zero.
+    uint tag;
+    do
+    {
+      tag = BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
+    }
+    while (tag == 0);
+
+    return tag;
+  }
+
+  private static ReadOnlyMemory<byte>? ReadStateCookie(ReadOnlyMemory<byte> parameters)
+  {
+    var remaining = parameters;
+    while (!remaining.IsEmpty && SctpParameterCodec.TryRead(remaining, out var parameter, out var consumed))
+    {
+      remaining = remaining[consumed..];
+      if (parameter.Type == SctpParameterType.StateCookie)
+      {
+        return parameter.Value;
+      }
+    }
+
+    return null;
+  }
+
+  // RFC 9260 section 3.2.1 Table 3 decides what an unrecognized parameter does. A parameter whose
+  // type asks to be reported comes back in the INIT ACK inside an Unrecognized Parameter.
+  private static bool TryScanParameters(ReadOnlyMemory<byte> parameters, out byte[] unrecognized, out bool hasHostNameAddress)
+  {
+    var reported = new List<byte>();
+    unrecognized = [];
+    hasHostNameAddress = false;
+    var remaining = parameters;
+    while (!remaining.IsEmpty)
+    {
+      if (!SctpParameterCodec.TryRead(remaining, out var parameter, out var consumed))
+      {
+        return false;
+      }
+
+      var declaredLength = BinaryPrimitives.ReadUInt16BigEndian(remaining.Span[2..]);
+      var raw = remaining[..declaredLength];
+      remaining = remaining[consumed..];
+
+      if ((ushort)parameter.Type == 11)
+      {
+        hasHostNameAddress = true;
+      }
+
+      var action = (ushort)parameter.Type >> 14;
+      if (action is 0b01 or 0b11)
+      {
+        var buffer = new byte[SctpPacketCodec.PaddedLength(SctpParameterCodec.HeaderLength + raw.Length)];
+        SctpParameterCodec.Write(buffer, SctpParameterType.UnrecognizedParameter, raw.Span);
+        reported.AddRange(buffer);
+      }
+
+      if (action is 0b00 or 0b01)
+      {
+        break;
+      }
+    }
+
+    unrecognized = [.. reported];
+    return true;
+  }
+
+  private void ApplyAcknowledgementLocked(
+      uint cumulativeTsnAck,
+      IReadOnlyList<SctpGapAckBlock> gapAckBlocks,
+      DateTimeOffset now,
+      List<byte[]> outbound,
+      out bool cumulativeAdvanced)
+  {
+    cumulativeAdvanced = false;
+    var flightsizeBefore = FlightsizeLocked();
+    uint newlyAcknowledgedBytes = 0;
+    uint? highestNewlyAcknowledged = null;
+
+    // RFC 9260 section 6.7 removes every chunk the cumulative point covers.
+    var index = 0;
+    while (index < _outbound.Count && SctpTsn.IsLessOrEqual(_outbound[index].Tsn, cumulativeTsnAck))
+    {
+      var acknowledged = _outbound[index];
+      newlyAcknowledgedBytes += (uint)acknowledged.WireLength;
+      highestNewlyAcknowledged = acknowledged.Tsn;
+      if (acknowledged.Ending && !acknowledged.Unordered)
+      {
+        DecrementOutstandingMessagesLocked(acknowledged.StreamId);
+      }
+
+      index++;
+    }
+
+    if (index > 0)
+    {
+      _outbound.RemoveRange(0, index);
+      cumulativeAdvanced = true;
+    }
+
+    if (SctpTsn.IsGreaterOrEqual(cumulativeTsnAck, _sendCumulativeAckPoint))
+    {
+      _sendCumulativeAckPoint = cumulativeTsnAck;
+    }
+
+    foreach (var block in gapAckBlocks)
+    {
+      var start = SctpTsn.Add(cumulativeTsnAck, block.Start);
+      var end = SctpTsn.Add(cumulativeTsnAck, block.End);
+      foreach (var candidate in _outbound)
+      {
+        if (candidate.Acknowledged || SctpTsn.IsLess(candidate.Tsn, start) || SctpTsn.IsGreaterOrEqual(candidate.Tsn, SctpTsn.Add(end, 1)))
+        {
+          continue;
+        }
+
+        candidate.Acknowledged = true;
+        newlyAcknowledgedBytes += (uint)candidate.WireLength;
+        if (highestNewlyAcknowledged is null || SctpTsn.IsGreaterOrEqual(candidate.Tsn, highestNewlyAcknowledged.Value))
+        {
+          highestNewlyAcknowledged = candidate.Tsn;
+        }
+      }
+    }
+
+    // RFC 9260 section 6.2.1 rule D(iii) treats a TSN that left the gap blocks as a renege.
+    var reneged = false;
+    foreach (var candidate in _outbound)
+    {
+      if (!candidate.Acknowledged || SctpTsn.IsLessOrEqual(candidate.Tsn, cumulativeTsnAck))
+      {
+        continue;
+      }
+
+      var covered = false;
+      foreach (var block in gapAckBlocks)
+      {
+        var start = SctpTsn.Add(cumulativeTsnAck, block.Start);
+        var end = SctpTsn.Add(cumulativeTsnAck, block.End);
+        if (SctpTsn.IsGreaterOrEqual(candidate.Tsn, start) && SctpTsn.IsLessOrEqual(candidate.Tsn, end))
+        {
+          covered = true;
+          break;
+        }
+      }
+
+      if (covered)
+      {
+        continue;
+      }
+
+      candidate.Acknowledged = false;
+      candidate.MissIndications++;
+      reneged = true;
+    }
+
+    if (reneged)
+    {
+      // Rule R4 starts the retransmission timer when a previously acknowledged chunk goes missing.
+      _t3Expiry ??= now + _transmission.RetransmissionTimeout;
+    }
+
+    // RFC 9260 section 7.2.4 counts a miss only for TSNs below the highest newly acknowledged one,
+    // and for every missing TSN while fast recovery is under way and the cumulative point moved.
+    if (highestNewlyAcknowledged is { } highest)
+    {
+      var everythingMissing = _transmission.InFastRecovery && cumulativeAdvanced;
+      foreach (var candidate in _outbound)
+      {
+        if (candidate.Acknowledged)
+        {
+          continue;
+        }
+
+        if (everythingMissing || SctpTsn.IsLess(candidate.Tsn, highest))
+        {
+          candidate.MissIndications++;
+        }
+      }
+    }
+
+    if (newlyAcknowledgedBytes > 0)
+    {
+      // RFC 9260 section 8.1 clears the error counter whenever data is acknowledged.
+      _transmission.ResetErrorCounter();
+    }
+
+    MeasureRoundTripTimeLocked(now);
+    _transmission.OnAcknowledgement(newlyAcknowledgedBytes, flightsizeBefore, cumulativeTsnAck, _outbound.Count == 0);
+
+    // RFC 9260 section 6.3.2 rules R2 and R3.
+    if (!_outbound.Exists(chunk => chunk.Sent))
+    {
+      _t3Expiry = null;
+    }
+    else if (cumulativeAdvanced)
+    {
+      _t3Expiry = now + _transmission.RetransmissionTimeout;
+    }
+
+    FastRetransmitLocked(now, outbound);
+    TryTransmitLocked(now, outbound);
+    TryFinishShutdownLocked(now, outbound);
+  }
+
+  private bool CloseLocked()
+  {
+    if (_state == SctpAssociationState.Closed)
+    {
+      return false;
+    }
+
+    _state = SctpAssociationState.Closed;
+    _t1Expiry = null;
+    _t2Expiry = null;
+    _t3Expiry = null;
+    _closedCompletion.TrySetResult();
+    _pendingClose = true;
+    return true;
+  }
+
+  private void DecrementOutstandingMessagesLocked(ushort streamId)
+  {
+    if (_outstandingOrderedMessages.TryGetValue(streamId, out var count))
+    {
+      _outstandingOrderedMessages[streamId] = Math.Max(0, count - 1);
+    }
+  }
+
+  private void EnqueueMessageLocked(ushort streamId, uint payloadProtocolIdentifier, ReadOnlyMemory<byte> payload, bool ordered)
+  {
+    var streamSequenceNumber = (ushort)0;
+    if (ordered)
+    {
+      // RFC 9260 section 6.1 keeps at most 2^16 - 1 ordered messages per stream in the window.
+      var outstanding = _outstandingOrderedMessages.TryGetValue(streamId, out var count) ? count : 0;
+      if (outstanding >= ushort.MaxValue)
+      {
+        throw new InvalidOperationException("A stream cannot have more than 65535 ordered messages waiting for acknowledgement.");
+      }
+
+      streamSequenceNumber = _nextStreamSequenceNumbers.TryGetValue(streamId, out var next) ? next : (ushort)0;
+      _nextStreamSequenceNumbers[streamId] = unchecked((ushort)(streamSequenceNumber + 1));
+      _outstandingOrderedMessages[streamId] = outstanding + 1;
+    }
+
+    // RFC 9260 section 6.9 gives every fragment its own TSN and the message one stream sequence number.
+    var offset = 0;
+    while (offset < payload.Length)
+    {
+      var length = Math.Min(_maximumUserDataLength, payload.Length - offset);
+      var beginning = offset == 0;
+      var ending = offset + length == payload.Length;
+      _outbound.Add(new SctpOutboundChunk(
+          _nextTsn,
+          streamId,
+          streamSequenceNumber,
+          payloadProtocolIdentifier,
+          payload.Slice(offset, length),
+          beginning,
+          ending,
+          !ordered));
+      _nextTsn = SctpTsn.Add(_nextTsn, 1);
+      offset += length;
+    }
+  }
+
+  private void EstablishLocked()
+  {
+    _t1Expiry = null;
+    _state = SctpAssociationState.Established;
+    _receiveWindow ??= new SctpReceiveWindow(_peerInitialTsn, (int)(_receiveBufferSize / MinimumChunkWireLength));
+    _established.TrySetResult();
+  }
+
+  private void Fail(Exception reason)
+  {
+    lock (_gate)
+    {
+      FailLocked(reason);
+    }
+
+    RaisePendingNotifications();
+  }
+
+  private bool FailLocked(Exception reason)
+  {
+    if (_state == SctpAssociationState.Closed)
+    {
+      return false;
+    }
+
+    _state = SctpAssociationState.Closed;
+    _t1Expiry = null;
+    _t2Expiry = null;
+    _t3Expiry = null;
+    _established.TrySetException(reason);
+    _closedCompletion.TrySetResult();
+    _pendingFailure = reason;
+    return true;
+  }
+
+  private void FastRetransmitLocked(DateTimeOffset now, List<byte[]> outbound)
+  {
+    // RFC 9260 section 7.2.4 acts on the third miss indication for a TSN.
+    var marked = _outbound
+        .Where(chunk => !chunk.Acknowledged && !chunk.FastRetransmitted && chunk.MissIndications >= 3)
+        .ToList();
+    if (marked.Count == 0)
+    {
+      return;
+    }
+
+    var firstOutstanding = _outbound.Find(chunk => chunk.Sent);
+    var highestOutstanding = _outbound.FindLast(chunk => chunk.Sent);
+    foreach (var chunk in marked)
+    {
+      chunk.MarkedForRetransmission = true;
+      chunk.FastRetransmitted = true;
+    }
+
+    if (highestOutstanding is not null)
+    {
+      _transmission.EnterFastRecovery(highestOutstanding.Tsn);
+    }
+
+    // Step 3 sends one packet and ignores the congestion window for it.
+    SendChunksLocked(marked, now, outbound, 1);
+
+    // Step 4 restarts the timer only when the first outstanding chunk is being retransmitted.
+    if (firstOutstanding is not null && marked.Contains(firstOutstanding))
+    {
+      _t3Expiry = now + _transmission.RetransmissionTimeout;
+    }
+  }
+
+  private byte[] FinishPacket(int length)
+  {
+    var packet = _scratch.AsSpan(0, length).ToArray();
+    SctpPacketCodec.WriteChecksum(packet);
+    return packet;
+  }
+
+  private uint FlightsizeLocked()
+  {
+    uint flightsize = 0;
+    foreach (var chunk in _outbound)
+    {
+      if (chunk.Sent)
+      {
+        flightsize += (uint)chunk.WireLength;
+      }
+    }
+
+    return flightsize;
+  }
+
+  private void Flush(List<byte[]>? packets)
+  {
+    if (packets is null)
+    {
+      return;
+    }
+
+    foreach (var packet in packets)
+    {
+      try
+      {
+        _datagrams.Send(packet);
+      }
+      catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
+      {
+        Fail(new SctpException("The datagram channel under the SCTP association failed.", exception));
+        return;
+      }
+    }
+  }
+
+  private void HandleAbortLocked(SctpPacket packet, SctpChunk chunk)
+  {
+    if (!SctpAbortChunk.TryParse(chunk, out var abort))
+    {
+      return;
+    }
+
+    // RFC 9260 section 8.5.1 rule B accepts the peer's tag with the T bit clear, or the
+    // reflected tag with the T bit set.
+    var accepted = (!abort.ReflectsVerificationTag && packet.VerificationTag == _localTag)
+        || (abort.ReflectsVerificationTag && _peerTag is { } peerTag && packet.VerificationTag == peerTag);
+    if (!accepted)
+    {
+      return;
+    }
+
+    FailLocked(new SctpException("The peer aborted the SCTP association."));
+  }
+
+  private void HandleCookieAcknowledgementLocked()
+  {
+    // RFC 9260 section 5.2.5 discards a COOKIE ACK in any state but COOKIE ECHOED.
+    if (_state != SctpAssociationState.CookieEchoed)
+    {
+      return;
+    }
+
+    EstablishLocked();
+  }
+
+  private void HandleCookieEchoLocked(SctpPacket packet, SctpChunk chunk, DateTimeOffset now, List<byte[]> outbound)
+  {
+    if (!SctpStateCookie.TryVerify(_cookieSecret, chunk.Value.Span, now.ToUnixTimeMilliseconds(), out var contents, out var expired, out var stalenessMicroseconds))
+    {
+      // RFC 9260 section 5.1.5 step 2 discards a cookie that fails authentication silently.
+      return;
+    }
+
+    // Step 3 compares the ports and the tag inside the cookie with the packet that carried it.
+    if (contents.CreatorPort != packet.DestinationPort
+        || contents.InitiatorPort != packet.SourcePort
+        || contents.CreatorTag != packet.VerificationTag)
+    {
+      return;
+    }
+
+    if (_state == SctpAssociationState.ShutdownAckSent)
+    {
+      // RFC 9260 section 3.3.10.10 answers a cookie during a shutdown with the SHUTDOWN ACK again.
+      SendShutdownAcknowledgementLocked(outbound);
+      SendOperationErrorLocked(outbound, SctpErrorCauseCode.CookieReceivedWhileShuttingDown, []);
+      return;
+    }
+
+    var localTagMatches = contents.CreatorTag == _localTag;
+    var peerTagMatches = _peerTag is { } peerTag && contents.InitiatorTag == peerTag;
+
+    // RFC 9260 section 5.2.4 keeps a cookie whose lifespan ran out valid while both tags match.
+    if (expired && !(localTagMatches && peerTagMatches))
+    {
+      var causes = new byte[SctpPacketCodec.PaddedLength(SctpErrorCause.HeaderLength + 4)];
+      var causeLength = SctpErrorCause.WriteStaleCookie(causes, stalenessMicroseconds);
+      SendErrorChunkLocked(outbound, causes.AsSpan(0, causeLength));
+      return;
+    }
+
+    if (localTagMatches && peerTagMatches)
+    {
+      // Table 12 case D: the peer echoed the cookie this association issued.
+      _receivedCookieEcho = true;
+      if (_state == SctpAssociationState.CookieEchoed)
+      {
+        EstablishLocked();
+      }
+
+      if (_state == SctpAssociationState.Established)
+      {
+        SendCookieAcknowledgementLocked(outbound);
+      }
+
+      return;
+    }
+
+    if (localTagMatches && _state is SctpAssociationState.CookieWait or SctpAssociationState.CookieEchoed)
+    {
+      // Table 12 case B: the peer answered this endpoint's INIT and then opened on its own, so it
+      // may carry a tag this association has not seen. Its parameters come from the cookie.
+      _peerTag = contents.InitiatorTag;
+      _peerInitialTsn = contents.InitiatorInitialTsn;
+      _peerAdvertisedWindow = contents.InitiatorReceiveWindow;
+      _outboundStreamCount = (uint)Math.Min(MaximumStreams, (int)contents.InitiatorInboundStreams);
+      _inboundStreamCount = (uint)Math.Min(MaximumStreams, (int)contents.InitiatorOutboundStreams);
+      _receivedCookieEcho = true;
+      EstablishLocked();
+      SendCookieAcknowledgementLocked(outbound);
+      return;
+    }
+
+    // Every other row of Table 12 needs the tie tags of an association restart, which this
+    // milestone does not implement, and section 5.2.4 discards those cookies silently.
+  }
+
+  private void HandleDataLocked(SctpChunk chunk, DateTimeOffset now, List<byte[]> outbound, List<SctpReceivedMessage> delivered)
+  {
+    // RFC 9260 section 6 takes DATA in the established states and in the ones where a shutdown
+    // is in progress, and lets it ride along behind a COOKIE ECHO.
+    var acceptable = _state is SctpAssociationState.Established
+        or SctpAssociationState.ShutdownPending
+        or SctpAssociationState.ShutdownSent
+        or SctpAssociationState.ShutdownReceived
+        || (_state == SctpAssociationState.CookieEchoed && _receivedCookieEcho);
+    if (!acceptable || _receiveWindow is not { } window)
+    {
+      return;
+    }
+
+    if (!SctpDataChunk.TryParse(chunk, out var data))
+    {
+      return;
+    }
+
+    if (data.Payload.IsEmpty)
+    {
+      // RFC 9260 section 6.2 answers a DATA chunk with no user data with an ABORT.
+      var causes = new byte[SctpPacketCodec.PaddedLength(SctpErrorCause.HeaderLength + 4)];
+      var causeLength = SctpErrorCause.WriteNoUserData(causes, data.Tsn);
+      SendAbortLocked(outbound, _peerTag ?? 0, false, causes.AsSpan(0, causeLength));
+      FailLocked(new SctpException("The peer sent a DATA chunk with no user data."));
+      return;
+    }
+
+    if (window.IsReceived(data.Tsn))
+    {
+      // RFC 9260 section 3.3.4 reports a repeated TSN in the next SACK.
+      window.AddDuplicate(data.Tsn);
+      return;
+    }
+
+    // RFC 9260 section 6.2 drops a chunk the receive buffer cannot hold and answers at once.
+    if (!window.CanRecord(data.Tsn) || TotalBufferedBytesLocked() + data.Payload.Length > _receiveBufferSize)
+    {
+      return;
+    }
+
+    if (data.StreamId >= _inboundStreamCount)
+    {
+      // RFC 9260 section 6.5 acknowledges the chunk, reports the stream, and drops the data.
+      SendErrorChunkLocked(outbound, BuildInvalidStreamCause(data.StreamId));
+      window.Record(data.Tsn);
+      return;
+    }
+
+    if (!_streams.TryGetValue(data.StreamId, out var stream))
+    {
+      stream = new SctpReceiveStream();
+      _streams[data.StreamId] = stream;
+    }
+
+    if (!stream.TryAccept(data.StreamId, data, delivered))
+    {
+      // The fragment could not be placed, so it stays unacknowledged and the peer sends it again.
+      return;
+    }
+
+    window.Record(data.Tsn);
+  }
+
+  private void HandleHeartbeatLocked(SctpChunk chunk, List<byte[]> outbound)
+  {
+    // RFC 9260 section 8.3 answers a HEARTBEAT with a HEARTBEAT ACK that copies the information.
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
+    length += SctpPacketCodec.WriteChunk(_scratch.AsSpan(length), SctpChunkType.HeartbeatAcknowledgement, 0, chunk.Value.Span);
+    outbound.Add(FinishPacket(length));
+  }
+
+  private void HandleInitAcknowledgementLocked(SctpChunk chunk, DateTimeOffset now, List<byte[]> outbound)
+  {
+    // RFC 9260 section 5.2.3 discards an INIT ACK outside COOKIE WAIT.
+    if (_state != SctpAssociationState.CookieWait || !SctpInitChunk.TryParse(chunk, out var init))
+    {
+      return;
+    }
+
+    if (init.InitiateTag == 0)
+    {
+      // RFC 9260 section 3.3.3 destroys the association and answers with an ABORT whose T bit is set.
+      SendAbortLocked(outbound, 0, true, []);
+      FailLocked(new SctpException("The peer answered the INIT with an initiate tag of zero."));
+      return;
+    }
+
+    if (init.AdvertisedReceiverWindowCredit < MinimumAdvertisedReceiveWindow
+        || init.OutboundStreams == 0
+        || init.InboundStreams == 0)
+    {
+      SendAbortLocked(outbound, init.InitiateTag, false, BuildInvalidMandatoryParameterCause());
+      FailLocked(new SctpException("The peer's INIT ACK carried an invalid mandatory parameter."));
+      return;
+    }
+
+    var cookie = ReadStateCookie(init.Parameters);
+    if (cookie is null)
+    {
+      SendAbortLocked(outbound, init.InitiateTag, false, BuildMissingStateCookieCause());
+      FailLocked(new SctpException("The peer's INIT ACK carried no state cookie."));
+      return;
+    }
+
+    // RFC 9260 section 5.1.1 takes the smaller of the two stream counts on each side.
+    _peerTag = init.InitiateTag;
+    _peerInitialTsn = init.InitialTsn;
+    _peerAdvertisedWindow = init.AdvertisedReceiverWindowCredit;
+    _outboundStreamCount = (uint)Math.Min(MaximumStreams, (int)init.InboundStreams);
+    _inboundStreamCount = (uint)Math.Min(MaximumStreams, (int)init.OutboundStreams);
+
+    // RFC 9260 section 5.1.4 answers with the cookie at once and waits for the COOKIE ACK.
+    _pendingCookie = cookie.Value.ToArray();
+    _state = SctpAssociationState.CookieEchoed;
+    SendCookieEchoLocked(outbound, _pendingCookie);
+    _t1Interval = _transmission.RetransmissionTimeout;
+    _t1Expiry = now + _t1Interval;
+  }
+
+  private void HandleInitLocked(SctpChunk chunk, DateTimeOffset now, List<byte[]> outbound)
+  {
+    if (_state == SctpAssociationState.ShutdownAckSent)
+    {
+      // RFC 9260 section 9.2 answers an INIT in this state with the SHUTDOWN ACK again.
+      SendShutdownAcknowledgementLocked(outbound);
+      return;
+    }
+
+    if (!SctpInitChunk.TryParse(chunk, out var init))
+    {
+      return;
+    }
+
+    if (init.InitiateTag == 0)
+    {
+      // RFC 9260 section 3.3.2 discards an INIT whose initiate tag is zero silently.
+      return;
+    }
+
+    if (init.AdvertisedReceiverWindowCredit < MinimumAdvertisedReceiveWindow
+        || init.OutboundStreams == 0
+        || init.InboundStreams == 0)
+    {
+      SendAbortLocked(outbound, init.InitiateTag, false, BuildInvalidMandatoryParameterCause());
+      return;
+    }
+
+    if (!TryScanParameters(init.Parameters, out var unrecognized, out var hasHostNameAddress))
+    {
+      return;
+    }
+
+    if (hasHostNameAddress)
+    {
+      // RFC 9260 section 3.3.2.1.4 forbids the Host Name Address parameter.
+      SendAbortLocked(outbound, init.InitiateTag, false, BuildUnresolvableAddressCause());
+      return;
+    }
+
+    // RFC 9260 sections 5.1.3, 5.2.1, and 5.2.2 answer every INIT with a cookie and no state.
+    // A setup in progress keeps its tag, and an established association offers a fresh one so a
+    // returning cookie cannot pass for this association's own.
+    var responderTag = _state is SctpAssociationState.CookieWait or SctpAssociationState.CookieEchoed
+        ? _localTag
+        : CreateTag();
+    SendInitAcknowledgementLocked(outbound, init, responderTag, unrecognized, now);
+  }
+
+  private void HandleOperationErrorLocked(SctpChunk chunk)
+  {
+    if (_state != SctpAssociationState.CookieEchoed)
+    {
+      // RFC 9260 section 5.2.6 discards the error outside COOKIE ECHOED.
+      return;
+    }
+
+    var remaining = chunk.Value;
+    while (!remaining.IsEmpty && SctpParameterCodec.TryRead(remaining, out var cause, out var consumed))
+    {
+      remaining = remaining[consumed..];
+      if (cause.Type == (SctpParameterType)(ushort)SctpErrorCauseCode.StaleCookie)
+      {
+        // Section 5.2.6 alternative 2 gives up on an association whose cookie expired.
+        FailLocked(new SctpException("The peer rejected the state cookie as stale."));
+        return;
+      }
+    }
+  }
+
+  private void HandleSackLocked(SctpChunk chunk, DateTimeOffset now, List<byte[]> outbound)
+  {
+    // RFC 9260 section 6 processes a SACK in the established states and may process one while
+    // the cookie is echoed.
+    if (_state is not (SctpAssociationState.Established
+        or SctpAssociationState.ShutdownPending
+        or SctpAssociationState.ShutdownReceived
+        or SctpAssociationState.CookieEchoed))
+    {
+      return;
+    }
+
+    if (!SctpSackChunk.TryParse(chunk, out var sack))
+    {
+      return;
+    }
+
+    // RFC 9260 section 6.2.1 rule D(i) drops a SACK whose cumulative point went backwards.
+    if (SctpTsn.IsLess(sack.CumulativeTsnAck, _sendCumulativeAckPoint))
+    {
+      return;
+    }
+
+    _peerAdvertisedWindow = sack.AdvertisedReceiverWindowCredit;
+    ApplyAcknowledgementLocked(sack.CumulativeTsnAck, sack.GapAckBlocks, now, outbound, out _);
+  }
+
+  private void HandleShutdownAcknowledgementLocked(SctpPacket packet, List<byte[]> outbound)
+  {
+    if (_state is SctpAssociationState.CookieWait or SctpAssociationState.CookieEchoed)
+    {
+      // RFC 9260 section 8.4 treats the chunk as out of the blue and reflects its tag.
+      SendShutdownCompleteLocked(outbound, packet.VerificationTag, true);
+      return;
+    }
+
+    if (_state is not (SctpAssociationState.ShutdownSent or SctpAssociationState.ShutdownAckSent))
+    {
+      return;
+    }
+
+    // RFC 9260 section 9.2 answers with SHUTDOWN COMPLETE and forgets the association.
+    SendShutdownCompleteLocked(outbound, _peerTag ?? 0, false);
+    CloseLocked();
+  }
+
+  private void HandleShutdownCompleteLocked(SctpPacket packet, SctpChunk chunk)
+  {
+    if (_state != SctpAssociationState.ShutdownAckSent)
+    {
+      // RFC 9260 section 8.5.1 rule C ignores the chunk outside SHUTDOWN ACK SENT.
+      return;
+    }
+
+    var reflectsTag = (chunk.Flags & SctpAbortChunk.ReflectedTagFlag) != 0;
+    var accepted = (!reflectsTag && packet.VerificationTag == _localTag)
+        || (reflectsTag && _peerTag is { } peerTag && packet.VerificationTag == peerTag);
+    if (!accepted)
+    {
+      return;
+    }
+
+    CloseLocked();
+  }
+
+  private void HandleShutdownLocked(SctpChunk chunk, DateTimeOffset now, List<byte[]> outbound)
+  {
+    // RFC 9260 section 9.2 discards a SHUTDOWN while the association is still setting up.
+    if (_state is SctpAssociationState.CookieWait or SctpAssociationState.CookieEchoed
+        or SctpAssociationState.ShutdownAckSent or SctpAssociationState.Closed)
+    {
+      return;
+    }
+
+    if (!SctpShutdownChunk.TryParse(chunk, out var shutdown))
+    {
+      return;
+    }
+
+    // Section 9.2 has the receiver check its outstanding data against the cumulative point.
+    ApplyAcknowledgementLocked(shutdown.CumulativeTsnAck, [], now, outbound, out _);
+
+    if (_state == SctpAssociationState.ShutdownSent)
+    {
+      // Section 9.2 answers a SHUTDOWN that crosses a SHUTDOWN with a SHUTDOWN ACK at once.
+      SendShutdownAcknowledgementLocked(outbound);
+      _state = SctpAssociationState.ShutdownAckSent;
+      StartT2Locked(now);
+      return;
+    }
+
+    if (_state is SctpAssociationState.Established or SctpAssociationState.ShutdownPending)
+    {
+      _state = SctpAssociationState.ShutdownReceived;
+    }
+
+    TryFinishShutdownLocked(now, outbound);
+  }
+
+  private void HandleUnknownChunkLocked(SctpChunk chunk, List<byte[]> outbound)
+  {
+    // RFC 9260 section 3.2 Table 2 decides what an unrecognized chunk type does to the packet.
+    var action = (byte)chunk.Type >> 6;
+    var report = action is 0b01 or 0b11;
+    if (action is 0b00 or 0b01)
+    {
+      _stopProcessingPacket = true;
+    }
+
+    if (!report)
+    {
+      return;
+    }
+
+    var chunkBytes = BuildChunkBytes(chunk);
+    var causes = new byte[SctpPacketCodec.PaddedLength(SctpErrorCause.HeaderLength + chunkBytes.Length)];
+    var causeLength = SctpErrorCause.WriteUnrecognizedChunkType(causes, chunkBytes);
+    SendErrorChunkLocked(outbound, causes.AsSpan(0, causeLength));
+  }
+
+  private void MeasureRoundTripTimeLocked(DateTimeOffset now)
+  {
+    if (_roundTripCandidate is not { } candidate || !candidate.Acknowledged || candidate.FirstSentAt is not { } sentAt)
+    {
+      return;
+    }
+
+    _roundTripCandidate = null;
+
+    // RFC 9260 section 6.3.1 rule C5 skips a measurement when the chunk itself or one below it
+    // was retransmitted after it first went out.
+    if (candidate.Retransmitted)
+    {
+      return;
+    }
+
+    if (_lastRetransmissionAt is { } retransmissionAt
+        && retransmissionAt >= sentAt
+        && _highestRetransmittedTsn is { } highestRetransmitted
+        && SctpTsn.IsLessOrEqual(candidate.Tsn, highestRetransmitted))
+    {
+      return;
+    }
+
+    _transmission.UpdateRoundTripTime(now - sentAt);
+  }
+
+  private void OnDatagramReceived(ReadOnlyMemory<byte> datagram)
+  {
+    List<byte[]>? outbound = null;
+    List<SctpReceivedMessage>? delivered = null;
+    lock (_gate)
+    {
+      // A datagram that arrives before ConnectAsync belongs to no association yet.
+      if (_state is SctpAssociationState.New or SctpAssociationState.Closed)
+      {
+        return;
+      }
+
+      try
+      {
+        // RFC 9260 section 6.8 discards a packet whose checksum does not match.
+        if (!SctpPacketCodec.TryRead(datagram, out var packet)
+            || packet.DestinationPort != _localPort
+            || packet.SourcePort != _remotePort)
+        {
+          return;
+        }
+
+        outbound = [];
+        delivered = [];
+        ProcessPacketLocked(packet, DateTimeOffset.UtcNow, outbound, delivered);
+      }
+      catch (Exception exception)
+      {
+        // An exception must not escape into the datagram channel's receive loop.
+        FailLocked(new SctpException("The SCTP association failed while processing a packet.", exception));
+      }
+    }
+
+    Flush(outbound);
+    if (delivered is not null)
+    {
+      foreach (var message in delivered)
+      {
+        try
+        {
+          MessageReceived?.Invoke(message);
+        }
+        catch (Exception)
+        {
+          // A faulty subscriber is no reason to end the association.
+        }
+      }
+    }
+
+    RaisePendingNotifications();
+  }
+
+  private uint OutstandingBytesLocked()
+  {
+    uint outstanding = 0;
+    foreach (var chunk in _outbound)
+    {
+      if (chunk.Sent && !chunk.Acknowledged)
+      {
+        outstanding += (uint)chunk.WireLength;
+      }
+    }
+
+    return outstanding;
+  }
+
+  private uint PeerReceiveWindowLocked()
+  {
+    var outstanding = OutstandingBytesLocked();
+    return _peerAdvertisedWindow > outstanding ? _peerAdvertisedWindow - outstanding : 0;
+  }
+
+  private void ProcessChunkLocked(SctpPacket packet, SctpChunk chunk, DateTimeOffset now, List<byte[]> outbound, List<SctpReceivedMessage> delivered, ref bool sawData)
+  {
+    switch (chunk.Type)
+    {
+      case SctpChunkType.Data:
+        sawData = true;
+        HandleDataLocked(chunk, now, outbound, delivered);
+        break;
+      case SctpChunkType.Init:
+        HandleInitLocked(chunk, now, outbound);
+        break;
+      case SctpChunkType.InitAcknowledgement:
+        HandleInitAcknowledgementLocked(chunk, now, outbound);
+        break;
+      case SctpChunkType.CookieEcho:
+        HandleCookieEchoLocked(packet, chunk, now, outbound);
+        break;
+      case SctpChunkType.CookieAcknowledgement:
+        HandleCookieAcknowledgementLocked();
+        break;
+      case SctpChunkType.SelectiveAcknowledgement:
+        HandleSackLocked(chunk, now, outbound);
+        break;
+      case SctpChunkType.Heartbeat:
+        HandleHeartbeatLocked(chunk, outbound);
+        break;
+      case SctpChunkType.HeartbeatAcknowledgement:
+        _transmission.ResetErrorCounter();
+        break;
+      case SctpChunkType.Abort:
+        HandleAbortLocked(packet, chunk);
+        break;
+      case SctpChunkType.Shutdown:
+        HandleShutdownLocked(chunk, now, outbound);
+        break;
+      case SctpChunkType.ShutdownAcknowledgement:
+        HandleShutdownAcknowledgementLocked(packet, outbound);
+        break;
+      case SctpChunkType.ShutdownComplete:
+        HandleShutdownCompleteLocked(packet, chunk);
+        break;
+      case SctpChunkType.OperationError:
+        HandleOperationErrorLocked(chunk);
+        break;
+      default:
+        HandleUnknownChunkLocked(chunk, outbound);
+        break;
+    }
+  }
+
+  private void ProcessPacketLocked(SctpPacket packet, DateTimeOffset now, List<byte[]> outbound, List<SctpReceivedMessage> delivered)
+  {
+    var chunks = new List<SctpChunk>();
+    var remaining = packet.Chunks;
+    while (!remaining.IsEmpty)
+    {
+      // RFC 9260 section 6.10 has the receiver drop a chunk the packet is too short to hold.
+      if (!SctpPacketCodec.TryReadChunk(remaining, out var chunk, out var consumed))
+      {
+        break;
+      }
+
+      chunks.Add(chunk);
+      remaining = remaining[consumed..];
+    }
+
+    if (chunks.Count == 0)
+    {
+      return;
+    }
+
+    _receivedCookieEcho = false;
+    _stopProcessingPacket = false;
+    if (chunks.Exists(chunk => chunk.Type == SctpChunkType.Init))
+    {
+      // RFC 9260 section 8.5.1 rule A takes an INIT only alone in a packet whose tag is zero.
+      if (packet.VerificationTag != 0 || chunks.Count != 1)
+      {
+        return;
+      }
+    }
+    else if (chunks[0].Type is not (SctpChunkType.CookieEcho or SctpChunkType.Abort
+        or SctpChunkType.ShutdownComplete or SctpChunkType.ShutdownAcknowledgement)
+        && packet.VerificationTag != _localTag)
+    {
+      // RFC 9260 section 8.5 discards a packet whose tag is not the one this endpoint chose.
+      return;
+    }
+
+    var sawData = false;
+    foreach (var chunk in chunks)
+    {
+      if (_state == SctpAssociationState.Closed || _stopProcessingPacket)
+      {
+        break;
+      }
+
+      ProcessChunkLocked(packet, chunk, now, outbound, delivered, ref sawData);
+    }
+
+    if (_state == SctpAssociationState.Closed)
+    {
+      return;
+    }
+
+    // RFC 9260 section 6.2 answers every packet that carried DATA with exactly one SACK.
+    if (sawData && _peerTag is not null)
+    {
+      SendSackLocked(outbound);
+    }
+
+    if (sawData && _state == SctpAssociationState.ShutdownSent)
+    {
+      // RFC 9260 section 9.2 answers every packet with DATA while a SHUTDOWN is out.
+      SendShutdownLocked(outbound);
+      StartT2Locked(now);
+    }
+  }
+
+  private void ProcessRetransmissionTimerLocked(DateTimeOffset now, List<byte[]> outbound)
+  {
+    if (_t3Expiry is not { } expiry || now < expiry)
+    {
+      return;
+    }
+
+    _t3Expiry = null;
+
+    // RFC 9260 section 6.3.3 rules E1 and E2.
+    _transmission.OnTimeout();
+    if (_transmission.ErrorCounter > AssociationMaxRetransmits)
+    {
+      FailLocked(new SctpException("The peer stopped acknowledging data, so the association is closed."));
+      return;
+    }
+
+    // Rule E3 sends the earliest outstanding chunks that fit one packet and leaves the rest
+    // marked, because section 7.2.3 allows only one packet in flight after a timeout.
+    var outstanding = _outbound.FindAll(chunk => chunk.Sent && !chunk.Acknowledged);
+    foreach (var chunk in outstanding)
+    {
+      chunk.MarkedForRetransmission = true;
+    }
+
+    if (outstanding.Count > 0)
+    {
+      SendChunksLocked(outstanding, now, outbound, 1);
+    }
+
+    _t3Expiry = now + _transmission.RetransmissionTimeout;
+  }
+
+  private void ProcessSetupTimerLocked(DateTimeOffset now, List<byte[]> outbound)
+  {
+    if (_t1Expiry is not { } expiry || now < expiry)
+    {
+      return;
+    }
+
+    if (_initRetransmits >= MaxInitRetransmits)
+    {
+      FailLocked(new SctpException($"The peer did not answer the SCTP setup within {MaxInitRetransmits} retransmissions."));
+      return;
+    }
+
+    // RFC 9260 section 5.1.4 retransmits the same INIT or COOKIE ECHO and doubles the timer.
+    _initRetransmits++;
+    _t1Interval = TimeSpan.FromTicks(Math.Min(_maximumRetransmissionTimeout.Ticks, _t1Interval.Ticks * 2));
+    _t1Expiry = now + _t1Interval;
+    if (_state == SctpAssociationState.CookieWait)
+    {
+      SendInitLocked(outbound);
+    }
+    else if (_pendingCookie is { } cookie)
+    {
+      SendCookieEchoLocked(outbound, cookie);
+    }
+  }
+
+  private void ProcessShutdownTimerLocked(DateTimeOffset now, List<byte[]> outbound)
+  {
+    if (_t2Expiry is not { } expiry || now < expiry)
+    {
+      return;
+    }
+
+    if (_shutdownRetransmits >= AssociationMaxRetransmits)
+    {
+      FailLocked(new SctpException("The peer did not answer the shutdown, so the association is closed."));
+      return;
+    }
+
+    // RFC 9260 section 9.2 follows the timer rules of section 6.3 for T2.
+    _shutdownRetransmits++;
+    _t2Interval = TimeSpan.FromTicks(Math.Min(_maximumRetransmissionTimeout.Ticks, _t2Interval.Ticks * 2));
+    _t2Expiry = now + _t2Interval;
+    if (_state == SctpAssociationState.ShutdownSent)
+    {
+      SendShutdownLocked(outbound);
+    }
+    else
+    {
+      SendShutdownAcknowledgementLocked(outbound);
+    }
+  }
+
+  private void ProcessTimersLocked(DateTimeOffset now, List<byte[]> outbound)
+  {
+    switch (_state)
+    {
+      case SctpAssociationState.CookieWait:
+      case SctpAssociationState.CookieEchoed:
+        ProcessSetupTimerLocked(now, outbound);
+        break;
+      case SctpAssociationState.Established:
+      case SctpAssociationState.ShutdownPending:
+      case SctpAssociationState.ShutdownReceived:
+        ProcessRetransmissionTimerLocked(now, outbound);
+        if (_state == SctpAssociationState.Closed)
+        {
+          break;
+        }
+
+        TryTransmitLocked(now, outbound);
+        TryZeroWindowProbeLocked(now, outbound);
+        TryFinishShutdownLocked(now, outbound);
+        break;
+      case SctpAssociationState.ShutdownSent:
+      case SctpAssociationState.ShutdownAckSent:
+        ProcessShutdownTimerLocked(now, outbound);
+        break;
+    }
+  }
+
+  private void RaisePendingNotifications()
+  {
+    Exception? failure;
+    bool closed;
+    lock (_gate)
+    {
+      failure = _pendingFailure;
+      closed = _pendingClose;
+      _pendingFailure = null;
+      _pendingClose = false;
+    }
+
+    try
+    {
+      if (failure is not null)
+      {
+        Failed?.Invoke(failure);
+      }
+      else if (closed)
+      {
+        Closed?.Invoke();
+      }
+    }
+    catch (Exception)
+    {
+      // A faulty subscriber must not end the datagram channel's receive loop.
+    }
+  }
+
+  private void SendAbortLocked(List<byte[]> outbound, uint verificationTag, bool reflectsTag, ReadOnlySpan<byte> causes)
+  {
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, verificationTag);
+    length += SctpAbortChunk.Encode(_scratch.AsSpan(length), reflectsTag, causes);
+    outbound.Add(FinishPacket(length));
+  }
+
+  private void SendChunksLocked(IReadOnlyList<SctpOutboundChunk> chunks, DateTimeOffset now, List<byte[]> outbound, int maximumPackets = int.MaxValue)
+  {
+    var index = 0;
+    var packets = 0;
+    while (index < chunks.Count && packets < maximumPackets)
+    {
+      var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
+      var bundled = 0;
+      while (index < chunks.Count)
+      {
+        var chunk = chunks[index];
+        if (bundled > 0 && length + chunk.WireLength > _maximumPacketLength)
+        {
+          break;
+        }
+
+        length += SctpDataChunk.Encode(
+            _scratch.AsSpan(length),
+            chunk.Tsn,
+            chunk.StreamId,
+            chunk.StreamSequenceNumber,
+            chunk.PayloadProtocolIdentifier,
+            chunk.Payload.Span,
+            chunk.Beginning,
+            chunk.Ending,
+            chunk.Unordered);
+        index++;
+        bundled++;
+      }
+
+      outbound.Add(FinishPacket(length));
+      packets++;
+    }
+
+    for (var sent = 0; sent < index; sent++)
+    {
+      var chunk = chunks[sent];
+      if (!chunk.Sent)
+      {
+        chunk.Sent = true;
+        chunk.FirstSentAt = now;
+        _roundTripCandidate ??= chunk;
+      }
+      else
+      {
+        chunk.Retransmitted = true;
+        _lastRetransmissionAt = now;
+        if (_highestRetransmittedTsn is not { } highest || SctpTsn.IsGreaterOrEqual(chunk.Tsn, highest))
+        {
+          _highestRetransmittedTsn = chunk.Tsn;
+        }
+      }
+
+      chunk.LastSentAt = now;
+      chunk.MarkedForRetransmission = false;
+    }
+
+    if (index > 0)
+    {
+      // RFC 9260 section 6.3.2 rule R1 starts the timer when data goes out and it is not running.
+      _t3Expiry ??= now + _transmission.RetransmissionTimeout;
+    }
+  }
+
+  private void SendCookieAcknowledgementLocked(List<byte[]> outbound)
+  {
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
+    length += SctpPacketCodec.WriteChunk(_scratch.AsSpan(length), SctpChunkType.CookieAcknowledgement, 0, []);
+    outbound.Add(FinishPacket(length));
+  }
+
+  private void SendCookieEchoLocked(List<byte[]> outbound, ReadOnlySpan<byte> cookie)
+  {
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
+    length += SctpPacketCodec.WriteChunk(_scratch.AsSpan(length), SctpChunkType.CookieEcho, 0, cookie);
+    outbound.Add(FinishPacket(length));
+  }
+
+  private void SendErrorChunkLocked(List<byte[]> outbound, ReadOnlySpan<byte> causes)
+  {
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
+    length += SctpPacketCodec.WriteChunk(_scratch.AsSpan(length), SctpChunkType.OperationError, 0, causes);
+    outbound.Add(FinishPacket(length));
+  }
+
+  private void SendInitAcknowledgementLocked(List<byte[]> outbound, SctpInitChunk init, uint responderTag, ReadOnlySpan<byte> unrecognized, DateTimeOffset now)
+  {
+    // RFC 9260 section 3.3.3 keeps the outbound stream count within what the INIT allowed.
+    var outboundStreams = (ushort)Math.Min(MaximumStreams, (int)init.InboundStreams);
+    var contents = new SctpCookieContents(
+        responderTag,
+        _localInitialTsn,
+        outboundStreams,
+        MaximumStreams,
+        _receiveBufferSize,
+        _localPort,
+        init.InitiateTag,
+        init.InitialTsn,
+        init.OutboundStreams,
+        init.InboundStreams,
+        init.AdvertisedReceiverWindowCredit,
+        _remotePort,
+        now.ToUnixTimeMilliseconds(),
+        (uint)_cookieLifespan.TotalMilliseconds);
+    var cookie = SctpStateCookie.Create(_cookieSecret, contents);
+
+    // The cookie is mandatory, so a long list of reported parameters gives way to it.
+    var available = _maximumPacketLength
+        - SctpPacketCodec.HeaderLength
+        - SctpPacketCodec.ChunkHeaderLength
+        - SctpInitChunk.FixedValueLength;
+    var stateCookieLength = SctpPacketCodec.PaddedLength(SctpParameterCodec.HeaderLength + cookie.Length);
+    var reportedLength = Math.Min(unrecognized.Length, Math.Max(0, available - stateCookieLength));
+
+    var parameters = new byte[stateCookieLength + reportedLength];
+    SctpParameterCodec.Write(parameters, SctpParameterType.StateCookie, cookie);
+    unrecognized[..reportedLength].CopyTo(parameters.AsSpan(stateCookieLength));
+
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, init.InitiateTag);
+    length += SctpInitChunk.Encode(
+        _scratch.AsSpan(length),
+        SctpChunkType.InitAcknowledgement,
+        responderTag,
+        _receiveBufferSize,
+        outboundStreams,
+        MaximumStreams,
+        _localInitialTsn,
+        parameters);
+    outbound.Add(FinishPacket(length));
+  }
+
+  private void SendInitLocked(List<byte[]> outbound)
+  {
+    // RFC 8261 section 6.1 keeps address parameters out of an INIT that travels over DTLS.
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, 0);
+    length += SctpInitChunk.Encode(
+        _scratch.AsSpan(length),
+        SctpChunkType.Init,
+        _localTag,
+        _receiveBufferSize,
+        MaximumStreams,
+        MaximumStreams,
+        _localInitialTsn,
+        []);
+    outbound.Add(FinishPacket(length));
+  }
+
+  private void SendOperationErrorLocked(List<byte[]> outbound, SctpErrorCauseCode code, ReadOnlySpan<byte> information)
+  {
+    var causes = new byte[SctpPacketCodec.PaddedLength(SctpErrorCause.HeaderLength + information.Length)];
+    var causeLength = SctpErrorCause.Write(causes, code, information);
+    SendErrorChunkLocked(outbound, causes.AsSpan(0, causeLength));
+  }
+
+  private void SendSackLocked(List<byte[]> outbound)
+  {
+    if (_receiveWindow is not { } window)
+    {
+      return;
+    }
+
+    var buffered = TotalBufferedBytesLocked();
+    var advertised = _receiveBufferSize > buffered ? _receiveBufferSize - (uint)buffered : 0;
+
+    // RFC 9260 section 6.7 fits as many gap blocks as the packet allows.
+    var available = _maximumPacketLength - SctpPacketCodec.HeaderLength - SctpPacketCodec.ChunkHeaderLength - SctpSackChunk.FixedValueLength;
+    var maximumBlocks = Math.Max(0, (available - (window.DuplicateTsns.Count * 4)) / 4);
+    var blocks = window.GetGapAckBlocks(maximumBlocks);
+
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
+    length += SctpSackChunk.Encode(_scratch.AsSpan(length), window.CumulativeTsnAck, advertised, blocks, window.DuplicateTsns);
+    outbound.Add(FinishPacket(length));
+    window.ClearDuplicates();
+  }
+
+  private void SendShutdownAcknowledgementLocked(List<byte[]> outbound)
+  {
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
+    length += SctpPacketCodec.WriteChunk(_scratch.AsSpan(length), SctpChunkType.ShutdownAcknowledgement, 0, []);
+    outbound.Add(FinishPacket(length));
+  }
+
+  private void SendShutdownCompleteLocked(List<byte[]> outbound, uint verificationTag, bool reflectsTag)
+  {
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, verificationTag);
+    length += SctpPacketCodec.WriteChunk(
+        _scratch.AsSpan(length),
+        SctpChunkType.ShutdownComplete,
+        reflectsTag ? SctpAbortChunk.ReflectedTagFlag : (byte)0,
+        []);
+    outbound.Add(FinishPacket(length));
+  }
+
+  private void SendShutdownLocked(List<byte[]> outbound)
+  {
+    // RFC 9260 section 9.2 carries the last sequential TSN this endpoint received.
+    var cumulative = _receiveWindow?.CumulativeTsnAck ?? 0;
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
+    length += SctpShutdownChunk.Encode(_scratch.AsSpan(length), cumulative);
+    outbound.Add(FinishPacket(length));
+  }
+
+  private void StartT2Locked(DateTimeOffset now)
+  {
+    _shutdownRetransmits = 0;
+    _t2Interval = _transmission.RetransmissionTimeout;
+    _t2Expiry = now + _t2Interval;
+  }
+
+  private async Task TimerLoopAsync(CancellationToken cancellationToken)
+  {
+    try
+    {
+      while (!cancellationToken.IsCancellationRequested)
+      {
+        await Task.Delay(_timerTick, cancellationToken).ConfigureAwait(false);
+        List<byte[]> outbound;
+        lock (_gate)
+        {
+          if (_state == SctpAssociationState.Closed)
+          {
+            return;
+          }
+
+          outbound = [];
+          ProcessTimersLocked(DateTimeOffset.UtcNow, outbound);
+        }
+
+        Flush(outbound);
+        RaisePendingNotifications();
+      }
+    }
+    catch (OperationCanceledException)
+    {
+    }
+    catch (Exception exception)
+    {
+      Fail(new SctpException("The SCTP association failed while its timers ran.", exception));
+    }
+  }
+
+  private int TotalBufferedBytesLocked()
+  {
+    var buffered = 0;
+    foreach (var stream in _streams.Values)
+    {
+      buffered += stream.BufferedBytes;
+    }
+
+    return buffered;
+  }
+
+  private void TryFinishShutdownLocked(DateTimeOffset now, List<byte[]> outbound)
+  {
+    if (_state is not (SctpAssociationState.ShutdownPending or SctpAssociationState.ShutdownReceived)
+        || _outbound.Count > 0)
+    {
+      return;
+    }
+
+    if (_state == SctpAssociationState.ShutdownPending)
+    {
+      SendShutdownLocked(outbound);
+      _state = SctpAssociationState.ShutdownSent;
+    }
+    else
+    {
+      SendShutdownAcknowledgementLocked(outbound);
+      _state = SctpAssociationState.ShutdownAckSent;
+    }
+
+    StartT2Locked(now);
+  }
+
+  private void TryTransmitLocked(DateTimeOffset now, List<byte[]> outbound)
+  {
+    if (_state is not (SctpAssociationState.Established
+        or SctpAssociationState.ShutdownPending
+        or SctpAssociationState.ShutdownReceived))
+    {
+      return;
+    }
+
+    var toSend = new List<SctpOutboundChunk>();
+
+    // RFC 9260 section 6.1 rule C sends what is marked for retransmission before new data, and
+    // keeps the burst inside the congestion window.
+    var retransmissionBudget = _transmission.CongestionWindow;
+    foreach (var chunk in _outbound)
+    {
+      if (!chunk.MarkedForRetransmission || chunk.Acknowledged)
+      {
+        continue;
+      }
+
+      if ((uint)chunk.WireLength > retransmissionBudget)
+      {
+        break;
+      }
+
+      retransmissionBudget -= (uint)chunk.WireLength;
+      toSend.Add(chunk);
+    }
+
+    var flightsize = FlightsizeLocked();
+    var window = PeerReceiveWindowLocked();
+    foreach (var chunk in _outbound)
+    {
+      if (chunk.Sent)
+      {
+        continue;
+      }
+
+      // Rule B stops new data once the congestion window is full.
+      if (flightsize >= _transmission.CongestionWindow)
+      {
+        break;
+      }
+
+      // Rule A stops new data the peer's window cannot hold.
+      if (window < (uint)chunk.WireLength)
+      {
+        break;
+      }
+
+      toSend.Add(chunk);
+      flightsize += (uint)chunk.WireLength;
+      window -= (uint)chunk.WireLength;
+    }
+
+    if (toSend.Count == 0)
+    {
+      return;
+    }
+
+    // RFC 9260 section 6.10 keeps the DATA chunks of a packet in increasing TSN order.
+    toSend.Sort(static (first, second) => SctpTsn.Compare(first.Tsn, second.Tsn));
+    SendChunksLocked(toSend, now, outbound);
+  }
+
+  private void TryZeroWindowProbeLocked(DateTimeOffset now, List<byte[]> outbound)
+  {
+    if (_state != SctpAssociationState.Established)
+    {
+      return;
+    }
+
+    var next = _outbound.Find(chunk => !chunk.Sent);
+    if (next is null)
+    {
+      _zeroWindowProbeAt = null;
+      return;
+    }
+
+    // RFC 9260 section 6.1 rule A probes only when nothing is in flight and the window is closed.
+    if (FlightsizeLocked() > 0 || PeerReceiveWindowLocked() >= (uint)next.WireLength)
+    {
+      _zeroWindowProbeAt = null;
+      return;
+    }
+
+    _zeroWindowProbeAt ??= now + _zeroWindowProbeInterval;
+    if (now < _zeroWindowProbeAt.Value)
+    {
+      return;
+    }
+
+    SendChunksLocked([next], now, outbound);
+    _zeroWindowProbeInterval = TimeSpan.FromTicks(Math.Min(_maximumRetransmissionTimeout.Ticks, _zeroWindowProbeInterval.Ticks * 2));
+    _zeroWindowProbeAt = now + _zeroWindowProbeInterval;
+  }
+}

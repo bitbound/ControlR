@@ -1,0 +1,353 @@
+using System.Collections.Concurrent;
+using ControlR.WebRtc.Sctp;
+using ControlR.WebRtc.Tests.Dtls;
+
+namespace ControlR.WebRtc.Tests.Sctp;
+
+// Two associations over an in-memory datagram channel run the RFC 9260 handshake and carry user
+// messages. Each test drops or inspects datagrams at the channel.
+public class SctpAssociationTests
+{
+  private static readonly TimeSpan _retransmissionTimeout = TimeSpan.FromMilliseconds(100);
+  private static readonly TimeSpan _wait = TimeSpan.FromSeconds(10);
+
+  [Fact]
+  public async Task Abort_WhenOneSideAborts_TheOtherSideFails()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var rightFailed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+    pair.Right.Failed += reason => rightFailed.TrySetResult(reason);
+
+    pair.Left.Abort();
+
+    var reason = await rightFailed.Task.WaitAsync(_wait, TestContext.Current.CancellationToken);
+    Assert.Contains("aborted", reason.Message);
+    Assert.Equal(SctpAssociationState.Closed, pair.Right.State);
+  }
+
+  [Fact]
+  public async Task ConnectAsync_WhenBothSidesOpenAtOnce_AnswersThePeerInitAndStillEstablishes()
+  {
+    // RFC 9260 section 5.2.1 has an endpoint in COOKIE WAIT answer the peer's INIT with a cookie
+    // and keep its own setup running.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+
+    await pair.ConnectAsync();
+
+    Assert.Equal(SctpAssociationState.Established, pair.Left.State);
+    Assert.Equal(SctpAssociationState.Established, pair.Right.State);
+    Assert.Contains(pair.LeftChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.Init));
+    Assert.Contains(pair.LeftChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.InitAcknowledgement));
+    Assert.Contains(pair.RightChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.InitAcknowledgement));
+  }
+
+  [Fact]
+  public async Task ConnectAsync_WhenTheFirstInitIsLost_RetransmitsItAndEstablishes()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    pair.LeftChannel.Drop = _ => pair.LeftChannel.Dropped == 0;
+
+    await pair.ConnectAsync();
+
+    Assert.Equal(1, pair.LeftChannel.Dropped);
+    Assert.Equal(SctpAssociationState.Established, pair.Left.State);
+    Assert.Equal(SctpAssociationState.Established, pair.Right.State);
+  }
+
+  [Fact]
+  public async Task ConnectAsync_WhenThePeerNeverAnswers_FailsTheSetup()
+  {
+    await using var pair = TestPair.Create(TimeSpan.FromMilliseconds(10));
+    pair.LeftChannel.Drop = _ => true;
+    pair.RightChannel.Drop = _ => true;
+    var rightConnecting = pair.Right.ConnectAsync(TestContext.Current.CancellationToken);
+
+    var exception = await Assert.ThrowsAsync<SctpException>(
+        () => pair.Left.ConnectAsync(TestContext.Current.CancellationToken));
+
+    Assert.Contains("did not answer", exception.Message);
+    Assert.Equal(SctpAssociationState.Closed, pair.Left.State);
+    await Assert.ThrowsAsync<SctpException>(() => rightConnecting);
+  }
+
+  [Fact]
+  public async Task DatagramReceived_WhenADataChunkCarriesNoUserData_AbortsTheAssociation()
+  {
+    // RFC 9260 section 6.2 answers a DATA chunk whose length is 16 with an ABORT.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var rightFailed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+    pair.Right.Failed += reason => rightFailed.TrySetResult(reason);
+    var packet = new byte[SctpPacketCodec.HeaderLength + SctpDataChunk.HeaderLength];
+    var length = SctpPacketCodec.WriteHeader(packet, 5000, 5000, ReadInitiateTag(pair.RightChannel));
+    SctpDataChunk.Encode(packet.AsSpan(length), 1, 0, 0, 53, [], true, true, false);
+    SctpPacketCodec.WriteChecksum(packet);
+    pair.RightChannel.Inject(packet);
+
+    var reason = await rightFailed.Task.WaitAsync(_wait, TestContext.Current.CancellationToken);
+    Assert.Contains("no user data", reason.Message);
+  }
+
+  [Fact]
+  public async Task DatagramReceived_WhenAPacketCarriesABadChecksum_IgnoresIt()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    pair.Right.MessageReceived += message => received.Enqueue(message);
+    var packet = new byte[SctpPacketCodec.HeaderLength + SctpDataChunk.HeaderLength + 4];
+    var length = SctpPacketCodec.WriteHeader(packet, 5000, 5000, 1);
+    length += SctpDataChunk.Encode(packet.AsSpan(length), 1, 0, 0, 53, [1, 2, 3, 4], true, true, false);
+    SctpPacketCodec.WriteChecksum(packet.AsSpan(0, length));
+    packet[^1] ^= 0xFF;
+
+    pair.RightChannel.Inject(packet);
+    await Task.Delay(200, TestContext.Current.CancellationToken);
+
+    Assert.Empty(received);
+  }
+
+  [Fact]
+  public async Task DatagramReceived_WhenAPacketCarriesAForeignVerificationTag_IgnoresIt()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    pair.Right.MessageReceived += message => received.Enqueue(message);
+    var packet = new byte[SctpPacketCodec.HeaderLength + SctpDataChunk.HeaderLength + 4];
+    var length = SctpPacketCodec.WriteHeader(packet, 5000, 5000, 0xDEADBEEF);
+    length += SctpDataChunk.Encode(packet.AsSpan(length), 1, 0, 0, 53, [1, 2, 3, 4], true, true, false);
+    SctpPacketCodec.WriteChecksum(packet.AsSpan(0, length));
+
+    pair.RightChannel.Inject(packet);
+    await Task.Delay(200, TestContext.Current.CancellationToken);
+
+    Assert.Empty(received);
+    Assert.Equal(SctpAssociationState.Established, pair.Right.State);
+  }
+
+  [Fact]
+  public async Task Send_BeforeTheAssociationIsEstablished_Throws()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+
+    Assert.Throws<InvalidOperationException>(() => pair.Left.Send(0, 53, new byte[] { 1 }, true));
+  }
+
+  [Fact]
+  public async Task Send_WhenADataChunkIsLost_RetransmitsItAndDeliversTheMessage()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    pair.Right.MessageReceived += message => received.Enqueue(message);
+    pair.LeftChannel.Drop = packet => ContainsChunk(packet, SctpChunkType.Data) && pair.LeftChannel.Dropped == 0;
+
+    pair.Left.Send(0, 53, new byte[] { 7, 7, 7 }, true);
+
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+    Assert.Equal(new byte[] { 7, 7, 7 }, received.Single().Payload.ToArray());
+    Assert.Equal(1, pair.LeftChannel.Dropped);
+  }
+
+  [Fact]
+  public async Task Send_WhenAMessageIsLargerThanOneChunk_FragmentsAndReassemblesIt()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout, maximumPacketLength: 300);
+    await pair.ConnectAsync();
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    pair.Right.MessageReceived += message => received.Enqueue(message);
+    var payload = new byte[4096];
+    Random.Shared.NextBytes(payload);
+
+    pair.Left.Send(0, 53, payload, true);
+
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+    Assert.Equal(payload, received.Single().Payload.ToArray());
+    Assert.True(pair.LeftChannel.Sent.Count(packet => ContainsChunk(packet, SctpChunkType.Data)) > 1);
+  }
+
+  [Fact]
+  public async Task Send_WhenManyMessagesAreQueued_KeepsTheirOrderOnOneStream()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    pair.Right.MessageReceived += message => received.Enqueue(message);
+
+    for (var index = 0; index < 200; index++)
+    {
+      pair.Left.Send(0, 53, new byte[] { (byte)index }, true);
+    }
+
+    await WaitUntilAsync(() => received.Count == 200, _wait);
+    Assert.Equal(Enumerable.Range(0, 200).Select(index => (byte)index), received.Select(message => message.Payload.Span[0]));
+  }
+
+  [Fact]
+  public async Task Send_WhenTheAssociationIsEstablished_CarriesMessagesBothWays()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var leftReceived = new ConcurrentQueue<SctpReceivedMessage>();
+    var rightReceived = new ConcurrentQueue<SctpReceivedMessage>();
+    pair.Left.MessageReceived += message => leftReceived.Enqueue(message);
+    pair.Right.MessageReceived += message => rightReceived.Enqueue(message);
+
+    pair.Left.Send(0, 53, new byte[] { 1, 2, 3 }, true);
+    pair.Left.Send(0, 51, new byte[] { 4, 5 }, true);
+    pair.Right.Send(0, 53, new byte[] { 9 }, true);
+
+    await WaitUntilAsync(() => leftReceived.Count == 1 && rightReceived.Count == 2, _wait);
+    Assert.Equal(new byte[] { 9 }, leftReceived.Single().Payload.ToArray());
+    Assert.Equal([new byte[] { 1, 2, 3 }, new byte[] { 4, 5 }], rightReceived.Select(message => message.Payload.ToArray()));
+    Assert.Equal([53u, 51u], rightReceived.Select(message => message.PayloadProtocolIdentifier));
+  }
+
+  [Fact]
+  public async Task Send_WhenTheMessageIsEmpty_Throws()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+
+    Assert.Throws<ArgumentException>(() => pair.Left.Send(0, 53, ReadOnlyMemory<byte>.Empty, true));
+  }
+
+  [Fact]
+  public async Task Send_WhenTheStreamIdentifierIsOutsideTheNegotiatedRange_Throws()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+
+    Assert.Throws<ArgumentOutOfRangeException>(() => pair.Left.Send(65535, 53, new byte[] { 1 }, true));
+  }
+
+  [Fact]
+  public async Task ShutdownAsync_WhenDataIsStillQueued_DeliversItBeforeTheShutdown()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    pair.Right.MessageReceived += message => received.Enqueue(message);
+    pair.Left.Send(0, 53, new byte[] { 5 }, true);
+
+    await pair.Left.ShutdownAsync(TestContext.Current.CancellationToken);
+
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+    Assert.Equal(new byte[] { 5 }, received.Single().Payload.ToArray());
+  }
+
+  [Fact]
+  public async Task ShutdownAsync_WhenOneSideShutsDown_BothSidesEndTheAssociation()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var rightClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    pair.Right.Closed += () => rightClosed.TrySetResult();
+
+    await pair.Left.ShutdownAsync(TestContext.Current.CancellationToken);
+    await rightClosed.Task.WaitAsync(_wait, TestContext.Current.CancellationToken);
+
+    Assert.Equal(SctpAssociationState.Closed, pair.Left.State);
+    Assert.Equal(SctpAssociationState.Closed, pair.Right.State);
+  }
+
+  private static bool ContainsChunk(byte[] packet, SctpChunkType type)
+  {
+    if (!SctpPacketCodec.TryRead(packet, out var read))
+    {
+      return false;
+    }
+
+    var remaining = read.Chunks;
+    while (!remaining.IsEmpty && SctpPacketCodec.TryReadChunk(remaining, out var chunk, out var consumed))
+    {
+      if (chunk.Type == type)
+      {
+        return true;
+      }
+
+      remaining = remaining[consumed..];
+    }
+
+    return false;
+  }
+
+  // The tag an association expects in the packets its peer sends is the initiate tag of its own
+  // INIT, which the handshake put on the wire.
+  private static uint ReadInitiateTag(PipeDatagramTransport channel)
+  {
+    foreach (var packet in channel.Sent)
+    {
+      if (!SctpPacketCodec.TryRead(packet, out var read))
+      {
+        continue;
+      }
+
+      var remaining = read.Chunks;
+      while (!remaining.IsEmpty && SctpPacketCodec.TryReadChunk(remaining, out var chunk, out var consumed))
+      {
+        remaining = remaining[consumed..];
+        if (chunk.Type == SctpChunkType.Init && SctpInitChunk.TryParse(chunk, out var init))
+        {
+          return init.InitiateTag;
+        }
+      }
+    }
+
+    throw new InvalidOperationException("The association sent no INIT chunk.");
+  }
+
+  private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
+  {
+    var deadline = DateTimeOffset.UtcNow + timeout;
+    while (!condition() && DateTimeOffset.UtcNow < deadline)
+    {
+      await Task.Delay(20, TestContext.Current.CancellationToken);
+    }
+
+    Assert.True(condition(), "The condition was not met before the timeout.");
+  }
+
+  private sealed class TestPair : IAsyncDisposable
+  {
+    private TestPair(SctpAssociation left, SctpAssociation right, PipeDatagramTransport leftChannel, PipeDatagramTransport rightChannel)
+    {
+      Left = left;
+      Right = right;
+      LeftChannel = leftChannel;
+      RightChannel = rightChannel;
+    }
+
+    public SctpAssociation Left { get; }
+
+    public PipeDatagramTransport LeftChannel { get; }
+
+    public SctpAssociation Right { get; }
+
+    public PipeDatagramTransport RightChannel { get; }
+
+    public static TestPair Create(TimeSpan? retransmissionTimeout = null, int maximumPacketLength = 1100)
+    {
+      var (leftChannel, rightChannel) = PipeDatagramTransport.CreatePair();
+      var left = new SctpAssociation(leftChannel, 5000, 5000, maximumPacketLength, 1024 * 1024, retransmissionTimeout);
+      var right = new SctpAssociation(rightChannel, 5000, 5000, maximumPacketLength, 1024 * 1024, retransmissionTimeout);
+      return new TestPair(left, right, leftChannel, rightChannel);
+    }
+
+    public async Task ConnectAsync()
+    {
+      var token = TestContext.Current.CancellationToken;
+      await Task.WhenAll(Left.ConnectAsync(token), Right.ConnectAsync(token));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+      await Left.DisposeAsync();
+      await Right.DisposeAsync();
+      LeftChannel.Dispose();
+      RightChannel.Dispose();
+    }
+  }
+}

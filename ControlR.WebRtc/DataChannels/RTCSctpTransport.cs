@@ -1,0 +1,329 @@
+using System.Text;
+using ControlR.WebRtc.Dtls;
+using ControlR.WebRtc.Sctp;
+
+namespace ControlR.WebRtc.DataChannels;
+
+// The SCTP association that carries data channels over one DTLS transport, with the DCEP
+// negotiation of RFC 8832 on top of it.
+public sealed class RTCSctpTransport : IAsyncDisposable
+{
+  // RFC 8832 section 3 reserves stream identifier 65535.
+  private const int MaximumStreamIdentifier = 65534;
+
+  // RFC 8831 section 6.4 recommends the priority 256 for a channel of normal priority.
+  private const ushort NormalPriority = 256;
+
+  private static readonly TimeSpan _shutdownTimeout = TimeSpan.FromSeconds(5);
+
+  private readonly SctpAssociation _association;
+  private readonly Dictionary<ushort, RTCDataChannel> _channels = [];
+  private readonly object _gate = new();
+  private readonly uint _localMaximumMessageSize;
+  private readonly DtlsRole _role;
+
+  private int _disposed;
+  private int _nextStreamIdentifier;
+  private RTCSctpTransportState _state = RTCSctpTransportState.Connecting;
+
+  public RTCSctpTransport(
+      DtlsRole role,
+      RTCDtlsTransport datagramTransport,
+      ushort localPort = 5000,
+      ushort remotePort = 5000)
+      : this(role, new DtlsDatagramTransport(datagramTransport), localPort, remotePort, 1100, 1024 * 1024, null, 65536)
+  {
+  }
+
+  internal RTCSctpTransport(
+      DtlsRole role,
+      IDtlsDatagramTransport datagramTransport,
+      ushort localPort,
+      ushort remotePort,
+      int maximumPacketLength,
+      uint receiveBufferSize,
+      TimeSpan? retransmissionTimeout,
+      uint remoteMaximumMessageSize)
+  {
+    _role = role;
+    _association = new SctpAssociation(datagramTransport, localPort, remotePort, maximumPacketLength, receiveBufferSize, retransmissionTimeout);
+    _localMaximumMessageSize = receiveBufferSize;
+
+    // RFC 8841 section 6 defaults the peer's maximum message size to 65536 when the attribute is
+    // absent, and a value of zero means the peer accepts any size.
+    MaximumMessageSize = remoteMaximumMessageSize == 0
+        ? receiveBufferSize
+        : Math.Min(remoteMaximumMessageSize, receiveBufferSize);
+
+    // RFC 8832 section 6 gives the DTLS client the even stream identifiers and the server the odd.
+    _nextStreamIdentifier = role == DtlsRole.Client ? 0 : 1;
+    _association.MessageReceived += OnMessageReceived;
+    _association.Closed += OnAssociationEnded;
+    _association.Failed += OnAssociationFailed;
+  }
+
+  // Fires for each data channel the peer opened.
+  public event Action<RTCDataChannel>? DataChannelReceived;
+
+  // The number of data channels that can exist at once, which the W3C RTCSctpTransport leaves
+  // null until the association is connected.
+  public ushort? MaxChannels { get; private set; }
+
+  // The largest message send() accepts, which the W3C RTCSctpTransport derives from the peer's
+  // advertised maximum and this endpoint's own buffer.
+  public uint MaximumMessageSize { get; }
+
+  public RTCSctpTransportState State
+  {
+    get
+    {
+      lock (_gate)
+      {
+        return _state;
+      }
+    }
+  }
+
+  // Runs the SCTP handshake. Both endpoints open actively, as RFC 8841 section 9.3 requires.
+  public async Task ConnectAsync(CancellationToken cancellationToken = default)
+  {
+    await _association.ConnectAsync(cancellationToken).ConfigureAwait(false);
+    lock (_gate)
+    {
+      _state = RTCSctpTransportState.Connected;
+      MaxChannels = (ushort)Math.Min(_association.InboundStreamCount, _association.OutboundStreamCount);
+    }
+  }
+
+  // Opens an ordered and reliable data channel. The channel is returned while it is still
+  // connecting, and it opens once the peer acknowledges it.
+  public RTCDataChannel CreateDataChannel(string label, string? protocol = null)
+  {
+    ArgumentNullException.ThrowIfNull(label);
+    var protocolName = protocol ?? string.Empty;
+
+    // The W3C createDataChannel throws a TypeError for a label or protocol longer than 65535 bytes.
+    if (Encoding.UTF8.GetByteCount(label) > ushort.MaxValue || Encoding.UTF8.GetByteCount(protocolName) > ushort.MaxValue)
+    {
+      throw new ArgumentException("A data channel label or protocol cannot be longer than 65535 bytes.", nameof(label));
+    }
+
+    RTCDataChannel channel;
+    lock (_gate)
+    {
+      if (_state != RTCSctpTransportState.Connected)
+      {
+        throw new InvalidOperationException("A data channel can be created only while the SCTP transport is connected.");
+      }
+
+      channel = new RTCDataChannel(
+          _association,
+          AllocateStreamIdentifierLocked(),
+          label,
+          protocolName,
+          true,
+          MaximumMessageSize,
+          RTCDataChannelState.Connecting);
+      _channels[channel.Id] = channel;
+    }
+
+    // RFC 8832 section 6 sends DATA_CHANNEL_OPEN on the stream the channel will use.
+    var open = new byte[DcepOpenMessage.HeaderLength + Encoding.UTF8.GetByteCount(label) + Encoding.UTF8.GetByteCount(protocolName)];
+    var length = DcepOpenMessage.Encode(open, DcepChannelType.Reliable, NormalPriority, 0, label, protocolName);
+    _association.Send(channel.Id, WebRtcPayloadProtocolIdentifier.Dcep, open.AsMemory(0, length), true);
+    return channel;
+  }
+
+  // Shuts the association down gracefully, then releases the datagram channel.
+  public async ValueTask DisposeAsync()
+  {
+    if (Interlocked.Exchange(ref _disposed, 1) != 0)
+    {
+      return;
+    }
+
+    try
+    {
+      if (_association.State == SctpAssociationState.Established)
+      {
+        using var timeout = new CancellationTokenSource(_shutdownTimeout);
+        await _association.ShutdownAsync(timeout.Token).ConfigureAwait(false);
+      }
+    }
+    catch (Exception)
+    {
+      // A shutdown that does not finish in time ends in an ABORT instead.
+    }
+
+    _association.Abort();
+    await _association.DisposeAsync().ConfigureAwait(false);
+    CloseChannels();
+  }
+
+  private ushort AllocateStreamIdentifierLocked()
+  {
+    while (_nextStreamIdentifier <= MaximumStreamIdentifier && _channels.ContainsKey((ushort)_nextStreamIdentifier))
+    {
+      _nextStreamIdentifier += 2;
+    }
+
+    if (_nextStreamIdentifier > MaximumStreamIdentifier)
+    {
+      throw new InvalidOperationException("No stream identifier is left for another data channel.");
+    }
+
+    var identifier = (ushort)_nextStreamIdentifier;
+    _nextStreamIdentifier += 2;
+    return identifier;
+  }
+
+  private void CloseChannels()
+  {
+    RTCDataChannel[] channels;
+    lock (_gate)
+    {
+      _state = RTCSctpTransportState.Closed;
+      channels = [.. _channels.Values];
+      _channels.Clear();
+    }
+
+    foreach (var channel in channels)
+    {
+      channel.MarkClosed();
+    }
+  }
+
+  private void HandleAckMessage(ushort streamId)
+  {
+    RTCDataChannel? channel;
+    lock (_gate)
+    {
+      _channels.TryGetValue(streamId, out channel);
+    }
+
+    channel?.MarkOpen();
+  }
+
+  private void HandleDcepMessage(SctpReceivedMessage message)
+  {
+    var payload = message.Payload.Span;
+    if (payload.IsEmpty)
+    {
+      return;
+    }
+
+    switch ((DcepMessageType)payload[0])
+    {
+      case DcepMessageType.DataChannelOpen:
+        HandleOpenMessage(message.StreamId, payload);
+        break;
+      case DcepMessageType.DataChannelAck:
+        HandleAckMessage(message.StreamId);
+        break;
+      default:
+        // RFC 8832 section 8.2.1 reserves every other value, so an unknown type is ignored.
+        break;
+    }
+  }
+
+  private void HandleOpenMessage(ushort streamId, ReadOnlySpan<byte> payload)
+  {
+    // RFC 8832 section 6 closes a channel whose OPEN is malformed, lands on a used stream, or
+    // breaks the parity rule. Closing needs the stream reset of RFC 6525, which this milestone
+    // does not implement, so such a message is ignored.
+    if (!DcepOpenMessage.TryParse(payload, out var open))
+    {
+      return;
+    }
+
+    var ordered = open.ChannelType switch
+    {
+      DcepChannelType.Reliable => true,
+      DcepChannelType.ReliableUnordered => false,
+      _ => (bool?)null,
+    };
+    if (ordered is not { } isOrdered || streamId > MaximumStreamIdentifier)
+    {
+      return;
+    }
+
+    RTCDataChannel channel;
+    lock (_gate)
+    {
+      if (_state != RTCSctpTransportState.Connected || _channels.ContainsKey(streamId))
+      {
+        return;
+      }
+
+      // The peer holds the other DTLS role, so its identifiers carry the opposite parity.
+      var peerUsesEvenIdentifiers = _role == DtlsRole.Server;
+      if ((streamId % 2 == 0) != peerUsesEvenIdentifiers)
+      {
+        return;
+      }
+
+      channel = new RTCDataChannel(
+          _association,
+          streamId,
+          open.Label,
+          open.Protocol,
+          isOrdered,
+          MaximumMessageSize,
+          RTCDataChannelState.Open);
+      _channels[streamId] = channel;
+    }
+
+    // RFC 8832 section 6 answers on the same stream with an ordered and reliable ACK.
+    _association.Send(streamId, WebRtcPayloadProtocolIdentifier.Dcep, new byte[] { (byte)DcepMessageType.DataChannelAck }, true);
+    DataChannelReceived?.Invoke(channel);
+  }
+
+  private void OnAssociationEnded()
+  {
+    CloseChannels();
+  }
+
+  private void OnAssociationFailed(Exception reason)
+  {
+    CloseChannels();
+  }
+
+  private void OnMessageReceived(SctpReceivedMessage message)
+  {
+    if (message.PayloadProtocolIdentifier == WebRtcPayloadProtocolIdentifier.Dcep)
+    {
+      HandleDcepMessage(message);
+      return;
+    }
+
+    RTCDataChannel? channel;
+    lock (_gate)
+    {
+      _channels.TryGetValue(message.StreamId, out channel);
+    }
+
+    // RFC 8832 section 6 makes user data on an unused stream an error that closes the channel, and
+    // RFC 8831 section 6.6 closes a channel on an unsupported identifier. Closing needs the stream
+    // reset of RFC 6525, so both cases drop the message here.
+    if (channel is null || message.Payload.Length > _localMaximumMessageSize)
+    {
+      return;
+    }
+
+    var isText = message.PayloadProtocolIdentifier is WebRtcPayloadProtocolIdentifier.String
+        or WebRtcPayloadProtocolIdentifier.StringEmpty;
+    var isBinary = message.PayloadProtocolIdentifier is WebRtcPayloadProtocolIdentifier.Binary
+        or WebRtcPayloadProtocolIdentifier.BinaryEmpty;
+    if (!isText && !isBinary)
+    {
+      return;
+    }
+
+    // RFC 8832 section 6 lets any received message finish the handshake of a channel this
+    // endpoint opened.
+    channel.MarkOpen();
+    var isEmpty = message.PayloadProtocolIdentifier is WebRtcPayloadProtocolIdentifier.StringEmpty
+        or WebRtcPayloadProtocolIdentifier.BinaryEmpty;
+    channel.Deliver(new RTCDataChannelMessage(isEmpty ? ReadOnlyMemory<byte>.Empty : message.Payload, isText));
+  }
+}
