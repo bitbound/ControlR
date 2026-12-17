@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Components.Web;
+
 namespace ControlR.Web.Client.Components.Dialogs;
 
 public partial class CreateScriptDialog : ComponentBase
@@ -27,6 +29,14 @@ public partial class CreateScriptDialog : ComponentBase
   }
 
   private void Cancel() => MudDialog.Cancel();
+
+  private void InputKeyUp(KeyboardEventArgs args)
+  {
+    if (args.Key == "Enter")
+    {
+      Submit();
+    }
+  }
 
   private void OnNameChanged(string? value)
   {

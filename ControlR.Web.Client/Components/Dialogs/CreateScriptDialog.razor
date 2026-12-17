@@ -7,11 +7,12 @@
                     Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
                     MaxLength="@DtoLimits.ScriptNameMaxLength"
                     HelperText="Names must be unique within a folder."
-                    Validation="@NameValidator" Required="true" />
+                    Validation="@NameValidator" Required="true" OnKeyUp="InputKeyUp" />
       <MudNumericField T="int?" @bind-Value="_timeoutSeconds" Label="Script timeout (seconds)"
                        Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
                        Min="@DtoLimits.ScriptTimeoutSecondsMin" Max="@DtoLimits.ScriptTimeoutSecondsMax"
-                       HelperText="How long the script may run on a device before the agent stops it." />
+                       HelperText="How long the script may run on a device before the agent stops it."
+                       OnKeyUp="InputKeyUp" />
     </MudStack>
   </DialogContent>
   <DialogActions>
