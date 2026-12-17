@@ -13,7 +13,7 @@ internal static class PostgresTestContainer
   private static PostgresTestConnectionInfo? _connectionInfo;
   private static PostgreSqlContainer? _container;
 
-  public static async Task<string> CreateDatabase(string databaseName)
+  public static async Task<string> CreateDatabase(string databaseName, string? templateDatabase = null)
   {
     var normalizedDatabaseName = NormalizeDatabaseName(databaseName);
     var info = await GetConnectionInfo();
@@ -22,7 +22,9 @@ internal static class PostgresTestContainer
     await connection.OpenAsync();
 
     await using var command = connection.CreateCommand();
-    command.CommandText = $"CREATE DATABASE \"{normalizedDatabaseName}\";";
+    command.CommandText = templateDatabase is null
+      ? $"CREATE DATABASE \"{normalizedDatabaseName}\";"
+      : $"CREATE DATABASE \"{normalizedDatabaseName}\" TEMPLATE \"{NormalizeDatabaseName(templateDatabase)}\";";
 
     _ = await command.ExecuteNonQueryAsync();
 

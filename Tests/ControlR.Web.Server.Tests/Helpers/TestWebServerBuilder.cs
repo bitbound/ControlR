@@ -55,7 +55,10 @@ internal static class TestWebServerBuilder
     else
     {
       var connectionInfo = await PostgresTestContainer.GetConnectionInfo();
-      var databaseName = await PostgresTestContainer.CreateDatabase($"{uniqueDatabaseName}");
+      await PostgresTemplateDatabase.EnsureTemplate();
+      var databaseName = await PostgresTestContainer.CreateDatabase(
+        uniqueDatabaseName,
+        PostgresTemplateDatabase.TemplateDatabaseName);
       appConnectionString = connectionInfo.GetAppConnectionString(databaseName);
 
       factory = new TestWebApplicationFactory()
