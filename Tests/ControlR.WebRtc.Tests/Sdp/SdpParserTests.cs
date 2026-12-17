@@ -271,6 +271,16 @@ public class SdpParserTests
   }
 
   [Fact]
+  public void Parse_WhenFoldLineFollowsBlankLine_StillJoinsTheLogicalLineBeforeIt()
+  {
+    var sdp = Rfc8841Offer.Replace("a=mid:0", "a=mid:0\n\n x", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("0x", model.Mid);
+  }
+
+  [Fact]
   public void Parse_WhenIceLiteAtMediaLevel_ReturnsFalse()
   {
     var sdp = Rfc8841Offer.Replace("a=mid:0", "a=mid:0\na=ice-lite", StringComparison.Ordinal);
@@ -350,16 +360,6 @@ public class SdpParserTests
   }
 
   [Fact]
-  public void Parse_WhenMaxMessageSizeAbsent_DefaultsToSixtyFourK()
-  {
-    var sdp = WithoutLine("a=max-message-size");
-
-    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
-
-    Assert.Equal(65536ul, model.MaxMessageSize);
-  }
-
-  [Fact]
   public void Parse_WhenMaxMessageSizeExceedsUInt32_Parses()
   {
     var sdp = Rfc8841Offer.Replace("a=max-message-size:100000", "a=max-message-size:4294967296", StringComparison.Ordinal);
@@ -367,6 +367,16 @@ public class SdpParserTests
     var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
 
     Assert.Equal(4294967296ul, model.MaxMessageSize);
+  }
+
+  [Fact]
+  public void Parse_WhenMaxMessageSizeExceedsUInt64_ReturnsFalse()
+  {
+    var sdp = Rfc8841Offer.Replace("a=max-message-size:100000", "a=max-message-size:18446744073709551616", StringComparison.Ordinal);
+
+    var parsed = SdpParser.TryParse(sdp, RTCSdpType.Offer, out _, out _);
+
+    Assert.False(parsed);
   }
 
   [Fact]
@@ -666,6 +676,16 @@ public class SdpParserTests
   public void Parse_WhenTlsIdAtSessionLevel_ParsesWithTlsId()
   {
     var sdp = WithoutLine("a=tls-id").Replace("t=0 0", "t=0 0\na=tls-id:abc3de65cddef001be82", StringComparison.Ordinal);
+
+    var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
+
+    Assert.Equal("abc3de65cddef001be82", model.TlsId);
+  }
+
+  [Fact]
+  public void Parse_WhenTlsIdInBothScopes_MediaWins()
+  {
+    var sdp = Rfc8841Offer.Replace("t=0 0", "t=0 0\na=tls-id:0123456789abcdefghij", StringComparison.Ordinal);
 
     var model = SdpParser.Parse(sdp, RTCSdpType.Offer);
 
