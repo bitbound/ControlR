@@ -15,7 +15,8 @@ public partial class RemoteDisplay : JsInteropableComponent
   private DotNetObjectReference<RemoteDisplay>? _componentRef;
   private ControlMode _controlMode = ControlMode.Mouse;
   private double _lastPinchDistance = -1;
-  private bool? _lastSyncedCaptureSystemShortcuts;
+  private bool _lastSyncedCaptureSystemShortcuts;
+  private bool _lastSyncedVirtualKeyboardToggled;
   private double _lastTouch0X = -1;
   private double _lastTouch0Y = -1;
   private double _lastTouch1X = -1;
@@ -45,6 +46,8 @@ public partial class RemoteDisplay : JsInteropableComponent
   public required IViewerRemoteControlStream RemoteControlStream { get; init; }
   [Inject]
   public required ISnackbar Snackbar { get; init; }
+  [Inject]
+  public required ISystemKeyService SystemKeys { get; init; }
   [Inject]
   public required TimeProvider TimeProvider { get; init; }
   [Inject]
@@ -89,7 +92,7 @@ public partial class RemoteDisplay : JsInteropableComponent
   private string VirtualKeyboardText
   {
     get => string.Empty;
-    set => _ = TypeText(value);
+    set => _ = HandleVirtualKeyboardInput(value);
   }
 
   [JSImport("drawFrame", "RemoteDisplay")]
@@ -214,6 +217,7 @@ public partial class RemoteDisplay : JsInteropableComponent
     if (disposing)
     {
       Disposer.DisposeAll(_componentRef);
+      SystemKeys.Clear();
     }
     await base.DisposeAsync(disposing);
   }
@@ -261,10 +265,12 @@ public partial class RemoteDisplay : JsInteropableComponent
       {
         await InvokeAsync(StateHasChanged);
         await InvokeAsync(SyncCaptureSystemShortcuts);
+        await InvokeAsync(SyncVirtualKeyboardFocus);
       })
     );
 
-    if (RemoteControlState.IsVirtualKeyboardToggled)
+    _lastSyncedVirtualKeyboardToggled = RemoteControlState.IsVirtualKeyboardToggled;
+    if (_lastSyncedVirtualKeyboardToggled)
     {
       await _virtualKeyboard.FocusAsync();
     }
@@ -273,6 +279,21 @@ public partial class RemoteDisplay : JsInteropableComponent
     RemoteControlState.KeyboardInputMode = preferences.KeyboardInputMode;
     RemoteControlState.ViewMode = preferences.ViewMode;
     RemoteControlState.CaptureSystemShortcuts = preferences.CaptureSystemShortcuts;
+  }
+
+  private static string GetKeyCode(char character)
+  {
+    if (char.IsAsciiLetter(character))
+    {
+      return $"Key{char.ToUpperInvariant(character)}";
+    }
+
+    if (char.IsAsciiDigit(character))
+    {
+      return $"Digit{character}";
+    }
+
+    return string.Empty;
   }
 
   private async Task DrawRegion(ScreenRegionDto dto)
@@ -430,14 +451,6 @@ public partial class RemoteDisplay : JsInteropableComponent
   private async Task HandleKeyboardToggled()
   {
     RemoteControlState.IsVirtualKeyboardToggled = !RemoteControlState.IsVirtualKeyboardToggled;
-    if (RemoteControlState.IsVirtualKeyboardToggled)
-    {
-      await _virtualKeyboard.FocusAsync();
-    }
-    else
-    {
-      await _virtualKeyboard.MudBlurAsync();
-    }
   }
 
   private async Task HandleRemoteControlDtoReceived(RemoteControlDtoWrapper wrapper)
@@ -739,6 +752,29 @@ public partial class RemoteDisplay : JsInteropableComponent
     }
   }
 
+  private async Task HandleVirtualKeyboardInput(string text)
+  {
+    if (string.IsNullOrEmpty(text))
+    {
+      return;
+    }
+
+    if (!SystemKeys.AreModifiersHeld)
+    {
+      await TypeText(text);
+      return;
+    }
+
+    // The first character carries the held modifiers, and that chord releases them, so anything
+    // else in the same input event types normally.
+    await SystemKeys.SendKey(text[0].ToString(), GetKeyCode(text[0]), ComponentClosing);
+
+    if (text.Length > 1)
+    {
+      await TypeText(text[1..]);
+    }
+  }
+
   private async Task OnVkKeyDown(KeyboardEventArgs args)
   {
     await WaitForJsModule(ComponentClosing);
@@ -748,14 +784,22 @@ public partial class RemoteDisplay : JsInteropableComponent
       return;
     }
 
-    // Handle special keys that reliably fire key events on mobile keyboards
-    // These keys should use key event simulation rather than text input
-    if (args.Key is "Enter" or "Backspace" or "Tab" or "Escape" or
-        "ArrowUp" or "ArrowDown" or "ArrowLeft" or "ArrowRight")
+    // Only keys that reliably fire key events on mobile keyboards go through here. Everything else
+    // arrives as text through the input event.
+    if (args.Key is not ("Enter" or "Backspace" or "Tab" or "Escape" or
+        "ArrowUp" or "ArrowDown" or "ArrowLeft" or "ArrowRight"))
     {
-      await SendKeyEvent(args.Key, args.Code, true, false, false, false, false);
-      await SendKeyEvent(args.Key, args.Code, false, false, false, false, false);
+      return;
     }
+
+    if (SystemKeys.AreModifiersHeld)
+    {
+      await SystemKeys.SendKey(args.Key, args.Code, ComponentClosing);
+      return;
+    }
+
+    await SendKeyEvent(args.Key, args.Code, true, false, false, false, false);
+    await SendKeyEvent(args.Key, args.Code, false, false, false, false, false);
   }
 
   private async Task SyncCaptureSystemShortcuts()
@@ -775,9 +819,27 @@ public partial class RemoteDisplay : JsInteropableComponent
     }
     catch (Exception ex)
     {
-      _lastSyncedCaptureSystemShortcuts = null;
       Logger.LogError(ex, "Error while syncing the system shortcut capture state.");
     }
+  }
+
+  private async Task SyncVirtualKeyboardFocus()
+  {
+    var isToggled = RemoteControlState.IsVirtualKeyboardToggled;
+    if (_lastSyncedVirtualKeyboardToggled == isToggled)
+    {
+      return;
+    }
+
+    _lastSyncedVirtualKeyboardToggled = isToggled;
+
+    if (isToggled)
+    {
+      await _virtualKeyboard.FocusAsync();
+      return;
+    }
+
+    await _virtualKeyboard.MudBlurAsync();
   }
 
   private async Task TypeText(string text)

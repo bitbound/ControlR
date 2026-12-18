@@ -5,7 +5,7 @@ None.
 ## Enhancements
 
 - A new setting lets the web viewer send system shortcuts such as Win and Alt+Tab to the remote device while you are fullscreen. It needs a Chromium-based browser, and holding Esc still exits fullscreen.
-- The Input menu in a remote control session now has buttons for common shortcuts on the remote device, such as Win, Win+R, Alt+Tab, and Ctrl+Shift+Esc on Windows.
+- On phones, the Input menu has buttons that hold Win, Ctrl, Alt, and other modifier keys until you press another key, plus quick buttons for Del, Esc, and Tab.
 
 ## Fixes
 

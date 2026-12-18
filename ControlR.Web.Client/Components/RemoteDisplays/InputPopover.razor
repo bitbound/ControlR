@@ -1,4 +1,4 @@
-@inherits DisposableComponent
+@inherits ViewportAwareComponent
 @using ControlR.Libraries.Api.Contracts.Enums
 
 <div class="d-flex flex-column gap-2">
@@ -59,13 +59,22 @@
     fullscreen.
   </MudText>
 
-  @if (!RemoteControlState.IsViewOnlyEnabled && CurrentKeyChords.Length > 0)
+  @if (!RemoteControlState.IsViewOnlyEnabled && CurrentKeySet is { } keySet)
   {
-    <div class="d-flex flex-wrap gap-2">
-      @foreach (var chord in CurrentKeyChords)
+    <MudToggleGroup T="SystemKey" SelectionMode="SelectionMode.MultiSelection" Size="Size.Small" Outlined="true"
+                    Values="SystemKeys.HeldModifiers" ValuesChanged="HandleModifiersChanged"
+                    Style="grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));">
+      @foreach (var modifier in keySet.Modifiers)
       {
-        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => HandleKeyChordClicked(chord))">
-          @chord.Label
+        <MudToggleItem T="SystemKey" Value="@modifier" Text="@modifier.Label" />
+      }
+    </MudToggleGroup>
+
+    <div class="d-flex flex-wrap gap-2">
+      @foreach (var key in keySet.StandardKeys)
+      {
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => HandleStandardKeyClicked(key))">
+          @key.Label
         </MudButton>
       }
     </div>

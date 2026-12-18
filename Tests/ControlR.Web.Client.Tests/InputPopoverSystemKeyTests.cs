@@ -21,78 +21,91 @@ using InternalDtos = ControlR.Libraries.Api.Contracts.Dtos.ServerApi.Internal;
 namespace ControlR.Web.Client.Tests;
 
 /// <summary>
-/// Pins what the Input popover's system key buttons put on the wire: modifiers pressed in order and
-/// released in reverse, the modifier flags a browser would report, a lost session stopping the
-/// sequence and resetting the remote keyboard state, and the platform-specific button set.
+/// Pins the system key strip in the Input popover: it appears on small viewports only, offers the
+/// keys the remote platform needs, and a toggled modifier holds without reaching the wire.
 /// </summary>
 public class InputPopoverSystemKeyTests
 {
   [Fact]
-  public async Task SendKeyChord_WhenMetaIsHeld_SendsTheChordWithTheSessionInputMode()
+  public async Task ModifierButton_WhenToggled_HoldsWithoutSendingAndTurnsOnTheKeyboard()
   {
-    await using var host = new Host(SystemPlatform.Windows, inputMode: KeyboardInputMode.Physical);
+    await using var host = new Host(SystemPlatform.Windows);
 
-    await host.ClickChord("Win+R");
+    await host.ClickToggle("Win");
+
+    Assert.Empty(host.SentKeys);
+    Assert.True(host.RemoteControlState.IsVirtualKeyboardToggled);
+  }
+
+  [Fact]
+  public async Task Popover_WhenClosed_DropsHeldModifiersWithoutSending()
+  {
+    var host = new Host(SystemPlatform.Windows);
+    await host.ClickToggle("Win");
+
+    await host.DisposeAsync();
+
+    Assert.Empty(host.SentKeys);
+    Assert.False(host.SystemKeys.AreModifiersHeld);
+  }
+
+  [Fact]
+  public async Task StandardKey_WhenAModifierIsHeld_SendsTheChordAndReleasesTheHold()
+  {
+    await using var host = new Host(SystemPlatform.Windows);
+    await host.ClickToggle("Alt");
+
+    await host.ClickButton("Tab");
 
     host.WaitForAssertion(() => Assert.Equal(4, host.SentKeys.Count));
     Assert.Equal(
       [
-        new SentKey("Meta", "MetaLeft", true, new(false, false, false, true)),
-        new SentKey("r", "KeyR", true, new(false, false, false, true)),
-        new SentKey("r", "KeyR", false, new(false, false, false, true)),
-        new SentKey("Meta", "MetaLeft", false, KeyEventModifiersDto.None),
+        new SentKey("Alt", "AltLeft", true, new(false, false, true, false)),
+        new SentKey("Tab", "Tab", true, new(false, false, true, false)),
+        new SentKey("Tab", "Tab", false, new(false, false, true, false)),
+        new SentKey("Alt", "AltLeft", false, KeyEventModifiersDto.None),
       ],
       host.SentKeys);
-    Assert.All(host.SentInputModes, mode => Assert.Equal(KeyboardInputMode.Physical, mode));
+    Assert.False(host.SystemKeys.AreModifiersHeld);
   }
 
   [Fact]
-  public async Task SendKeyChord_WhenSessionDropsMidSequence_StopsAndResetsRemoteKeyboardState()
+  public async Task SystemKeyButtons_WhenBreakpointIsDesktop_AreHidden()
   {
-    await using var host = new Host(SystemPlatform.Windows, dropSessionAfterSends: 2);
+    await using var mobile = new Host(SystemPlatform.Windows);
+    await using var desktop = new Host(SystemPlatform.Windows, breakpoint: Breakpoint.Lg);
 
-    await host.ClickChord("Ctrl+Shift+Esc");
-
-    host.WaitForAssertion(() => Assert.Equal(1, host.ResetCount));
-    Assert.Equal(
-      [
-        new SentKey("Control", "ControlLeft", true, new(true, false, false, false)),
-        new SentKey("Shift", "ShiftLeft", true, new(true, true, false, false)),
-      ],
-      host.SentKeys);
+    Assert.Contains("Win", mobile.ButtonLabels());
+    Assert.DoesNotContain("Win", desktop.ButtonLabels());
   }
 
   [Fact]
-  public async Task SendKeyChord_WhenTwoModifiersAreHeld_PressesInOrderAndReleasesInReverse()
+  public async Task SystemKeyButtons_WhenDeviceIsMac_ShowCmdInsteadOfWin()
   {
-    await using var host = new Host(SystemPlatform.Windows);
-
-    await host.ClickChord("Ctrl+Shift+Esc");
-
-    host.WaitForAssertion(() => Assert.Equal(6, host.SentKeys.Count));
-    Assert.Equal(
-      [
-        new SentKey("Control", "ControlLeft", true, new(true, false, false, false)),
-        new SentKey("Shift", "ShiftLeft", true, new(true, true, false, false)),
-        new SentKey("Escape", "Escape", true, new(true, true, false, false)),
-        new SentKey("Escape", "Escape", false, new(true, true, false, false)),
-        new SentKey("Shift", "ShiftLeft", false, new(true, false, false, false)),
-        new SentKey("Control", "ControlLeft", false, KeyEventModifiersDto.None),
-      ],
-      host.SentKeys);
-  }
-
-  [Fact]
-  public async Task SystemKeyButtons_WhenDeviceIsLinux_OfferSuperInsteadOfWindowsShortcuts()
-  {
-    await using var host = new Host(SystemPlatform.Linux);
+    await using var host = new Host(SystemPlatform.MacOs);
 
     var labels = host.ButtonLabels();
 
-    Assert.Contains("Super", labels);
-    Assert.Contains("Alt+Tab", labels);
+    Assert.Contains("Cmd", labels);
     Assert.DoesNotContain("Win", labels);
-    Assert.DoesNotContain("Win+R", labels);
+    Assert.DoesNotContain("AltGr", labels);
+  }
+
+  [Fact]
+  public async Task SystemKeyButtons_WhenDeviceIsWindows_ShowToggleAndStandardKeys()
+  {
+    await using var host = new Host(SystemPlatform.Windows);
+
+    var labels = host.ButtonLabels();
+
+    Assert.Contains("Win", labels);
+    Assert.Contains("Shift", labels);
+    Assert.Contains("Ctrl", labels);
+    Assert.Contains("Alt", labels);
+    Assert.Contains("AltGr", labels);
+    Assert.Contains("Del", labels);
+    Assert.Contains("Esc", labels);
+    Assert.Contains("Tab", labels);
   }
 
   [Fact]
@@ -101,8 +114,8 @@ public class InputPopoverSystemKeyTests
     await using var interactive = new Host(SystemPlatform.Windows);
     await using var viewOnly = new Host(SystemPlatform.Windows, isViewOnly: true);
 
-    Assert.Contains("Win+R", interactive.ButtonLabels());
-    Assert.DoesNotContain("Win+R", viewOnly.ButtonLabels());
+    Assert.Contains("Win", interactive.ButtonLabels());
+    Assert.DoesNotContain("Win", viewOnly.ButtonLabels());
   }
 
   private static InternalDtos.DeviceResponseDto CreateDevice(SystemPlatform platform)
@@ -141,28 +154,21 @@ public class InputPopoverSystemKeyTests
   {
     private readonly BunitContext _ctx = new();
     private readonly IRenderedComponent<InputPopover> _cut;
-    private readonly int? _dropSessionAfterSends;
-    private bool _isSessionOpen = true;
 
     public Host(
       SystemPlatform platform,
-      KeyboardInputMode inputMode = KeyboardInputMode.Auto,
-      bool isViewOnly = false,
-      int? dropSessionAfterSends = null)
+      Breakpoint breakpoint = Breakpoint.Xs,
+      bool isViewOnly = false)
     {
-      _dropSessionAfterSends = dropSessionAfterSends;
-
       var deviceState = new DeviceState(NullLogger<DeviceState>.Instance);
       deviceState.CurrentDevice = CreateDevice(platform);
 
-      var remoteControlState = new RemoteControlState(NullLogger<ObservableState>.Instance);
-      remoteControlState.KeyboardInputMode = inputMode;
-      remoteControlState.IsViewOnlyEnabled = isViewOnly;
+      RemoteControlState = new RemoteControlState(NullLogger<ObservableState>.Instance);
+      RemoteControlState.IsViewOnlyEnabled = isViewOnly;
 
       var stream = new Mock<IViewerRemoteControlStream> { DefaultValue = DefaultValue.Mock };
-      stream.SetupGet(x => x.State)
-        .Returns(() => _isSessionOpen ? WebSocketState.Open : WebSocketState.Closed);
-      stream.SetupGet(x => x.IsConnected).Returns(() => _isSessionOpen);
+      stream.SetupGet(x => x.State).Returns(WebSocketState.Open);
+      stream.SetupGet(x => x.IsConnected).Returns(true);
       stream
         .Setup(x => x.SendKeyEvent(
           It.IsAny<string>(),
@@ -171,29 +177,24 @@ public class InputPopoverSystemKeyTests
           It.IsAny<KeyboardInputMode>(),
           It.IsAny<KeyEventModifiersDto>(),
           It.IsAny<CancellationToken>()))
-        .Callback((string key, string? code, bool isPressed, KeyboardInputMode mode, KeyEventModifiersDto modifiers, CancellationToken _) =>
-        {
-          SentKeys.Add(new SentKey(key, code, isPressed, modifiers));
-          SentInputModes.Add(mode);
+        .Callback((string key, string? code, bool isPressed, KeyboardInputMode _, KeyEventModifiersDto modifiers, CancellationToken __) =>
+          SentKeys.Add(new SentKey(key, code, isPressed, modifiers)))
+        .Returns(Task.CompletedTask);
 
-          if (_dropSessionAfterSends is { } limit && SentKeys.Count >= limit)
-          {
-            _isSessionOpen = false;
-          }
-        })
-        .Returns(Task.CompletedTask);
-      stream
-        .Setup(x => x.SendKeyboardStateReset(It.IsAny<CancellationToken>()))
-        .Callback(() => ResetCount++)
-        .Returns(Task.CompletedTask);
+      SystemKeys = new SystemKeyService(stream.Object, RemoteControlState, NullLogger<ObservableState>.Instance);
+
+      var viewport = new Mock<IBrowserViewportService> { DefaultValue = DefaultValue.Mock };
+      viewport.Setup(x => x.GetCurrentBreakpointAsync()).ReturnsAsync(breakpoint);
 
       _ctx.Services.AddMudServices();
+      _ctx.Services.AddSingleton(viewport.Object);
       _ctx.Services.AddSingleton(Mock.Of<IClipboardManager>());
       _ctx.Services.AddSingleton<IDeviceAccessPermissionsState>(new DeviceAccessPermissionsState(NullLogger<DeviceAccessPermissionsState>.Instance));
       _ctx.Services.AddSingleton<IDeviceState>(deviceState);
       _ctx.Services.AddSingleton<ILogger<InputPopover>>(NullLogger<InputPopover>.Instance);
-      _ctx.Services.AddSingleton<IRemoteControlState>(remoteControlState);
+      _ctx.Services.AddSingleton<IRemoteControlState>(RemoteControlState);
       _ctx.Services.AddSingleton(stream.Object);
+      _ctx.Services.AddSingleton<ISystemKeyService>(SystemKeys);
       _ctx.Services.AddSingleton(new Mock<IHubConnection<IViewerHub>> { DefaultValue = DefaultValue.Mock }.Object);
       _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
 
@@ -201,21 +202,25 @@ public class InputPopoverSystemKeyTests
       _cut = _ctx.Render<InputPopover>();
     }
 
-    public int ResetCount { get; private set; }
-
-    public List<KeyboardInputMode> SentInputModes { get; } = [];
-
+    public RemoteControlState RemoteControlState { get; }
     public List<SentKey> SentKeys { get; } = [];
+    public SystemKeyService SystemKeys { get; }
 
     public IReadOnlyList<string> ButtonLabels()
     {
       return [.. _cut.FindAll("button").Select(x => x.TextContent.Trim())];
     }
 
-    public async Task ClickChord(string label)
+    public async Task ClickButton(string label)
     {
       var button = _cut.FindAll("button").Single(x => x.TextContent.Trim() == label);
       await _cut.InvokeAsync(() => button.Click());
+    }
+
+    public async Task ClickToggle(string label)
+    {
+      var toggle = _cut.FindAll("button.mud-toggle-item").Single(x => x.TextContent.Trim() == label);
+      await _cut.InvokeAsync(() => toggle.Click());
     }
 
     public ValueTask DisposeAsync()

@@ -1,26 +1,53 @@
 namespace ControlR.Web.Client.Components.RemoteDisplays;
 
-public partial class InputPopover : DisposableComponent
+public partial class InputPopover : ViewportAwareComponent
 {
-  private static readonly KeyChord[] _linuxKeyChords =
-  [
-    new("Super", [], KeyStroke.Meta),
-    new("Alt+Tab", [KeyStroke.Alt], KeyStroke.Tab),
-  ];
+  private static readonly SystemKeySet _linuxKeys = new(
+    Modifiers:
+    [
+      new("Super", [KeyStroke.Meta]),
+      new("Shift", [KeyStroke.Shift]),
+      new("Ctrl", [KeyStroke.Control]),
+      new("Alt", [KeyStroke.Alt]),
+    ],
+    StandardKeys:
+    [
+      new("Del", [KeyStroke.Delete]),
+      new("Esc", [KeyStroke.Escape]),
+      new("Tab", [KeyStroke.Tab]),
+    ]);
 
-  private static readonly KeyChord[] _macKeyChords =
-  [
-    new("Cmd+Tab", [KeyStroke.Meta], KeyStroke.Tab),
-    new("Cmd+Space", [KeyStroke.Meta], KeyStroke.Space),
-  ];
+  private static readonly SystemKeySet _macKeys = new(
+    Modifiers:
+    [
+      new("Cmd", [KeyStroke.Meta]),
+      new("Shift", [KeyStroke.Shift]),
+      new("Ctrl", [KeyStroke.Control]),
+      new("Opt", [KeyStroke.Alt]),
+    ],
+    StandardKeys:
+    [
+      new("Del", [KeyStroke.Delete]),
+      new("Esc", [KeyStroke.Escape]),
+      new("Tab", [KeyStroke.Tab]),
+    ]);
 
-  private static readonly KeyChord[] _windowsKeyChords =
-  [
-    new("Win", [], KeyStroke.Meta),
-    new("Win+R", [KeyStroke.Meta], KeyStroke.R),
-    new("Alt+Tab", [KeyStroke.Alt], KeyStroke.Tab),
-    new("Ctrl+Shift+Esc", [KeyStroke.Control, KeyStroke.Shift], KeyStroke.Escape),
-  ];
+  private static readonly SystemKeySet _windowsKeys = new(
+    Modifiers:
+    [
+      new("Win", [KeyStroke.Meta]),
+      new("Shift", [KeyStroke.Shift]),
+      new("Ctrl", [KeyStroke.Control]),
+      new("Alt", [KeyStroke.Alt]),
+      // Windows treats AltGr as Ctrl+Alt, and the remote input simulators have no AltGr key.
+      new("AltGr", [KeyStroke.Control, KeyStroke.Alt]),
+    ],
+    StandardKeys:
+    [
+      new("Del", [KeyStroke.Delete]),
+      new("Esc", [KeyStroke.Escape]),
+      new("Tab", [KeyStroke.Tab]),
+    ]);
 
   private bool _isBlockInputDisabled;
 
@@ -49,16 +76,31 @@ public partial class InputPopover : DisposableComponent
   public required ISnackbar Snackbar { get; init; }
 
   [Inject]
+  public required ISystemKeyService SystemKeys { get; init; }
+
+  [Inject]
   public required IHubConnection<IViewerHub> ViewerHub { get; init; }
 
-  private KeyChord[] CurrentKeyChords =>
-    DeviceState.TryGetCurrentDevice()?.Platform switch
+  private SystemKeySet? CurrentKeySet =>
+    CurrentBreakpoint > Breakpoint.Sm
+      ? null
+      : DeviceState.TryGetCurrentDevice()?.Platform switch
+      {
+        SystemPlatform.Windows => _windowsKeys,
+        SystemPlatform.Linux => _linuxKeys,
+        SystemPlatform.MacOs => _macKeys,
+        _ => null
+      };
+
+  protected override void Dispose(bool disposing)
+  {
+    if (disposing)
     {
-      SystemPlatform.Windows => _windowsKeyChords,
-      SystemPlatform.Linux => _linuxKeyChords,
-      SystemPlatform.MacOs => _macKeyChords,
-      _ => []
-    };
+      // Closing the popover drops any held modifiers without sending them.
+      SystemKeys.Clear();
+    }
+    base.Dispose(disposing);
+  }
 
   protected override async Task OnAfterRenderAsync(bool firstRender)
   {
@@ -67,6 +109,7 @@ public partial class InputPopover : DisposableComponent
       Disposables.AddRange(
         RemoteControlState.OnStateChanged(() => InvokeAsync(StateHasChanged)),
         DeviceAccessPermissionsState.OnStateChanged(() => InvokeAsync(StateHasChanged)),
+        SystemKeys.OnStateChanged(() => InvokeAsync(StateHasChanged)),
         RemoteControlStream.RegisterMessageHandler(this, HandleDtoReceived));
     }
     await base.OnAfterRenderAsync(firstRender);
@@ -171,16 +214,21 @@ public partial class InputPopover : DisposableComponent
     RemoteControlState.KeyboardInputMode = mode;
   }
 
-  private async Task HandleKeyChordClicked(KeyChord chord)
+  private async Task HandleModifiersChanged(IEnumerable<SystemKey>? values)
   {
-    try
+    var selected = values?.ToArray() ?? [];
+
+    foreach (var key in selected.Where(x => !SystemKeys.HeldModifiers.Contains(x)))
     {
-      await SendKeyChord(chord);
+      SystemKeys.Hold(key);
+
+      // Turning the keyboard on from the action bar would close this popover, so a toggle does it.
+      RemoteControlState.IsVirtualKeyboardToggled = true;
     }
-    catch (Exception ex)
+
+    foreach (var key in SystemKeys.HeldModifiers.Where(x => !selected.Contains(x)).ToArray())
     {
-      Logger.LogError(ex, "Error while sending {KeyChord}.", chord.Label);
-      Snackbar.Add($"An error occurred while sending {chord.Label}", Severity.Error);
+      await SystemKeys.Release(key, ComponentClosing);
     }
   }
 
@@ -261,6 +309,11 @@ public partial class InputPopover : DisposableComponent
     }
   }
 
+  private async Task HandleStandardKeyClicked(SystemKey key)
+  {
+    await SystemKeys.SendKey(key, ComponentClosing);
+  }
+
   private void HandleSystemKeyCaptureToggled(bool isEnabled)
   {
     // Session-only, the same way the keyboard input mode and view mode behave in this popover.
@@ -294,111 +347,5 @@ public partial class InputPopover : DisposableComponent
     }
   }
 
-  private async Task ResetRemoteKeyboard(CancellationToken cancellationToken)
-  {
-    try
-    {
-      await RemoteControlStream.SendKeyboardStateReset(cancellationToken);
-    }
-    catch (Exception ex)
-    {
-      Logger.LogError(ex, "Error while resetting the remote keyboard state.");
-    }
-  }
-
-  private async Task SendKeyChord(KeyChord chord)
-  {
-    if (RemoteControlState.IsViewOnlyEnabled)
-    {
-      Snackbar.Add("Input is disabled due to view-only mode", Severity.Warning);
-      return;
-    }
-
-    if (RemoteControlStream.State != System.Net.WebSockets.WebSocketState.Open)
-    {
-      Snackbar.Add("No active remote session", Severity.Error);
-      return;
-    }
-
-    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-    var pressedModifiers = new List<KeyStroke>();
-    var isComplete = false;
-
-    try
-    {
-      foreach (var modifier in chord.Modifiers)
-      {
-        pressedModifiers.Add(modifier);
-        if (!await SendStroke(modifier, true, pressedModifiers, cts.Token))
-        {
-          return;
-        }
-      }
-
-      isComplete =
-        await SendStroke(chord.Key, true, pressedModifiers, cts.Token) &&
-        await SendStroke(chord.Key, false, pressedModifiers, cts.Token);
-    }
-    finally
-    {
-      // Whatever was pressed is released even when the sequence broke, so a lost session cannot
-      // strand a modifier on the remote device.
-      for (var i = pressedModifiers.Count - 1; i >= 0; i--)
-      {
-        var modifier = pressedModifiers[i];
-        pressedModifiers.RemoveAt(i);
-        await SendStroke(modifier, false, pressedModifiers, cts.Token);
-      }
-
-      if (!isComplete)
-      {
-        await ResetRemoteKeyboard(cts.Token);
-        Snackbar.Add($"Could not send {chord.Label}", Severity.Error);
-      }
-    }
-  }
-
-  private async Task<bool> SendStroke(
-    KeyStroke stroke,
-    bool isPressed,
-    IReadOnlyList<KeyStroke> heldModifiers,
-    CancellationToken cancellationToken)
-  {
-    if (RemoteControlStream.State != System.Net.WebSockets.WebSocketState.Open)
-    {
-      return false;
-    }
-
-    // The flags mirror what a browser reports. A modifier's own keydown carries it and its keyup
-    // does not.
-    var modifiers = new KeyEventModifiersDto(
-      heldModifiers.Contains(KeyStroke.Control),
-      heldModifiers.Contains(KeyStroke.Shift),
-      heldModifiers.Contains(KeyStroke.Alt),
-      heldModifiers.Contains(KeyStroke.Meta));
-
-    await RemoteControlStream.SendKeyEvent(
-      stroke.Key,
-      stroke.Code,
-      isPressed,
-      RemoteControlState.KeyboardInputMode,
-      modifiers,
-      cancellationToken);
-
-    return RemoteControlStream.State == System.Net.WebSockets.WebSocketState.Open;
-  }
-
-  private sealed record KeyChord(string Label, KeyStroke[] Modifiers, KeyStroke Key);
-
-  private sealed record KeyStroke(string Key, string Code)
-  {
-    public static readonly KeyStroke Alt = new("Alt", "AltLeft");
-    public static readonly KeyStroke Control = new("Control", "ControlLeft");
-    public static readonly KeyStroke Escape = new("Escape", "Escape");
-    public static readonly KeyStroke Meta = new("Meta", "MetaLeft");
-    public static readonly KeyStroke R = new("r", "KeyR");
-    public static readonly KeyStroke Shift = new("Shift", "ShiftLeft");
-    public static readonly KeyStroke Space = new(" ", "Space");
-    public static readonly KeyStroke Tab = new("Tab", "Tab");
-  }
+  private sealed record SystemKeySet(SystemKey[] Modifiers, SystemKey[] StandardKeys);
 }
