@@ -35,8 +35,7 @@ public class ScriptSchedule : TenantEntityBase
   public ScriptDefinition? Script { get; set; }
 
   /// <summary>
-  /// Null once the script is deleted. The schedule and its run history outlive the script and stay
-  /// stopped until an editor chooses a new one.
+  /// Null once the script is deleted. The schedule and its run history outlive the script.
   /// </summary>
   public Guid? ScriptId { get; set; }
 

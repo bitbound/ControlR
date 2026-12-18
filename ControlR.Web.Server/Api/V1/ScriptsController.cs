@@ -178,13 +178,12 @@ public class ScriptsController(
       return Forbid();
     }
 
-    var hasDependentSchedules = await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken);
-
     // Deleting a script stops the schedules that still run it, so a caller with some also needs the schedule write permission.
     var scheduleWritePermissionVerified =
       (await authorizationService.AuthorizeAsync(User, PolicyNames.RequireScriptSchedulesWrite)).Succeeded;
 
-    if (hasDependentSchedules && !scheduleWritePermissionVerified)
+    if (!scheduleWritePermissionVerified &&
+      await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken))
     {
       return Forbid();
     }
@@ -196,8 +195,8 @@ public class ScriptsController(
     await appDb.ExecuteInTransaction(
       async () =>
       {
-        // The delete clears the link that finds these runs, so they are read first, and only runs
-        // still holding waiting rows matter.
+        // The delete nulls the FK links these reads traverse, so both id sets are captured before it.
+        // Only runs still holding waiting rows matter.
         var runIds = await appDb.ScriptRuns
           .IgnoreQueryFilters()
           .Where(x => x.ScriptId == scriptId &&
@@ -206,7 +205,6 @@ public class ScriptsController(
           .Select(x => x.Id)
           .ToListAsync(cancellationToken);
 
-        // The delete nulls the schedules' link, so the ids to stop are read before it.
         var dependentScheduleIds = await appDb.ScriptSchedules
           .Where(x => x.TenantId == resolvedTenantId && x.ScriptId == scriptId)
           .Select(x => x.Id)
@@ -258,25 +256,28 @@ public class ScriptsController(
         }
 
         // A run outlives its schedule's move to another script, so its waiting rows stop with the script.
-        await appDb.ScriptRunResults
-          .IgnoreQueryFilters()
-          .Where(x => runIds.Contains(x.RunId) &&
-            (x.Status == ScriptRunResultStatus.Created || x.Status == ScriptRunResultStatus.Dispatched))
-          .ExecuteUpdateCompat(
-            appDb,
-            query => query.ExecuteUpdateAsync(
-              setters => setters
-                .SetProperty(x => x.Status, ScriptRunResultStatus.Cancelled)
-                .SetProperty(x => x.Reason, ScriptDeletedReason)
-                .SetProperty(x => x.FinishedAt, now),
-              cancellationToken),
-            entity =>
-            {
-              entity.Status = ScriptRunResultStatus.Cancelled;
-              entity.Reason = ScriptDeletedReason;
-              entity.FinishedAt = now;
-            },
-            cancellationToken);
+        if (runIds.Count > 0)
+        {
+          await appDb.ScriptRunResults
+            .IgnoreQueryFilters()
+            .Where(x => runIds.Contains(x.RunId) &&
+              (x.Status == ScriptRunResultStatus.Created || x.Status == ScriptRunResultStatus.Dispatched))
+            .ExecuteUpdateCompat(
+              appDb,
+              query => query.ExecuteUpdateAsync(
+                setters => setters
+                  .SetProperty(x => x.Status, ScriptRunResultStatus.Cancelled)
+                  .SetProperty(x => x.Reason, ScriptDeletedReason)
+                  .SetProperty(x => x.FinishedAt, now),
+                cancellationToken),
+              entity =>
+              {
+                entity.Status = ScriptRunResultStatus.Cancelled;
+                entity.Reason = ScriptDeletedReason;
+                entity.FinishedAt = now;
+              },
+              cancellationToken);
+        }
 
         appDb.AuditLogs.Add(_auditLogFactory.Create(
           AuditLogActions.ScriptDeleted,
