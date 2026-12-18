@@ -72,9 +72,13 @@ public static class Localization
   public static string LearnMore => GetString();
   public static string Light => GetString();
   public static string LinkLicenseText => GetString();
+  public static string MacAccessibilityGrantInstructions => GetString();
   public static string MacAccessibilityPermissionRestartRequired => GetString();
+  public static string MacDeviceControlAndDataAccessPane => GetString();
   public static string MacPermissionStaleHint => GetString();
   public static string MacScreenCapturePermissionRestartRequired => GetString();
+  public static string MacScreenSystemAudioRecordingPane => GetString();
+  public static string MacSystemAppProtectionOverridePane => GetString();
   public static string ManagedDeviceMessage => GetString();
   public static string ManagedDeviceTitle => GetString();
   public static string NewChatMessageToastMessage => GetString();

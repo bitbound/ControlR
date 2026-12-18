@@ -12,6 +12,8 @@ namespace ControlR.DesktopClient.ViewModels.Mac;
 
 public interface IPermissionsViewModelMac : IPermissionsViewModel
 {
+  string? AccessibilityGrantInstructions { get; }
+  string AccessibilityPaneName { get; }
   IAsyncRelayCommand GrantMacAccessibilityPermissionCommand { get; }
   IAsyncRelayCommand GrantMacScreenCapturePermissionCommand { get; }
   bool IsMacAccessibilityPermissionGranted { get; }
@@ -20,6 +22,8 @@ public interface IPermissionsViewModelMac : IPermissionsViewModel
   IRelayCommand OpenScreenCaptureSettingsCommand { get; }
   string? PermissionStatusMessage { get; }
   MessageSeverity PermissionStatusSeverity { get; }
+  string ScreenRecordingPaneName { get; }
+  void RefreshPermissionStatus();
   Task SetPermissionValues();
 }
 
@@ -30,6 +34,7 @@ public partial class PermissionsViewModelMac(
 {
   private readonly IDesktopClientPermissionService _desktopClientPermissionService = desktopClientPermissionService;
   private readonly IMacInterop _macInterop = macInterop;
+  private readonly Version _macOSVersion = macInterop.GetMacOSProductVersion();
 
   [ObservableProperty]
   private bool _isMacAccessibilityPermissionGranted;
@@ -43,24 +48,24 @@ public partial class PermissionsViewModelMac(
   [ObservableProperty]
   private MessageSeverity _permissionStatusSeverity = MessageSeverity.Information;
 
+  [ObservableProperty]
+  public partial string? AccessibilityGrantInstructions { get; set; }
+
+  public string AccessibilityPaneName => GetAccessibilityPaneName(_macOSVersion);
+
+  public string ScreenRecordingPaneName => _macOSVersion >= new Version(27, 3)
+    ? Localization.MacScreenSystemAudioRecordingPane
+    : Localization.ScreenRecording;
+
+  public void RefreshPermissionStatus()
+  {
+    ApplyPermissionState(_macInterop.IsMacAccessibilityPermissionGranted(), _macInterop.IsMacScreenCapturePermissionGranted());
+  }
+
   public async Task SetPermissionValues()
   {
     var platformState = await _desktopClientPermissionService.GetPlatformPermissionState();
-    IsMacAccessibilityPermissionGranted = platformState.IsAccessibilityGranted == true;
-    IsMacScreenCapturePermissionGranted = platformState.IsScreenCaptureGranted == true;
-
-    if (!IsMacAccessibilityPermissionGranted || !IsMacScreenCapturePermissionGranted)
-    {
-      PermissionStatusMessage = Localization.MacPermissionStaleHint;
-      PermissionStatusSeverity = MessageSeverity.Information;
-    }
-    else
-    {
-      PermissionStatusMessage = null;
-      PermissionStatusSeverity = MessageSeverity.Information;
-    }
-
-    await Task.CompletedTask;
+    ApplyPermissionState(platformState.IsAccessibilityGranted == true, platformState.IsScreenCaptureGranted == true);
   }
 
   protected override async Task OnInitializeAsync()
@@ -69,9 +74,44 @@ public partial class PermissionsViewModelMac(
     await SetPermissionValues();
   }
 
+  private static string GetAccessibilityPaneName(Version version)
+  {
+    if (version >= new Version(27, 3))
+    {
+      return Localization.MacSystemAppProtectionOverridePane;
+    }
+
+    if (version >= new Version(27, 0))
+    {
+      return Localization.MacDeviceControlAndDataAccessPane;
+    }
+
+    return Localization.Accessibility;
+  }
+
+  private void ApplyPermissionState(bool accessibilityGranted, bool screenCaptureGranted)
+  {
+    IsMacAccessibilityPermissionGranted = accessibilityGranted;
+    IsMacScreenCapturePermissionGranted = screenCaptureGranted;
+    PermissionStatusMessage = accessibilityGranted && screenCaptureGranted ? null : Localization.MacPermissionStaleHint;
+    PermissionStatusSeverity = MessageSeverity.Information;
+    AccessibilityGrantInstructions = _macOSVersion >= new Version(27, 3) && !accessibilityGranted
+      ? Localization.MacAccessibilityGrantInstructions
+      : null;
+  }
+
   [RelayCommand]
   private async Task GrantMacAccessibilityPermission()
   {
+    if (_macOSVersion >= new Version(27, 3))
+    {
+      // 27.3 shows no prompt for non-assistive apps. The call only registers the request.
+      _macInterop.RequestAccessibilityPermission();
+      _macInterop.OpenAccessibilityPreferences();
+      await SetPermissionValues();
+      return;
+    }
+
     if (!_macInterop.RequestAccessibilityPermission())
     {
       PermissionStatusMessage = Localization.MacAccessibilityPermissionRestartRequired;

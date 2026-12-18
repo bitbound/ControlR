@@ -2,14 +2,15 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using ControlR.DesktopClient.ViewModels.Mac;
-using ControlR.Libraries.Shared.Extensions;
 
 namespace ControlR.DesktopClient.Views.Mac;
 
 public partial class PermissionsViewMac : UserControl
 {
   private Window? _mainWindow;
+  private DispatcherTimer? _refreshTimer;
 
   public PermissionsViewMac()
   {
@@ -20,6 +21,8 @@ public partial class PermissionsViewMac : UserControl
   {
     DataContext = viewModel;
     InitializeComponent();
+    Loaded += ViewLoaded;
+    Unloaded += ViewUnloaded;
     _mainWindow = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
 
     if (_mainWindow is null)
@@ -28,7 +31,6 @@ public partial class PermissionsViewMac : UserControl
     }
 
     _mainWindow.Activated += MainWindowActivated;
-    Unloaded += ViewUnloaded;
   }
 
   private void MainWindowActivated(object? sender, EventArgs e)
@@ -38,11 +40,32 @@ public partial class PermissionsViewMac : UserControl
       return;
     }
 
-    viewModel.SetPermissionValues().Forget();
+    viewModel.RefreshPermissionStatus();
+  }
+
+  private void RefreshTimerTick(object? sender, EventArgs e)
+  {
+    if (DataContext is IPermissionsViewModelMac viewModel)
+    {
+      viewModel.RefreshPermissionStatus();
+    }
+  }
+
+  private void ViewLoaded(object? sender, RoutedEventArgs e)
+  {
+    _refreshTimer = new DispatcherTimer
+    {
+      Interval = TimeSpan.FromSeconds(2)
+    };
+    _refreshTimer.Tick += RefreshTimerTick;
+    _refreshTimer.Start();
   }
 
   private void ViewUnloaded(object? sender, RoutedEventArgs e)
   {
+    _refreshTimer?.Stop();
+    _refreshTimer = null;
+
     if (_mainWindow is not null)
     {
       _mainWindow.Activated -= MainWindowActivated;

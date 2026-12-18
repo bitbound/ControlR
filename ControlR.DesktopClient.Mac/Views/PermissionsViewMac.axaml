@@ -15,7 +15,7 @@
       <TextBlock Text="{x:Static common:Localization.Permissions}" Classes="h1 Primary" />
 
       <StackPanel Spacing="8">
-        <TextBlock Text="{x:Static common:Localization.Accessibility}" Classes="h2" />
+        <TextBlock Text="{Binding AccessibilityPaneName}" Classes="h2" />
         <TextBlock Text="{x:Static common:Localization.AccessibilityPermissionDescription}" TextWrapping="Wrap" />
 
         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -48,10 +48,14 @@
           <Button Content="{x:Static common:Localization.OpenSettings}"
                   Command="{Binding OpenAccessibilitySettingsCommand}" />
         </StackPanel>
+
+        <TextBlock Text="{Binding AccessibilityGrantInstructions}"
+                   IsVisible="{Binding AccessibilityGrantInstructions, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                   TextWrapping="Wrap" />
       </StackPanel>
 
       <StackPanel Spacing="8">
-        <TextBlock Text="{x:Static common:Localization.ScreenRecording}" Classes="h2" />
+        <TextBlock Text="{Binding ScreenRecordingPaneName}" Classes="h2" />
         <TextBlock Text="{x:Static common:Localization.ScreenCapturePermissionDescription}" TextWrapping="Wrap" />
 
         <StackPanel Orientation="Horizontal" Spacing="8">
