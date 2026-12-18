@@ -12,7 +12,8 @@ internal sealed class SctpOutboundChunk
       ReadOnlyMemory<byte> payload,
       bool beginning,
       bool ending,
-      bool unordered)
+      bool unordered,
+      SctpOutboundMessage message)
   {
     Tsn = tsn;
     StreamId = streamId;
@@ -22,6 +23,7 @@ internal sealed class SctpOutboundChunk
     Beginning = beginning;
     Ending = ending;
     Unordered = unordered;
+    Message = message;
   }
 
   // Set once a gap acknowledgement block covers the chunk. The chunk stays in the queue until
@@ -43,11 +45,17 @@ internal sealed class SctpOutboundChunk
 
   public bool MarkedForRetransmission { get; set; }
 
+  // The user message this fragment belongs to, which carries the PR-SCTP policy of RFC 3758.
+  public SctpOutboundMessage Message { get; }
+
   public int MissIndications { get; set; }
 
   public ReadOnlyMemory<byte> Payload { get; }
 
   public uint PayloadProtocolIdentifier { get; }
+
+  // RFC 7496 section 3.1 counts every retransmission of a chunk, fast or timer based.
+  public int Retransmissions { get; set; }
 
   public bool Retransmitted { get; set; }
 

@@ -1,7 +1,8 @@
 namespace ControlR.WebRtc.Sctp;
 
-// RFC 9260 section 3.2 assigns these chunk type values. The numbers are not contiguous, because
-// the two explicit congestion notification values are reserved and never assigned a chunk.
+// RFC 9260 section 3.2 assigns these chunk type values, and RFC 3758 section 3.2 adds the forward
+// cumulative TSN chunk. The numbers are not contiguous, because the two explicit congestion
+// notification values are reserved and never assigned a chunk.
 internal enum SctpChunkType : byte
 {
   Data = 0,
@@ -17,4 +18,5 @@ internal enum SctpChunkType : byte
   CookieEcho = 10,
   CookieAcknowledgement = 11,
   ShutdownComplete = 14,
+  ForwardTsn = 192,
 }

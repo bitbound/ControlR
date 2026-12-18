@@ -120,6 +120,28 @@ public class SctpAssociationTests
   }
 
   [Fact]
+  public async Task DatagramReceived_WhenAForwardTsnArrives_DeliversTheMessageBehindTheAbandonedOne()
+  {
+    // RFC 3758 section 3.6 moves the cumulative point to the value the FORWARD TSN carried and
+    // releases the stream sequence numbers it lists.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    pair.Right.MessageReceived += message => received.Enqueue(message);
+    var tag = ReadInitiateTag(pair.RightChannel);
+    var initialTsn = ReadInitialTsn(pair.LeftChannel);
+
+    // The message that owns the first TSN never arrives, so the second one waits behind it.
+    InjectData(pair.RightChannel, tag, initialTsn + 1, 0, 1, [9]);
+    Assert.Empty(received);
+
+    InjectForwardTsn(pair.RightChannel, tag, initialTsn, [(0, 0)]);
+
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+    Assert.Equal(new byte[] { 9 }, received.Single().Payload.ToArray());
+  }
+
+  [Fact]
   public async Task DatagramReceived_WhenAHeartbeatCarriesALargeInformationField_EchoesItAndKeepsTheAssociation()
   {
     // RFC 9260 section 8.3 copies the information field into the answer, so an answer longer than
@@ -220,6 +242,23 @@ public class SctpAssociationTests
     await WaitUntilAsync(() => received.Count == 1, _wait);
     Assert.Equal(payload, received.Single().Payload.ToArray());
     Assert.True(pair.LeftChannel.Sent.Count(packet => ContainsChunk(packet, SctpChunkType.Data)) > 1);
+  }
+
+  [Fact]
+  public async Task Send_WhenAMessageOutlivesItsLifetime_AbandonsItAndForwardsTheTsn()
+  {
+    // RFC 3758 section 4.1 rule TR4 abandons a message whose lifetime ran out before it would go
+    // out again, and section 3.5 rule C3 tells the peer with a FORWARD TSN.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    pair.LeftChannel.Drop = packet => ContainsChunk(packet, SctpChunkType.Data);
+
+    pair.Left.Send(0, 53, new byte[] { 1 }, true, new SctpReliabilityPolicy { Lifetime = TimeSpan.FromMilliseconds(50) });
+
+    await WaitUntilAsync(
+        () => pair.LeftChannel.Sent.Any(packet => ContainsChunk(packet, SctpChunkType.ForwardTsn)),
+        _wait);
+    Assert.Equal(1, pair.LeftChannel.Sent.Count(packet => ContainsChunk(packet, SctpChunkType.Data)));
   }
 
   [Fact]
@@ -403,6 +442,38 @@ public class SctpAssociationTests
   }
 
   [Fact]
+  public async Task Send_WhenTheRetransmissionLimitIsTwo_RetransmitsTwiceAndThenAbandons()
+  {
+    // RFC 7496 section 3.1 abandons a message once a retransmission would exceed the limit.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    pair.LeftChannel.Drop = packet => ContainsChunk(packet, SctpChunkType.Data);
+
+    pair.Left.Send(0, 53, new byte[] { 1 }, true, new SctpReliabilityPolicy { MaximumRetransmissions = 2 });
+
+    await WaitUntilAsync(
+        () => pair.LeftChannel.Sent.Any(packet => ContainsChunk(packet, SctpChunkType.ForwardTsn)),
+        _wait);
+    Assert.Equal(3, pair.LeftChannel.Sent.Count(packet => ContainsChunk(packet, SctpChunkType.Data)));
+  }
+
+  [Fact]
+  public async Task Send_WhenTheRetransmissionLimitIsZero_AbandonsTheMessageAtTheFirstTimeout()
+  {
+    // RFC 7496 section 3.1 lets a limit of zero give the UDP-like service that never retransmits.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    pair.LeftChannel.Drop = packet => ContainsChunk(packet, SctpChunkType.Data);
+
+    pair.Left.Send(0, 53, new byte[] { 1 }, true, new SctpReliabilityPolicy { MaximumRetransmissions = 0 });
+
+    await WaitUntilAsync(
+        () => pair.LeftChannel.Sent.Any(packet => ContainsChunk(packet, SctpChunkType.ForwardTsn)),
+        _wait);
+    Assert.Equal(1, pair.LeftChannel.Sent.Count(packet => ContainsChunk(packet, SctpChunkType.Data)));
+  }
+
+  [Fact]
   public async Task Send_WhenTheStreamIdentifierIsOutsideTheNegotiatedRange_Throws()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -488,6 +559,57 @@ public class SctpAssociationTests
     }
 
     return false;
+  }
+
+  // Hands one DATA chunk to an association as if its peer had sent it.
+  private static void InjectData(PipeDatagramTransport channel, uint tag, uint tsn, ushort streamId, ushort ssn, byte[] payload)
+  {
+    var chunkLength = SctpPacketCodec.PaddedLength(SctpDataChunk.HeaderLength + payload.Length);
+    var packet = new byte[SctpPacketCodec.HeaderLength + chunkLength];
+    var length = SctpPacketCodec.WriteHeader(packet, 5000, 5000, tag);
+    length += SctpDataChunk.Encode(packet.AsSpan(length), tsn, streamId, ssn, 53, payload, true, true, false);
+    SctpPacketCodec.WriteChecksum(packet);
+    channel.Inject(packet);
+  }
+
+  // Hands one FORWARD TSN chunk to an association as if its peer had sent it.
+  private static void InjectForwardTsn(
+      PipeDatagramTransport channel,
+      uint tag,
+      uint newCumulativeTsn,
+      (ushort StreamId, ushort StreamSequenceNumber)[] streams)
+  {
+    var valueLength = SctpForwardTsnChunk.FixedValueLength + (streams.Length * SctpForwardTsnChunk.StreamEntryLength);
+    var packet = new byte[SctpPacketCodec.HeaderLength + SctpPacketCodec.PaddedLength(SctpPacketCodec.ChunkHeaderLength + valueLength)];
+    var length = SctpPacketCodec.WriteHeader(packet, 5000, 5000, tag);
+    length += SctpForwardTsnChunk.Encode(packet.AsSpan(length), newCumulativeTsn, streams);
+    SctpPacketCodec.WriteChecksum(packet);
+    channel.Inject(packet);
+  }
+
+  // The first TSN an association sends is the initial TSN of its own INIT, which the handshake put
+  // on the wire.
+  private static uint ReadInitialTsn(PipeDatagramTransport channel)
+  {
+    foreach (var packet in channel.Sent)
+    {
+      if (!SctpPacketCodec.TryRead(packet, out var read))
+      {
+        continue;
+      }
+
+      var remaining = read.Chunks;
+      while (!remaining.IsEmpty && SctpPacketCodec.TryReadChunk(remaining, out var chunk, out var consumed))
+      {
+        remaining = remaining[consumed..];
+        if (chunk.Type == SctpChunkType.Init && SctpInitChunk.TryParse(chunk, out var init))
+        {
+          return init.InitialTsn;
+        }
+      }
+    }
+
+    throw new InvalidOperationException("The association sent no INIT chunk.");
   }
 
   // The tag an association expects in the packets its peer sends is the initiate tag of its own

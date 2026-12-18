@@ -17,6 +17,37 @@ public class SctpReceiveWindowTests
   }
 
   [Fact]
+  public void AdvanceTo_WhenThePointMovesPastRecordedOffsets_DropsTheOnesItCovers()
+  {
+    // RFC 3758 section 3.6 considers the TSNs at or below the new cumulative point received and
+    // then advances the point over the ones that follow it without a gap.
+    var window = new SctpReceiveWindow(100, 8);
+    window.Record(102);
+    window.Record(104);
+
+    window.AdvanceTo(103);
+
+    Assert.Equal(104u, window.CumulativeTsnAck);
+    Assert.True(window.IsReceived(102));
+    Assert.True(window.IsReceived(103));
+    Assert.Empty(window.GetGapAckBlocks(8));
+  }
+
+  [Fact]
+  public void AdvanceTo_WhenTheValueIsBehindThePoint_LeavesTheWindowAlone()
+  {
+    // RFC 3758 section 3.6 treats a FORWARD TSN at or behind the cumulative point as out of date.
+    var window = new SctpReceiveWindow(100, 8);
+    window.Record(100);
+    window.Record(101);
+
+    window.AdvanceTo(99);
+
+    Assert.Equal(101u, window.CumulativeTsnAck);
+    Assert.Empty(window.GetGapAckBlocks(8));
+  }
+
+  [Fact]
   public void CanRecord_WhenTheOutOfOrderListIsFull_AcceptsOnlyTheNextExpectedTsn()
   {
     var window = new SctpReceiveWindow(100, 2);

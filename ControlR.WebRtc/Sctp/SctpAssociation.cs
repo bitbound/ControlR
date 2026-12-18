@@ -44,11 +44,13 @@ internal sealed class SctpAssociation : IAsyncDisposable
   private readonly Dictionary<ushort, SctpReceiveStream> _streams = [];
   private readonly SctpTransmissionControl _transmission;
 
+  private uint _advancedPeerAckPoint;
   private bool _awaitingAcknowledgementAfterTimeout;
   private int _disposed;
   private uint? _highestRetransmittedTsn;
   private uint _inboundStreamCount;
   private int _initRetransmits;
+  private uint _lastForwardTsnSent;
   private DateTimeOffset? _lastRetransmissionAt;
   private uint _localInitialTsn;
   private uint _localTag;
@@ -56,6 +58,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
   private uint _outboundStreamCount;
   private uint _peerAdvertisedWindow;
   private uint _peerInitialTsn;
+  private bool _peerSupportsForwardTsn;
   private uint? _peerTag;
   private bool _pendingClose;
   private byte[]? _pendingCookie;
@@ -218,6 +221,8 @@ internal sealed class SctpAssociation : IAsyncDisposable
       _localInitialTsn = BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
       _nextTsn = _localInitialTsn;
       _sendCumulativeAckPoint = unchecked(_localInitialTsn - 1);
+      _advancedPeerAckPoint = _sendCumulativeAckPoint;
+      _lastForwardTsnSent = _sendCumulativeAckPoint;
       _state = SctpAssociationState.CookieWait;
       outbound = [];
       SendInitLocked(outbound);
@@ -263,8 +268,14 @@ internal sealed class SctpAssociation : IAsyncDisposable
     _closed.Dispose();
   }
 
-  // Queues one user message, fragmented as RFC 9260 section 6.9 requires.
-  public void Send(ushort streamId, uint payloadProtocolIdentifier, ReadOnlyMemory<byte> payload, bool ordered)
+  // Queues one user message, fragmented as RFC 9260 section 6.9 requires. A policy other than
+  // the reliable one asks for the PR-SCTP service of RFC 3758 or RFC 7496.
+  public void Send(
+      ushort streamId,
+      uint payloadProtocolIdentifier,
+      ReadOnlyMemory<byte> payload,
+      bool ordered,
+      SctpReliabilityPolicy policy = default)
   {
     List<byte[]> outbound;
     lock (_gate)
@@ -288,7 +299,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
       outbound = [];
       var now = DateTimeOffset.UtcNow;
-      EnqueueMessageLocked(streamId, payloadProtocolIdentifier, payload, ordered);
+
+      // RFC 3758 section 3.3.2 forbids a FORWARD TSN to a peer that never advertised support, so
+      // such a peer receives every message as a reliable one.
+      EnqueueMessageLocked(streamId, payloadProtocolIdentifier, payload, ordered, _peerSupportsForwardTsn ? policy : SctpReliabilityPolicy.Reliable, now);
       TryTransmitLocked(now, outbound);
     }
 
@@ -400,6 +414,21 @@ internal sealed class SctpAssociation : IAsyncDisposable
     return null;
   }
 
+  private static bool SupportsForwardTsn(ReadOnlyMemory<byte> parameters)
+  {
+    var remaining = parameters;
+    while (!remaining.IsEmpty && SctpParameterCodec.TryRead(remaining, out var parameter, out var consumed))
+    {
+      remaining = remaining[consumed..];
+      if (parameter.Type == SctpParameterType.ForwardTsnSupported)
+      {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   // RFC 9260 section 3.2.1 Table 3 decides what an unrecognized parameter does. A parameter whose
   // type asks to be reported comes back in the INIT ACK inside an Unrecognized Parameter.
   private static bool TryScanParameters(ReadOnlyMemory<byte> parameters, out List<byte[]> unrecognized, out bool hasHostNameAddress)
@@ -440,6 +469,45 @@ internal sealed class SctpAssociation : IAsyncDisposable
     return true;
   }
 
+  // RFC 3758 section 4.1 rule TR4 evaluates the lifetime of a message before it goes out again.
+  private void AbandonExpiredMessagesLocked(DateTimeOffset now)
+  {
+    foreach (var chunk in _outbound)
+    {
+      if (!chunk.Message.Abandoned
+          && chunk.Message.Policy.Lifetime is { } lifetime
+          && now - chunk.Message.EnqueuedAt > lifetime)
+      {
+        AbandonMessageLocked(chunk.Message);
+      }
+    }
+  }
+
+  // RFC 3758 section 3.5 rules A2 and A3 treat every fragment of an abandoned message as finally
+  // acknowledged and no longer outstanding.
+  private void AbandonMessageLocked(SctpOutboundMessage message)
+  {
+    if (message.Abandoned)
+    {
+      return;
+    }
+
+    message.Abandoned = true;
+    foreach (var chunk in _outbound)
+    {
+      if (ReferenceEquals(chunk.Message, message))
+      {
+        chunk.MarkedForRetransmission = false;
+      }
+    }
+
+    if (message.Outstanding)
+    {
+      message.Outstanding = false;
+      DecrementOutstandingMessagesLocked(message.StreamId);
+    }
+  }
+
   private void ApplyAcknowledgementLocked(
       uint cumulativeTsnAck,
       IReadOnlyList<SctpGapAckBlock> gapAckBlocks,
@@ -459,8 +527,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
       var acknowledged = _outbound[index];
 
       // A chunk a gap block already covered was counted as newly acknowledged then, so its bytes
-      // must not grow the window a second time.
-      if (!acknowledged.Acknowledged)
+      // must not grow the window a second time. RFC 3758 section 3.5 rule A2 keeps an abandoned
+      // chunk out of the window growth altogether.
+      if (!acknowledged.Acknowledged && !acknowledged.Message.Abandoned)
       {
         newlyAcknowledgedBytes += (uint)acknowledged.WireLength;
       }
@@ -469,8 +538,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
       // measurement and for anything else that reads the flag after the removal.
       acknowledged.Acknowledged = true;
       highestNewlyAcknowledged = acknowledged.Tsn;
-      if (acknowledged.Ending && !acknowledged.Unordered)
+      if (acknowledged.Ending && acknowledged.Message.Outstanding)
       {
+        acknowledged.Message.Outstanding = false;
         DecrementOutstandingMessagesLocked(acknowledged.StreamId);
       }
 
@@ -494,7 +564,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
       var end = SctpTsn.Add(cumulativeTsnAck, block.End);
       foreach (var candidate in _outbound)
       {
-        if (candidate.Acknowledged || SctpTsn.IsLess(candidate.Tsn, start) || SctpTsn.IsGreaterOrEqual(candidate.Tsn, SctpTsn.Add(end, 1)))
+        if (candidate.Acknowledged
+            || candidate.Message.Abandoned
+            || SctpTsn.IsLess(candidate.Tsn, start)
+            || SctpTsn.IsGreaterOrEqual(candidate.Tsn, SctpTsn.Add(end, 1)))
         {
           continue;
         }
@@ -512,7 +585,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     var reneged = false;
     foreach (var candidate in _outbound)
     {
-      if (!candidate.Acknowledged || SctpTsn.IsLessOrEqual(candidate.Tsn, cumulativeTsnAck))
+      if (!candidate.Acknowledged || candidate.Message.Abandoned || SctpTsn.IsLessOrEqual(candidate.Tsn, cumulativeTsnAck))
       {
         continue;
       }
@@ -552,7 +625,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
       var everythingMissing = _transmission.InFastRecovery && cumulativeAdvanced;
       foreach (var candidate in _outbound)
       {
-        if (candidate.Acknowledged)
+        if (candidate.Acknowledged || candidate.Message.Abandoned)
         {
           continue;
         }
@@ -576,7 +649,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     _transmission.OnAcknowledgement(newlyAcknowledgedBytes, flightsizeBefore, cumulativeTsnAck, _outbound.Count == 0);
 
     // RFC 9260 section 6.3.2 rules R2 and R3.
-    if (!_outbound.Exists(chunk => chunk.Sent))
+    if (!_outbound.Exists(chunk => chunk.Sent && !chunk.Message.Abandoned))
     {
       _t3Expiry = null;
     }
@@ -623,7 +696,13 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
   }
 
-  private void EnqueueMessageLocked(ushort streamId, uint payloadProtocolIdentifier, ReadOnlyMemory<byte> payload, bool ordered)
+  private void EnqueueMessageLocked(
+      ushort streamId,
+      uint payloadProtocolIdentifier,
+      ReadOnlyMemory<byte> payload,
+      bool ordered,
+      SctpReliabilityPolicy policy,
+      DateTimeOffset now)
   {
     var streamSequenceNumber = (ushort)0;
     if (ordered)
@@ -646,6 +725,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     // The association holds the bytes until the peer acknowledges them, so it owns a copy instead
     // of the caller's buffer.
     var owned = payload.ToArray();
+    var message = new SctpOutboundMessage(policy, now, ordered, streamId, streamSequenceNumber);
 
     // RFC 9260 section 6.9 gives every fragment its own TSN and the message one stream sequence number.
     var offset = 0;
@@ -662,7 +742,8 @@ internal sealed class SctpAssociation : IAsyncDisposable
           owned.AsMemory(offset, length),
           beginning,
           ending,
-          !ordered));
+          !ordered,
+          message));
       _nextTsn = SctpTsn.Add(_nextTsn, 1);
       offset += length;
     }
@@ -705,26 +786,44 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
   private void FastRetransmitLocked(DateTimeOffset now, List<byte[]> outbound)
   {
+    // RFC 3758 section 4.1 rule TR4 evaluates the lifetime of a message before it goes out again.
+    AbandonExpiredMessagesLocked(now);
+
     // RFC 9260 section 7.2.4 acts on the third miss indication for a TSN.
-    var marked = _outbound
-        .Where(chunk => !chunk.Acknowledged && !chunk.FastRetransmitted && chunk.MissIndications >= 3)
+    var candidates = _outbound
+        .Where(chunk => !chunk.Acknowledged && !chunk.Message.Abandoned && !chunk.FastRetransmitted && chunk.MissIndications >= 3)
         .ToList();
-    if (marked.Count == 0)
+    if (candidates.Count == 0)
     {
       return;
     }
 
-    var firstOutstanding = _outbound.Find(chunk => chunk.Sent);
-    var highestOutstanding = _outbound.FindLast(chunk => chunk.Sent);
-    foreach (var chunk in marked)
+    var firstOutstanding = _outbound.Find(chunk => chunk.Sent && !chunk.Message.Abandoned);
+    var highestOutstanding = _outbound.FindLast(chunk => chunk.Sent && !chunk.Message.Abandoned);
+    var marked = new List<SctpOutboundChunk>();
+    foreach (var chunk in candidates)
     {
+      // RFC 7496 section 3.1 abandons a message whose retransmissions would exceed its limit, and
+      // RFC 3758 section 3.5 rule F5 still applies the congestion adjustment below.
+      if (chunk.Message.Policy.MaximumRetransmissions is { } limit && chunk.Retransmissions >= limit)
+      {
+        AbandonMessageLocked(chunk.Message);
+        continue;
+      }
+
       chunk.MarkedForRetransmission = true;
       chunk.FastRetransmitted = true;
+      marked.Add(chunk);
     }
 
     if (highestOutstanding is not null)
     {
       _transmission.EnterFastRecovery(highestOutstanding.Tsn);
+    }
+
+    if (marked.Count == 0)
+    {
+      return;
     }
 
     // Step 3 sends one packet and ignores the congestion window for it.
@@ -932,6 +1031,40 @@ internal sealed class SctpAssociation : IAsyncDisposable
     window.Record(data.Tsn);
   }
 
+  private void HandleForwardTsnLocked(SctpChunk chunk, List<SctpReceivedMessage> delivered)
+  {
+    var acceptable = _state is SctpAssociationState.Established
+        or SctpAssociationState.ShutdownPending
+        or SctpAssociationState.ShutdownSent
+        or SctpAssociationState.ShutdownReceived;
+    if (!acceptable || _receiveWindow is not { } window || !SctpForwardTsnChunk.TryParse(chunk, out var newCumulativeTsn, out var streams))
+    {
+      return;
+    }
+
+    // RFC 3758 section 3.6 leaves a FORWARD TSN at or behind the cumulative point alone and still
+    // answers it with a SACK, which the caller does by treating the chunk like DATA.
+    if (SctpTsn.IsGreater(newCumulativeTsn, window.CumulativeTsnAck))
+    {
+      window.AdvanceTo(newCumulativeTsn);
+      foreach (var stream in _streams.Values)
+      {
+        stream.DropAssembliesMissingAtOrBelow(newCumulativeTsn);
+      }
+    }
+
+    foreach (var (streamId, streamSequenceNumber) in streams)
+    {
+      if (!_streams.TryGetValue(streamId, out var stream))
+      {
+        stream = new SctpReceiveStream();
+        _streams[streamId] = stream;
+      }
+
+      stream.ReleaseThrough(streamId, streamSequenceNumber, delivered);
+    }
+  }
+
   private void HandleHeartbeatLocked(SctpChunk chunk, List<byte[]> outbound)
   {
     // RFC 9260 section 8.3 answers a HEARTBEAT with a HEARTBEAT ACK that copies the information.
@@ -977,6 +1110,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
     _peerAdvertisedWindow = init.AdvertisedReceiverWindowCredit;
     _outboundStreamCount = (uint)Math.Min(MaximumStreams, (int)init.InboundStreams);
     _inboundStreamCount = (uint)Math.Min(MaximumStreams, (int)init.OutboundStreams);
+
+    // RFC 3758 section 3.3.2 records whether the peer can process a FORWARD TSN.
+    _peerSupportsForwardTsn = SupportsForwardTsn(init.Parameters);
 
     // RFC 9260 section 5.1.4 answers with the cookie at once and waits for the COOKIE ACK.
     _pendingCookie = cookie.Value.ToArray();
@@ -1025,6 +1161,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
       SendAbortLocked(outbound, init.InitiateTag, false, BuildUnresolvableAddressCause());
       return;
     }
+
+    // RFC 3758 section 3.3.2 records whether the peer can process a FORWARD TSN.
+    _peerSupportsForwardTsn = SupportsForwardTsn(init.Parameters);
 
     // RFC 9260 sections 5.1.3, 5.2.1, and 5.2.2 answer every INIT with a cookie and no state.
     // A setup in progress keeps its tag, and an established association offers a fresh one so a
@@ -1264,7 +1403,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     uint outstanding = 0;
     foreach (var chunk in _outbound)
     {
-      if (chunk.Sent && !chunk.Acknowledged && !chunk.MarkedForRetransmission)
+      if (chunk.Sent && !chunk.Acknowledged && !chunk.MarkedForRetransmission && !chunk.Message.Abandoned)
       {
         outstanding += (uint)chunk.WireLength;
       }
@@ -1286,6 +1425,11 @@ internal sealed class SctpAssociation : IAsyncDisposable
       case SctpChunkType.Data:
         sawData = true;
         HandleDataLocked(chunk, now, outbound, delivered);
+        break;
+      case SctpChunkType.ForwardTsn:
+        // RFC 3758 section 3.6 answers a FORWARD TSN the way it answers DATA.
+        sawData = true;
+        HandleForwardTsnLocked(chunk, delivered);
         break;
       case SctpChunkType.Init:
         HandleInitLocked(chunk, now, outbound);
@@ -1417,10 +1561,21 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
     // Rule E3 sends the earliest outstanding chunks that fit one packet and leaves the rest
     // marked, because section 7.2.3 allows only one packet in flight after a timeout.
-    var outstanding = _outbound.FindAll(chunk => chunk.Sent && !chunk.Acknowledged);
-    foreach (var chunk in outstanding)
+    // RFC 3758 section 4.1 rule TR4 evaluates the lifetime of a message before it goes out again.
+    AbandonExpiredMessagesLocked(now);
+    var outstanding = new List<SctpOutboundChunk>();
+    foreach (var chunk in _outbound.FindAll(candidate => candidate.Sent && !candidate.Acknowledged && !candidate.Message.Abandoned))
     {
+      // RFC 7496 section 3.1 abandons a message whose retransmissions would exceed its limit. The
+      // congestion adjustment above still applies, as RFC 3758 section 3.5 rule F5 requires.
+      if (chunk.Message.Policy.MaximumRetransmissions is { } limit && chunk.Retransmissions >= limit)
+      {
+        AbandonMessageLocked(chunk.Message);
+        continue;
+      }
+
       chunk.MarkedForRetransmission = true;
+      outstanding.Add(chunk);
     }
 
     if (outstanding.Count > 0)
@@ -1600,6 +1755,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
       else
       {
         chunk.Retransmitted = true;
+        chunk.Retransmissions++;
         _lastRetransmissionAt = now;
         if (_highestRetransmittedTsn is not { } highest || SctpTsn.IsGreaterOrEqual(chunk.Tsn, highest))
         {
@@ -1662,10 +1818,12 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
     // The cookie is mandatory, so a reported parameter that no longer fits is left out whole
     // rather than cut in half, which would leave the peer unable to parse the parameter list.
+    var forwardTsnLength = SctpParameterCodec.HeaderLength;
     var available = _maximumPacketLength
         - SctpPacketCodec.HeaderLength
         - SctpPacketCodec.ChunkHeaderLength
-        - SctpInitChunk.FixedValueLength;
+        - SctpInitChunk.FixedValueLength
+        - forwardTsnLength;
     var stateCookieLength = SctpPacketCodec.PaddedLength(SctpParameterCodec.HeaderLength + cookie.Length);
     var reported = new List<byte[]>();
     var reportedLength = 0;
@@ -1680,7 +1838,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
       reportedLength += parameter.Length;
     }
 
-    var parameters = new byte[stateCookieLength + reportedLength];
+    var parameters = new byte[stateCookieLength + reportedLength + forwardTsnLength];
     SctpParameterCodec.Write(parameters, SctpParameterType.StateCookie, cookie);
     var offset = stateCookieLength;
     foreach (var parameter in reported)
@@ -1688,6 +1846,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
       parameter.CopyTo(parameters.AsSpan(offset));
       offset += parameter.Length;
     }
+
+    // RFC 3758 section 3.3.2 lets an INIT ACK carry the parameter whether or not the INIT did.
+    SctpParameterCodec.Write(parameters.AsSpan(offset), SctpParameterType.ForwardTsnSupported, []);
 
     var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, init.InitiateTag);
     length += SctpInitChunk.Encode(
@@ -1704,6 +1865,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
   private void SendInitLocked(List<byte[]> outbound)
   {
+    // RFC 3758 section 3.3.1 advertises the FORWARD TSN support this endpoint always offers.
+    var parameters = new byte[SctpParameterCodec.HeaderLength];
+    SctpParameterCodec.Write(parameters, SctpParameterType.ForwardTsnSupported, []);
+
     // RFC 8261 section 6.1 keeps address parameters out of an INIT that travels over DTLS.
     var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, 0);
     length += SctpInitChunk.Encode(
@@ -1714,7 +1879,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
         MaximumStreams,
         MaximumStreams,
         _localInitialTsn,
-        []);
+        parameters);
     outbound.Add(FinishPacket(length));
   }
 
@@ -1844,6 +2009,92 @@ internal sealed class SctpAssociation : IAsyncDisposable
     outbound.Add(packet);
   }
 
+  // RFC 3758 section 3.5 rules C2 to C5 move the advanced peer acknowledgement point over the
+  // abandoned chunks and tell the peer about it with a FORWARD TSN.
+  private void TryAdvanceForwardTsnLocked(DateTimeOffset now, List<byte[]> outbound)
+  {
+    if (!_peerSupportsForwardTsn || _state == SctpAssociationState.Closed)
+    {
+      return;
+    }
+
+    // Rule C1 keeps the point at least at the cumulative point the peer last reported.
+    var point = SctpTsn.IsGreater(_sendCumulativeAckPoint, _advancedPeerAckPoint)
+        ? _sendCumulativeAckPoint
+        : _advancedPeerAckPoint;
+    var abandonedStreams = new Dictionary<ushort, ushort>();
+    var covered = false;
+    var available = _maximumPacketLength
+        - SctpPacketCodec.HeaderLength
+        - SctpPacketCodec.ChunkHeaderLength
+        - SctpForwardTsnChunk.FixedValueLength;
+    foreach (var chunk in _outbound)
+    {
+      if (!chunk.Acknowledged && !chunk.Message.Abandoned)
+      {
+        break;
+      }
+
+      // Rule C4 lowers the point to the last TSN whose report still fits one packet.
+      if (chunk.Message.Abandoned
+          && !chunk.Unordered
+          && !abandonedStreams.ContainsKey(chunk.StreamId)
+          && ((abandonedStreams.Count + 1) * SctpForwardTsnChunk.StreamEntryLength) > available)
+      {
+        break;
+      }
+
+      point = chunk.Tsn;
+      if (!chunk.Message.Abandoned)
+      {
+        continue;
+      }
+
+      covered = true;
+
+      // Rule C4 reports the highest abandoned stream sequence number of each stream, and never
+      // reports a stream for a chunk that carries no stream sequence number.
+      if (!chunk.Unordered
+          && (!abandonedStreams.TryGetValue(chunk.StreamId, out var reported)
+              || SctpStreamSequence.IsGreater(chunk.StreamSequenceNumber, reported)))
+      {
+        abandonedStreams[chunk.StreamId] = chunk.StreamSequenceNumber;
+      }
+    }
+
+    if (SctpTsn.IsGreater(point, _advancedPeerAckPoint))
+    {
+      _advancedPeerAckPoint = point;
+    }
+
+    if (!covered)
+    {
+      return;
+    }
+
+    // An abandoned chunk the point covers is finally acknowledged, so it leaves the queue.
+    _outbound.RemoveAll(chunk => chunk.Message.Abandoned && SctpTsn.IsLessOrEqual(chunk.Tsn, _advancedPeerAckPoint));
+
+    if (!SctpTsn.IsGreater(_advancedPeerAckPoint, _lastForwardTsnSent))
+    {
+      return;
+    }
+
+    var entries = new List<(ushort StreamId, ushort StreamSequenceNumber)>(abandonedStreams.Count);
+    foreach (var entry in abandonedStreams)
+    {
+      entries.Add((entry.Key, entry.Value));
+    }
+
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
+    length += SctpForwardTsnChunk.Encode(_scratch.AsSpan(length), _advancedPeerAckPoint, entries);
+    outbound.Add(FinishPacket(length));
+    _lastForwardTsnSent = _advancedPeerAckPoint;
+
+    // Rule C5 keeps a retransmission timer running while a FORWARD TSN is out.
+    _t3Expiry ??= now + _transmission.RetransmissionTimeout;
+  }
+
   private void TryFinishShutdownLocked(DateTimeOffset now, List<byte[]> outbound)
   {
     if (_state is not (SctpAssociationState.ShutdownPending or SctpAssociationState.ShutdownReceived)
@@ -1877,6 +2128,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
     var toSend = new List<SctpOutboundChunk>();
 
+    // RFC 3758 section 4.1 rule TR4 evaluates the lifetime of a queued message before it goes out.
+    AbandonExpiredMessagesLocked(now);
+
     // RFC 9260 section 6.1 rule C sends what is marked for retransmission before new data, and
     // keeps the burst inside the congestion window. RFC 9260 section 6.2.1 rule B takes a
     // retransmitted chunk out of the peer's window again.
@@ -1884,7 +2138,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     var window = PeerReceiveWindowLocked();
     foreach (var chunk in _outbound)
     {
-      if (!chunk.MarkedForRetransmission || chunk.Acknowledged)
+      if (!chunk.MarkedForRetransmission || chunk.Acknowledged || chunk.Message.Abandoned)
       {
         continue;
       }
@@ -1908,7 +2162,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     {
       foreach (var chunk in _outbound)
       {
-        if (chunk.Sent)
+        if (chunk.Sent || chunk.Message.Abandoned)
         {
           continue;
         }
@@ -1931,14 +2185,14 @@ internal sealed class SctpAssociation : IAsyncDisposable
       }
     }
 
-    if (toSend.Count == 0)
+    if (toSend.Count > 0)
     {
-      return;
+      // RFC 9260 section 6.10 keeps the DATA chunks of a packet in increasing TSN order.
+      toSend.Sort(static (first, second) => SctpTsn.Compare(first.Tsn, second.Tsn));
+      SendChunksLocked(toSend, now, outbound);
     }
 
-    // RFC 9260 section 6.10 keeps the DATA chunks of a packet in increasing TSN order.
-    toSend.Sort(static (first, second) => SctpTsn.Compare(first.Tsn, second.Tsn));
-    SendChunksLocked(toSend, now, outbound);
+    TryAdvanceForwardTsnLocked(now, outbound);
   }
 
   private void TryZeroWindowProbeLocked(DateTimeOffset now, List<byte[]> outbound)
@@ -1953,10 +2207,11 @@ internal sealed class SctpAssociation : IAsyncDisposable
     // timer, so nothing else would send it again.
     var outstandingProbe = _zeroWindowProbeChunk is { } candidate
         && !candidate.Acknowledged
+        && !candidate.Message.Abandoned
         && _outbound.Contains(candidate)
         ? candidate
         : null;
-    var next = _outbound.Find(chunk => !chunk.Sent);
+    var next = _outbound.Find(chunk => !chunk.Sent && !chunk.Message.Abandoned);
 
     if (next is null && outstandingProbe is null)
     {
@@ -1976,7 +2231,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     {
       probe = outstandingProbe;
     }
-    else if (_outbound.Exists(chunk => chunk.Sent))
+    else if (_outbound.Exists(chunk => chunk.Sent && !chunk.Message.Abandoned))
     {
       // Anything else in flight waits for its own acknowledgement.
       ClearZeroWindowProbeLocked();

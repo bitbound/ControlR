@@ -11,9 +11,6 @@ public sealed class RTCSctpTransport : IAsyncDisposable
   // RFC 8832 section 3 reserves stream identifier 65535.
   private const int MaximumStreamIdentifier = 65534;
 
-  // RFC 8831 section 6.4 recommends the priority 256 for a channel of normal priority.
-  private const ushort NormalPriority = 256;
-
   private static readonly TimeSpan _shutdownTimeout = TimeSpan.FromSeconds(5);
 
   private readonly SctpAssociation _association;
@@ -72,7 +69,6 @@ public sealed class RTCSctpTransport : IAsyncDisposable
   // The largest message send() accepts, which the W3C RTCSctpTransport derives from the peer's
   // advertised maximum and this endpoint's own buffer.
   public uint MaximumMessageSize { get; }
-
   public RTCSctpTransportState State
   {
     get
@@ -100,12 +96,31 @@ public sealed class RTCSctpTransport : IAsyncDisposable
   public RTCDataChannel CreateDataChannel(string label, string? protocol = null)
   {
     ArgumentNullException.ThrowIfNull(label);
-    var protocolName = protocol ?? string.Empty;
+    return CreateDataChannel(new DataChannelOptions { Label = label, Protocol = protocol });
+  }
+
+  // Opens a data channel with the options of the W3C createDataChannel method. A channel that is
+  // negotiated in band is open at once and sends no DATA_CHANNEL_OPEN.
+  public RTCDataChannel CreateDataChannel(DataChannelOptions options)
+  {
+    ArgumentNullException.ThrowIfNull(options);
+    var protocolName = options.Protocol ?? string.Empty;
 
     // The W3C createDataChannel throws a TypeError for a label or protocol longer than 65535 bytes.
-    if (Encoding.UTF8.GetByteCount(label) > ushort.MaxValue || Encoding.UTF8.GetByteCount(protocolName) > ushort.MaxValue)
+    if (Encoding.UTF8.GetByteCount(options.Label) > ushort.MaxValue || Encoding.UTF8.GetByteCount(protocolName) > ushort.MaxValue)
     {
-      throw new ArgumentException("A data channel label or protocol cannot be longer than 65535 bytes.", nameof(label));
+      throw new ArgumentException("A data channel label or protocol cannot be longer than 65535 bytes.", nameof(options));
+    }
+
+    // The W3C createDataChannel throws a TypeError when both reliability limits are set.
+    if (options.MaxPacketLifeTime is not null && options.MaxRetransmits is not null)
+    {
+      throw new ArgumentException("A data channel cannot set both a maximum packet lifetime and a maximum retransmission count.", nameof(options));
+    }
+
+    if (options.Negotiated && options.Id is null)
+    {
+      throw new ArgumentException("A negotiated data channel needs an identifier.", nameof(options));
     }
 
     RTCDataChannel channel;
@@ -116,20 +131,47 @@ public sealed class RTCSctpTransport : IAsyncDisposable
         throw new InvalidOperationException("A data channel can be created only while the SCTP transport is connected.");
       }
 
+      ushort identifier;
+      if (options.Negotiated)
+      {
+        identifier = options.Id!.Value;
+
+        // RFC 8831 section 6.5 limits a channel to the streams the association negotiated.
+        if (identifier > MaximumStreamIdentifier
+            || identifier >= _association.OutboundStreamCount
+            || _channels.ContainsKey(identifier))
+        {
+          throw new InvalidOperationException("The identifier is already used or outside the range the peer allows.");
+        }
+      }
+      else
+      {
+        identifier = AllocateStreamIdentifierLocked();
+      }
+
       channel = new RTCDataChannel(
           _association,
-          AllocateStreamIdentifierLocked(),
-          label,
-          protocolName,
-          true,
+          identifier,
+          options,
           MaximumMessageSize,
-          RTCDataChannelState.Connecting);
+          options.Negotiated ? RTCDataChannelState.Open : RTCDataChannelState.Connecting);
       _channels[channel.Id] = channel;
     }
 
+    if (options.Negotiated)
+    {
+      return channel;
+    }
+
     // RFC 8832 section 6 sends DATA_CHANNEL_OPEN on the stream the channel will use.
-    var open = new byte[DcepOpenMessage.HeaderLength + Encoding.UTF8.GetByteCount(label) + Encoding.UTF8.GetByteCount(protocolName)];
-    var length = DcepOpenMessage.Encode(open, DcepChannelType.Reliable, NormalPriority, 0, label, protocolName);
+    var open = new byte[DcepOpenMessage.HeaderLength + Encoding.UTF8.GetByteCount(options.Label) + Encoding.UTF8.GetByteCount(protocolName)];
+    var length = DcepOpenMessage.Encode(
+        open,
+        ToChannelType(options),
+        options.Priority,
+        ToReliabilityParameter(options),
+        options.Label,
+        protocolName);
     _association.Send(channel.Id, WebRtcPayloadProtocolIdentifier.Dcep, open.AsMemory(0, length), true);
     return channel;
   }
@@ -158,6 +200,53 @@ public sealed class RTCSctpTransport : IAsyncDisposable
     _association.Abort();
     await _association.DisposeAsync().ConfigureAwait(false);
     CloseChannels();
+  }
+
+  private static DcepChannelType ToChannelType(DataChannelOptions options)
+  {
+    if (options.MaxRetransmits is not null)
+    {
+      return options.Ordered ? DcepChannelType.PartialReliableRexmit : DcepChannelType.PartialReliableRexmitUnordered;
+    }
+
+    if (options.MaxPacketLifeTime is not null)
+    {
+      return options.Ordered ? DcepChannelType.PartialReliableTimed : DcepChannelType.PartialReliableTimedUnordered;
+    }
+
+    return options.Ordered ? DcepChannelType.Reliable : DcepChannelType.ReliableUnordered;
+  }
+
+  // RFC 8832 section 5.1 maps an inbound channel type and reliability parameter back onto the
+  // options this endpoint sends with. A type outside the six of section 8.2.2 is reserved.
+  private static DataChannelOptions? ToOptions(DcepOpenMessage open)
+  {
+    var options = new DataChannelOptions
+    {
+      Label = open.Label,
+      Protocol = open.Protocol,
+      Priority = open.Priority,
+    };
+
+    // The W3C algorithm clamps a reliability value above what the user agent supports.
+    var reliability = (ushort)Math.Min(open.ReliabilityParameter, ushort.MaxValue);
+    return open.ChannelType switch
+    {
+      DcepChannelType.Reliable => options,
+      DcepChannelType.ReliableUnordered => options with { Ordered = false },
+      DcepChannelType.PartialReliableRexmit => options with { MaxRetransmits = reliability },
+      DcepChannelType.PartialReliableRexmitUnordered => options with { Ordered = false, MaxRetransmits = reliability },
+      DcepChannelType.PartialReliableTimed => options with { MaxPacketLifeTime = reliability },
+      DcepChannelType.PartialReliableTimedUnordered => options with { Ordered = false, MaxPacketLifeTime = reliability },
+      _ => null,
+    };
+  }
+
+  // RFC 8832 section 5.1 carries the retransmission count or the lifetime in milliseconds, and
+  // ignores the field for a reliable channel.
+  private static uint ToReliabilityParameter(DataChannelOptions options)
+  {
+    return options.MaxRetransmits ?? options.MaxPacketLifeTime ?? 0;
   }
 
   private ushort AllocateStreamIdentifierLocked()
@@ -239,13 +328,8 @@ public sealed class RTCSctpTransport : IAsyncDisposable
       return;
     }
 
-    var ordered = open.ChannelType switch
-    {
-      DcepChannelType.Reliable => true,
-      DcepChannelType.ReliableUnordered => false,
-      _ => (bool?)null,
-    };
-    if (ordered is not { } isOrdered || streamId > MaximumStreamIdentifier || streamId >= _association.InboundStreamCount)
+    var options = ToOptions(open);
+    if (options is null || streamId > MaximumStreamIdentifier || streamId >= _association.InboundStreamCount)
     {
       return;
     }
@@ -268,9 +352,7 @@ public sealed class RTCSctpTransport : IAsyncDisposable
       channel = new RTCDataChannel(
           _association,
           streamId,
-          open.Label,
-          open.Protocol,
-          isOrdered,
+          options,
           MaximumMessageSize,
           RTCDataChannelState.Open);
       _channels[streamId] = channel;

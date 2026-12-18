@@ -13,6 +13,64 @@ internal sealed class SctpReceiveStream
   // The payload bytes held for messages that are not delivered yet.
   public int BufferedBytes { get; private set; }
 
+  // RFC 3758 section 3.6 drops a partially reassembled message that still misses a TSN at or below
+  // the new cumulative point, because the sender will never send that TSN again.
+  public void DropAssembliesMissingAtOrBelow(uint tsn)
+  {
+    foreach (var entry in _orderedAssemblies.Where(pair => pair.Value.IsMissingAtOrBelow(tsn)).ToList())
+    {
+      BufferedBytes -= entry.Value.BufferedBytes;
+      _orderedAssemblies.Remove(entry.Key);
+    }
+
+    for (var index = _unorderedAssemblies.Count - 1; index >= 0; index--)
+    {
+      var assembly = _unorderedAssemblies[index];
+      if (!assembly.IsMissingAtOrBelow(tsn))
+      {
+        continue;
+      }
+
+      BufferedBytes -= assembly.BufferedBytes;
+      _unorderedAssemblies.RemoveAt(index);
+    }
+  }
+
+  // RFC 3758 section 3.6 makes every message at or below the forwarded stream sequence number
+  // available at once and moves the delivery point past it.
+  public void ReleaseThrough(ushort streamId, ushort streamSequenceNumber, List<SctpReceivedMessage> delivered)
+  {
+    if (!SctpStreamSequence.IsLessOrEqual(_nextSsn, streamSequenceNumber))
+    {
+      return;
+    }
+
+    // The serial comparison bounds the walk to half the sequence space.
+    var steps = (ushort)(streamSequenceNumber - _nextSsn);
+    for (var index = 0; index <= steps; index++)
+    {
+      if (_orderedAssemblies.Remove(_nextSsn, out var assembly))
+      {
+        BufferedBytes -= assembly.BufferedBytes;
+      }
+
+      if (_orderedCompleted.Remove(_nextSsn, out var message))
+      {
+        BufferedBytes -= message.Payload.Length;
+        delivered.Add(new SctpReceivedMessage(streamId, message.PayloadProtocolIdentifier, message.Payload));
+      }
+
+      _nextSsn = unchecked((ushort)(_nextSsn + 1));
+    }
+
+    while (_orderedCompleted.Remove(_nextSsn, out var message))
+    {
+      BufferedBytes -= message.Payload.Length;
+      delivered.Add(new SctpReceivedMessage(streamId, message.PayloadProtocolIdentifier, message.Payload));
+      _nextSsn = unchecked((ushort)(_nextSsn + 1));
+    }
+  }
+
   // Adds one fragment and appends every message that became deliverable. A false result means the
   // fragment could not be placed, and the caller must leave its TSN unacknowledged so that the
   // peer sends it again.

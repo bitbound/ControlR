@@ -34,6 +34,31 @@ internal sealed class SctpMessageAssembly
     return _fragments.Exists(fragment => fragment.Tsn == tsn);
   }
 
+  // Whether the assembly still misses a TSN at or below the given one. RFC 3758 section 3.6 makes
+  // such a message unrecoverable once the cumulative point moves past the missing TSN.
+  public bool IsMissingAtOrBelow(uint tsn)
+  {
+    if (IsComplete || _fragments.Count == 0)
+    {
+      return false;
+    }
+
+    // The beginning fragment carries the lowest TSN a message can hold, so an assembly that never
+    // saw it misses at least the TSN right below its first fragment.
+    var expected = _beginningTsn ?? unchecked(_fragments[0].Tsn - 1);
+    foreach (var fragment in _fragments)
+    {
+      if (SctpTsn.IsGreater(fragment.Tsn, expected))
+      {
+        break;
+      }
+
+      expected = SctpTsn.Add(fragment.Tsn, 1);
+    }
+
+    return SctpTsn.IsLessOrEqual(expected, tsn);
+  }
+
   public byte[] Reassemble()
   {
     var payload = new byte[BufferedBytes];

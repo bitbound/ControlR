@@ -10,24 +10,27 @@ public sealed class RTCDataChannel
   private readonly SctpAssociation _association;
   private readonly object _gate = new();
   private readonly uint _maximumMessageSize;
+  private readonly SctpReliabilityPolicy _policy;
 
   private RTCDataChannelState _readyState;
 
   internal RTCDataChannel(
       SctpAssociation association,
       ushort id,
-      string label,
-      string protocol,
-      bool ordered,
+      DataChannelOptions options,
       uint maximumMessageSize,
       RTCDataChannelState readyState)
   {
     _association = association;
     _maximumMessageSize = maximumMessageSize;
+    _policy = ToPolicy(options);
     Id = id;
-    Label = label;
-    Protocol = protocol;
-    Ordered = ordered;
+    Label = options.Label;
+    Protocol = options.Protocol ?? string.Empty;
+    Ordered = options.Ordered;
+    MaxPacketLifeTime = options.MaxPacketLifeTime;
+    MaxRetransmits = options.MaxRetransmits;
+    Negotiated = options.Negotiated;
     _readyState = readyState;
   }
 
@@ -44,6 +47,14 @@ public sealed class RTCDataChannel
   public ushort Id { get; }
 
   public string Label { get; }
+
+  // The lifetime in milliseconds a timed channel gives each message, or null for the other kinds.
+  public ushort? MaxPacketLifeTime { get; }
+
+  // The retransmission count a rexmit channel gives each message, or null for the other kinds.
+  public ushort? MaxRetransmits { get; }
+
+  public bool Negotiated { get; }
 
   public bool Ordered { get; }
 
@@ -73,11 +84,11 @@ public sealed class RTCDataChannel
     // empty user message.
     if (data.IsEmpty)
     {
-      _association.Send(Id, WebRtcPayloadProtocolIdentifier.BinaryEmpty, new byte[] { 0 }, Ordered);
+      _association.Send(Id, WebRtcPayloadProtocolIdentifier.BinaryEmpty, new byte[] { 0 }, Ordered, _policy);
       return;
     }
 
-    _association.Send(Id, WebRtcPayloadProtocolIdentifier.Binary, data, Ordered);
+    _association.Send(Id, WebRtcPayloadProtocolIdentifier.Binary, data, Ordered, _policy);
   }
 
   // Sends text, which travels as UTF-8 under the string identifier of RFC 8831 section 8.
@@ -93,11 +104,11 @@ public sealed class RTCDataChannel
 
     if (payload.Length == 0)
     {
-      _association.Send(Id, WebRtcPayloadProtocolIdentifier.StringEmpty, new byte[] { 0 }, Ordered);
+      _association.Send(Id, WebRtcPayloadProtocolIdentifier.StringEmpty, new byte[] { 0 }, Ordered, _policy);
       return;
     }
 
-    _association.Send(Id, WebRtcPayloadProtocolIdentifier.String, payload, Ordered);
+    _association.Send(Id, WebRtcPayloadProtocolIdentifier.String, payload, Ordered, _policy);
   }
 
   internal void Deliver(RTCDataChannelMessage message)
@@ -133,6 +144,21 @@ public sealed class RTCDataChannel
     }
 
     Opened?.Invoke();
+  }
+
+  private static SctpReliabilityPolicy ToPolicy(DataChannelOptions options)
+  {
+    if (options.MaxRetransmits is { } retransmissions)
+    {
+      return new SctpReliabilityPolicy { MaximumRetransmissions = retransmissions };
+    }
+
+    if (options.MaxPacketLifeTime is { } lifetime)
+    {
+      return new SctpReliabilityPolicy { Lifetime = TimeSpan.FromMilliseconds(lifetime) };
+    }
+
+    return SctpReliabilityPolicy.Reliable;
   }
 
   private void EnsureOpen()

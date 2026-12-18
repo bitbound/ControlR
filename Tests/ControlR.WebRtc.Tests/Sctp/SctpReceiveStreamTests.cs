@@ -5,6 +5,44 @@ namespace ControlR.WebRtc.Tests.Sctp;
 public class SctpReceiveStreamTests
 {
   [Fact]
+  public void DropAssembliesMissingAtOrBelow_WhenAnAssemblyMissesACoveredTsn_DropsItAndFreesItsBytes()
+  {
+    // RFC 3758 section 3.6 removes a partially reassembled message that still misses a TSN at or
+    // below the new cumulative point, because the sender will never send that TSN again.
+    var stream = new SctpReceiveStream();
+    var delivered = new List<SctpReceivedMessage>();
+    Assert.True(stream.TryAccept(0, Fragment(10, ssn: 0, beginning: true, ending: false, payload: [1, 2]), delivered));
+    Assert.True(stream.TryAccept(0, Fragment(12, ssn: 0, beginning: false, ending: true, payload: [5]), delivered));
+    Assert.Equal(3, stream.BufferedBytes);
+
+    // The gap sits above a point at 10, so the message can still complete.
+    stream.DropAssembliesMissingAtOrBelow(10);
+    Assert.Equal(3, stream.BufferedBytes);
+
+    stream.DropAssembliesMissingAtOrBelow(11);
+
+    Assert.Equal(0, stream.BufferedBytes);
+    Assert.Empty(delivered);
+  }
+
+  [Fact]
+  public void ReleaseThrough_WhenMessagesAreStrandedBehindAnAbandonedOne_DeliversAndDropsThem()
+  {
+    // RFC 3758 section 3.6 makes every message at or below the forwarded stream sequence number
+    // available at once and moves the delivery point past it.
+    var stream = new SctpReceiveStream();
+    var delivered = new List<SctpReceivedMessage>();
+    Assert.True(stream.TryAccept(0, Fragment(10, ssn: 0, beginning: true, ending: false, payload: [1]), delivered));
+    Assert.True(stream.TryAccept(0, Fragment(12, ssn: 1, true, true, payload: [2]), delivered));
+    Assert.Equal(2, stream.BufferedBytes);
+
+    stream.ReleaseThrough(0, 0, delivered);
+
+    Assert.Equal([2], delivered.Select(message => message.Payload.Span[0]));
+    Assert.Equal(0, stream.BufferedBytes);
+  }
+
+  [Fact]
   public void TryAccept_WhenAFragmentIsMissing_HoldsTheMessageAndItsBytes()
   {
     var stream = new SctpReceiveStream();

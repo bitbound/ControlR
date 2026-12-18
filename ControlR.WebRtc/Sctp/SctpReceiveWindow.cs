@@ -32,6 +32,26 @@ internal sealed class SctpReceiveWindow
     }
   }
 
+  // RFC 3758 section 3.6 moves the cumulative point to the value a FORWARD TSN carried and drops
+  // the offsets it covers, because the sender will never send those TSNs.
+  public void AdvanceTo(uint tsn)
+  {
+    if (SctpTsn.IsLessOrEqual(tsn, CumulativeTsnAck))
+    {
+      return;
+    }
+
+    var delta = unchecked(tsn - CumulativeTsnAck);
+    CumulativeTsnAck = tsn;
+    _offsets.RemoveAll(offset => offset <= delta);
+    for (var index = 0; index < _offsets.Count; index++)
+    {
+      _offsets[index] = unchecked(_offsets[index] - delta);
+    }
+
+    Absorb();
+  }
+
   // Whether the window can hold one more out of order TSN. The next expected TSN takes no slot.
   public bool CanRecord(uint tsn)
   {

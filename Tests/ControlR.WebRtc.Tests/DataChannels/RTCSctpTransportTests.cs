@@ -53,6 +53,21 @@ public class RTCSctpTransportTests
   }
 
   [Fact]
+  public async Task CreateDataChannel_WhenBothReliabilityLimitsAreSet_Throws()
+  {
+    // The W3C createDataChannel throws a TypeError when both limits are set.
+    await using var pair = TestPair.Create();
+    await pair.ConnectAsync();
+
+    Assert.Throws<ArgumentException>(() => pair.Client.CreateDataChannel(new DataChannelOptions
+    {
+      Label = "chat",
+      MaxPacketLifeTime = 100,
+      MaxRetransmits = 3,
+    }));
+  }
+
+  [Fact]
   public async Task CreateDataChannel_WhenBothTransportsAreConnected_OpensTheSameChannelOnBothSides()
   {
     await using var pair = TestPair.Create();
@@ -71,6 +86,39 @@ public class RTCSctpTransportTests
   }
 
   [Fact]
+  public async Task CreateDataChannel_WhenNegotiatedWithoutAnIdentifier_Throws()
+  {
+    await using var pair = TestPair.Create();
+    await pair.ConnectAsync();
+
+    Assert.Throws<ArgumentException>(() => pair.Client.CreateDataChannel(new DataChannelOptions
+    {
+      Label = "negotiated",
+      Negotiated = true,
+    }));
+  }
+
+  [Fact]
+  public async Task CreateDataChannel_WhenNegotiated_IsOpenAtOnceOnTheGivenIdentifier()
+  {
+    // A negotiated channel sends no DATA_CHANNEL_OPEN, so it carries no parity rule and needs no
+    // acknowledgement before it opens.
+    await using var pair = TestPair.Create();
+    await pair.ConnectAsync();
+
+    var channel = pair.Client.CreateDataChannel(new DataChannelOptions
+    {
+      Label = "negotiated",
+      Negotiated = true,
+      Id = 4,
+    });
+
+    Assert.Equal(RTCDataChannelState.Open, channel.ReadyState);
+    Assert.Equal(4, channel.Id);
+    Assert.True(channel.Negotiated);
+  }
+
+  [Fact]
   public async Task CreateDataChannel_WhenNoProtocolIsGiven_LeavesTheProtocolEmpty()
   {
     await using var pair = TestPair.Create();
@@ -83,6 +131,54 @@ public class RTCSctpTransportTests
     var server = await received.Task.WaitAsync(_wait, TestContext.Current.CancellationToken);
     Assert.Equal(string.Empty, server.Protocol);
     Assert.Equal(string.Empty, client.Protocol);
+  }
+
+  [Fact]
+  public async Task CreateDataChannel_WithARetransmitLimit_OpensAPartiallyReliableChannelOnBothSides()
+  {
+    // RFC 8832 section 5.1 carries the retransmission count in the reliability parameter.
+    await using var pair = TestPair.Create();
+    await pair.ConnectAsync();
+    var received = new TaskCompletionSource<RTCDataChannel>(TaskCreationOptions.RunContinuationsAsynchronously);
+    pair.Server.DataChannelReceived += channel => received.TrySetResult(channel);
+
+    var client = pair.Client.CreateDataChannel(new DataChannelOptions
+    {
+      Label = "partial",
+      Ordered = false,
+      MaxRetransmits = 3,
+    });
+
+    var server = await received.Task.WaitAsync(_wait, TestContext.Current.CancellationToken);
+    Assert.False(client.Ordered);
+    Assert.Equal((ushort)3, client.MaxRetransmits);
+    Assert.Null(client.MaxPacketLifeTime);
+    Assert.False(server.Ordered);
+    Assert.Equal((ushort)3, server.MaxRetransmits);
+    Assert.Null(server.MaxPacketLifeTime);
+  }
+
+  [Fact]
+  public async Task CreateDataChannel_WithATimedLimit_OpensAPartiallyReliableChannelOnBothSides()
+  {
+    // RFC 8832 section 5.1 carries the lifetime in milliseconds in the reliability parameter.
+    await using var pair = TestPair.Create();
+    await pair.ConnectAsync();
+    var received = new TaskCompletionSource<RTCDataChannel>(TaskCreationOptions.RunContinuationsAsynchronously);
+    pair.Server.DataChannelReceived += channel => received.TrySetResult(channel);
+
+    var client = pair.Client.CreateDataChannel(new DataChannelOptions
+    {
+      Label = "timed",
+      MaxPacketLifeTime = 250,
+    });
+
+    var server = await received.Task.WaitAsync(_wait, TestContext.Current.CancellationToken);
+    Assert.True(client.Ordered);
+    Assert.Equal((ushort)250, client.MaxPacketLifeTime);
+    Assert.Null(client.MaxRetransmits);
+    Assert.Equal((ushort)250, server.MaxPacketLifeTime);
+    Assert.Null(server.MaxRetransmits);
   }
 
   [Fact]

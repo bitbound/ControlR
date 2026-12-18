@@ -14,6 +14,11 @@ internal static class SctpTsn
     return unchecked((int)(first - second));
   }
 
+  public static bool IsGreater(uint first, uint second)
+  {
+    return Compare(first, second) > 0;
+  }
+
   public static bool IsGreaterOrEqual(uint first, uint second)
   {
     return Compare(first, second) >= 0;
