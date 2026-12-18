@@ -9,6 +9,9 @@ public partial class InputPopover : ViewportAwareComponent
       new("Shift", [KeyStroke.Shift]),
       new("Ctrl", [KeyStroke.Control]),
       new("Alt", [KeyStroke.Alt]),
+      // Linux AltGr is one key. The right Alt sends ISO_Level3_Shift, and Ctrl+Alt is a different
+      // modifier there.
+      new("AltGr", [KeyStroke.AltGraph]),
     ],
     StandardKeys:
     [
@@ -39,8 +42,9 @@ public partial class InputPopover : ViewportAwareComponent
       new("Shift", [KeyStroke.Shift]),
       new("Ctrl", [KeyStroke.Control]),
       new("Alt", [KeyStroke.Alt]),
-      // Windows treats AltGr as Ctrl+Alt, and the remote input simulators have no AltGr key.
-      new("AltGr", [KeyStroke.Control, KeyStroke.Alt]),
+      // Windows has no AltGr key. It synthesizes left Ctrl plus right Alt for the layouts that
+      // have one.
+      new("AltGr", [KeyStroke.Control, KeyStroke.AltRight]),
     ],
     StandardKeys:
     [

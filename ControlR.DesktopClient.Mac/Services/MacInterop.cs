@@ -722,6 +722,7 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
       ["Shift"] = MacInputSimulation.kVK_Shift,
       ["Control"] = MacInputSimulation.kVK_Control,
       ["Alt"] = MacInputSimulation.kVK_Option,
+      ["AltGraph"] = MacInputSimulation.kVK_RightOption,
       ["Meta"] = MacInputSimulation.kVK_Command,
       ["Command"] = MacInputSimulation.kVK_Command,
       ["Option"] = MacInputSimulation.kVK_Option,

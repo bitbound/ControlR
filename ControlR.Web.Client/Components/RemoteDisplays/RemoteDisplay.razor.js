@@ -540,7 +540,7 @@ export async function initialize(componentRef, canvasId) {
       ev.preventDefault();
     }
 
-    await state.invokeDotNet("SendKeyEvent", ev.key, ev.code, true, ev.ctrlKey, ev.shiftKey, ev.altKey, ev.metaKey);
+    await state.invokeDotNet("SendKeyEvent", ev.key, ev.code, true, ev.ctrlKey, ev.shiftKey, isAltHeld(ev), ev.metaKey);
   };
   window.addEventListener("keydown", onKeyDown, { passive: false });
   state.windowEventHandlers.push(new WindowEventHandler("keydown", onKeyDown));
@@ -557,7 +557,7 @@ export async function initialize(componentRef, canvasId) {
 
     ev.preventDefault();
 
-    state.invokeDotNet("SendKeyEvent", ev.key, ev.code, false, ev.ctrlKey, ev.shiftKey, ev.altKey, ev.metaKey);
+    state.invokeDotNet("SendKeyEvent", ev.key, ev.code, false, ev.ctrlKey, ev.shiftKey, isAltHeld(ev), ev.metaKey);
   }
   window.addEventListener("keyup", onKeyUp, { passive: false });
   state.windowEventHandlers.push(new WindowEventHandler("keyup", onKeyUp));
@@ -683,6 +683,16 @@ async function dispose(canvasId) {
 function getDistanceBetween(point1X, point1Y, point2X, point2Y) {
   return Math.sqrt(Math.pow(point1X - point2X, 2) +
     Math.pow(point1Y - point2Y, 2));
+}
+
+/**
+ * The remote has no AltGraph modifier flag and picks between typing text and sending a key event
+ * from the modifiers it does have, so a held AltGr travels as Alt.
+ * @param {KeyboardEvent} ev
+ * @returns {boolean}
+ */
+function isAltHeld(ev) {
+  return ev.altKey || (typeof ev.getModifierState === "function" && ev.getModifierState("AltGraph"));
 }
 
 /**

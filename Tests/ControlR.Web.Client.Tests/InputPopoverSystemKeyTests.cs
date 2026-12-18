@@ -27,6 +27,46 @@ namespace ControlR.Web.Client.Tests;
 public class InputPopoverSystemKeyTests
 {
   [Fact]
+  public async Task AltGrButton_WhenDeviceIsLinux_PressesRightAltAlone()
+  {
+    await using var host = new Host(SystemPlatform.Linux);
+    await host.ClickToggle("AltGr");
+
+    await host.ClickButton("Tab");
+
+    host.WaitForAssertion(() => Assert.Equal(4, host.SentKeys.Count));
+    Assert.Equal(
+      [
+        new SentKey("AltGraph", "AltRight", true, new(false, false, true, false)),
+        new SentKey("Tab", "Tab", true, new(false, false, true, false)),
+        new SentKey("Tab", "Tab", false, new(false, false, true, false)),
+        new SentKey("AltGraph", "AltRight", false, KeyEventModifiersDto.None),
+      ],
+      host.SentKeys);
+  }
+
+  [Fact]
+  public async Task AltGrButton_WhenDeviceIsWindows_PressesLeftControlAndRightAlt()
+  {
+    await using var host = new Host(SystemPlatform.Windows);
+    await host.ClickToggle("AltGr");
+
+    await host.ClickButton("Tab");
+
+    host.WaitForAssertion(() => Assert.Equal(6, host.SentKeys.Count));
+    Assert.Equal(
+      [
+        new SentKey("Control", "ControlLeft", true, new(true, false, false, false)),
+        new SentKey("Alt", "AltRight", true, new(true, false, true, false)),
+        new SentKey("Tab", "Tab", true, new(true, false, true, false)),
+        new SentKey("Tab", "Tab", false, new(true, false, true, false)),
+        new SentKey("Alt", "AltRight", false, new(true, false, false, false)),
+        new SentKey("Control", "ControlLeft", false, KeyEventModifiersDto.None),
+      ],
+      host.SentKeys);
+  }
+
+  [Fact]
   public async Task ModifierButton_WhenToggled_HoldsWithoutSendingAndTurnsOnTheKeyboard()
   {
     await using var host = new Host(SystemPlatform.Windows);

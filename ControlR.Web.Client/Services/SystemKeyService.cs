@@ -175,12 +175,14 @@ internal class SystemKeyService(
     }
 
     // The flags mirror what a browser reports. A modifier's own keydown carries it and its keyup
-    // does not.
+    // does not. AltGr has no flag on the wire, and the remote chooses between typing text and
+    // sending a key event from these modifiers, so a held AltGr arrives as Alt to keep the chord
+    // on the key event path.
     var heldKeys = heldStrokes.Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
     var modifiers = new KeyEventModifiersDto(
       heldKeys.Contains(nameof(KeyStroke.Control)),
       heldKeys.Contains(nameof(KeyStroke.Shift)),
-      heldKeys.Contains(nameof(KeyStroke.Alt)),
+      heldKeys.Contains(nameof(KeyStroke.Alt)) || heldKeys.Contains(nameof(KeyStroke.AltGraph)),
       heldKeys.Contains(nameof(KeyStroke.Meta)));
 
     await stream.SendKeyEvent(

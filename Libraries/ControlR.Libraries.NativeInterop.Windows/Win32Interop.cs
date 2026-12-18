@@ -1867,6 +1867,7 @@ public unsafe partial class Win32Interop(ILogger<Win32Interop> logger) : IWin32I
       "Enter" => VIRTUAL_KEY.VK_RETURN,
       "Esc" or "Escape" => VIRTUAL_KEY.VK_ESCAPE,
       "Alt" => VIRTUAL_KEY.VK_MENU,
+      "AltGraph" => VIRTUAL_KEY.VK_RMENU,
       "Control" => VIRTUAL_KEY.VK_CONTROL,
       "Shift" => VIRTUAL_KEY.VK_SHIFT,
       "PAUSE" => VIRTUAL_KEY.VK_PAUSE,
