@@ -29,6 +29,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
   private readonly TaskCompletionSource _closedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
   private readonly byte[] _cookieSecret = RandomNumberGenerator.GetBytes(32);
   private readonly IDtlsDatagramTransport _datagrams;
+  private readonly Dictionary<(ushort StreamId, uint PayloadProtocolIdentifier), long> _dequeuedBytes = [];
   private readonly TaskCompletionSource _established = new(TaskCreationOptions.RunContinuationsAsynchronously);
   private readonly object _gate = new();
   private readonly ushort _localPort;
@@ -119,6 +120,11 @@ internal sealed class SctpAssociation : IAsyncDisposable
     _zeroWindowProbeInterval = initialTimeout;
     _datagrams.DatagramReceived += OnDatagramReceived;
   }
+
+  // Fires with the application bytes that left the queue of a stream, which the association keeps
+  // until the peer acknowledges them. The payload protocol identifier lets the layer above tell
+  // its own control messages from the data it reports as buffered.
+  internal event Action<ushort, uint, long>? BytesDequeued;
 
   // Fires once the association has ended by a graceful shutdown.
   internal event Action? Closed;
@@ -508,6 +514,12 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
   }
 
+  private void AddDequeuedBytesLocked(SctpOutboundChunk chunk)
+  {
+    var key = (chunk.StreamId, chunk.PayloadProtocolIdentifier);
+    _dequeuedBytes[key] = (_dequeuedBytes.TryGetValue(key, out var queued) ? queued : 0) + chunk.Payload.Length;
+  }
+
   private void ApplyAcknowledgementLocked(
       uint cumulativeTsnAck,
       IReadOnlyList<SctpGapAckBlock> gapAckBlocks,
@@ -537,6 +549,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
       // The chunk leaves the queue here, so it is marked acknowledged for the round trip
       // measurement and for anything else that reads the flag after the removal.
       acknowledged.Acknowledged = true;
+      AddDequeuedBytesLocked(acknowledged);
       highestNewlyAcknowledged = acknowledged.Tsn;
       if (acknowledged.Ending && acknowledged.Message.Outstanding)
       {
@@ -1670,6 +1683,33 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
   }
 
+  private void RaiseDequeuedBytes()
+  {
+    List<(ushort StreamId, uint PayloadProtocolIdentifier, long Bytes)> departures;
+    lock (_gate)
+    {
+      if (_dequeuedBytes.Count == 0)
+      {
+        return;
+      }
+
+      departures = [.. _dequeuedBytes.Select(entry => (entry.Key.StreamId, entry.Key.PayloadProtocolIdentifier, entry.Value))];
+      _dequeuedBytes.Clear();
+    }
+
+    foreach (var departure in departures)
+    {
+      try
+      {
+        BytesDequeued?.Invoke(departure.StreamId, departure.PayloadProtocolIdentifier, departure.Bytes);
+      }
+      catch (Exception)
+      {
+        // A faulty subscriber must not end the datagram channel's receive loop.
+      }
+    }
+  }
+
   private void RaisePendingNotifications()
   {
     Exception? failure;
@@ -1697,6 +1737,8 @@ internal sealed class SctpAssociation : IAsyncDisposable
     {
       // A faulty subscriber must not end the datagram channel's receive loop.
     }
+
+    RaiseDequeuedBytes();
   }
 
   private void SendAbortLocked(List<byte[]> outbound, uint verificationTag, bool reflectsTag, ReadOnlySpan<byte> causes)
@@ -2073,6 +2115,11 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
 
     // An abandoned chunk the point covers is finally acknowledged, so it leaves the queue.
+    foreach (var chunk in _outbound.FindAll(candidate => candidate.Message.Abandoned && SctpTsn.IsLessOrEqual(candidate.Tsn, _advancedPeerAckPoint)))
+    {
+      AddDequeuedBytesLocked(chunk);
+    }
+
     _outbound.RemoveAll(chunk => chunk.Message.Abandoned && SctpTsn.IsLessOrEqual(chunk.Tsn, _advancedPeerAckPoint));
 
     if (!SctpTsn.IsGreater(_advancedPeerAckPoint, _lastForwardTsnSent))

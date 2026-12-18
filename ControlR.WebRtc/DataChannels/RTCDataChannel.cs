@@ -12,6 +12,8 @@ public sealed class RTCDataChannel
   private readonly uint _maximumMessageSize;
   private readonly SctpReliabilityPolicy _policy;
 
+  private long _bufferedAmount;
+  private long _bufferedAmountLowThreshold;
   private RTCDataChannelState _readyState;
 
   internal RTCDataChannel(
@@ -37,12 +39,49 @@ public sealed class RTCDataChannel
   // Fires when the channel has closed, which happens when the SCTP association ends.
   public event Action? Closed;
 
+  // Fires when BufferedAmount decreases from above BufferedAmountLowThreshold to at or below it.
+  public event Action? BufferedAmountLow;
+
   // Fires for each message the peer sent on this channel.
   public event Action<RTCDataChannelMessage>? MessageReceived;
 
   // Fires when the peer acknowledged DATA_CHANNEL_OPEN. A channel the peer opened is delivered
   // already open, so this event fires only for a channel this endpoint created.
   public event Action? Opened;
+
+  // The application bytes queued with send() that the association still holds. The W3C attribute
+  // counts neither framing overhead nor a channel's own control messages, and it does not reset
+  // when the channel closes.
+  public long BufferedAmount
+  {
+    get
+    {
+      lock (_gate)
+      {
+        return _bufferedAmount;
+      }
+    }
+  }
+
+  // The threshold at which BufferedAmount counts as low, which the W3C attribute starts at zero.
+  public long BufferedAmountLowThreshold
+  {
+    get
+    {
+      lock (_gate)
+      {
+        return _bufferedAmountLowThreshold;
+      }
+    }
+
+    set
+    {
+      lock (_gate)
+      {
+        _bufferedAmountLowThreshold = value;
+      }
+    }
+  }
 
   public ushort Id { get; }
 
@@ -81,13 +120,15 @@ public sealed class RTCDataChannel
     }
 
     // RFC 8831 section 6.6 sends one zero byte under an empty identifier, because SCTP carries no
-    // empty user message.
+    // empty user message, so an empty message still holds one byte in the queue.
     if (data.IsEmpty)
     {
+      AddBufferedBytes(1);
       _association.Send(Id, WebRtcPayloadProtocolIdentifier.BinaryEmpty, new byte[] { 0 }, Ordered, _policy);
       return;
     }
 
+    AddBufferedBytes(data.Length);
     _association.Send(Id, WebRtcPayloadProtocolIdentifier.Binary, data, Ordered, _policy);
   }
 
@@ -104,10 +145,12 @@ public sealed class RTCDataChannel
 
     if (payload.Length == 0)
     {
+      AddBufferedBytes(1);
       _association.Send(Id, WebRtcPayloadProtocolIdentifier.StringEmpty, new byte[] { 0 }, Ordered, _policy);
       return;
     }
 
+    AddBufferedBytes(payload.Length);
     _association.Send(Id, WebRtcPayloadProtocolIdentifier.String, payload, Ordered, _policy);
   }
 
@@ -146,6 +189,24 @@ public sealed class RTCDataChannel
     Opened?.Invoke();
   }
 
+  // Takes the bytes the association no longer holds off the count, and fires the low event when
+  // the count crosses the threshold from above.
+  internal void RemoveBufferedBytes(long bytes)
+  {
+    bool fire;
+    lock (_gate)
+    {
+      var previous = _bufferedAmount;
+      _bufferedAmount = previous - bytes;
+      fire = previous > _bufferedAmountLowThreshold && _bufferedAmount <= _bufferedAmountLowThreshold;
+    }
+
+    if (fire)
+    {
+      BufferedAmountLow?.Invoke();
+    }
+  }
+
   private static SctpReliabilityPolicy ToPolicy(DataChannelOptions options)
   {
     if (options.MaxRetransmits is { } retransmissions)
@@ -159,6 +220,14 @@ public sealed class RTCDataChannel
     }
 
     return SctpReliabilityPolicy.Reliable;
+  }
+
+  private void AddBufferedBytes(int bytes)
+  {
+    lock (_gate)
+    {
+      _bufferedAmount += bytes;
+    }
   }
 
   private void EnsureOpen()

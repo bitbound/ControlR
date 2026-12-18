@@ -55,6 +55,7 @@ public sealed class RTCSctpTransport : IAsyncDisposable
     // RFC 8832 section 6 gives the DTLS client the even stream identifiers and the server the odd.
     _nextStreamIdentifier = role == DtlsRole.Client ? 0 : 1;
     _association.MessageReceived += OnMessageReceived;
+    _association.BytesDequeued += OnBytesDequeued;
     _association.Closed += OnAssociationEnded;
     _association.Failed += OnAssociationFailed;
   }
@@ -371,6 +372,24 @@ public sealed class RTCSctpTransport : IAsyncDisposable
   private void OnAssociationFailed(Exception reason)
   {
     CloseChannels();
+  }
+
+  private void OnBytesDequeued(ushort streamId, uint payloadProtocolIdentifier, long bytes)
+  {
+    // The W3C bufferedAmount counts the application data queued with send(), so the control
+    // messages of RFC 8832 section 8.1 stay out of it.
+    if (payloadProtocolIdentifier == WebRtcPayloadProtocolIdentifier.Dcep)
+    {
+      return;
+    }
+
+    RTCDataChannel? channel;
+    lock (_gate)
+    {
+      _channels.TryGetValue(streamId, out channel);
+    }
+
+    channel?.RemoveBufferedBytes(bytes);
   }
 
   private void OnMessageReceived(SctpReceivedMessage message)

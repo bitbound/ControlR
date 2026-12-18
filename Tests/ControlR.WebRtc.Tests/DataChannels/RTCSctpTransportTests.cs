@@ -240,6 +240,22 @@ public class RTCSctpTransportTests
   }
 
   [Fact]
+  public async Task Send_WhenTheControlMessageWasAcknowledged_LeavesNoBufferedAmountBehind()
+  {
+    // The W3C bufferedAmount counts the application data queued with send(), so the control
+    // message that opened the channel stays out of it.
+    await using var pair = TestPair.Create();
+    await pair.ConnectAsync();
+    var (client, server) = await OpenChannelAsync(pair);
+    var received = new ConcurrentQueue<RTCDataChannelMessage>();
+    server.MessageReceived += message => received.Enqueue(message);
+
+    client.Send(new byte[10]);
+
+    await WaitUntilAsync(() => received.Count == 1 && client.BufferedAmount == 0, _wait);
+  }
+
+  [Fact]
   public async Task Send_WhenTheMessageIsEmpty_DeliversAnEmptyMessage()
   {
     // RFC 8831 section 6.6 sends one zero byte under an empty identifier, because SCTP carries no
@@ -287,6 +303,31 @@ public class RTCSctpTransportTests
 
     Assert.Equal(65536u, pair.Client.MaximumMessageSize);
     Assert.Throws<ArgumentOutOfRangeException>(() => client.Send(new byte[65537]));
+  }
+
+  [Fact]
+  public async Task Send_WhenThePeerAcknowledgesTheData_ReportsTheBufferedAmountAndFiresTheLowEvent()
+  {
+    // The W3C bufferedAmount counts the application bytes the transport still holds, and the
+    // bufferedamountlow event fires when it falls from above the threshold to at or below it.
+    await using var pair = TestPair.Create();
+    await pair.ConnectAsync();
+    var (client, _) = await OpenChannelAsync(pair);
+    var low = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    client.BufferedAmountLow += () => low.TrySetResult();
+    client.BufferedAmountLowThreshold = 0;
+    pair.ClientChannel.Drop = _ => true;
+
+    client.Send(new byte[100]);
+
+    // Nothing reaches the peer, so the association still holds the message.
+    Assert.Equal(100, client.BufferedAmount);
+    Assert.False(low.Task.IsCompleted);
+
+    pair.ClientChannel.Drop = null;
+
+    await low.Task.WaitAsync(_wait, TestContext.Current.CancellationToken);
+    Assert.Equal(0, client.BufferedAmount);
   }
 
   private static async Task<(RTCDataChannel Client, RTCDataChannel Server)> OpenChannelAsync(TestPair pair)
