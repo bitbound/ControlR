@@ -123,7 +123,7 @@ public sealed class RTCDataChannel
       throw new ArgumentOutOfRangeException(nameof(data), $"A data channel message cannot be longer than {_maximumMessageSize} bytes.");
     }
 
-    EnsureQueueRoom(data.Length);
+    ReserveBytes(data.Length);
 
     // RFC 8831 section 6.6 sends one zero byte under an empty identifier, because SCTP carries no
     // empty user message. The W3C bufferedAmount counts application bytes, so an empty message
@@ -148,7 +148,7 @@ public sealed class RTCDataChannel
       throw new ArgumentOutOfRangeException(nameof(text), $"A data channel message cannot be longer than {_maximumMessageSize} bytes.");
     }
 
-    EnsureQueueRoom(payload.Length);
+    ReserveBytes(payload.Length);
 
     if (payload.Length == 0)
     {
@@ -227,14 +227,6 @@ public sealed class RTCDataChannel
     return SctpReliabilityPolicy.Reliable;
   }
 
-  private void AddBufferedBytes(int bytes)
-  {
-    lock (_gate)
-    {
-      _bufferedAmount += bytes;
-    }
-  }
-
   private void EnsureOpen()
   {
     lock (_gate)
@@ -246,22 +238,9 @@ public sealed class RTCDataChannel
     }
   }
 
-  private void EnsureQueueRoom(long bytes)
-  {
-    lock (_gate)
-    {
-      if (_bufferedAmount + bytes > MaxSendQueueSize)
-      {
-        throw new RTCDataChannelSendQueueFullException($"A data channel cannot queue more than {MaxSendQueueSize} bytes.");
-      }
-    }
-  }
-
-  // Hands one message to the association with its bytes already counted. The acknowledgement can
-  // arrive before this call returns, so the count rises first to keep it from going negative.
+  // Hands one message to the association whose bytes ReserveBytes already counted.
   private void HandOff(ReadOnlyMemory<byte> payload, uint payloadProtocolIdentifier)
   {
-    AddBufferedBytes(payload.Length);
     try
     {
       _association.Send(Id, payloadProtocolIdentifier, payload, Ordered, _policy);
@@ -276,6 +255,23 @@ public sealed class RTCDataChannel
       }
 
       throw;
+    }
+  }
+
+  // Takes the message's bytes into the count, which is the check that send() makes against the
+  // queue limit. One acquisition covers both, so two concurrent sends cannot each see room and
+  // together pass the limit, and the count rises before the association takes the message so an
+  // acknowledgement that arrives first cannot drive it negative.
+  private void ReserveBytes(int bytes)
+  {
+    lock (_gate)
+    {
+      if (_bufferedAmount + bytes > MaxSendQueueSize)
+      {
+        throw new RTCDataChannelSendQueueFullException($"A data channel cannot queue more than {MaxSendQueueSize} bytes.");
+      }
+
+      _bufferedAmount += bytes;
     }
   }
 }
