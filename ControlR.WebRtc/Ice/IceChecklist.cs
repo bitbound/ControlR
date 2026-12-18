@@ -190,6 +190,28 @@ public sealed class IceChecklist
     }
   }
 
+  // RFC 8445 section 6.1.2.6 starts the topmost pair of each foundation Waiting, and RFC 8838
+  // section 12 gives a pair formed later by a trickled candidate the same state when its
+  // foundation has a Succeeded pair. Every other new pair starts Frozen.
+  public void SetInitialPairStates(IceChecklist previous)
+  {
+    ArgumentNullException.ThrowIfNull(previous);
+    foreach (var pair in _pairs)
+    {
+      if (previous.FindPair(pair) is not null)
+      {
+        continue;
+      }
+
+      // The topmost pair has the lowest component id and then the highest priority.
+      var topmost = !_pairs.Any(other => other.Foundation == pair.Foundation
+          && (other.Local.ComponentId < pair.Local.ComponentId
+              || (other.Local.ComponentId == pair.Local.ComponentId && other.Priority > pair.Priority)));
+      var succeeded = _pairs.Any(other => other.Foundation == pair.Foundation && other.State == IceCandidatePairState.Succeeded);
+      pair.State = topmost || succeeded ? IceCandidatePairState.Waiting : IceCandidatePairState.Frozen;
+    }
+  }
+
   // The scheduling of RFC 8445 section 6.1.4.2: the triggered-check queue first, then the
   // foundation unfreeze of step 2, then the highest-priority waiting pair with the lowest
   // component id winning ties. The chosen pair moves to In-Progress.

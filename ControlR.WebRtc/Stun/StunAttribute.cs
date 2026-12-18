@@ -28,6 +28,14 @@ public sealed class StunAttribute
   public ReadOnlyMemory<byte> PaddedValue { get; }
   public ushort Type { get; }
 
+  // RFC 8656 section 18.1: the channel number, then two reserved bytes that are zero on the wire.
+  public static StunAttribute ChannelNumber(ushort channel)
+  {
+    var bytes = new byte[4];
+    BinaryPrimitives.WriteUInt16BigEndian(bytes, channel);
+    return new StunAttribute(StunAttributeType.ChannelNumber, 4, bytes);
+  }
+
   public static StunAttribute Create(ushort type, ReadOnlySpan<byte> value)
   {
     var padded = new byte[RoundUpTo4(value.Length)];
@@ -76,9 +84,20 @@ public sealed class StunAttribute
     return new StunAttribute(StunAttributeType.ErrorCode, length, padded);
   }
 
+  // RFC 8656 section 18.8: protocol 17 for UDP, then 24 reserved bits that are zero on the wire.
+  public static StunAttribute RequestedTransport()
+  {
+    return new StunAttribute(StunAttributeType.RequestedTransport, 4, new byte[] { 17, 0, 0, 0 });
+  }
+
   public static StunAttribute XorMappedAddress(IPEndPoint endpoint, ReadOnlySpan<byte> transactionId)
   {
     return StunAddress.CreateXorMappedAddress(endpoint, transactionId);
+  }
+
+  public static StunAttribute XorPeerAddress(IPEndPoint endpoint, ReadOnlySpan<byte> transactionId)
+  {
+    return StunAddress.CreateXorAddress(StunAttributeType.XorPeerAddress, endpoint, transactionId);
   }
 
   internal static int RoundUpTo4(int length)

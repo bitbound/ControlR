@@ -136,6 +136,68 @@ public class IceChecklistTests
   }
 
   [Fact]
+  public void SetInitialPairStates_WhenATrickledPairIsBelowATopmostPairWithoutASucceededOne_StaysFrozen()
+  {
+    // RFC 8838 section 12 rule 3.
+    var previous = new IceChecklist();
+    Add(previous, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
+    var fresh = new IceChecklist();
+    Add(fresh, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2")).State = IceCandidatePairState.Waiting;
+    var trickled = Add(fresh, Pair(Host(200, "10.0.0.1", 40002), "10.0.0.9"));
+
+    fresh.SetInitialPairStates(previous);
+
+    Assert.Equal(IceCandidatePairState.Frozen, trickled.State);
+  }
+
+  [Fact]
+  public void SetInitialPairStates_WhenATrickledPairJoinsAFoundationWithASucceededPair_StartsItWaiting()
+  {
+    // RFC 8838 section 12 rule 2, which leaves a carried pair's state alone.
+    var previous = new IceChecklist();
+    var carried = Add(previous, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2"));
+    var fresh = new IceChecklist();
+    Add(fresh, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.2")).State = IceCandidatePairState.Succeeded;
+    var trickled = Add(fresh, Pair(Host(200, "10.0.0.1", 40002), "10.0.0.9"));
+
+    fresh.SetInitialPairStates(previous);
+
+    Assert.Equal(IceCandidatePairState.Succeeded, fresh.Pairs.Single(pair => pair.Equals(carried)).State);
+    Assert.Equal(IceCandidatePairState.Waiting, trickled.State);
+  }
+
+  [Fact]
+  public void SetInitialPairStates_WhenATrickledPairOutranksItsFoundation_StartsItWaiting()
+  {
+    // RFC 8838 section 12 rule 1 makes the new topmost pair of a column Waiting.
+    var previous = new IceChecklist();
+    Add(previous, Pair(Host(200, "10.0.0.1", 40002), "10.0.0.2"));
+    var fresh = new IceChecklist();
+    Add(fresh, Pair(Host(200, "10.0.0.1", 40002), "10.0.0.2")).State = IceCandidatePairState.Failed;
+    var trickled = Add(fresh, Pair(Host(300, "10.0.0.1", 40001), "10.0.0.9"));
+
+    fresh.SetInitialPairStates(previous);
+
+    Assert.Equal(IceCandidatePairState.Waiting, trickled.State);
+  }
+
+  [Fact]
+  public void SetInitialPairStates_WhenTheChecklistIsFirstFormed_StartsTheTopmostPairOfEachFoundationWaiting()
+  {
+    // RFC 8445 section 6.1.2.6 unfreezes the topmost pair of each foundation and leaves the rest Frozen.
+    var checklist = new IceChecklist();
+    var top = Add(checklist, Pair(Host(300, "10.0.0.1", 40001, foundation: "f1"), "10.0.0.2"));
+    var lower = Add(checklist, Pair(Host(200, "10.0.0.1", 40002, foundation: "f1"), "10.0.0.3"));
+    var otherTop = Add(checklist, Pair(Host(250, "10.0.0.1", 40003, foundation: "f2"), "10.0.0.4"));
+
+    checklist.SetInitialPairStates(new IceChecklist());
+
+    Assert.Equal(IceCandidatePairState.Waiting, top.State);
+    Assert.Equal(IceCandidatePairState.Frozen, lower.State);
+    Assert.Equal(IceCandidatePairState.Waiting, otherTop.State);
+  }
+
+  [Fact]
   public void TakeNextCheck_FallsThroughTheFoundationsAndEndsEmpty()
   {
     var checklist = new IceChecklist();

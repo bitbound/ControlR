@@ -1,8 +1,11 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using ControlR.WebRtc.Ice;
 using ControlR.WebRtc.Stun;
+using ControlR.WebRtc.Tests.Turn;
+using ControlR.WebRtc.Turn;
 
 namespace ControlR.WebRtc.Tests.Ice;
 
@@ -36,6 +39,24 @@ public class IceAgentIntegrationTests
 
     Assert.Equal(IceChecklistState.Completed, offerer.ChecklistState);
     Assert.Equal(0, late.Available);
+  }
+
+  [Fact]
+  public async Task AddRemoteCandidates_AfterThePeerEndedItsCandidates_IgnoresTheLateCandidate()
+  {
+    // RFC 8838 section 14: after the peer's end-of-candidates indication, a candidate that still
+    // arrives belongs to no session in force.
+    await using var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
+    await agent.StartAsync(TestContext.Current.CancellationToken);
+    agent.AddRemoteCandidates([], "remoteufrag", "remotepassword");
+    agent.EndRemoteCandidates();
+
+    agent.AddRemoteCandidates(
+        [new IceCandidate { Foundation = "late", Priority = 1694498815u, Address = IPAddress.Loopback, Port = 54321, Type = IceCandidateType.Host }],
+        "remoteufrag",
+        "remotepassword");
+
+    Assert.Empty(agent.RemoteCandidates);
   }
 
   [Fact]
@@ -390,6 +411,107 @@ public class IceAgentIntegrationTests
   }
 
   [Fact]
+  public async Task StartAsync_WhenGatheringTimeoutIsNotPositive_Throws()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => new IceAgent(IceRole.Controlling, gatheringTimeout: TimeSpan.Zero));
+  }
+
+  [Fact]
+  public async Task StartAsync_WhenTheStunServerStaysSilent_EndsGatheringAtTheCapWithTheHostCandidates()
+  {
+    // RFC 8445 sets no gathering cap, so without one a silent server holds gathering for about
+    // forty seconds under the retransmission budget of RFC 8489 section 6.2.1. A bound socket
+    // nobody reads from answers nothing and draws no ICMP error.
+    using var silentServer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    var serverEndPoint = (IPEndPoint)silentServer.Client.LocalEndPoint!;
+    await using var agent = new IceAgent(
+        IceRole.Controlling,
+        serverEndPoint,
+        includeLoopbackCandidates: true,
+        gatheringTimeout: TimeSpan.FromSeconds(1));
+    var gatheringEnded = 0;
+    agent.LocalGatheringCompleted += () => Interlocked.Increment(ref gatheringEnded);
+    var elapsed = Stopwatch.StartNew();
+
+    await agent.StartAsync(TestContext.Current.CancellationToken);
+
+    Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(10), $"Gathering took {elapsed.Elapsed}.");
+    Assert.Equal(1, gatheringEnded);
+    Assert.NotEmpty(agent.LocalCandidates);
+    Assert.All(agent.LocalCandidates, candidate => Assert.Equal(IceCandidateType.Host, candidate.Type));
+  }
+
+  [Fact]
+  public async Task StartAsync_WithATurnServer_GathersOneRelayedCandidateAndAnswersACheckThroughIt()
+  {
+    // RFC 8445 section 5.1.1.2: a relayed candidate is the relayed address of the allocation,
+    // and section 7.3.1.2 gives a request that arrives through it the peer address the relay saw.
+    await using var turn = new FakeTurnServer();
+    turn.Start();
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await using var agent = new IceAgent(
+        IceRole.Controlled,
+        includeLoopbackCandidates: true,
+        turnServers: [new TurnServer(turn.EndPoint, "user", "pass")]);
+    var relayedCandidates = 0;
+    agent.LocalCandidateDiscovered += candidate =>
+    {
+      if (candidate.Type == IceCandidateType.Relay)
+      {
+        Interlocked.Increment(ref relayedCandidates);
+      }
+    };
+    await agent.StartAsync(cancellation.Token);
+
+    // One allocation per host address of the server's family, each with its own relayed address
+    // and its own local preference. RFC 8445 sections 5.1.1.2 and 5.1.2.2.
+    var hostCount = agent.LocalCandidates.Count(candidate => candidate.Type == IceCandidateType.Host && candidate.Address.AddressFamily == turn.EndPoint.AddressFamily);
+    var relayCandidates = agent.LocalCandidates.Where(candidate => candidate.Type == IceCandidateType.Relay).ToArray();
+    Assert.Equal(hostCount, relayCandidates.Length);
+    Assert.Equal(relayCandidates.Length, relayedCandidates);
+    Assert.Equal(relayCandidates.Length, relayCandidates.Select(static candidate => candidate.EndPoint).Distinct().Count());
+    Assert.Equal(relayCandidates.Length, relayCandidates.Select(static candidate => candidate.Priority).Distinct().Count());
+    Assert.Contains(relayCandidates, candidate => candidate.Priority == IceCandidate.ComputePriority(IceCandidateType.Relay, IceCandidateGatherer.DefaultLocalPreference, 1));
+    var relay = relayCandidates.Single(candidate => candidate.RelatedAddress is not null && IPAddress.IsLoopback(candidate.RelatedAddress));
+
+    using var peer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    var peerEndPoint = (IPEndPoint)peer.Client.LocalEndPoint!;
+    var permitted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    turn.Request += (message, _) =>
+    {
+      if (message.MessageType == StunMessageType.CreatePermissionRequest)
+      {
+        permitted.TrySetResult(true);
+      }
+    };
+
+    agent.AddRemoteCandidates(
+        [new IceCandidate { Foundation = "peer", Priority = 1694498815u, Address = IPAddress.Loopback, Port = peerEndPoint.Port, Type = IceCandidateType.Host }],
+        "remoteufrag",
+        "remotepassword");
+    await permitted.Task.WaitAsync(cancellation.Token);
+
+    var request = new StunMessage(
+        StunMessageType.BindingRequest,
+        StunMessage.GenerateTransactionId(),
+        [
+          StunAttribute.Create(StunAttributeType.Username, $"{agent.LocalUsernameFragment}:remoteufrag"),
+          StunAttribute.Create(StunAttributeType.Priority, 1862270975u),
+          StunAttribute.Create(StunAttributeType.IceControlling, 1ul),
+        ]);
+    peer.Send(request.WriteSigned(agent.LocalPassword, StunIntegrityAlgorithm.Sha1), relay.EndPoint);
+
+    var answer = await peer.ReceiveAsync(cancellation.Token);
+
+    Assert.Equal(relay.EndPoint, answer.RemoteEndPoint);
+    Assert.True(StunMessage.TryParse(answer.Buffer, agent.LocalPassword, true, out var response, out var error), error);
+    Assert.Equal(StunMessageType.BindingSuccessResponse, response.MessageType);
+    Assert.True(response.TryGetEndpoint(StunAttributeType.XorMappedAddress, out var mapped));
+    Assert.Equal(peerEndPoint, mapped);
+    Assert.Contains(agent.RemoteCandidates, candidate => candidate.EndPoint.Equals(peerEndPoint));
+  }
+
+  [Fact]
   public async Task TwoAgents_ConcludeWithTheSameNominatedPair()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -413,5 +535,25 @@ public class IceAgentIntegrationTests
     Assert.Equal(offererPair.Remote.EndPoint, answererPair.Local.EndPoint);
     Assert.Equal(IceCandidateType.Host, offererPair.Local.Type);
     Assert.Equal(IceCandidateType.Host, offererPair.Remote.Type);
+  }
+
+  [Fact]
+  public async Task TwoAgents_WhenBothConveyTheEndOfTheirCandidates_StillConclude()
+  {
+    // RFC 8838 section 14: the indication only closes the candidate list. Pair nomination proceeds as before.
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await using var offerer = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
+    await using var answerer = new IceAgent(IceRole.Controlled, includeLoopbackCandidates: true);
+    await offerer.StartAsync(cancellation.Token);
+    await answerer.StartAsync(cancellation.Token);
+
+    answerer.AddRemoteCandidates(offerer.LocalCandidates, offerer.LocalUsernameFragment, offerer.LocalPassword);
+    answerer.EndRemoteCandidates();
+    offerer.AddRemoteCandidates(answerer.LocalCandidates, answerer.LocalUsernameFragment, answerer.LocalPassword);
+    offerer.EndRemoteCandidates();
+
+    await IceAgentDiagnostics.WaitForConclusionAsync(offerer, answerer, cancellation.Token);
+    Assert.NotNull(offerer.SelectedPair);
+    Assert.NotNull(answerer.SelectedPair);
   }
 }

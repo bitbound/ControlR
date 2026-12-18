@@ -41,12 +41,23 @@ public class StunMessageTests
     "80280004E57A3BCF");
 
   [Fact]
-  public void Ctor_WhenMessageTypeIsNotBinding_ThrowsArgumentException()
+  public void Ctor_WhenTheTypeIsATurnMethod_ConstructsTheMessage()
+  {
+    var message = new StunMessage(StunMessageType.AllocateRequest, new byte[12], []);
+
+    Assert.Equal(StunMessageType.AllocateRequest, message.MessageType);
+    Assert.True(message.IsRequest);
+  }
+
+  [Fact]
+  public void Ctor_WhenTheTypeNamesAMethodOrClassThatIsNotDefined_ThrowsArgumentException()
   {
     var attributes = Array.Empty<StunAttribute>();
     var transactionId = new byte[12];
 
-    Assert.Throws<ArgumentException>(() => new StunMessage((StunMessageType)0x0009, transactionId, attributes));
+    // Send exists as an indication only, and method 0x21 is not a method at all.
+    Assert.Throws<ArgumentException>(() => new StunMessage((StunMessageType)0x0006, transactionId, attributes));
+    Assert.Throws<ArgumentException>(() => new StunMessage((StunMessageType)0x0021, transactionId, attributes));
   }
 
   [Fact]
@@ -104,6 +115,50 @@ public class StunMessageTests
     Assert.True(message.TryGetErrorCode(out var errorCode));
     Assert.Equal(487, errorCode?.Code);
     Assert.Equal("Role Conflict", errorCode?.ReasonPhrase);
+  }
+
+  [Fact]
+  public void TryParse_AndTryGetEndpoint_DecodeTheTurnAllocateSuccessResponse()
+  {
+    // RFC 8656 section 7.3: the relayed address, the lifetime, and the mapped address of a
+    // successful Allocate. XOR-PEER-ADDRESS and XOR-RELAYED-ADDRESS use the XOR encoding of
+    // XOR-MAPPED-ADDRESS.
+    var transactionId = new byte[12];
+    var relayedAddress = new IPEndPoint(IPAddress.Parse("198.51.100.5"), 32700);
+    var mappedAddress = new IPEndPoint(IPAddress.Parse("203.0.113.7"), 49152);
+    var response = new StunMessage(
+        StunMessageType.AllocateSuccessResponse,
+        transactionId,
+        [
+          StunAddress.CreateXorAddress(StunAttributeType.XorRelayedAddress, relayedAddress, transactionId),
+          StunAddress.CreateXorAddress(StunAttributeType.XorMappedAddress, mappedAddress, transactionId),
+          StunAttribute.Create(StunAttributeType.Lifetime, 3600u),
+        ]);
+
+    Assert.True(StunMessage.TryParse(response.Write(), out var parsed, out var error), error);
+    Assert.Equal(relayedAddress, parsed.TryGetEndpoint(StunAttributeType.XorRelayedAddress, out var relayed) ? relayed : null);
+    Assert.Equal(mappedAddress, parsed.TryGetEndpoint(StunAttributeType.XorMappedAddress, out var mapped) ? mapped : null);
+    Assert.True(parsed.TryGetUInt32(StunAttributeType.Lifetime, out var lifetime));
+    Assert.Equal(3600u, lifetime);
+    Assert.False(parsed.TryGetEndpoint(StunAttributeType.XorPeerAddress, out var absent));
+    Assert.Null(absent);
+  }
+
+  [Fact]
+  public void TryParse_AndTryGetEndpoint_DecodeXorPeerAddressOfASendIndication()
+  {
+    var transactionId = new byte[12];
+    var peer = new IPEndPoint(IPAddress.Parse("192.0.2.44"), 51820);
+    var indication = new StunMessage(
+        StunMessageType.SendIndication,
+        transactionId,
+        [StunAttribute.XorPeerAddress(peer, transactionId), StunAttribute.Create(StunAttributeType.Data, new byte[] { 1, 2, 3 })]);
+
+    Assert.True(StunMessage.TryParse(indication.Write(), out var parsed, out var error), error);
+    Assert.True(parsed.IsIndication);
+    Assert.Equal(peer, parsed.TryGetEndpoint(StunAttributeType.XorPeerAddress, out var decoded) ? decoded : null);
+    Assert.True(parsed.TryGetRaw(StunAttributeType.Data, out var data));
+    Assert.Equal(new byte[] { 1, 2, 3 }, data.ToArray());
   }
 
   [Fact]
@@ -296,16 +351,6 @@ public class StunMessageTests
   }
 
   [Fact]
-  public void TryParse_WhenMethodNotBinding_Fails()
-  {
-    var data = _rfc5769Ipv4Response.ToArray();
-    data[1] = 0x09;
-
-    Assert.False(TryParse(data, out _, out var error));
-    Assert.Contains("Binding", error, StringComparison.Ordinal);
-  }
-
-  [Fact]
   public void TryParse_WhenResponseCarriesUsername_Fails()
   {
     var message = BuildResponse([StunAttribute.Create(StunAttributeType.Username, "remote:local")]);
@@ -322,6 +367,16 @@ public class StunMessageTests
 
     Assert.False(TryParse(data, "VOkJxbRl1RmTxUk/WvJxBt", false, out _, out var error));
     Assert.NotNull(error);
+  }
+
+  [Fact]
+  public void TryParse_WhenTheTypeNamesAMethodOrClassThatIsNotDefined_Fails()
+  {
+    var data = _rfc5769Ipv4Response.ToArray();
+    data[1] = 0x06;
+
+    Assert.False(TryParse(data, out _, out var error));
+    Assert.Contains("does not define", error, StringComparison.Ordinal);
   }
 
   [Fact]

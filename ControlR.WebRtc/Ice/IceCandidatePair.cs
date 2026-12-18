@@ -33,8 +33,9 @@ public sealed class IceCandidatePair : IEquatable<IceCandidatePair>
     Foundation = $"{local.Foundation}|{remote.Foundation}";
   }
 
-  // RFC 8445 section 7.2.4: the check is sent from the base associated with the local candidate.
-  public IPEndPoint BaseEndPoint => Local.Type == IceCandidateType.Host
+  // RFC 8445 section 7.2.4: the check is sent from the base associated with the local candidate,
+  // and section 3 makes a relayed candidate its own base.
+  public IPEndPoint BaseEndPoint => Local.Type is IceCandidateType.Host or IceCandidateType.Relay
       ? Local.EndPoint
       : Local.RelatedEndPoint ?? throw new InvalidOperationException("A reflexive candidate needs raddr and rport to have a base.");
   public string Foundation { get; }

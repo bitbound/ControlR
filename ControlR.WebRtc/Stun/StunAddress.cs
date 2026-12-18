@@ -4,15 +4,16 @@ using System.Net.Sockets;
 
 namespace ControlR.WebRtc.Stun;
 
-// MAPPED-ADDRESS and XOR-MAPPED-ADDRESS, RFC 8489 sections 14.1 and 14.2. The XOR key is the
-// magic cookie for IPv4 and the magic cookie followed by the transaction ID for IPv6, each
-// applied to the address in network byte order.
+// MAPPED-ADDRESS and the three XOR address attributes, RFC 8489 sections 14.1 and 14.2 and
+// RFC 8656 sections 18.3 and 18.5. The XOR key is the magic cookie for IPv4 and the magic
+// cookie followed by the transaction ID for IPv6, each applied to the address in network byte
+// order.
 internal static class StunAddress
 {
   private const ushort FamilyIpv4 = 0x0001;
   private const ushort FamilyIpv6 = 0x0002;
 
-  internal static StunAttribute CreateXorMappedAddress(IPEndPoint endpoint, ReadOnlySpan<byte> transactionId)
+  internal static StunAttribute CreateXorAddress(ushort type, IPEndPoint endpoint, ReadOnlySpan<byte> transactionId)
   {
     if (transactionId.Length != 12)
     {
@@ -32,7 +33,12 @@ internal static class StunAddress
     BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2), (ushort)(endpoint.Port ^ (StunMessage.MagicCookie >> 16)));
     Xor(address, transactionId, family);
     address.CopyTo(bytes, 4);
-    return new StunAttribute(StunAttributeType.XorMappedAddress, bytes.Length, bytes);
+    return new StunAttribute(type, bytes.Length, bytes);
+  }
+
+  internal static StunAttribute CreateXorMappedAddress(IPEndPoint endpoint, ReadOnlySpan<byte> transactionId)
+  {
+    return CreateXorAddress(StunAttributeType.XorMappedAddress, endpoint, transactionId);
   }
 
   internal static bool TryDecode(StunAttribute attribute, ReadOnlySpan<byte> transactionId, bool xor, out IPEndPoint? endpoint)

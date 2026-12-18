@@ -6,14 +6,13 @@ using System.Text;
 
 namespace ControlR.WebRtc.Stun;
 
-// A STUN message of the single Binding method. RFC 8489.
+// A STUN message of the Binding method and the TURN methods. RFC 8489 and RFC 8656.
 public sealed class StunMessage
 {
   internal const int HeaderLength = 20;
   internal const uint MagicCookie = 0x2112A442;
   internal const int TransactionIdLength = 12;
 
-  private const ushort BindingMethod = 0x0001;
   private const ushort ClassBitsMask = 0x0110;
   private const uint FingerprintXor = 0x5354554e;
   private const int IntegritySha1Length = 20;
@@ -37,6 +36,12 @@ public sealed class StunMessage
     StunAttributeType.Fingerprint,
     StunAttributeType.IceControlled,
     StunAttributeType.IceControlling,
+    StunAttributeType.ChannelNumber,
+    StunAttributeType.Lifetime,
+    StunAttributeType.XorPeerAddress,
+    StunAttributeType.Data,
+    StunAttributeType.XorRelayedAddress,
+    StunAttributeType.RequestedTransport,
   ];
   private static readonly HashSet<ushort> _knownAttributeSet = [.. _knownAttributes];
 
@@ -48,9 +53,9 @@ public sealed class StunMessage
       throw new ArgumentException("The transaction id must be 96 bits. RFC 8489 section 5.", nameof(transactionId));
     }
 
-    if (GetMethod((ushort)messageType) != BindingMethod)
+    if (!Enum.IsDefined(messageType))
     {
-      throw new ArgumentException("Only the Binding method is defined. RFC 8489 section 5.2.", nameof(messageType));
+      throw new ArgumentException("The message type names a method or class this stack does not define. RFC 8489 section 5.2.", nameof(messageType));
     }
 
     MessageType = messageType;
@@ -73,17 +78,21 @@ public sealed class StunMessage
 
   public static bool TryParse(ReadOnlySpan<byte> data, [NotNullWhen(true)] out StunMessage? message, out string? error)
   {
-    return TryParse(data, null, false, out message, out error);
+    return TryParse(data, (StunCredential?)null, false, out message, out error);
   }
 
-  // With a password, the integrity is validated the way RFC 8489 section 9.1.3 prescribes:
-  // MESSAGE-INTEGRITY-SHA256 alone when it is present, otherwise MESSAGE-INTEGRITY. When
-  // requireMessageIntegrity is set, one of the two must be present.
   public static bool TryParse(ReadOnlySpan<byte> data, string? password, bool requireMessageIntegrity, [NotNullWhen(true)] out StunMessage? message, out string? error)
   {
-    if (requireMessageIntegrity && password is null)
+    return TryParse(data, password is null ? null : StunCredential.ShortTerm(password), requireMessageIntegrity, out message, out error);
+  }
+
+  // With a credential, RFC 8489 section 9.1.3 applies: MESSAGE-INTEGRITY-SHA256 alone when it
+  // is present, otherwise MESSAGE-INTEGRITY, and one of the two must be present when required.
+  public static bool TryParse(ReadOnlySpan<byte> data, StunCredential? credential, bool requireMessageIntegrity, [NotNullWhen(true)] out StunMessage? message, out string? error)
+  {
+    if (requireMessageIntegrity && credential is null)
     {
-      throw new ArgumentException("Requiring message integrity needs the password to validate it with.", nameof(password));
+      throw new ArgumentException("Requiring message integrity needs the credential to validate it with.", nameof(credential));
     }
 
     message = null;
@@ -106,9 +115,9 @@ public sealed class StunMessage
     }
 
     var messageType = BinaryPrimitives.ReadUInt16BigEndian(data);
-    if (GetMethod(messageType) != BindingMethod)
+    if (!Enum.IsDefined(typeof(StunMessageType), messageType))
     {
-      error = "Only the Binding method is defined. RFC 8489 section 5.2.";
+      error = "The message type names a method or class this stack does not define. RFC 8489 section 5.2.";
       return false;
     }
 
@@ -130,7 +139,7 @@ public sealed class StunMessage
       return false;
     }
 
-    if (password is null)
+    if (credential is null)
     {
       if (integrityOffset >= 0 || integritySha256Offset >= 0)
       {
@@ -148,7 +157,7 @@ public sealed class StunMessage
     }
     else if (integritySha256Offset >= 0)
     {
-      if (!ValidateIntegrity(data, integritySha256Offset, IntegritySha256Length, StunAttributeType.MessageIntegritySha256, password))
+      if (!ValidateIntegrity(data, integritySha256Offset, IntegritySha256Length, StunAttributeType.MessageIntegritySha256, credential.Key.Span))
       {
         error = "The MESSAGE-INTEGRITY-SHA256 attribute does not match the message. RFC 8489 section 14.6.";
         return false;
@@ -156,7 +165,7 @@ public sealed class StunMessage
     }
     else
     {
-      if (!ValidateIntegrity(data, integrityOffset, IntegritySha1Length, StunAttributeType.MessageIntegrity, password))
+      if (!ValidateIntegrity(data, integrityOffset, IntegritySha1Length, StunAttributeType.MessageIntegrity, credential.Key.Span))
       {
         error = "The MESSAGE-INTEGRITY attribute does not match the message. RFC 8489 section 14.5.";
         return false;
@@ -206,7 +215,7 @@ public sealed class StunMessage
       return false;
     }
 
-    return StunAddress.TryDecode(attribute, TransactionId.Span, type == StunAttributeType.XorMappedAddress, out endpoint);
+    return StunAddress.TryDecode(attribute, TransactionId.Span, StunAttributeType.IsXorEncoded(type), out endpoint);
   }
 
   public bool TryGetErrorCode([NotNullWhen(true)] out StunErrorCode? errorCode)
@@ -226,6 +235,20 @@ public sealed class StunMessage
     }
 
     errorCode = new StunErrorCode(codeClass * 100 + number, Encoding.UTF8.GetString(value[4..]));
+    return true;
+  }
+
+  // The attribute value without its wire padding, which is how an attribute is echoed back
+  // unchanged, the NONCE and REALM of a retry for instance.
+  public bool TryGetRaw(ushort type, out ReadOnlyMemory<byte> value)
+  {
+    if (!TryGetAttribute(type, out var attribute))
+    {
+      value = default;
+      return false;
+    }
+
+    value = attribute.PaddedValue[..attribute.Length];
     return true;
   }
 
@@ -274,17 +297,23 @@ public sealed class StunMessage
   }
 
   // Appends the integrity attributes and then FINGERPRINT, which must be last. RFC 8489 sections
-  // 14.5 to 14.7 compute each HMAC over the message with the header length adjusted to the end of
-  // its own attribute. With both algorithms SHA-1 precedes SHA-256, the section 9.1.2 request form.
+  // 14.5 to 14.7 compute each HMAC over the message with the header length adjusted to the end of its own attribute.
   public byte[] WriteSigned(string password, StunIntegrityAlgorithm algorithm, bool includeFingerprint = true)
   {
     ArgumentNullException.ThrowIfNull(password);
+    return WriteSigned(StunCredential.ShortTerm(password), algorithm, includeFingerprint);
+  }
+
+  public byte[] WriteSigned(StunCredential credential, StunIntegrityAlgorithm algorithm, bool includeFingerprint = true)
+  {
+    ArgumentNullException.ThrowIfNull(credential);
     if (Contains(StunAttributeType.MessageIntegrity) || Contains(StunAttributeType.MessageIntegritySha256) || Contains(StunAttributeType.Fingerprint))
     {
       throw new InvalidOperationException("Build the message without integrity or fingerprint attributes; this method appends them.");
     }
 
     var attributesEnd = HeaderLength + AttributesLength();
+    // With both algorithms SHA-1 precedes SHA-256, the RFC 8489 section 9.1.2 request form.
     var sha1Offset = algorithm is StunIntegrityAlgorithm.Sha1 or StunIntegrityAlgorithm.Sha1AndSha256 ? attributesEnd : -1;
     var sha256Offset = algorithm is not (StunIntegrityAlgorithm.Sha256 or StunIntegrityAlgorithm.Sha1AndSha256)
         ? -1
@@ -297,7 +326,7 @@ public sealed class StunMessage
     var bytes = new byte[total];
     WriteHeader(bytes, (ushort)(total - HeaderLength));
     WriteAttributes(bytes);
-    var key = Encoding.UTF8.GetBytes(password);
+    var key = credential.Key.Span;
 
     if (sha1Offset >= 0)
     {
@@ -375,13 +404,6 @@ public sealed class StunMessage
     }
 
     return crc ^ 0xFFFFFFFFu;
-  }
-
-  private static ushort GetMethod(ushort messageType)
-  {
-    // The method is split across the type field: M0-M3 at 0x000F, M4-M6 at 0x00E0, M7-M11 at
-    // 0x3E00. RFC 8489 section 5.
-    return (ushort)((messageType & 0x000F) | ((messageType & 0x00E0) << 1) | ((messageType & 0x3E00) << 2));
   }
 
   private static bool TryReadAttributes(ReadOnlySpan<byte> data, out List<StunAttribute> attributes, out int integrityOffset, out int integritySha256Offset, out int fingerprintOffset, out string? error)
@@ -489,13 +511,12 @@ public sealed class StunMessage
     return true;
   }
 
-  private static bool ValidateIntegrity(ReadOnlySpan<byte> data, int attributeOffset, int integrityLength, ushort integrityType, string password)
+  private static bool ValidateIntegrity(ReadOnlySpan<byte> data, int attributeOffset, int integrityLength, ushort integrityType, ReadOnlySpan<byte> key)
   {
     // RFC 8489 sections 14.5 and 14.6: the input ends before the integrity attribute and the
     // header length points to the end of that attribute, not the end of the datagram.
     var adjusted = data.ToArray();
     BinaryPrimitives.WriteUInt16BigEndian(adjusted.AsSpan(2), (ushort)(attributeOffset + 4 + integrityLength - HeaderLength));
-    var key = Encoding.UTF8.GetBytes(password);
     var mac = integrityType == StunAttributeType.MessageIntegrity
       ? HMACSHA1.HashData(key, adjusted.AsSpan(0, attributeOffset))
       : HMACSHA256.HashData(key, adjusted.AsSpan(0, attributeOffset));
@@ -511,18 +532,6 @@ public sealed class StunMessage
     }
 
     return length;
-  }
-
-  private bool TryGetRaw(ushort type, out ReadOnlyMemory<byte> value)
-  {
-    if (!TryGetAttribute(type, out var attribute))
-    {
-      value = default;
-      return false;
-    }
-
-    value = attribute.PaddedValue[..attribute.Length];
-    return true;
   }
 
   private void WriteAttributes(byte[] bytes)

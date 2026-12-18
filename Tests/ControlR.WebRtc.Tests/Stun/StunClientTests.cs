@@ -14,7 +14,7 @@ public class StunClientTests
     var (client, sends) = BuildClient(gate.Task);
     var request = BuildRequest();
 
-    var pendingRequest = client.RequestAsync(request, null, Send(sends), CancellationToken.None);
+    var pendingRequest = client.RequestAsync(request, (string?)null, Send(sends), CancellationToken.None);
     Assert.Single(sends);
 
     client.CancelTransaction(request.TransactionId.Span);
@@ -69,7 +69,7 @@ public class StunClientTests
     var (client, _) = BuildClient(delayOverride: (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token));
     var request = BuildRequest();
 
-    var pendingRequest = client.RequestAsync(request, null, Send([]), cancellation.Token);
+    var pendingRequest = client.RequestAsync(request, (string?)null, Send([]), cancellation.Token);
     cancellation.Cancel();
 
     await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pendingRequest);
@@ -82,7 +82,7 @@ public class StunClientTests
     var (client, _) = BuildClient(gate.Task);
     var request = BuildRequest();
 
-    var pendingRequest = client.RequestAsync(request, null, Send([]), CancellationToken.None);
+    var pendingRequest = client.RequestAsync(request, (string?)null, Send([]), CancellationToken.None);
     var error = new StunMessage(StunMessageType.BindingErrorResponse, request.TransactionId, [StunAttribute.ErrorCode(487, "Role Conflict")]);
     Assert.True(client.TryHandleResponse(error.Write()));
 
@@ -100,7 +100,7 @@ public class StunClientTests
     var request = BuildRequest();
     var response = BuildSuccessResponse(request.TransactionId.ToArray());
 
-    var pendingRequest = client.RequestAsync(request, null, Send([]), CancellationToken.None, new IPEndPoint(IPAddress.Parse("203.0.113.9"), 3478));
+    var pendingRequest = client.RequestAsync(request, (string?)null, Send([]), CancellationToken.None, new IPEndPoint(IPAddress.Parse("203.0.113.9"), 3478));
 
     Assert.False(client.TryHandleResponse(response.Write()));
 
@@ -120,7 +120,7 @@ public class StunClientTests
     var expected = new IPEndPoint(IPAddress.Parse("203.0.113.9"), 3478);
     var other = new IPEndPoint(IPAddress.Parse("203.0.113.10"), 3478);
 
-    var pendingRequest = client.RequestAsync(request, null, Send([]), CancellationToken.None, expected);
+    var pendingRequest = client.RequestAsync(request, (string?)null, Send([]), CancellationToken.None, expected);
 
     Assert.False(client.TryHandleResponse(response.Write(), other));
     Assert.True(client.TryHandleResponse(response.Write(), expected));
@@ -138,7 +138,7 @@ public class StunClientTests
     var request = BuildRequest();
     var response = BuildSuccessResponse(request.TransactionId.ToArray());
 
-    var pendingRequest = client.RequestAsync(request, null, Send(sends), CancellationToken.None);
+    var pendingRequest = client.RequestAsync(request, (string?)null, Send(sends), CancellationToken.None);
     Assert.True(client.TryHandleResponse(response.Write()));
 
     var result = await pendingRequest;
@@ -157,7 +157,7 @@ public class StunClientTests
       return Task.CompletedTask;
     });
 
-    var result = await client.RequestAsync(BuildRequest(), null, Send(sends), CancellationToken.None);
+    var result = await client.RequestAsync(BuildRequest(), (string?)null, Send(sends), CancellationToken.None);
 
     Assert.Null(result);
 
@@ -176,7 +176,7 @@ public class StunClientTests
     var (client, _) = BuildClient();
     var response = BuildSuccessResponse(StunMessage.GenerateTransactionId());
 
-    await Assert.ThrowsAsync<ArgumentException>(() => client.RequestAsync(response, null, Send([]), CancellationToken.None));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.RequestAsync(response, (string?)null, Send([]), CancellationToken.None));
   }
 
   [Fact]
@@ -186,9 +186,9 @@ public class StunClientTests
     var (client, sends) = BuildClient(gate.Task);
     var request = BuildRequest();
 
-    var pendingRequest = client.RequestAsync(request, null, Send(sends), CancellationToken.None);
+    var pendingRequest = client.RequestAsync(request, (string?)null, Send(sends), CancellationToken.None);
 
-    await Assert.ThrowsAsync<ArgumentException>(() => client.RequestAsync(request, null, Send(sends), CancellationToken.None));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.RequestAsync(request, (string?)null, Send(sends), CancellationToken.None));
 
     gate.SetResult();
     Assert.Null(await pendingRequest);
@@ -201,7 +201,7 @@ public class StunClientTests
     var (client, _) = BuildClient(gate.Task);
     var request = BuildRequest();
 
-    var pendingRequest = client.RequestAsync(request, null, Send([]), CancellationToken.None);
+    var pendingRequest = client.RequestAsync(request, (string?)null, Send([]), CancellationToken.None);
     var signed = BuildSuccessResponse(request.TransactionId.ToArray());
 
     Assert.False(client.TryHandleResponse(signed.WriteSigned("other", StunIntegrityAlgorithm.Sha1)));

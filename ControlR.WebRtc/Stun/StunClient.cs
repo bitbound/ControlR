@@ -70,15 +70,23 @@ public sealed class StunClient
     }
   }
 
-  // Sends the request and completes when its response arrives, the retransmission budget is
-  // spent (null), or the token or an owner cancellation ends it. A request with a password is
-  // authenticated, and its response must then carry a valid MESSAGE-INTEGRITY or
-  // MESSAGE-INTEGRITY-SHA256 attribute. When expectedRemoteEndPoint is given, only a datagram
-  // from that address completes the transaction, which is the connectivity-check symmetry of
-  // RFC 8445 section 7.2.5.2.1.
-  public async Task<StunMessage?> RequestAsync(
+  // Completes with the response, with null once the retransmission budget is spent, or throws
+  // on cancellation. A credentialed request needs a response with a matching integrity attribute,
+  // and only a datagram from expectedRemoteEndPoint completes the transaction, the check
+  // symmetry of RFC 8445 section 7.2.5.2.1.
+  public Task<StunMessage?> RequestAsync(
       StunMessage request,
       string? password,
+      Func<byte[], CancellationToken, Task> sendAsync,
+      CancellationToken cancellationToken,
+      IPEndPoint? expectedRemoteEndPoint = null)
+  {
+    return RequestAsync(request, password is null ? null : StunCredential.ShortTerm(password), sendAsync, cancellationToken, expectedRemoteEndPoint);
+  }
+
+  public async Task<StunMessage?> RequestAsync(
+      StunMessage request,
+      StunCredential? credential,
       Func<byte[], CancellationToken, Task> sendAsync,
       CancellationToken cancellationToken,
       IPEndPoint? expectedRemoteEndPoint = null)
@@ -91,12 +99,12 @@ public sealed class StunClient
     }
 
     var key = ToKey(request.TransactionId.Span);
-    var datagram = password is null
+    var datagram = credential is null
         ? request.Write()
-        : request.WriteSigned(password, StunIntegrityAlgorithm.Sha1AndSha256);
+        : request.WriteSigned(credential, StunIntegrityAlgorithm.Sha1AndSha256);
     var pending = new PendingTransaction(
         key,
-        password,
+        credential,
         expectedRemoteEndPoint,
         new TaskCompletionSource<StunMessage?>(TaskCreationOptions.RunContinuationsAsynchronously));
     if (!_pending.TryAdd(key, pending))
@@ -142,7 +150,7 @@ public sealed class StunClient
 
     // An unauthenticated transaction ignores responses carrying integrity, and an authenticated
     // one demands it. RFC 8489 sections 7 and 9.1.3.
-    if (!StunMessage.TryParse(data, pending.Password, pending.Password is not null, out var response, out _))
+    if (!StunMessage.TryParse(data, pending.Credential, pending.Credential is not null, out var response, out _))
     {
       return false;
     }
@@ -206,7 +214,7 @@ public sealed class StunClient
 
   private sealed record PendingTransaction(
       string Key,
-      string? Password,
+      StunCredential? Credential,
       IPEndPoint? ExpectedRemoteEndPoint,
       TaskCompletionSource<StunMessage?> Completion)
   {

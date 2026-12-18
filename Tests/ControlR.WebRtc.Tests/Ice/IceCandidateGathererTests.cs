@@ -1,6 +1,8 @@
 using System.Net;
 using ControlR.WebRtc.Ice;
 using ControlR.WebRtc.Stun;
+using ControlR.WebRtc.Tests.Turn;
+using ControlR.WebRtc.Turn;
 
 namespace ControlR.WebRtc.Tests.Ice;
 
@@ -61,6 +63,43 @@ public class IceCandidateGathererTests
     {
       await DisposeAllAsync(gathered);
     }
+  }
+
+  [Fact]
+  public async Task GatherRelayedAsync_WhenTheServerAllocates_BuildsTheRelayCandidateFromTheRelayedAddress()
+  {
+    // RFC 8445 section 5.1.1.2 makes the XOR-RELAYED-ADDRESS the candidate, and section 3 makes
+    // its related address the mapped address of the same response.
+    await using var server = new FakeTurnServer();
+    server.Start();
+    await using var clientTransport = new IceUdpTransport(new IPEndPoint(IPAddress.Loopback, 0));
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    var host = new GatheredHostCandidate(clientTransport, HostCandidateFor(clientTransport));
+
+    var relayed = await IceCandidateGatherer.GatherRelayedAsync(host, new TurnServer(server.EndPoint, "user", "pass"), timeout.Token, localPreference: 100);
+    await using var allocation = relayed?.Transport ?? throw new InvalidOperationException("The allocation was expected to succeed.");
+
+    var candidate = relayed.Candidate;
+    Assert.Equal(IceCandidateType.Relay, candidate.Type);
+    Assert.Equal(server.RelayedEndPoint, candidate.EndPoint);
+    Assert.Equal(allocation.BaseEndPoint, candidate.RelatedEndPoint);
+    Assert.Equal(IceCandidate.ComputePriority(IceCandidateType.Relay, 100, 1), candidate.Priority);
+    Assert.Equal(IceCandidate.ComputeFoundation(IceCandidateType.Relay, server.RelayedEndPoint.Address, server.EndPoint.Address), candidate.Foundation);
+    Assert.EndsWith($" typ relay raddr {IPAddress.Loopback} rport {allocation.BaseEndPoint.Port}", candidate.ToString(), StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task GatherRelayedAsync_WhenTheServerRejectsTheCredentials_ReturnsNull()
+  {
+    await using var server = new FakeTurnServer(rejectCredentials: true);
+    server.Start();
+    await using var clientTransport = new IceUdpTransport(new IPEndPoint(IPAddress.Loopback, 0));
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    var host = new GatheredHostCandidate(clientTransport, HostCandidateFor(clientTransport));
+
+    var relayed = await IceCandidateGatherer.GatherRelayedAsync(host, new TurnServer(server.EndPoint, "user", "wrong"), timeout.Token);
+
+    Assert.Null(relayed);
   }
 
   [Fact]

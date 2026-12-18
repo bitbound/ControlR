@@ -6,14 +6,13 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using ControlR.WebRtc.Dtls;
 using ControlR.WebRtc.Stun;
+using ControlR.WebRtc.Turn;
 
 namespace ControlR.WebRtc.Ice;
 
-// Drives connectivity checks with one peer per RFC 8445: gathers candidates, answers inbound
-// checks as a STUN server, schedules ordinary and triggered checks on Ta, learns
-// peer-reflexive candidates, nominates one pair as the controlling agent, keeps NAT bindings
-// alive with Binding indications, and concludes the session. M2 covers host and
-// server-reflexive candidates over UDP in a single one-component checklist.
+// Drives connectivity checks with one peer per RFC 8445: gathers host, server-reflexive, and
+// relayed candidates over UDP, answers inbound checks, schedules checks on Ta, nominates a pair,
+// keeps NAT bindings alive, and conveys candidates as they come for a trickling peer (RFC 8838).
 public sealed class IceAgent : IAsyncDisposable
 {
   // RFC 8839 section 5.1 ICE-CHAR subset for the generated short-term credentials.
@@ -22,9 +21,14 @@ public sealed class IceAgent : IAsyncDisposable
   private const int LocalUsernameFragmentLength = 8;
 
   // RFC 8445 section 11 Tr of 15 seconds and section 14.2 default Ta of 50 ms.
+  // The gathering cap is this stack's own, since RFC 8445 sets none. A silent server would
+  // otherwise hold gathering for about forty seconds.
+  private static readonly TimeSpan _defaultGatheringTimeout = TimeSpan.FromSeconds(5);
   private static readonly TimeSpan _defaultKeepaliveInterval = TimeSpan.FromSeconds(15);
   private static readonly TimeSpan _defaultPacingInterval = TimeSpan.FromMilliseconds(50);
 
+  private readonly List<TurnAllocation> _allocations = [];
+  private readonly Dictionary<IPEndPoint, TurnAllocation> _allocationsByRelayed = [];
   private readonly CancellationTokenSource _closed = new();
   private readonly TaskCompletionSource<IceCandidatePair> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
   private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
@@ -38,6 +42,7 @@ public sealed class IceAgent : IAsyncDisposable
   private readonly Dictionary<IceCandidatePair, byte[]> _pendingChecks = new(ReferenceEqualityComparer.Instance);
   private readonly List<IceCandidate> _remoteCandidates = [];
   private readonly IPEndPoint? _stunServer;
+  private readonly IReadOnlyList<TurnServer> _turnServers;
 
   private IceChecklist _checklist;
   private int _disposed;
@@ -45,6 +50,7 @@ public sealed class IceAgent : IAsyncDisposable
   private bool _nominatedSucceeded;
   private Task? _pacingLoop;
   private bool _remoteCredentialsSupplied;
+  private bool _remoteGatheringCompleted;
   private string? _remotePassword;
   private string? _remoteUsernameFragment;
   private IceCandidatePair? _selectedPair;
@@ -58,17 +64,22 @@ public sealed class IceAgent : IAsyncDisposable
       TimeSpan? pacingInterval = null,
       TimeSpan? keepaliveInterval = null,
       Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
-      int pairCountLimit = IceChecklist.DefaultPairCountLimit)
+      int pairCountLimit = IceChecklist.DefaultPairCountLimit,
+      IReadOnlyList<TurnServer>? turnServers = null,
+      TimeSpan? gatheringTimeout = null)
   {
     Role = role;
     _stunServer = stunServer;
     _includeLoopbackCandidates = includeLoopbackCandidates;
+    _turnServers = turnServers ?? [];
+    GatheringTimeout = gatheringTimeout ?? _defaultGatheringTimeout;
     PacingInterval = pacingInterval ?? _defaultPacingInterval;
     KeepaliveInterval = keepaliveInterval ?? _defaultKeepaliveInterval;
     // RFC 8445 section 11 forbids a Tr below 15 seconds and section 14.2 forbids checks sent
     // more often than once every 5 ms.
     ArgumentOutOfRangeException.ThrowIfLessThan(PacingInterval, TimeSpan.FromMilliseconds(5));
     ArgumentOutOfRangeException.ThrowIfLessThan(KeepaliveInterval, TimeSpan.FromSeconds(15));
+    ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(GatheringTimeout, TimeSpan.Zero);
     _delayAsync = delayAsync ?? Task.Delay;
     _pairCountLimit = pairCountLimit;
     _checklist = new IceChecklist(pairCountLimit);
@@ -80,6 +91,10 @@ public sealed class IceAgent : IAsyncDisposable
   // Fires for each local candidate as gathering produces it, the trickle of the RFC 8839
   // candidate exchange.
   public event Action<IceCandidate>? LocalCandidateDiscovered;
+
+  // Fires once gathering has finished or its cap has run out, the moment to convey the
+  // end-of-candidates indication of RFC 8838 section 13.
+  public event Action? LocalGatheringCompleted;
 
   // Fires when an inbound request arrives from an address that is not a known remote candidate,
   // the peer-reflexive learning of RFC 8445 section 7.3.1.3.
@@ -99,6 +114,7 @@ public sealed class IceAgent : IAsyncDisposable
     }
   }
   public Task<IceCandidatePair> Completion => _completion.Task;
+  public TimeSpan GatheringTimeout { get; }
   public TimeSpan KeepaliveInterval { get; }
   public IReadOnlyList<IceCandidate> LocalCandidates
   {
@@ -143,8 +159,16 @@ public sealed class IceAgent : IAsyncDisposable
     ArgumentNullException.ThrowIfNull(candidates);
     ArgumentNullException.ThrowIfNull(remoteUsernameFragment);
     ArgumentNullException.ThrowIfNull(remotePassword);
+    var added = new List<IceCandidate>();
     lock (_gate)
     {
+      if (_remoteGatheringCompleted)
+      {
+        // RFC 8838 section 14: after the peer's end-of-candidates indication, a candidate that
+        // still arrives belongs to no session in force and is ignored.
+        return;
+      }
+
       _remoteUsernameFragment = remoteUsernameFragment;
       _remotePassword = remotePassword;
       _remoteCredentialsSupplied = true;
@@ -157,6 +181,7 @@ public sealed class IceAgent : IAsyncDisposable
         if (!_remoteCandidates.Any(existing => existing.EndPoint.Equals(candidate.EndPoint) && existing.ComponentId == candidate.ComponentId))
         {
           _remoteCandidates.Add(candidate);
+          added.Add(candidate);
         }
       }
 
@@ -165,6 +190,18 @@ public sealed class IceAgent : IAsyncDisposable
       if (_selectedPair is null)
       {
         RebuildChecklist();
+      }
+    }
+
+    // RFC 8445 section 7.2.1: a relay forwards nothing from a peer until a permission exists
+    // for its address, so each new address of the relayed family is permitted before any check
+    // asks for it.
+    foreach (var allocation in _allocations)
+    {
+      var relayedFamily = allocation.RelayedEndPoint?.AddressFamily;
+      foreach (var address in added.Select(static candidate => candidate.Address).Where(address => address.AddressFamily == relayedFamily).Distinct())
+      {
+        _ = PermitAsync(allocation, address);
       }
     }
   }
@@ -177,6 +214,11 @@ public sealed class IceAgent : IAsyncDisposable
     }
 
     _closed.Cancel();
+    foreach (var allocation in _allocations)
+    {
+      await allocation.DisposeAsync().ConfigureAwait(false);
+    }
+
     foreach (var host in _hosts)
     {
       await host.Transport.DisposeAsync().ConfigureAwait(false);
@@ -197,25 +239,47 @@ public sealed class IceAgent : IAsyncDisposable
     _closed.Dispose();
   }
 
+  // Records the peer's end-of-candidates indication. RFC 8838 section 14: no candidate can
+  // arrive for the session after it, so a checklist that formed no pair has failed at once.
+  public void EndRemoteCandidates()
+  {
+    lock (_gate)
+    {
+      _remoteGatheringCompleted = true;
+      if (_selectedPair is null && _remoteCredentialsSupplied && _checklist.Pairs.Count == 0)
+      {
+        _checklist.Fail();
+        _completion.TrySetException(new IceConnectivityFailedException());
+      }
+    }
+  }
+
   // Returns the selected pair's socket as a datagram channel to the peer, or null until a pair
   // is selected.
   public IDtlsDatagramTransport? OpenSelectedPair()
   {
     lock (_gate)
     {
-      if (_selectedPair is null
-          || !_hostsByBase.TryGetValue(_selectedPair.BaseEndPoint, out var host)
-          || host is null)
+      if (_selectedPair is null || !TryResolveTransport(_selectedPair.Local, out var transport) || transport is null)
       {
         return null;
       }
 
-      return new IcePairDatagramTransport(host.Transport, _selectedPair.Remote.EndPoint);
+      var remote = _selectedPair.Remote.EndPoint;
+      if (transport is TurnAllocation allocation)
+      {
+        // RFC 8445 section 11 recommends a channel once ICE completes, and RFC 8656 section 12.5
+        // lets the server then send ChannelData instead of Data indications.
+        _ = BindChannelAsync(allocation, remote);
+      }
+
+      return new IcePairDatagramTransport(transport, remote);
     }
   }
 
-  // Gathers host candidates and, with a STUN server configured, the server-reflexive ones,
-  // wires each socket to answer inbound checks, then starts the Ta-paced check loop.
+  // Gathers host, server-reflexive, and relayed candidates, wires each transport to answer
+  // inbound checks, and starts the Ta-paced check loop. Gathering ends at the cap even if a
+  // server stays silent.
   public async Task StartAsync(CancellationToken cancellationToken = default)
   {
     ObjectDisposedException.ThrowIf(_disposed != 0, this);
@@ -228,7 +292,7 @@ public sealed class IceAgent : IAsyncDisposable
     {
       host.Transport.RequestVerificationPassword = LocalPassword;
       var captured = host;
-      host.Transport.RequestReceived += (message, remote) => OnBindingRequest(message, remote, captured);
+      host.Transport.RequestReceived += (message, remote) => OnBindingRequest(message, remote, captured.Transport, captured.Candidate);
       _hosts.Add(host);
       _hostsByBase[host.Candidate.EndPoint] = host;
       lock (_gate)
@@ -239,9 +303,14 @@ public sealed class IceAgent : IAsyncDisposable
       Raise(LocalCandidateDiscovered, host.Candidate);
     }
 
+    // RFC 8445 sets no gathering cap. RFC 8838 section 13 lets an agent convey the end of its
+    // candidates once gathering has gone on too long, so one deadline bounds every server.
+    using var gathering = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    gathering.CancelAfter(GatheringTimeout);
+
     if (_stunServer is not null)
     {
-      var gathered = await Task.WhenAll(_hosts.Select((host, index) => IceCandidateGatherer.GatherServerReflexiveAsync(host, _stunServer, cancellationToken, (ushort)(IceCandidateGatherer.DefaultLocalPreference - index)))).ConfigureAwait(false);
+      var gathered = await Task.WhenAll(_hosts.Select((host, index) => IceCandidateGatherer.GatherServerReflexiveAsync(host, _stunServer, gathering.Token, (ushort)(IceCandidateGatherer.DefaultLocalPreference - index)))).ConfigureAwait(false);
       foreach (var candidate in gathered)
       {
         if (candidate is null)
@@ -249,14 +318,39 @@ public sealed class IceAgent : IAsyncDisposable
           continue;
         }
 
-        lock (_gate)
+        if (AddLocalCandidate(candidate))
         {
-          if (!_localCandidates.Any(existing => existing.EndPoint.Equals(candidate.EndPoint)))
-          {
-            _localCandidates.Add(candidate);
-          }
+          Raise(LocalCandidateDiscovered, candidate);
+        }
+      }
+    }
+
+    // One allocation per TURN server and host address of its family, each on its own socket
+    // from the same base the server-reflexive lookup used.
+    foreach (var server in _turnServers)
+    {
+      var bases = _hosts.Where(host => host.Candidate.Address.AddressFamily == server.EndPoint.AddressFamily).ToArray();
+      var gathered = await Task.WhenAll(bases.Select((host, index) => IceCandidateGatherer.GatherRelayedAsync(host, server, gathering.Token, (ushort)(IceCandidateGatherer.DefaultLocalPreference - index)))).ConfigureAwait(false);
+      foreach (var relayed in gathered)
+      {
+        if (relayed is null)
+        {
+          continue;
         }
 
+        var candidate = relayed.Candidate;
+        if (!AddLocalCandidate(candidate))
+        {
+          // RFC 8445 section 5.1.1.2 discards a relayed candidate identical to one already
+          // gathered, and its allocation goes with it.
+          await relayed.Transport.DisposeAsync().ConfigureAwait(false);
+          continue;
+        }
+
+        relayed.Transport.RequestVerificationPassword = LocalPassword;
+        relayed.Transport.RequestReceived += (message, remote) => OnBindingRequest(message, remote, relayed.Transport, candidate);
+        _allocations.Add(relayed.Transport);
+        _allocationsByRelayed[candidate.EndPoint] = relayed.Transport;
         Raise(LocalCandidateDiscovered, candidate);
       }
     }
@@ -266,6 +360,8 @@ public sealed class IceAgent : IAsyncDisposable
       RebuildChecklist();
       _pacingLoop = Task.Run(() => RunPacingLoopAsync(_closed.Token), _closed.Token);
     }
+
+    Raise(LocalGatheringCompleted);
   }
 
   private static StunMessage BuildErrorResponse(StunMessage request)
@@ -310,6 +406,17 @@ public sealed class IceAgent : IAsyncDisposable
     return BinaryPrimitives.ReadUInt64BigEndian(RandomNumberGenerator.GetBytes(8));
   }
 
+  private static void Raise(Action? handler)
+  {
+    try
+    {
+      handler?.Invoke();
+    }
+    catch (Exception)
+    {
+    }
+  }
+
   // A faulty subscriber must not fault the receive loop, the pacing loop or the caller of
   // StartAsync, so handler exceptions are dropped at the event boundary.
   private static void Raise<T>(Action<T>? handler, T argument)
@@ -329,6 +436,23 @@ public sealed class IceAgent : IAsyncDisposable
         || response.TryGetEndpoint(StunAttributeType.MappedAddress, out mapped);
   }
 
+  // A candidate whose transport address is already gathered is not kept, which RFC 8445
+  // section 5.1.1.2 requires of a relayed one. Callers raise the discovered event only for an
+  // added candidate.
+  private bool AddLocalCandidate(IceCandidate candidate)
+  {
+    lock (_gate)
+    {
+      if (_localCandidates.Any(existing => existing.EndPoint.Equals(candidate.EndPoint)))
+      {
+        return false;
+      }
+
+      _localCandidates.Add(candidate);
+      return true;
+    }
+  }
+
   // RFC 8445 section 7.2.5.1: the loser of a role conflict switches roles, changes the
   // tiebreaker, and rechecks the pair that drew the 487.
   private void ApplyRoleConflictResponse(IceCandidatePair pair)
@@ -342,9 +466,22 @@ public sealed class IceAgent : IAsyncDisposable
     }
   }
 
-  // RFC 8445 sections 7.3.1.1 through 7.3.1.5 for an inbound connectivity check. The pump has
-  // already authenticated the request against the local password.
-  private void OnBindingRequest(StunMessage request, IPEndPoint remote, GatheredHostCandidate host)
+  // RFC 8445 section 11 recommends a channel towards the remote candidate once ICE completes.
+  // A bind that fails leaves the pair on Send and Data indications, which carry the same data.
+  private async Task BindChannelAsync(TurnAllocation allocation, IPEndPoint remote)
+  {
+    try
+    {
+      await allocation.BindChannelAsync(remote, _closed.Token).ConfigureAwait(false);
+    }
+    catch (Exception exception) when (exception is TurnException or OperationCanceledException or ObjectDisposedException or SocketException)
+    {
+    }
+  }
+
+  // RFC 8445 sections 7.3.1.1 through 7.3.1.5 for an inbound check the transport already
+  // authenticated, which reached the given local candidate.
+  private void OnBindingRequest(StunMessage request, IPEndPoint remote, IIceTransport transport, IceCandidate local)
   {
     if (!request.IsRequest)
     {
@@ -369,7 +506,7 @@ public sealed class IceAgent : IAsyncDisposable
     var unknownTypes = request.GetUnknownComprehensionRequiredAttributes();
     if (unknownTypes.Count > 0)
     {
-      host.Transport.SendSigned(BuildUnknownAttributesErrorResponse(request, unknownTypes), LocalPassword, answerAlgorithm, remote);
+      transport.SendSigned(BuildUnknownAttributesErrorResponse(request, unknownTypes), LocalPassword, answerAlgorithm, remote);
       return;
     }
 
@@ -392,7 +529,7 @@ public sealed class IceAgent : IAsyncDisposable
         var retainsRole = Role == IceRole.Controlling ? _tieBreaker >= peerTieBreaker : _tieBreaker < peerTieBreaker;
         if (retainsRole)
         {
-          host.Transport.SendSigned(BuildErrorResponse(request), LocalPassword, answerAlgorithm, remote);
+          transport.SendSigned(BuildErrorResponse(request), LocalPassword, answerAlgorithm, remote);
           return;
         }
 
@@ -400,9 +537,9 @@ public sealed class IceAgent : IAsyncDisposable
         RebuildChecklist();
       }
 
-      host.Transport.SendSigned(BuildSuccessResponse(request, remote), LocalPassword, answerAlgorithm, remote);
+      transport.SendSigned(BuildSuccessResponse(request, remote), LocalPassword, answerAlgorithm, remote);
 
-      var remoteCandidate = _remoteCandidates.FirstOrDefault(candidate => candidate.EndPoint.Equals(remote) && candidate.ComponentId == host.Candidate.ComponentId);
+      var remoteCandidate = _remoteCandidates.FirstOrDefault(candidate => candidate.EndPoint.Equals(remote) && candidate.ComponentId == local.ComponentId);
       if (remoteCandidate is null)
       {
         if (_remoteCandidates.Count >= _pairCountLimit)
@@ -415,19 +552,19 @@ public sealed class IceAgent : IAsyncDisposable
         // priority is the request's PRIORITY and whose foundation is arbitrary and distinct.
         remoteCandidate = new IceCandidate
         {
-          Foundation = IceCandidate.ComputeFoundation(IceCandidateType.PeerReflexive, host.Candidate.Address, remote.Address, remote.Port.ToString(CultureInfo.InvariantCulture)),
+          Foundation = IceCandidate.ComputeFoundation(IceCandidateType.PeerReflexive, local.Address, remote.Address, remote.Port.ToString(CultureInfo.InvariantCulture)),
           Priority = peerPriority,
           Address = remote.Address,
           Port = remote.Port,
           Type = IceCandidateType.PeerReflexive,
-          ComponentId = host.Candidate.ComponentId,
+          ComponentId = local.ComponentId,
         };
         _remoteCandidates.Add(remoteCandidate);
         learned = remoteCandidate;
       }
 
       // Section 7.3.1.4: look the constructed pair up in the checklist and trigger a check.
-      var probe = new IceCandidatePair(host.Candidate, remoteCandidate, Role);
+      var probe = new IceCandidatePair(local, remoteCandidate, Role);
       var found = _checklist.FindPair(probe) ?? _checklist.AddPair(probe);
       if (found is null)
       {
@@ -453,7 +590,7 @@ public sealed class IceAgent : IAsyncDisposable
         {
           // Section 7.3.1.4: the triggered check replaces the in-progress transaction, which
           // stops retransmitting and must not be scored as a failure.
-          host.Transport.CancelRequest(supersededTransactionId);
+          transport.CancelRequest(supersededTransactionId);
         }
 
         _checklist.EnqueueTriggered(found);
@@ -608,7 +745,7 @@ public sealed class IceAgent : IAsyncDisposable
   private async Task PerformCheckAsync(IceCandidatePair pair, CancellationToken cancellationToken)
   {
     StunMessage request;
-    GatheredHostCandidate host;
+    IIceTransport transport;
     string remotePassword;
     lock (_gate)
     {
@@ -619,14 +756,14 @@ public sealed class IceAgent : IAsyncDisposable
         return;
       }
 
-      if (!_hostsByBase.TryGetValue(pair.BaseEndPoint, out GatheredHostCandidate? hostCandidate) || hostCandidate is null)
+      if (!TryResolveTransport(pair.Local, out var resolved) || resolved is null)
       {
         pair.State = IceCandidatePairState.Failed;
         TryCompleteLocked();
         return;
       }
 
-      host = hostCandidate;
+      transport = resolved;
 
       remotePassword = _remotePassword;
       request = IceConnectivityCheck.BuildRequest(
@@ -641,7 +778,7 @@ public sealed class IceAgent : IAsyncDisposable
     StunMessage? response;
     try
     {
-      response = await host.Transport.SendRequestAsync(request, remotePassword, pair.Remote.EndPoint, cancellationToken).ConfigureAwait(false);
+      response = await transport.SendRequestAsync(request, remotePassword, pair.Remote.EndPoint, cancellationToken).ConfigureAwait(false);
     }
     catch (OperationCanceledException)
     {
@@ -682,7 +819,7 @@ public sealed class IceAgent : IAsyncDisposable
         // RFC 8445 section 7.3.1.4: a cancelled transaction still waits for its response, so this
         // one counts, and it retires the triggered recheck that replaced it.
         _pendingChecks.Remove(pair);
-        host.Transport.CancelRequest(expectedTransactionId);
+        transport.CancelRequest(expectedTransactionId);
       }
     }
 
@@ -705,6 +842,18 @@ public sealed class IceAgent : IAsyncDisposable
     }
   }
 
+  // A permission the relay refuses leaves the pairs behind it to fail on their own checks.
+  private async Task PermitAsync(TurnAllocation allocation, IPAddress address)
+  {
+    try
+    {
+      await allocation.EnsurePermissionAsync(new IPEndPoint(address, 0)).ConfigureAwait(false);
+    }
+    catch (Exception exception) when (exception is TurnException or OperationCanceledException or ObjectDisposedException or SocketException)
+    {
+    }
+  }
+
   // RFC 8445 section 8.1.2: nomination ends the checks for its component. The pruned pairs'
   // in-progress transactions are cancelled, which retransmits no further and is not scored as a
   // failure. Callers hold the gate.
@@ -714,9 +863,10 @@ public sealed class IceAgent : IAsyncDisposable
     {
       if (removed.State == IceCandidatePairState.InProgress
           && _pendingChecks.TryGetValue(removed, out var transactionId)
-          && _hostsByBase.TryGetValue(removed.BaseEndPoint, out var host))
+          && TryResolveTransport(removed.Local, out var transport)
+          && transport is not null)
       {
-        host.Transport.CancelRequest(transactionId);
+        transport.CancelRequest(transactionId);
         _pendingChecks.Remove(removed);
       }
     }
@@ -742,6 +892,12 @@ public sealed class IceAgent : IAsyncDisposable
         stored.State = earlier.State == IceCandidatePairState.InProgress ? IceCandidatePairState.Waiting : earlier.State;
         stored.Nominated = earlier.Nominated;
       }
+    }
+
+    if (previous.State == IceChecklistState.Running && _selectedPair is null)
+    {
+      // RFC 8445 section 6.1.2.6 and RFC 8838 section 12 place every pair this rebuild formed.
+      fresh.SetInitialPairStates(previous);
     }
 
     foreach (var valid in previous.ValidPairs)
@@ -779,13 +935,13 @@ public sealed class IceAgent : IAsyncDisposable
       while (true)
       {
         await _delayAsync(KeepaliveInterval, cancellationToken).ConfigureAwait(false);
-        if (!_hostsByBase.TryGetValue(pair.BaseEndPoint, out var host))
+        if (!TryResolveTransport(pair.Local, out var transport) || transport is null)
         {
           return;
         }
 
         var indication = new StunMessage(StunMessageType.BindingIndication, StunMessage.GenerateTransactionId(), []);
-        host.Transport.Send(indication.WriteWithFingerprint(), pair.Remote.EndPoint);
+        transport.Send(indication.WriteWithFingerprint(), pair.Remote.EndPoint);
       }
     }
     catch (OperationCanceledException)
@@ -875,5 +1031,21 @@ public sealed class IceAgent : IAsyncDisposable
     }
 
     return null;
+  }
+
+  // RFC 8445 section 3 makes a relayed candidate its own base, so it speaks through its
+  // allocation and every other candidate through the host socket behind its base. Callers hold
+  // the gate.
+  private bool TryResolveTransport(IceCandidate local, [NotNullWhen(true)] out IIceTransport? transport)
+  {
+    if (local.Type == IceCandidateType.Relay)
+    {
+      transport = _allocationsByRelayed.GetValueOrDefault(local.EndPoint);
+      return transport is not null;
+    }
+
+    var baseEndPoint = local.Type == IceCandidateType.Host ? local.EndPoint : local.RelatedEndPoint;
+    transport = baseEndPoint is not null ? _hostsByBase.GetValueOrDefault(baseEndPoint)?.Transport : null;
+    return transport is not null;
   }
 }

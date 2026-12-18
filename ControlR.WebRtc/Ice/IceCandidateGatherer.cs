@@ -3,17 +3,19 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using ControlR.WebRtc.Stun;
+using ControlR.WebRtc.Turn;
 
 namespace ControlR.WebRtc.Ice;
 
-// Gathers the host candidates of RFC 8445 section 5.1.1.1 and the server-reflexive candidates
-// of section 5.1.1.2. Link-local addresses are never gathered and loopback is opt-in because
-// neither is reachable by a remote peer in the deployments this stack serves.
+// Gathers the host candidates of RFC 8445 section 5.1.1.1, the server-reflexive candidates of
+// section 5.1.1.2, and the relayed candidates of the same section through TURN. Link-local
+// addresses are never gathered and loopback is opt-in because neither is reachable by a remote
+// peer in the deployments this stack serves.
 public static class IceCandidateGatherer
 {
   // RFC 8445 section 5.1.2.1 requires the local preference to be unique among same-type
-  // candidates of one component, so host and server-reflexive candidates take descending
-  // values from this top of the allowed range.
+  // candidates of one component, so host, server-reflexive, and relayed candidates take
+  // descending values from this top of the allowed range.
   public const ushort DefaultLocalPreference = 65535;
 
   // Binds one socket per usable unicast address so each candidate has the dedicated socket the
@@ -57,6 +59,42 @@ public static class IceCandidateGatherer
     }
 
     return gathered;
+  }
+
+  // Allocates on the TURN server from the host candidate's address and turns the relayed
+  // transport address into a relay candidate. Null means the server gave no usable allocation,
+  // which is a gathering miss rather than a failure.
+  public static async Task<GatheredRelayedCandidate?> GatherRelayedAsync(GatheredHostCandidate host, TurnServer server, CancellationToken cancellationToken, ushort localPreference = DefaultLocalPreference)
+  {
+    ArgumentNullException.ThrowIfNull(host);
+    ArgumentNullException.ThrowIfNull(server);
+    var allocation = new TurnAllocation(server, host.Transport.LocalEndPoint.Address);
+    try
+    {
+      await allocation.AllocateAsync(cancellationToken).ConfigureAwait(false);
+    }
+    catch (Exception exception) when (exception is TurnException or OperationCanceledException or SocketException)
+    {
+      await allocation.DisposeAsync().ConfigureAwait(false);
+      return null;
+    }
+
+    var relayedEndPoint = allocation.RelayedEndPoint ?? throw new InvalidOperationException("A completed allocation has a relayed address.");
+    // RFC 8445 section 3 gives a relayed candidate the mapped address of the Allocate response
+    // as its related address.
+    var mappedEndPoint = allocation.MappedEndPoint ?? host.Transport.LocalEndPoint;
+    return new GatheredRelayedCandidate(
+        allocation,
+        new IceCandidate
+        {
+          Foundation = IceCandidate.ComputeFoundation(IceCandidateType.Relay, relayedEndPoint.Address, server.EndPoint.Address),
+          Priority = IceCandidate.ComputePriority(IceCandidateType.Relay, localPreference, 1),
+          Address = relayedEndPoint.Address,
+          Port = relayedEndPoint.Port,
+          Type = IceCandidateType.Relay,
+          RelatedAddress = mappedEndPoint.Address,
+          RelatedPort = mappedEndPoint.Port,
+        });
   }
 
   // Sends one Binding request from the host candidate's socket and turns the mapped address of

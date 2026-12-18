@@ -7,7 +7,7 @@ namespace ControlR.WebRtc.Ice;
 
 // A UDP socket bound to a local endpoint that pumps every received datagram through one
 // StunClient and hands the leftover requests and indications to its owner.
-public sealed class IceUdpTransport : IAsyncDisposable
+public sealed class IceUdpTransport : IIceTransport
 {
   private readonly CancellationTokenSource _closed = new();
   private readonly UdpClient _udp;

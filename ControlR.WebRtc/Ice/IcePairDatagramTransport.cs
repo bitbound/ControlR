@@ -3,14 +3,14 @@ using ControlR.WebRtc.Dtls;
 
 namespace ControlR.WebRtc.Ice;
 
-// Confines a host socket to the remote endpoint of one candidate pair, which is the datagram
-// channel a DTLS transport runs over.
+// Confines a candidate's transport to the remote endpoint of one candidate pair, which is the
+// datagram channel a DTLS transport runs over.
 internal sealed class IcePairDatagramTransport : IDtlsDatagramTransport
 {
   private readonly IPEndPoint _remote;
-  private readonly IceUdpTransport _transport;
+  private readonly IIceTransport _transport;
 
-  public IcePairDatagramTransport(IceUdpTransport transport, IPEndPoint remote)
+  public IcePairDatagramTransport(IIceTransport transport, IPEndPoint remote)
   {
     _transport = transport;
     _remote = remote;
