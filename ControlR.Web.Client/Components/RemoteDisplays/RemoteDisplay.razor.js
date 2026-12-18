@@ -18,9 +18,17 @@ class State {
   /** @type {boolean} */
   isDragging;
   /** @type {boolean} */
+  isAltHeld;
+  /** @type {boolean} */
+  isControlHeld;
+  /** @type {boolean} */
   isKeyboardLocked;
   /** @type {boolean} */
+  isMetaHeld;
+  /** @type {boolean} */
   isPanning;
+  /** @type {boolean} */
+  isShiftHeld;
   /** @type {boolean} */
   isSystemKeyCaptureEnabled;
   /** @type {Promise<void>} */
@@ -55,7 +63,11 @@ class State {
   constructor() {
     this.windowEventHandlers = [];
     this.documentEventHandlers = [];
+    this.isAltHeld = false;
+    this.isControlHeld = false;
     this.isKeyboardLocked = false;
+    this.isMetaHeld = false;
+    this.isShiftHeld = false;
     this.isSystemKeyCaptureEnabled = false;
     this.keyboardLockSync = Promise.resolve();
     this.touchList = { length: 0 };
@@ -528,6 +540,8 @@ export async function initialize(componentRef, canvasId) {
 
   /** @param {KeyboardEvent} ev */
   const onKeyDown = async (ev) => {
+    trackHeldModifier(state, ev, true);
+
     if (document.querySelector("input:focus") || document.querySelector("textarea:focus")) {
       return;
     }
@@ -540,13 +554,23 @@ export async function initialize(componentRef, canvasId) {
       ev.preventDefault();
     }
 
-    await state.invokeDotNet("SendKeyEvent", ev.key, ev.code, true, ev.ctrlKey, ev.shiftKey, isAltHeld(ev), ev.metaKey);
+    await state.invokeDotNet(
+      "SendKeyEvent",
+      ev.key,
+      ev.code,
+      true,
+      ev.ctrlKey || state.isControlHeld,
+      ev.shiftKey || state.isShiftHeld,
+      ev.altKey || isAltGraphActive(ev) || state.isAltHeld,
+      ev.metaKey || state.isMetaHeld);
   };
   window.addEventListener("keydown", onKeyDown, { passive: false });
   state.windowEventHandlers.push(new WindowEventHandler("keydown", onKeyDown));
 
   /** @param {KeyboardEvent} ev */
   const onKeyUp = (ev) => {
+    trackHeldModifier(state, ev, false);
+
     if (document.querySelector("input:focus") || document.querySelector("textarea:focus")) {
       return;
     }
@@ -557,12 +581,24 @@ export async function initialize(componentRef, canvasId) {
 
     ev.preventDefault();
 
-    state.invokeDotNet("SendKeyEvent", ev.key, ev.code, false, ev.ctrlKey, ev.shiftKey, isAltHeld(ev), ev.metaKey);
+    state.invokeDotNet(
+      "SendKeyEvent",
+      ev.key,
+      ev.code,
+      false,
+      ev.ctrlKey || state.isControlHeld,
+      ev.shiftKey || state.isShiftHeld,
+      ev.altKey || isAltGraphActive(ev) || state.isAltHeld,
+      ev.metaKey || state.isMetaHeld);
   }
   window.addEventListener("keyup", onKeyUp, { passive: false });
   state.windowEventHandlers.push(new WindowEventHandler("keyup", onKeyUp));
 
   const onBlur = async () => {
+    state.isControlHeld = false;
+    state.isShiftHeld = false;
+    state.isAltHeld = false;
+    state.isMetaHeld = false;
     await state.invokeDotNet("SendKeyboardStateReset");
   }
   window.addEventListener("blur", onBlur, { passive: false });
@@ -691,8 +727,41 @@ function getDistanceBetween(point1X, point1Y, point2X, point2Y) {
  * @param {KeyboardEvent} ev
  * @returns {boolean}
  */
-function isAltHeld(ev) {
-  return ev.altKey || (typeof ev.getModifierState === "function" && ev.getModifierState("AltGraph"));
+function isAltGraphActive(ev) {
+  return typeof ev.getModifierState === "function" && ev.getModifierState("AltGraph");
+}
+
+/**
+ * Focuses an element without letting the browser scroll it into view.
+ * @param {HTMLElement} element
+ */
+export function focusNoScroll(element) {
+  element.focus({ preventScroll: true });
+}
+
+/**
+ * Keeps the held modifiers, because a locked keyboard hook swallows the modifier press before the
+ * OS records it, and the next key event then arrives without it.
+ * @param {State} state
+ * @param {KeyboardEvent} ev
+ * @param {boolean} isPressed
+ */
+function trackHeldModifier(state, ev, isPressed) {
+  switch (ev.key) {
+    case "Control":
+      state.isControlHeld = isPressed;
+      break;
+    case "Shift":
+      state.isShiftHeld = isPressed;
+      break;
+    case "Alt":
+    case "AltGraph":
+      state.isAltHeld = isPressed;
+      break;
+    case "Meta":
+      state.isMetaHeld = isPressed;
+      break;
+  }
 }
 
 /**

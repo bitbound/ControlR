@@ -96,6 +96,8 @@ public partial class InputPopover : ViewportAwareComponent
         _ => null
       };
 
+  private SystemKey[] SelectedModifiers => [.. SystemKeys.HeldModifiers];
+
   protected override void Dispose(bool disposing)
   {
     if (disposing)

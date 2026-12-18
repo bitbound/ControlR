@@ -62,8 +62,7 @@
     <MudText Typo="Typo.caption" Class="mt-2">Shortcuts</MudText>
 
     <MudToggleGroup T="SystemKey" SelectionMode="SelectionMode.MultiSelection" Size="Size.Small" Outlined="true"
-                    Values="SystemKeys.HeldModifiers" ValuesChanged="HandleModifiersChanged"
-                    Style="grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));">
+                    Values="SelectedModifiers" ValuesChanged="HandleModifiersChanged">
       @foreach (var modifier in keySet.Modifiers)
       {
         <MudToggleItem T="SystemKey" Value="@modifier" Text="@modifier.Label" />

@@ -835,7 +835,8 @@ public partial class RemoteDisplay : JsInteropableComponent
 
     if (isToggled)
     {
-      await _virtualKeyboard.FocusAsync();
+      await WaitForJsModule(ComponentClosing);
+      await JsModule.InvokeVoidAsync("focusNoScroll", _virtualKeyboard);
       return;
     }
 

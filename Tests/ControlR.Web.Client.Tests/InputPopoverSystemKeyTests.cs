@@ -74,6 +74,7 @@ public class InputPopoverSystemKeyTests
     await host.ClickToggle("Win");
 
     Assert.Empty(host.SentKeys);
+    Assert.True(host.SystemKeys.AreModifiersHeld);
     Assert.True(host.RemoteControlState.IsVirtualKeyboardToggled);
   }
 
