@@ -1531,7 +1531,15 @@ internal sealed class SctpAssociation : IAsyncDisposable
         HandleHeartbeatLocked(chunk, outbound);
         break;
       case SctpChunkType.HeartbeatAcknowledgement:
-        _transmission.ResetErrorCounter();
+        // RFC 9260 section 8.1 lets the receiver of a HEARTBEAT ACK keep the counter when data is
+        // outstanding. This stack sends no HEARTBEAT, so an acknowledgement cannot prove alive a
+        // path that has stopped acknowledging data, and a peer that answers only these would
+        // retransmit forever without the association ever being closed.
+        if (!_outbound.Exists(chunk => chunk.Sent && !chunk.Acknowledged && !chunk.Message.Abandoned))
+        {
+          _transmission.ResetErrorCounter();
+        }
+
         break;
       case SctpChunkType.Abort:
         HandleAbortLocked(packet, chunk);

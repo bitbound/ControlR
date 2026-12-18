@@ -145,6 +145,27 @@ public class SctpReceiveStreamTests
   }
 
   [Fact]
+  public void TryAccept_WhenOneStreamSequenceNumberCarriesSeveralMessages_CountsOnlyTheOneItHolds()
+  {
+    // RFC 9260 section 6.5 forbids reusing a stream sequence number, so a peer that does cannot be
+    // served, but the bytes behind the message it displaces have to leave the count. They feed the
+    // advertised receive window, so holding them shrinks that window with nothing to free them.
+    var stream = new SctpReceiveStream();
+    var delivered = new List<SctpReceivedMessage>();
+
+    Assert.True(stream.TryAccept(0, Fragment(1, ssn: 0, true, true, payload: [1]), delivered));
+    Assert.Single(delivered);
+
+    for (uint tsn = 2; tsn <= 6; tsn++)
+    {
+      Assert.True(stream.TryAccept(0, Fragment(tsn, ssn: 0, true, true, payload: [1]), delivered));
+    }
+
+    Assert.Single(delivered);
+    Assert.Equal(1, stream.BufferedBytes);
+  }
+
+  [Fact]
   public void TryAccept_WhenOrderedMessagesArriveInOrder_DeliversThemInOrder()
   {
     var stream = new SctpReceiveStream();

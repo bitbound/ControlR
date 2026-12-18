@@ -107,6 +107,13 @@ internal sealed class SctpReceiveStream
     }
 
     _orderedAssemblies.Remove(ssn);
+    if (_orderedCompleted.Remove(ssn, out var superseded))
+    {
+      // A second completed message at one stream sequence number replaces the first, and the bytes
+      // the count holds for the one being dropped have to come back off it.
+      BufferedBytes -= superseded.Payload.Length;
+    }
+
     _orderedCompleted[ssn] = (chunk.PayloadProtocolIdentifier, assembly.Reassemble());
 
     // RFC 9260 section 6.6 holds an ordered message until every earlier one has been delivered.
