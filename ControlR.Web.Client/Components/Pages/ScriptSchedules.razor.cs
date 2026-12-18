@@ -863,7 +863,7 @@ public partial class ScriptSchedules
       await _resultsGrid.ReloadServerData();
     }
 
-    Snackbar.Add($"{_runsTotal} runs.", Severity.Success);
+    Snackbar.Add($"{_runsTotal} runs found.", Severity.Success);
   }
 
   private async Task ReloadRuns()
