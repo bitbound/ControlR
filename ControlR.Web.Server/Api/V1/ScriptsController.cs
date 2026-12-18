@@ -206,7 +206,7 @@ public class ScriptsController(
           .ToListAsync(cancellationToken);
 
         var dependentScheduleIds = await appDb.ScriptSchedules
-          .Where(x => x.TenantId == resolvedTenantId && x.ScriptId == scriptId)
+          .Where(x => x.TenantId == resolvedTenantId && x.ScriptId == scriptId && x.IsEnabled)
           .Select(x => x.Id)
           .ToListAsync(cancellationToken);
 

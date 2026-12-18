@@ -841,6 +841,35 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task Sweep_ClaimsAnEnabledScheduleWhoseScriptLinkIsGone()
+  {
+    // A user delete nulls the link without disabling, so the due scan must still claim the schedule
+    // for the runner's guard to turn it off on the next tick.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
+
+    var (_, _, _, scheduleId, _) = await CreateScheduleAsync(
+      scope,
+      "Scriptless Sweep Tenant",
+      "scriptless-sweep@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var schedule = await db.ScriptSchedules.FirstAsync(
+      x => x.Id == scheduleId,
+      TestContext.Current.CancellationToken);
+    schedule.ScriptId = null;
+    schedule.NextRunAt = testApp.TimeProvider.GetUtcNow().AddDays(1);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var runner = new RecordingScheduleRunner();
+    await CreateService(dbFactory, runner, testApp).Sweep(TestContext.Current.CancellationToken);
+
+    Assert.Contains(scheduleId, runner.Calls);
+  }
+
+  [Fact]
   public async Task Sweep_ExpiresOnlyRowsPastTheirDeadline()
   {
     // The only CI run of the overdue-expire update's SQL, so it needs a relational provider.

@@ -742,6 +742,37 @@ public class ScriptSchedulesV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task RunNow_WhenTheScheduleHasNoScript_ReturnsBadRequest()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptSchedulesController>(
+      "No script Run Tenant",
+      "no-script-run@test.local",
+      PermissionPresets.TenantAdministrator);
+    var scriptId = await CreateScriptAsync(db, tenant.Id, "Now.ps1");
+    var scheduleId = await CreateScheduleAsync(db, tenant.Id, user.Id, scriptId, "Scriptless");
+
+    var schedule = await db.ScriptSchedules.FirstAsync(
+      x => x.Id == scheduleId,
+      TestContext.Current.CancellationToken);
+    schedule.ScriptId = null;
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.RunNow(db, scheduleId, tenant.Id, TestContext.Current.CancellationToken);
+
+    var problem = Assert.IsType<ObjectResult>(result.Result);
+    Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+
+    var reloaded = await db.ScriptSchedules.AsNoTracking().FirstAsync(
+      x => x.Id == scheduleId,
+      TestContext.Current.CancellationToken);
+    Assert.False(reloaded.RunOnDemand);
+  }
+
+  [Fact]
   public async Task RunNow_WhenTheScheduleHasNoTargets_ReturnsBadRequest()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);

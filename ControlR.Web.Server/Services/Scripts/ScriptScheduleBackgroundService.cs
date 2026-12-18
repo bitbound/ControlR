@@ -89,8 +89,11 @@ public class ScriptScheduleBackgroundService(
   {
     var now = _timeProvider.GetUtcNow();
 
+    // The null-link arm claims a schedule whose script was removed behind its back, which a user delete
+    // leaves enabled, so the runner's guard turns it off on the next tick instead of at its next window.
     Expression<Func<ScriptSchedule, bool>> IsDueAt(DateTimeOffset at) => x =>
       x.RunOnDemand ||
+      (x.IsEnabled && x.ScriptId == null) ||
       (x.IsEnabled && x.NextRunAt != null && x.NextRunAt <= at);
 
     var candidates = await db.ScriptSchedules

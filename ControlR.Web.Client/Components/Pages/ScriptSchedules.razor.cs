@@ -766,7 +766,9 @@ public partial class ScriptSchedules
 
   private async Task OnScriptsChanged()
   {
-    if (_editingScriptId == Guid.Empty)
+    // A schedule stopped by a script delete keeps its empty selector, so saving stays blocked until an
+    // editor names a script on purpose.
+    if (_editingScriptId == Guid.Empty && SelectedSchedule?.ScriptId is not null)
     {
       _editingScriptId = ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty;
       await InvokeAsync(RenderIfNotDisposed);

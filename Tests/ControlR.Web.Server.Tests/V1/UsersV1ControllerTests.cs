@@ -380,7 +380,7 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task Delete_WhenPersonalScriptHasSchedule_KeepsTheScheduleStoppedWithoutItsScript()
+  public async Task Delete_WhenPersonalScriptHasSchedule_KeepsTheScheduleWithoutItsScript()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
