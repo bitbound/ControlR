@@ -17,7 +17,7 @@ namespace ControlR.Web.Server.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -951,7 +951,7 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.Property<bool>("RunOnDemand")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid>("ScriptId")
+                    b.Property<Guid?>("ScriptId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("StartAt")
@@ -1840,8 +1840,7 @@ namespace ControlR.Web.Server.Data.Migrations
                     b.HasOne("ControlR.Web.Server.Data.Entities.ScriptDefinition", "Script")
                         .WithMany()
                         .HasForeignKey("ScriptId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("ControlR.Web.Server.Data.Entities.Tenant", "Tenant")
                         .WithMany()

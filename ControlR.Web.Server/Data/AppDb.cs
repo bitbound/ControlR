@@ -483,16 +483,15 @@ public class AppDb : IdentityUserContext<AppUser, Guid>, IDataProtectionKeyConte
       .HasForeignKey(x => x.OwnerUserId)
       .OnDelete(DeleteBehavior.Cascade);
 
-    // A schedule cannot outlive its script. A user delete cascades to their personal scripts, and
-    // a schedule bound to one goes with it. An explicit script delete also takes its schedules,
-    // guarded by the schedule delete permission. Targets and runs are worthless
-    // without their schedule, so those follow it.
+    // A schedule outlives its script. Deleting a script nulls the bound schedules' link and the
+    // delete endpoint stops them, so their run history survives. Targets and runs are worthless
+    // without their schedule, so those still follow it.
     builder
       .Entity<ScriptSchedule>()
       .HasOne(x => x.Script)
       .WithMany()
       .HasForeignKey(x => x.ScriptId)
-      .OnDelete(DeleteBehavior.Cascade);
+      .OnDelete(DeleteBehavior.SetNull);
 
     builder
       .Entity<ScriptSchedule>()

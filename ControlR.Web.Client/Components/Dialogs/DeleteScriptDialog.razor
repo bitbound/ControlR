@@ -8,16 +8,16 @@
     @if (ScheduleNames.Count > 0)
     {
       <MudAlert Severity="Severity.Error" Class="mt-4">
-        <div>Deleting this script also deletes these schedules and their run history:</div>
+        <div>Deleting this script stops these schedules from running:</div>
         <MudList T="string" Dense="true" Class="mt-2 mb-0">
           @foreach (var name in ScheduleNames)
           {
             <MudListItem T="string">@name</MudListItem>
           }
         </MudList>
-        @if (!CanDeleteSchedules)
+        @if (!CanEditSchedules)
         {
-          <div class="mt-2">You need permission to delete schedules before you can delete this script.</div>
+          <div class="mt-2">You need permission to edit schedules before you can delete this script.</div>
         }
       </MudAlert>
     }

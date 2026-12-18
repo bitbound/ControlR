@@ -11318,12 +11318,12 @@
         "tags": [
           "Scripts"
         ],
-        "summary": "The schedules that still run this script. A script delete takes them and their run history with it,\nso a caller reads this first to warn the user.",
+        "summary": "The schedules that still run this script. A script delete stops them, so a caller reads this\nfirst to warn the user.",
         "parameters": [
           {
             "name": "scriptId",
             "in": "path",
-            "description": "The schedules that still run this script. A script delete takes them and their run history with it,\nso a caller reads this first to warn the user.",
+            "description": "The schedules that still run this script. A script delete stops them, so a caller reads this\nfirst to warn the user.",
             "required": true,
             "schema": {
               "type": "string",
@@ -11333,7 +11333,7 @@
           {
             "name": "tenantId",
             "in": "query",
-            "description": "The schedules that still run this script. A script delete takes them and their run history with it,\nso a caller reads this first to warn the user.",
+            "description": "The schedules that still run this script. A script delete stops them, so a caller reads this\nfirst to warn the user.",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -19399,7 +19399,7 @@
             "type": "string"
           }
         },
-        "description": "A schedule that runs a given script. A caller deleting the script reads these to see what goes with it."
+        "description": "A schedule that runs a given script. A caller deleting the script reads these to see what the delete stops."
       },
       "DependentSchedulesResponseDto": {
         "required": [
@@ -21864,7 +21864,10 @@
             "type": "string"
           },
           "scriptId": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
           },
           "repeatInterval": {

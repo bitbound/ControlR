@@ -33,7 +33,12 @@ public class ScriptSchedule : TenantEntityBase
   public bool RunOnDemand { get; set; }
   public List<ScriptRun> Runs { get; set; } = [];
   public ScriptDefinition? Script { get; set; }
-  public Guid ScriptId { get; set; }
+
+  /// <summary>
+  /// Null once the script is deleted. The schedule and its run history outlive the script and stay
+  /// stopped until an editor chooses a new one.
+  /// </summary>
+  public Guid? ScriptId { get; set; }
 
   /// <summary>
   /// Wall clock in <see cref="TimeZoneId"/>, stored without an offset so the hour survives a DST change.

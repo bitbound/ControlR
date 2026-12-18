@@ -380,7 +380,7 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task Delete_WhenPersonalScriptHasSchedule_RemovesScheduleTargetsAndRuns()
+  public async Task Delete_WhenPersonalScriptHasSchedule_KeepsTheScheduleStoppedWithoutItsScript()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
@@ -489,14 +489,18 @@ public class UsersV1ControllerTests(ITestOutputHelper testOutput)
 
     Assert.IsType<NoContentResult>(result);
 
-    // A schedule cannot outlive its script, so the user delete takes the personal chain with it.
-    // The tenant library's own schedule chain is a separate graph and survives, which proves the
-    // cascade follows the deleted user's script rather than sweeping the tenant.
+    // The user delete takes the personal script, and the SetNull link leaves the schedule standing
+    // without one, stopped by the runner. The tenant library's own schedule chain is untouched.
     Assert.False(await db.ScriptDefinitions.AnyAsync(x => x.Id == script.Id, TestContext.Current.CancellationToken));
-    Assert.False(await db.ScriptSchedules.AnyAsync(x => x.Id == schedule.Id, TestContext.Current.CancellationToken));
-    Assert.False(await db.ScriptScheduleTargets.AnyAsync(x => x.ScheduleId == schedule.Id, TestContext.Current.CancellationToken));
-    Assert.False(await db.ScriptRuns.AnyAsync(x => x.Id == personalRun.Id, TestContext.Current.CancellationToken));
-    Assert.False(await db.ScriptRunResults.AnyAsync(x => x.RunId == personalRun.Id, TestContext.Current.CancellationToken));
+
+    var kept = await db.ScriptSchedules
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == schedule.Id, TestContext.Current.CancellationToken);
+
+    Assert.Null(kept.ScriptId);
+    Assert.True(await db.ScriptScheduleTargets.AnyAsync(x => x.ScheduleId == schedule.Id, TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptRuns.AnyAsync(x => x.Id == personalRun.Id, TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptRunResults.AnyAsync(x => x.RunId == personalRun.Id, TestContext.Current.CancellationToken));
     Assert.True(await db.ScriptDefinitions.AnyAsync(x => x.Id == tenantScript.Id, TestContext.Current.CancellationToken));
     Assert.True(await db.ScriptSchedules.AnyAsync(x => x.Id == tenantSchedule.Id, TestContext.Current.CancellationToken));
     Assert.True(await db.ScriptRuns.AnyAsync(x => x.Id == tenantRun.Id, TestContext.Current.CancellationToken));

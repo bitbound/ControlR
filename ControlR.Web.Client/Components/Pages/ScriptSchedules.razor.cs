@@ -115,7 +115,7 @@ public partial class ScriptSchedules
   private bool HasUnsavedChanges =>
     SelectedSchedule is { } schedule &&
     (_editingName != schedule.Name ||
-     _editingScriptId != schedule.ScriptId ||
+     _editingScriptId != (schedule.ScriptId ?? Guid.Empty) ||
      _editingRepeatInterval != schedule.RepeatInterval ||
      EditingStartAt != schedule.StartAt ||
      _editingTimeZoneId != schedule.TimeZoneId ||
@@ -494,7 +494,7 @@ public partial class ScriptSchedules
   private void LoadEditor(ScriptScheduleDto schedule)
   {
     _editingName = schedule.Name;
-    _editingScriptId = schedule.ScriptId;
+    _editingScriptId = schedule.ScriptId ?? Guid.Empty;
     _editingRepeatInterval = schedule.RepeatInterval;
     _editingStartDate = schedule.StartAt.Date;
     _editingStartTime = schedule.StartAt.TimeOfDay;

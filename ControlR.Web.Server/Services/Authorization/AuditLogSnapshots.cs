@@ -78,7 +78,7 @@ public sealed record ScriptScheduleTargetSnapshot(
 
 public sealed record ScriptScheduleSnapshot(
   string Name,
-  Guid ScriptId,
+  Guid? ScriptId,
   ScriptRepeatInterval RepeatInterval,
   DateTime StartAt,
   string TimeZoneId,

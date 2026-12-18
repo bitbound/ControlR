@@ -66,7 +66,7 @@ public static class DialogServiceExtensions
     this IDialogService dialogService,
     string scriptName,
     IReadOnlyList<string> scheduleNames,
-    bool canDeleteSchedules)
+    bool canEditSchedules)
   {
     var dialogOptions = new DialogOptions
     {
@@ -78,7 +78,7 @@ public static class DialogServiceExtensions
     {
       { x => x.ScriptName, scriptName },
       { x => x.ScheduleNames, scheduleNames },
-      { x => x.CanDeleteSchedules, canDeleteSchedules }
+      { x => x.CanEditSchedules, canEditSchedules }
     };
 
     var dialogRef = await dialogService.ShowAsync<DeleteScriptDialog>("Delete Script", parameters, dialogOptions);
