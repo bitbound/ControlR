@@ -46,7 +46,7 @@ public class CustomerManagerTenantIsolationTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task AssignDevices_WhenActorCannotRunScriptsOnADevice_ReturnsScriptReachDenied()
+  public async Task AssignDevices_WhenAScheduleWouldReachADeviceTheActorCannotRunScriptsOn_ReturnsScriptReachDenied()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
     using var scope = testApp.App.Services.CreateScope();
@@ -58,6 +58,8 @@ public class CustomerManagerTenantIsolationTests(ITestOutputHelper testOutput)
 
     var customerA = await CreateCustomer(db, tenantA.Id, "Reach Customer", actor.Id);
     var deviceA = await testApp.Services.CreateTestDevice(tenantA.Id);
+    await testApp.Services.CreateScheduleTargeting(
+      tenantA.Id, actor.Id, FilterMatchMode.All, (ScriptScheduleTargetKind.Customer, customerA.Id));
 
     var result = await manager.AssignDevices(
       customerA.Id,

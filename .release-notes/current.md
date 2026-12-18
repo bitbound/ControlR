@@ -14,6 +14,8 @@ None.
 - Editing a device alias in the device list no longer loses the typed text when the list refreshes.
 - Signing in with GitHub now works when your GitHub email address is private.
 - The installer keys list shows an infinity symbol for unlimited allowed uses and the word "Never" for a key that does not expire.
+- Bypass `ScriptReachGate` when scripting feature is disabled.
+- Adding a device to a group, assigning it to a customer, or tagging it no longer requires script permissions unless a script schedule would run on that device.
 
 ## Removals
 

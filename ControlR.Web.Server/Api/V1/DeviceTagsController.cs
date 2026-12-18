@@ -66,7 +66,12 @@ public class DeviceTagsController : ControllerBase
         title: V1ProblemTitles.InvalidRequest);
     }
 
-    var reachResult = await scriptReach.RequireReach(actor, resolvedTenantId, [device.Id], cancellationToken);
+    var reachResult = await scriptReach.RequireReachForExposure(
+      actor,
+      resolvedTenantId,
+      new ScriptReachExposure(ScriptScheduleTargetKind.Tag, tag.Id),
+      [device.Id],
+      cancellationToken);
     if (!reachResult.IsSuccess)
     {
       return reachResult.ToActionResult();

@@ -51,7 +51,12 @@ public class DeviceTagsController : ControllerBase
       return BadRequest("User ID not found.");
     }
 
-    var reachResult = await scriptReach.RequireReach(actor, tenantId, [device.Id], cancellationToken);
+    var reachResult = await scriptReach.RequireReachForExposure(
+      actor,
+      tenantId,
+      new ScriptReachExposure(ScriptScheduleTargetKind.Tag, tag.Id),
+      [device.Id],
+      cancellationToken);
     if (!reachResult.IsSuccess)
     {
       return reachResult.ToActionResult();

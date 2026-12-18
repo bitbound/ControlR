@@ -68,8 +68,13 @@ public class DeviceGroupManager(
       return HttpResult.Fail(HttpResultErrorCode.BadRequest, "One or more devices were not found in this tenant.");
     }
 
-    // Only the devices that join the group are gated, so re-sending an existing member cannot fail.
-    var reachResult = await _scriptReachGate.RequireReach(actor, tenantId, newDeviceIds, cancellationToken);
+    // Only the devices that join the group are checked, so re-sending an existing member cannot fail.
+    var reachResult = await _scriptReachGate.RequireReachForExposure(
+      actor,
+      tenantId,
+      new ScriptReachExposure(ScriptScheduleTargetKind.DeviceGroup, deviceGroupId),
+      newDeviceIds,
+      cancellationToken);
     if (!reachResult.IsSuccess)
     {
       return reachResult;

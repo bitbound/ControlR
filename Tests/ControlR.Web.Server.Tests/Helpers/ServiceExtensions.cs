@@ -105,6 +105,52 @@ internal static class ServiceExtensions
   }
 
   /// <summary>
+  /// Creates an enabled schedule for a new tenant script, reaching the given group, customer, or tag targets.
+  /// </summary>
+  public static async Task<ScriptSchedule> CreateScheduleTargeting(
+    this IServiceProvider services,
+    Guid tenantId,
+    Guid createdByUserId,
+    FilterMatchMode matchMode,
+    params (ScriptScheduleTargetKind Kind, Guid Id)[] targets)
+  {
+    using var scope = services.CreateScope();
+    await using var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var script = new ScriptDefinition
+    {
+      TenantId = tenantId,
+      Name = $"Reach-{Guid.NewGuid():N}.ps1",
+      Content = "Write-Host 'hi'",
+      TimeoutSeconds = 30
+    };
+
+    var schedule = new ScriptSchedule
+    {
+      TenantId = tenantId,
+      CreatedById = createdByUserId,
+      Script = script,
+      Name = $"Reach schedule {Guid.NewGuid():N}",
+      StartAt = new DateTime(2026, 1, 1, 0, 17, 0),
+      TargetFilterMatchMode = matchMode,
+      TimeZoneId = "UTC",
+      Targets = [.. targets.Select(target => new ScriptScheduleTarget
+      {
+        TenantId = tenantId,
+        Kind = target.Kind,
+        DeviceGroupId = target.Kind == ScriptScheduleTargetKind.DeviceGroup ? target.Id : null,
+        CustomerId = target.Kind == ScriptScheduleTargetKind.Customer ? target.Id : null,
+        TagId = target.Kind == ScriptScheduleTargetKind.Tag ? target.Id : null
+      })]
+    };
+
+    db.ScriptSchedules.Add(schedule);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    return schedule;
+  }
+
+  /// <summary>
   /// Creates a server principal <see cref="ClaimsPrincipal"/> by creating a new server-scoped
   /// service account and returning a principal with the appropriate claims.
   /// </summary>

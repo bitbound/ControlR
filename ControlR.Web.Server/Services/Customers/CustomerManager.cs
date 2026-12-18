@@ -59,7 +59,12 @@ public class CustomerManager(
       }
 
       // The gate runs on validated ids, so a cross-tenant id keeps answering BadRequest.
-      var reachResult = await _scriptReachGate.RequireReach(actor, tenantId, distinctDeviceIds, cancellationToken);
+      var reachResult = await _scriptReachGate.RequireReachForExposure(
+        actor,
+        tenantId,
+        new ScriptReachExposure(ScriptScheduleTargetKind.Customer, customerId),
+        distinctDeviceIds,
+        cancellationToken);
       if (!reachResult.IsSuccess)
       {
         return reachResult;

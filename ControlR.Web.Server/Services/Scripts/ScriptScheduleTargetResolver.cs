@@ -16,6 +16,18 @@ public interface IScriptScheduleTargetResolver
     CancellationToken cancellationToken);
 
   /// <summary>
+  /// The devices that a schedule would start reaching once they gain the group, customer, or tag named by
+  /// <paramref name="kind"/> and <paramref name="id"/>. A device a schedule already reaches is left out.
+  /// </summary>
+  Task<List<Guid>> ResolveNewlyReachedDeviceIds(
+    AppDb appDb,
+    Guid tenantId,
+    ScriptScheduleTargetKind kind,
+    Guid id,
+    IReadOnlyList<Guid> deviceIds,
+    CancellationToken cancellationToken);
+
+  /// <summary>
   /// The tenant's schedules whose targets reach one device, which is the inverse of
   /// <see cref="ResolveDeviceIds"/>. A reconnect asks this instead of expanding every schedule.
   /// </summary>
@@ -87,6 +99,69 @@ public sealed class ScriptScheduleTargetResolver : IScriptScheduleTargetResolver
   }
 
   /// <inheritdoc/>
+  public async Task<List<Guid>> ResolveNewlyReachedDeviceIds(
+    AppDb appDb,
+    Guid tenantId,
+    ScriptScheduleTargetKind kind,
+    Guid id,
+    IReadOnlyList<Guid> deviceIds,
+    CancellationToken cancellationToken)
+  {
+    if (deviceIds.Count == 0)
+    {
+      return [];
+    }
+
+    // A target row sets only the column its kind names, so the id alone finds every schedule this change could reach.
+    var schedules = await appDb.ScriptSchedules
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Include(x => x.Targets)
+      .Where(x => x.TenantId == tenantId)
+      .Where(x => x.Targets.Any(target => target.DeviceGroupId == id || target.CustomerId == id || target.TagId == id))
+      .ToListAsync(cancellationToken);
+
+    if (schedules.Count == 0)
+    {
+      return [];
+    }
+
+    var devices = await appDb.Devices
+      .IgnoreQueryFilters()
+      .AsNoTracking()
+      .Where(x => x.TenantId == tenantId && deviceIds.Contains(x.Id))
+      .Select(x => new
+      {
+        x.Id,
+        x.CustomerId,
+        DeviceGroupIds = x.DeviceGroupMembers!.Select(member => member.DeviceGroupId).ToList(),
+        TagIds = x.Tags!.Select(tag => tag.Id).ToList()
+      })
+      .ToListAsync(cancellationToken);
+
+    var newlyReached = new List<Guid>();
+
+    foreach (var device in devices)
+    {
+      var before = new DeviceTargetState(device.Id, device.CustomerId, device.DeviceGroupIds, device.TagIds);
+      var after = kind switch
+      {
+        ScriptScheduleTargetKind.DeviceGroup => before with { DeviceGroupIds = [.. before.DeviceGroupIds, id] },
+        ScriptScheduleTargetKind.Tag => before with { TagIds = [.. before.TagIds, id] },
+        ScriptScheduleTargetKind.Customer => before with { CustomerId = id },
+        _ => before
+      };
+
+      if (schedules.Any(schedule => !Reaches(schedule, before) && Reaches(schedule, after)))
+      {
+        newlyReached.Add(device.Id);
+      }
+    }
+
+    return newlyReached;
+  }
+
+  /// <inheritdoc/>
   public async Task<List<ScriptSchedule>> ResolveSchedulesForDevice(
     AppDb appDb,
     Guid tenantId,
@@ -145,6 +220,32 @@ public sealed class ScriptScheduleTargetResolver : IScriptScheduleTargetResolver
       .ToListAsync(cancellationToken);
   }
 
+  private static bool Matches(ScriptScheduleTarget target, DeviceTargetState device) => target.Kind switch
+  {
+    ScriptScheduleTargetKind.DeviceGroup => target.DeviceGroupId is { } groupId && device.DeviceGroupIds.Contains(groupId),
+    ScriptScheduleTargetKind.Tag => target.TagId is { } tagId && device.TagIds.Contains(tagId),
+    ScriptScheduleTargetKind.Customer => target.CustomerId is { } customerId && device.CustomerId == customerId,
+    _ => false
+  };
+
+  /// <summary>
+  /// Mirrors the predicate in ResolveSchedulesForDevice for a device whose memberships are not saved yet.
+  /// A picked device joins the set, and every other target is a condition on it.
+  /// </summary>
+  private static bool Reaches(ScriptSchedule schedule, DeviceTargetState device)
+  {
+    var deviceTargets = schedule.Targets.Where(x => x.Kind == ScriptScheduleTargetKind.Device).ToList();
+    var conditions = schedule.Targets.Where(x => x.Kind != ScriptScheduleTargetKind.Device).ToList();
+    var isPicked = deviceTargets.Any(x => x.DeviceId == device.Id);
+
+    if (schedule.TargetFilterMatchMode == FilterMatchMode.All)
+    {
+      return (deviceTargets.Count == 0 || isPicked) && conditions.All(x => Matches(x, device));
+    }
+
+    return isPicked || conditions.Any(x => Matches(x, device));
+  }
+
   private static async Task<HashSet<Guid>> ResolveTarget(
     AppDb appDb,
     Guid tenantId,
@@ -199,4 +300,10 @@ public sealed class ScriptScheduleTargetResolver : IScriptScheduleTargetResolver
 
     return [];
   }
+
+  private sealed record DeviceTargetState(
+    Guid Id,
+    Guid? CustomerId,
+    List<Guid> DeviceGroupIds,
+    List<Guid> TagIds);
 }
