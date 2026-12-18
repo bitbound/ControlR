@@ -665,8 +665,14 @@ internal sealed class SctpAssociation : IAsyncDisposable
     MeasureRoundTripTimeLocked(now);
     _transmission.OnAcknowledgement(newlyAcknowledgedBytes, flightsizeBefore, cumulativeTsnAck, _outbound.Count == 0);
 
-    // RFC 9260 section 6.3.2 rules R2 and R3.
-    if (!_outbound.Exists(chunk => chunk.Sent && !chunk.Message.Abandoned))
+    // RFC 9260 section 6.3.2 rules R2 and R3. A forward the peer has not caught up with keeps the
+    // timer running, because RFC 3758 section 3.5 rule C5 wants one running while a FORWARD TSN
+    // is out and rule A5 retries it when the timer expires.
+    // RFC 9260 section 6.3.2 rules R2 and R3. A forward the peer has not caught up with keeps the
+    // timer running, because RFC 3758 section 3.5 rule C5 wants one running while a FORWARD TSN
+    // is out and rule A5 retries it when the timer expires.
+    if (!_outbound.Exists(chunk => chunk.Sent && !chunk.Message.Abandoned)
+        && !SctpTsn.IsGreater(_lastForwardTsnSent, _sendCumulativeAckPoint))
     {
       _t3Expiry = null;
     }

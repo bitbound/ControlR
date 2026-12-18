@@ -228,6 +228,66 @@ public class SctpAssociationTests
   }
 
   [Fact]
+  public async Task Send_WhenAForwardTsnIsLostAndNothingElseIsOutstanding_SendsItAgain()
+  {
+    // RFC 3758 section 3.5 rule C5 keeps a retransmission timer running while a FORWARD TSN is
+    // out, so an acknowledgement that arrives after a lost forward must not stop the retry.
+    var (leftChannel, rightChannel) = PipeDatagramTransport.CreatePair();
+    var heldSacks = new List<byte[]>();
+    var holdSacks = false;
+    var dropData = false;
+    var forwards = 0;
+    using var leftDatagrams = new InterceptingDatagramTransport(leftChannel, packet =>
+    {
+      if (dropData && ContainsChunk(packet, SctpChunkType.Data))
+      {
+        return null;
+      }
+
+      if (ContainsChunk(packet, SctpChunkType.ForwardTsn))
+      {
+        forwards++;
+        return forwards == 1 ? null : packet;
+      }
+
+      return packet;
+    });
+    using var rightDatagrams = new InterceptingDatagramTransport(rightChannel, packet =>
+    {
+      if (holdSacks && ContainsChunk(packet, SctpChunkType.SelectiveAcknowledgement))
+      {
+        heldSacks.Add(packet);
+        return null;
+      }
+
+      return packet;
+    });
+    await using var left = new SctpAssociation(leftDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    await using var right = new SctpAssociation(rightDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    var token = TestContext.Current.CancellationToken;
+    await Task.WhenAll(left.ConnectAsync(token), right.ConnectAsync(token));
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    right.MessageReceived += message => received.Enqueue(message);
+
+    // The first message reaches the peer, whose acknowledgement is held. Both messages then run
+    // out of their lifetime, which leaves the queue empty behind the forward.
+    holdSacks = true;
+    left.Send(0, 53, new byte[] { 1 }, true, new SctpReliabilityPolicy { Lifetime = TimeSpan.FromMilliseconds(300) });
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+    dropData = true;
+    left.Send(0, 53, new byte[] { 2 }, true, new SctpReliabilityPolicy { Lifetime = TimeSpan.FromMilliseconds(50) });
+    await WaitUntilAsync(() => forwards >= 1, _wait);
+
+    holdSacks = false;
+    foreach (var sack in heldSacks)
+    {
+      leftChannel.Inject(sack);
+    }
+
+    await WaitUntilAsync(() => forwards >= 2, _wait);
+  }
+
+  [Fact]
   public async Task Send_WhenAForwardTsnIsLost_SendsItAgainSoTheReceiverStopsWaiting()
   {
     // RFC 3758 section 3.5 rule A5 retries a FORWARD TSN the peer has not caught up with. A lost
