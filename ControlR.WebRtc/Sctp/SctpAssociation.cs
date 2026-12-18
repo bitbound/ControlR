@@ -75,6 +75,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
   private DateTimeOffset? _t3Expiry;
   private Task? _timerTask;
   private DateTimeOffset? _zeroWindowProbeAt;
+  private SctpOutboundChunk? _zeroWindowProbeChunk;
   private TimeSpan _zeroWindowProbeInterval;
 
   public SctpAssociation(
@@ -237,7 +238,6 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
 
     _datagrams.DatagramReceived -= OnDatagramReceived;
-    _datagrams.Dispose();
     await _closed.CancelAsync().ConfigureAwait(false);
     if (_timerTask is { } timer)
     {
@@ -249,6 +249,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
       {
       }
     }
+
+    // The channel goes last, so a tick that was already running cannot flush into a disposed one.
+    _datagrams.Dispose();
 
     lock (_gate)
     {
@@ -610,7 +613,8 @@ internal sealed class SctpAssociation : IAsyncDisposable
     var streamSequenceNumber = (ushort)0;
     if (ordered)
     {
-      // RFC 9260 section 6.1 keeps at most 2^16 - 1 ordered messages per stream in the window.
+      // RFC 9260 section 6.1 keeps at most 2^16 - 1 ordered user messages per stream in the send
+      // window, which counts the messages that went out and are not acknowledged yet.
       var outstanding = _outstandingOrderedMessages.TryGetValue(streamId, out var count) ? count : 0;
       if (outstanding >= ushort.MaxValue)
       {
@@ -619,22 +623,25 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
       streamSequenceNumber = _nextStreamSequenceNumbers.TryGetValue(streamId, out var next) ? next : (ushort)0;
       _nextStreamSequenceNumbers[streamId] = unchecked((ushort)(streamSequenceNumber + 1));
-      _outstandingOrderedMessages[streamId] = outstanding + 1;
     }
+
+    // The association holds the bytes until the peer acknowledges them, so it owns a copy instead
+    // of the caller's buffer.
+    var owned = payload.ToArray();
 
     // RFC 9260 section 6.9 gives every fragment its own TSN and the message one stream sequence number.
     var offset = 0;
-    while (offset < payload.Length)
+    while (offset < owned.Length)
     {
-      var length = Math.Min(_maximumUserDataLength, payload.Length - offset);
+      var length = Math.Min(_maximumUserDataLength, owned.Length - offset);
       var beginning = offset == 0;
-      var ending = offset + length == payload.Length;
+      var ending = offset + length == owned.Length;
       _outbound.Add(new SctpOutboundChunk(
           _nextTsn,
           streamId,
           streamSequenceNumber,
           payloadProtocolIdentifier,
-          payload.Slice(offset, length),
+          owned.AsMemory(offset, length),
           beginning,
           ending,
           !ordered));
@@ -1571,6 +1578,12 @@ internal sealed class SctpAssociation : IAsyncDisposable
         {
           _roundTripCandidate ??= chunk;
         }
+
+        // RFC 9260 section 6.1 counts an ordered message in the send window once it goes out.
+        if (chunk.Beginning && !chunk.Unordered)
+        {
+          _outstandingOrderedMessages[chunk.StreamId] = _outstandingOrderedMessages.GetValueOrDefault(chunk.StreamId) + 1;
+        }
       }
       else
       {
@@ -1853,8 +1866,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
     var toSend = new List<SctpOutboundChunk>();
 
     // RFC 9260 section 6.1 rule C sends what is marked for retransmission before new data, and
-    // keeps the burst inside the congestion window.
+    // keeps the burst inside the congestion window. RFC 9260 section 6.2.1 rule B takes a
+    // retransmitted chunk out of the peer's window again.
     var retransmissionBudget = _transmission.CongestionWindow;
+    var window = PeerReceiveWindowLocked();
     foreach (var chunk in _outbound)
     {
       if (!chunk.MarkedForRetransmission || chunk.Acknowledged)
@@ -1868,6 +1883,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
       }
 
       retransmissionBudget -= (uint)chunk.WireLength;
+      window = window > (uint)chunk.WireLength ? window - (uint)chunk.WireLength : 0;
       toSend.Add(chunk);
     }
 
@@ -1876,7 +1892,6 @@ internal sealed class SctpAssociation : IAsyncDisposable
     var flightsize = OutstandingBytesLocked();
     var burstLimit = flightsize + (uint)(MaxBurst * _pathMaximumDataChunkSize);
     var allowed = Math.Min(_transmission.CongestionWindow, burstLimit);
-    var window = PeerReceiveWindowLocked();
     if (!_awaitingAcknowledgementAfterTimeout)
     {
       foreach (var chunk in _outbound)
@@ -1925,17 +1940,35 @@ internal sealed class SctpAssociation : IAsyncDisposable
     if (next is null)
     {
       _zeroWindowProbeAt = null;
+      _zeroWindowProbeChunk = null;
       return;
     }
 
-    // RFC 9260 section 6.1 rule A probes only when nothing is in flight, the peer's window is
-    // closed, and the congestion window allows it.
-    if (_outbound.Exists(chunk => chunk.Sent)
-        || PeerReceiveWindowLocked() >= (uint)next.WireLength
-        || OutstandingBytesLocked() >= _transmission.CongestionWindow)
+    // RFC 9260 section 6.1 rule A probes only while the peer's window cannot hold the next chunk.
+    if (PeerReceiveWindowLocked() >= (uint)next.WireLength)
     {
       _zeroWindowProbeAt = null;
+      _zeroWindowProbeChunk = null;
       return;
+    }
+
+    // A probe that went out and was never acknowledged goes again on the doubled interval, because
+    // a lost probe would stall the association for good. Anything else in flight waits for its own
+    // acknowledgement.
+    SctpOutboundChunk probe;
+    if (_zeroWindowProbeChunk is { } outstanding && !outstanding.Acknowledged && _outbound.Contains(outstanding))
+    {
+      probe = outstanding;
+    }
+    else if (_outbound.Exists(chunk => chunk.Sent))
+    {
+      _zeroWindowProbeAt = null;
+      _zeroWindowProbeChunk = null;
+      return;
+    }
+    else
+    {
+      probe = next;
     }
 
     _zeroWindowProbeAt ??= now + _zeroWindowProbeInterval;
@@ -1945,8 +1978,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
 
     // Rule A keeps a probe out of the retransmission timer and the round trip measurement, because
-    // the receiver may hold its window closed for an indefinite time.
-    SendChunksLocked([next], now, outbound, isWindowProbe: true);
+    // the receiver may hold its window closed for an indefinite time. One packet always fits the
+    // congestion window, whose floor is the path maximum data chunk size.
+    SendChunksLocked([probe], now, outbound, isWindowProbe: true);
+    _zeroWindowProbeChunk = probe;
     _zeroWindowProbeInterval = TimeSpan.FromTicks(Math.Min(_maximumRetransmissionTimeout.Ticks, _zeroWindowProbeInterval.Ticks * 2));
     _zeroWindowProbeAt = now + _zeroWindowProbeInterval;
   }

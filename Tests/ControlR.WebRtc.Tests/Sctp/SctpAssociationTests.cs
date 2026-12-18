@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using ControlR.WebRtc.Dtls;
 using ControlR.WebRtc.Sctp;
@@ -28,10 +29,39 @@ public class SctpAssociationTests
   }
 
   [Fact]
-  public async Task ConnectAsync_WhenBothSidesOpenAtOnce_AnswersThePeerInitAndStillEstablishes()
+  public async Task ConnectAsync_WhenBothInitChunksCrossWhileBothSidesWait_AnswersEachWithACookie()
   {
     // RFC 9260 section 5.2.1 has an endpoint in COOKIE WAIT answer the peer's INIT with a cookie
-    // and keep its own setup running.
+    // and keep its own setup running. Holding both INIT chunks until both endpoints are waiting
+    // makes the collision certain, which losing them does not.
+    var (leftChannel, rightChannel) = PipeDatagramTransport.CreatePair();
+    using var leftDatagrams = new GatedDatagramTransport(leftChannel);
+    using var rightDatagrams = new GatedDatagramTransport(rightChannel);
+    await using var left = new SctpAssociation(leftDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    await using var right = new SctpAssociation(rightDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    var token = TestContext.Current.CancellationToken;
+    var connecting = Task.WhenAll(left.ConnectAsync(token), right.ConnectAsync(token));
+
+    await WaitUntilAsync(
+        () => left.State == SctpAssociationState.CookieWait && right.State == SctpAssociationState.CookieWait,
+        _wait);
+    leftDatagrams.Open();
+    rightDatagrams.Open();
+    await connecting;
+
+    Assert.Equal(SctpAssociationState.Established, left.State);
+    Assert.Equal(SctpAssociationState.Established, right.State);
+    Assert.Contains(leftChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.InitAcknowledgement));
+    Assert.Contains(rightChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.InitAcknowledgement));
+  }
+
+  [Fact]
+  public async Task ConnectAsync_WhenBothSidesOpenAtOnce_Establishes()
+  {
+    // Both endpoints open actively, as RFC 8841 section 9.3 requires. Which side answers the
+    // peer's INIT depends on whether the INIT arrives before or after that endpoint entered
+    // COOKIE WAIT, so only the outcome is asserted here. The collision itself is pinned by the
+    // test that loses both INIT chunks.
     await using var pair = TestPair.Create(_retransmissionTimeout);
 
     await pair.ConnectAsync();
@@ -39,8 +69,7 @@ public class SctpAssociationTests
     Assert.Equal(SctpAssociationState.Established, pair.Left.State);
     Assert.Equal(SctpAssociationState.Established, pair.Right.State);
     Assert.Contains(pair.LeftChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.Init));
-    Assert.Contains(pair.LeftChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.InitAcknowledgement));
-    Assert.Contains(pair.RightChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.InitAcknowledgement));
+    Assert.Contains(pair.RightChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.Init));
   }
 
   [Fact]
@@ -194,6 +223,54 @@ public class SctpAssociationTests
   }
 
   [Fact]
+  public async Task Send_WhenAWindowProbeIsLost_ProbesAgainUntilTheWindowReopens()
+  {
+    // RFC 9260 section 6.1 requires zero window probing so that a lost SACK which reopened the
+    // window cannot stall the association for good.
+    var (leftChannel, rightChannel) = PipeDatagramTransport.CreatePair();
+    var closeWindow = true;
+    var dataPackets = 0;
+    var droppedProbe = false;
+    using var leftDatagrams = new InterceptingDatagramTransport(leftChannel, packet =>
+    {
+      if (droppedProbe || !ContainsChunk(packet, SctpChunkType.Data))
+      {
+        return packet;
+      }
+
+      dataPackets++;
+      if (dataPackets != 2)
+      {
+        return packet;
+      }
+
+      droppedProbe = true;
+      return null;
+    });
+    using var rightDatagrams = new InterceptingDatagramTransport(rightChannel, packet =>
+    {
+      return closeWindow ? CloseWindowInSack(packet) : packet;
+    });
+    await using var left = new SctpAssociation(leftDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    await using var right = new SctpAssociation(rightDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    var token = TestContext.Current.CancellationToken;
+    await Task.WhenAll(left.ConnectAsync(token), right.ConnectAsync(token));
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    right.MessageReceived += message => received.Enqueue(message);
+
+    left.Send(0, 53, new byte[] { 1 }, true);
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+    left.Send(0, 53, new byte[] { 2 }, true);
+    left.Send(0, 53, new byte[] { 3 }, true);
+    await WaitUntilAsync(() => droppedProbe, _wait);
+
+    closeWindow = false;
+
+    await WaitUntilAsync(() => received.Count == 3, _wait);
+    Assert.Equal([1, 2, 3], received.Select(message => message.Payload.Span[0]));
+  }
+
+  [Fact]
   public async Task Send_WhenManyMessagesAreQueued_KeepsTheirOrderOnOneStream()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -228,6 +305,23 @@ public class SctpAssociationTests
     Assert.Equal(new byte[] { 9 }, leftReceived.Single().Payload.ToArray());
     Assert.Equal([new byte[] { 1, 2, 3 }, new byte[] { 4, 5 }], rightReceived.Select(message => message.Payload.ToArray()));
     Assert.Equal([53u, 51u], rightReceived.Select(message => message.PayloadProtocolIdentifier));
+  }
+
+  [Fact]
+  public async Task Send_WhenTheCallerReusesItsBuffer_SendsTheBytesThatWereHandedToSend()
+  {
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    pair.Right.MessageReceived += message => received.Enqueue(message);
+    var buffer = new byte[8192];
+    Array.Fill(buffer, (byte)0xAA);
+
+    pair.Left.Send(0, 53, buffer, true);
+    Array.Fill(buffer, (byte)0xBB);
+
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+    Assert.All(received.Single().Payload.ToArray(), value => Assert.Equal(0xAA, value));
   }
 
   [Fact]
@@ -297,6 +391,34 @@ public class SctpAssociationTests
 
     Assert.Equal(SctpAssociationState.Closed, pair.Left.State);
     Assert.Equal(SctpAssociationState.Closed, pair.Right.State);
+  }
+
+  // Rewrites the a_rwnd of every SACK to zero, which is what a receiver that cannot take more data
+  // looks like on the wire.
+  private static byte[] CloseWindowInSack(byte[] packet)
+  {
+    if (!SctpPacketCodec.TryRead(packet, out var read))
+    {
+      return packet;
+    }
+
+    var copy = packet.ToArray();
+    var offset = SctpPacketCodec.HeaderLength;
+    var remaining = read.Chunks;
+    while (!remaining.IsEmpty && SctpPacketCodec.TryReadChunk(remaining, out var chunk, out var consumed))
+    {
+      if (chunk.Type == SctpChunkType.SelectiveAcknowledgement && chunk.Value.Length >= SctpSackChunk.FixedValueLength)
+      {
+        // The a_rwnd follows the four byte cumulative point inside the chunk value.
+        BinaryPrimitives.WriteUInt32BigEndian(copy.AsSpan(offset + SctpPacketCodec.ChunkHeaderLength + 4), 0);
+      }
+
+      offset += consumed;
+      remaining = remaining[consumed..];
+    }
+
+    SctpPacketCodec.WriteChecksum(copy);
+    return copy;
   }
 
   private static bool ContainsChunk(byte[] packet, SctpChunkType type)
@@ -400,6 +522,101 @@ public class SctpAssociationTests
     private void OnInnerDatagramReceived(ReadOnlyMemory<byte> datagram)
     {
       _ = DeliverAsync(datagram.ToArray());
+    }
+  }
+
+  // Holds the datagrams an association sends until the test opens the gate, so both sides of a
+  // collision can be waiting before anything crosses.
+  private sealed class GatedDatagramTransport : IDtlsDatagramTransport
+  {
+    private readonly object _gate = new();
+    private readonly List<byte[]> _held = [];
+    private readonly IDtlsDatagramTransport _inner;
+    private bool _open;
+
+    public GatedDatagramTransport(IDtlsDatagramTransport inner)
+    {
+      _inner = inner;
+      _inner.DatagramReceived += OnInnerDatagramReceived;
+    }
+
+    public event Action<ReadOnlyMemory<byte>>? DatagramReceived;
+
+    public void Dispose()
+    {
+      _inner.DatagramReceived -= OnInnerDatagramReceived;
+      _inner.Dispose();
+    }
+
+    public void Open()
+    {
+      byte[][] held;
+      lock (_gate)
+      {
+        _open = true;
+        held = [.. _held];
+        _held.Clear();
+      }
+
+      foreach (var datagram in held)
+      {
+        _inner.Send(datagram);
+      }
+    }
+
+    public void Send(ReadOnlySpan<byte> datagram)
+    {
+      var copy = datagram.ToArray();
+      lock (_gate)
+      {
+        if (!_open)
+        {
+          _held.Add(copy);
+          return;
+        }
+      }
+
+      _inner.Send(copy);
+    }
+
+    private void OnInnerDatagramReceived(ReadOnlyMemory<byte> datagram)
+    {
+      DatagramReceived?.Invoke(datagram);
+    }
+  }
+
+  // Lets a test drop or rewrite the datagrams an association sends.
+  private sealed class InterceptingDatagramTransport : IDtlsDatagramTransport
+  {
+    private readonly IDtlsDatagramTransport _inner;
+    private readonly Func<byte[], byte[]?> _intercept;
+
+    public InterceptingDatagramTransport(IDtlsDatagramTransport inner, Func<byte[], byte[]?> intercept)
+    {
+      _inner = inner;
+      _intercept = intercept;
+      _inner.DatagramReceived += OnInnerDatagramReceived;
+    }
+
+    public event Action<ReadOnlyMemory<byte>>? DatagramReceived;
+
+    public void Dispose()
+    {
+      _inner.DatagramReceived -= OnInnerDatagramReceived;
+      _inner.Dispose();
+    }
+
+    public void Send(ReadOnlySpan<byte> datagram)
+    {
+      if (_intercept(datagram.ToArray()) is { } forwarded)
+      {
+        _inner.Send(forwarded);
+      }
+    }
+
+    private void OnInnerDatagramReceived(ReadOnlyMemory<byte> datagram)
+    {
+      DatagramReceived?.Invoke(datagram);
     }
   }
   private sealed class TestPair : IAsyncDisposable
