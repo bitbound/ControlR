@@ -32,6 +32,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
   private readonly Dictionary<(ushort StreamId, uint PayloadProtocolIdentifier), long> _dequeuedBytes = [];
   private readonly TaskCompletionSource _established = new(TaskCreationOptions.RunContinuationsAsynchronously);
   private readonly object _gate = new();
+  private readonly List<(ushort StreamId, ushort StreamSequenceNumber)> _lastForwardStreams = [];
   private readonly ushort _localPort;
   private readonly int _maximumPacketLength;
   private readonly int _maximumUserDataLength;
@@ -313,6 +314,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
 
     Flush(outbound);
+
+    // A forward that went out inside this call can take abandoned bytes off the queue.
+    RaiseDequeuedBytes();
   }
 
   // Runs the graceful shutdown of RFC 9260 section 9.2, which delivers whatever is still queued.
@@ -1062,7 +1066,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
       window.AdvanceTo(newCumulativeTsn);
       foreach (var stream in _streams.Values)
       {
-        stream.DropAssembliesMissingAtOrBelow(newCumulativeTsn);
+        stream.DropAssembliesMissingAtOrBelow(window.CumulativeTsnAck);
       }
     }
 
@@ -1595,6 +1599,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
     {
       SendChunksLocked(outstanding, now, outbound, 1);
     }
+
+    // RFC 3758 section 3.5 rule A5 retries a FORWARD TSN the peer has not caught up with.
+    TryResendForwardTsnLocked(outbound);
 
     // RFC 9260 section 7.2.3 keeps the sender to that one packet until an acknowledgement arrives.
     _awaitingAcknowledgementAfterTimeout = true;
@@ -2137,6 +2144,8 @@ internal sealed class SctpAssociation : IAsyncDisposable
     length += SctpForwardTsnChunk.Encode(_scratch.AsSpan(length), _advancedPeerAckPoint, entries);
     outbound.Add(FinishPacket(length));
     _lastForwardTsnSent = _advancedPeerAckPoint;
+    _lastForwardStreams.Clear();
+    _lastForwardStreams.AddRange(entries);
 
     // Rule C5 keeps a retransmission timer running while a FORWARD TSN is out.
     _t3Expiry ??= now + _transmission.RetransmissionTimeout;
@@ -2162,6 +2171,24 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
 
     StartT2Locked(now);
+  }
+
+  // RFC 3758 section 3.5 rule A5 retries the forward when the retransmission timer expires, and
+  // rule C5 keeps that timer running. A lost FORWARD TSN would otherwise leave the receiver
+  // waiting for chunks the sender will never send again.
+  private void TryResendForwardTsnLocked(List<byte[]> outbound)
+  {
+    if (!_peerSupportsForwardTsn
+        || _state == SctpAssociationState.Closed
+        || _peerTag is not { } peerTag
+        || !SctpTsn.IsGreater(_lastForwardTsnSent, _sendCumulativeAckPoint))
+    {
+      return;
+    }
+
+    var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, peerTag);
+    length += SctpForwardTsnChunk.Encode(_scratch.AsSpan(length), _lastForwardTsnSent, _lastForwardStreams);
+    outbound.Add(FinishPacket(length));
   }
 
   private void TryTransmitLocked(DateTimeOffset now, List<byte[]> outbound)
@@ -2287,6 +2314,18 @@ internal sealed class SctpAssociation : IAsyncDisposable
     else
     {
       probe = next!;
+    }
+
+    // RFC 7496 section 3.1 counts a probe that goes out again as a retransmission, so a message
+    // that reached its limit is abandoned instead of probed.
+    if (probe.Sent
+        && probe.Message.Policy.MaximumRetransmissions is { } retransmissionLimit
+        && probe.Retransmissions >= retransmissionLimit)
+    {
+      AbandonMessageLocked(probe.Message);
+      ClearZeroWindowProbeLocked();
+      TryAdvanceForwardTsnLocked(now, outbound);
+      return;
     }
 
     _zeroWindowProbeAt ??= now + _zeroWindowProbeInterval;

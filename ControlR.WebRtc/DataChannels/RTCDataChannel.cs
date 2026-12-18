@@ -120,16 +120,18 @@ public sealed class RTCDataChannel
     }
 
     // RFC 8831 section 6.6 sends one zero byte under an empty identifier, because SCTP carries no
-    // empty user message, so an empty message still holds one byte in the queue.
+    // empty user message. The W3C bufferedAmount counts application bytes, so an empty message
+    // adds nothing to it.
     if (data.IsEmpty)
     {
-      AddBufferedBytes(1);
       _association.Send(Id, WebRtcPayloadProtocolIdentifier.BinaryEmpty, new byte[] { 0 }, Ordered, _policy);
       return;
     }
 
-    AddBufferedBytes(data.Length);
     _association.Send(Id, WebRtcPayloadProtocolIdentifier.Binary, data, Ordered, _policy);
+
+    // The W3C algorithm raises the buffered amount once the transport has taken the data.
+    AddBufferedBytes(data.Length);
   }
 
   // Sends text, which travels as UTF-8 under the string identifier of RFC 8831 section 8.
@@ -145,13 +147,12 @@ public sealed class RTCDataChannel
 
     if (payload.Length == 0)
     {
-      AddBufferedBytes(1);
       _association.Send(Id, WebRtcPayloadProtocolIdentifier.StringEmpty, new byte[] { 0 }, Ordered, _policy);
       return;
     }
 
-    AddBufferedBytes(payload.Length);
     _association.Send(Id, WebRtcPayloadProtocolIdentifier.String, payload, Ordered, _policy);
+    AddBufferedBytes(payload.Length);
   }
 
   internal void Deliver(RTCDataChannelMessage message)

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using ControlR.WebRtc.DataChannels;
 using ControlR.WebRtc.Dtls;
+using ControlR.WebRtc.Sctp;
 using ControlR.WebRtc.Tests.Dtls;
 
 namespace ControlR.WebRtc.Tests.DataChannels;
@@ -202,6 +203,21 @@ public class RTCSctpTransportTests
   }
 
   [Fact]
+  public async Task Send_WhenTheAssociationRefusesTheMessage_LeavesTheBufferedAmountAlone()
+  {
+    // The W3C algorithm raises the buffered amount only once the transport has taken the data.
+    var (leftChannel, rightChannel) = PipeDatagramTransport.CreatePair();
+    await using var association = new SctpAssociation(leftChannel, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    var channel = new RTCDataChannel(association, 0, new DataChannelOptions { Label = "chat" }, 65536, RTCDataChannelState.Open);
+
+    Assert.Throws<InvalidOperationException>(() => channel.Send(new byte[6]));
+
+    Assert.Equal(0, channel.BufferedAmount);
+    leftChannel.Dispose();
+    rightChannel.Dispose();
+  }
+
+  [Fact]
   public async Task Send_WhenTheChannelIsOpen_CarriesBinaryAndTextMessagesBothWays()
   {
     await using var pair = TestPair.Create();
@@ -275,6 +291,23 @@ public class RTCSctpTransportTests
     Assert.True(messages[0].Data.IsEmpty);
     Assert.True(messages[1].IsText);
     Assert.Equal(string.Empty, messages[1].GetText());
+  }
+
+  [Fact]
+  public async Task Send_WhenTheMessageIsEmpty_LeavesTheBufferedAmountAtZero()
+  {
+    // The W3C bufferedAmount counts application bytes, and an empty message queues none.
+    await using var pair = TestPair.Create();
+    await pair.ConnectAsync();
+    var (client, server) = await OpenChannelAsync(pair);
+    var received = new ConcurrentQueue<RTCDataChannelMessage>();
+    server.MessageReceived += message => received.Enqueue(message);
+
+    client.Send(ReadOnlyMemory<byte>.Empty);
+
+    Assert.Equal(0, client.BufferedAmount);
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+    Assert.Equal(0, client.BufferedAmount);
   }
 
   [Fact]

@@ -376,9 +376,12 @@ public sealed class RTCSctpTransport : IAsyncDisposable
 
   private void OnBytesDequeued(ushort streamId, uint payloadProtocolIdentifier, long bytes)
   {
-    // The W3C bufferedAmount counts the application data queued with send(), so the control
-    // messages of RFC 8832 section 8.1 stay out of it.
-    if (payloadProtocolIdentifier == WebRtcPayloadProtocolIdentifier.Dcep)
+    // The W3C bufferedAmount counts the application data queued with send(). The DCEP control
+    // messages and the one byte RFC 8831 section 6.6 sends in place of an empty message are not
+    // application data, so they stay out of the count.
+    if (payloadProtocolIdentifier is WebRtcPayloadProtocolIdentifier.Dcep
+        or WebRtcPayloadProtocolIdentifier.StringEmpty
+        or WebRtcPayloadProtocolIdentifier.BinaryEmpty)
     {
       return;
     }

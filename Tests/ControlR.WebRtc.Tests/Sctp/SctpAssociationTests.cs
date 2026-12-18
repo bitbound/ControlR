@@ -228,6 +228,42 @@ public class SctpAssociationTests
   }
 
   [Fact]
+  public async Task Send_WhenAForwardTsnIsLost_SendsItAgainSoTheReceiverStopsWaiting()
+  {
+    // RFC 3758 section 3.5 rule A5 retries a FORWARD TSN the peer has not caught up with. A lost
+    // forward would leave the receiver waiting for chunks the sender will never send again.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    pair.Right.MessageReceived += message => received.Enqueue(message);
+    var dataPackets = 0;
+    var forwards = 0;
+    pair.LeftChannel.Drop = packet =>
+    {
+      if (ContainsChunk(packet, SctpChunkType.Data))
+      {
+        dataPackets++;
+        return dataPackets == 1;
+      }
+
+      if (ContainsChunk(packet, SctpChunkType.ForwardTsn))
+      {
+        forwards++;
+        return forwards == 1;
+      }
+
+      return false;
+    };
+
+    pair.Left.Send(0, 53, new byte[] { 1 }, true, new SctpReliabilityPolicy { Lifetime = TimeSpan.FromMilliseconds(50) });
+    pair.Left.Send(0, 53, new byte[] { 2 }, true);
+
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+    Assert.Equal(new byte[] { 2 }, received.Single().Payload.ToArray());
+    Assert.True(forwards >= 2, "The lost forward was never sent again.");
+  }
+
+  [Fact]
   public async Task Send_WhenAMessageIsLargerThanOneChunk_FragmentsAndReassemblesIt()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout, maximumPacketLength: 300);
@@ -307,6 +343,45 @@ public class SctpAssociationTests
 
     await WaitUntilAsync(() => received.Count == 3, _wait);
     Assert.Equal([1, 2, 3], received.Select(message => message.Payload.Span[0]));
+  }
+
+  [Fact]
+  public async Task Send_WhenAWindowProbeWouldExceedTheRetransmissionLimit_AbandonsTheMessage()
+  {
+    // RFC 7496 section 3.1 counts a probe that goes out again as a retransmission, so a probe must
+    // not keep a message alive past its limit. The peer's window closes after the first message,
+    // which leaves the second one to the zero window probe of RFC 9260 section 6.1 rule A.
+    var (leftChannel, rightChannel) = PipeDatagramTransport.CreatePair();
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    var droppedData = 0;
+    var dropData = false;
+    using var leftDatagrams = new InterceptingDatagramTransport(leftChannel, packet =>
+    {
+      if (!dropData || !ContainsChunk(packet, SctpChunkType.Data))
+      {
+        return packet;
+      }
+
+      droppedData++;
+      return null;
+    });
+    using var rightDatagrams = new InterceptingDatagramTransport(rightChannel, CloseWindowInSack);
+    await using var left = new SctpAssociation(leftDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    await using var right = new SctpAssociation(rightDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    var token = TestContext.Current.CancellationToken;
+    await Task.WhenAll(left.ConnectAsync(token), right.ConnectAsync(token));
+    right.MessageReceived += message => received.Enqueue(message);
+
+    left.Send(0, 53, new byte[] { 1 }, true);
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+
+    dropData = true;
+    left.Send(0, 53, new byte[] { 2 }, true, new SctpReliabilityPolicy { MaximumRetransmissions = 1 });
+
+    await WaitUntilAsync(
+        () => leftChannel.Sent.Any(packet => ContainsChunk(packet, SctpChunkType.ForwardTsn)),
+        _wait);
+    Assert.True(droppedData <= 2, $"The message went out {droppedData} times against a limit of one retransmission.");
   }
 
   [Fact]
