@@ -134,10 +134,7 @@ public sealed class RTCDataChannel
       return;
     }
 
-    _association.Send(Id, WebRtcPayloadProtocolIdentifier.Binary, data, Ordered, _policy);
-
-    // The W3C algorithm raises the buffered amount once the transport has taken the data.
-    AddBufferedBytes(data.Length);
+    HandOff(data, WebRtcPayloadProtocolIdentifier.Binary);
   }
 
   // Sends text, which travels as UTF-8 under the string identifier of RFC 8831 section 8.
@@ -159,8 +156,7 @@ public sealed class RTCDataChannel
       return;
     }
 
-    _association.Send(Id, WebRtcPayloadProtocolIdentifier.String, payload, Ordered, _policy);
-    AddBufferedBytes(payload.Length);
+    HandOff(payload, WebRtcPayloadProtocolIdentifier.String);
   }
 
   internal void Deliver(RTCDataChannelMessage message)
@@ -258,6 +254,28 @@ public sealed class RTCDataChannel
       {
         throw new RTCDataChannelSendQueueFullException($"A data channel cannot queue more than {MaxSendQueueSize} bytes.");
       }
+    }
+  }
+
+  // Hands one message to the association with its bytes already counted. The acknowledgement can
+  // arrive before this call returns, so the count rises first to keep it from going negative.
+  private void HandOff(ReadOnlyMemory<byte> payload, uint payloadProtocolIdentifier)
+  {
+    AddBufferedBytes(payload.Length);
+    try
+    {
+      _association.Send(Id, payloadProtocolIdentifier, payload, Ordered, _policy);
+    }
+    catch
+    {
+      // The W3C algorithm counts only the data the transport took, and a count that never went out
+      // crosses no threshold on its way back down.
+      lock (_gate)
+      {
+        _bufferedAmount -= payload.Length;
+      }
+
+      throw;
     }
   }
 }
