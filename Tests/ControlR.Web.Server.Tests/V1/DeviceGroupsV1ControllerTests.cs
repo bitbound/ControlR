@@ -59,7 +59,7 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task AddMembers_WhenCallerCannotRunScriptsOnADevice_ReturnsForbidden()
+  public async Task AddMembers_WhenAScheduleWouldReachADeviceTheCallerCannotRunScriptsOn_ReturnsForbidden()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
@@ -80,6 +80,8 @@ public class DeviceGroupsV1ControllerTests(ITestOutputHelper testOutput)
       PermissionNames.DeviceGroupAssignDevices,
       PermissionScopeKind.DeviceGroup,
       groupId);
+    await services.CreateScheduleTargeting(
+      tenant.Id, user.Id, FilterMatchMode.All, (ScriptScheduleTargetKind.DeviceGroup, groupId));
 
     var result = await controller.AddMembers(
       groupId,

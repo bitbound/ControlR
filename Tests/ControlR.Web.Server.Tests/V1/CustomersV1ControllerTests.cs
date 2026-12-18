@@ -21,7 +21,7 @@ public class CustomersV1ControllerTests(ITestOutputHelper testOutput)
   private readonly ITestOutputHelper _testOutput = testOutput;
 
   [Fact]
-  public async Task AssignDevices_WhenCallerCannotRunScriptsOnADevice_ReturnsForbidden()
+  public async Task AssignDevices_WhenAScheduleWouldReachADeviceTheCallerCannotRunScriptsOn_ReturnsForbidden()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
     using var scope = testApp.CreateScope();
@@ -36,6 +36,8 @@ public class CustomersV1ControllerTests(ITestOutputHelper testOutput)
 
     var device = await services.CreateTestDevice(tenant.Id);
     var customerId = await CreateCustomerAsync(controller, tenant.Id, "No Reach");
+    await services.CreateScheduleTargeting(
+      tenant.Id, user.Id, FilterMatchMode.All, (ScriptScheduleTargetKind.Customer, customerId));
 
     var result = await controller.AssignDevices(
       customerId,

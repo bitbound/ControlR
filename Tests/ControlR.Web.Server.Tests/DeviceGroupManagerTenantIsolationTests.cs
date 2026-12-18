@@ -45,7 +45,7 @@ public class DeviceGroupManagerTenantIsolationTests(ITestOutputHelper testOutput
   }
 
   [Fact]
-  public async Task AddMembers_WhenActorCannotRunScriptsOnADevice_ReturnsScriptReachDenied()
+  public async Task AddMembers_WhenAScheduleWouldReachADeviceTheActorCannotRunScriptsOn_ReturnsScriptReachDenied()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
     using var scope = testApp.App.Services.CreateScope();
@@ -57,6 +57,8 @@ public class DeviceGroupManagerTenantIsolationTests(ITestOutputHelper testOutput
 
     var groupA = await CreateGroup(db, tenantA.Id, "Reach Group", actor.Id);
     var deviceA = await testApp.Services.CreateTestDevice(tenantA.Id);
+    await testApp.Services.CreateScheduleTargeting(
+      tenantA.Id, actor.Id, FilterMatchMode.All, (ScriptScheduleTargetKind.DeviceGroup, groupA.Id));
 
     var result = await manager.AddMembers(
       groupA.Id,
