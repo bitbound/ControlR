@@ -7,6 +7,10 @@ namespace ControlR.WebRtc.DataChannels;
 // SCTP streams that share one stream identifier.
 public sealed class RTCDataChannel
 {
+  // The most application bytes one channel may have queued, the same send-queue limit both browser
+  // engines hold bufferedAmount under.
+  public const long MaxSendQueueSize = 16L * 1024 * 1024;
+
   private readonly SctpAssociation _association;
   private readonly object _gate = new();
   private readonly uint _maximumMessageSize;
@@ -119,6 +123,8 @@ public sealed class RTCDataChannel
       throw new ArgumentOutOfRangeException(nameof(data), $"A data channel message cannot be longer than {_maximumMessageSize} bytes.");
     }
 
+    EnsureQueueRoom(data.Length);
+
     // RFC 8831 section 6.6 sends one zero byte under an empty identifier, because SCTP carries no
     // empty user message. The W3C bufferedAmount counts application bytes, so an empty message
     // adds nothing to it.
@@ -144,6 +150,8 @@ public sealed class RTCDataChannel
     {
       throw new ArgumentOutOfRangeException(nameof(text), $"A data channel message cannot be longer than {_maximumMessageSize} bytes.");
     }
+
+    EnsureQueueRoom(payload.Length);
 
     if (payload.Length == 0)
     {
@@ -238,6 +246,17 @@ public sealed class RTCDataChannel
       if (_readyState != RTCDataChannelState.Open)
       {
         throw new InvalidOperationException("A data channel message can be sent only while the channel is open.");
+      }
+    }
+  }
+
+  private void EnsureQueueRoom(long bytes)
+  {
+    lock (_gate)
+    {
+      if (_bufferedAmount + bytes > MaxSendQueueSize)
+      {
+        throw new RTCDataChannelSendQueueFullException($"A data channel cannot queue more than {MaxSendQueueSize} bytes.");
       }
     }
   }

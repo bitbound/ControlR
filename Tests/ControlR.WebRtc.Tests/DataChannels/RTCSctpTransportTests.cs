@@ -363,6 +363,31 @@ public class RTCSctpTransportTests
     Assert.Equal(0, client.BufferedAmount);
   }
 
+  [Fact]
+  public async Task Send_WhenTheSendQueueIsFull_ThrowsAndLeavesTheBufferedAmountAlone()
+  {
+    // Both browser engines reject a send that would push bufferedAmount past the send-queue limit,
+    // so the producer can wait for the queue to drain and try the same bytes again.
+    await using var pair = TestPair.Create();
+    await pair.ConnectAsync();
+    var (client, _) = await OpenChannelAsync(pair);
+    pair.ClientChannel.Drop = _ => true;
+    var block = new byte[65536];
+
+    for (var sent = 0; sent < RTCDataChannel.MaxSendQueueSize / block.Length; sent++)
+    {
+      client.Send(block);
+    }
+
+    Assert.Equal(RTCDataChannel.MaxSendQueueSize, client.BufferedAmount);
+    Assert.Throws<RTCDataChannelSendQueueFullException>(() => client.Send(block));
+    Assert.Equal(RTCDataChannel.MaxSendQueueSize, client.BufferedAmount);
+
+    // The shutdown at disposal delivers what is still queued, so it would wait out its whole
+    // timeout while the channel is dropping.
+    pair.ClientChannel.Drop = null;
+  }
+
   private static async Task<(RTCDataChannel Client, RTCDataChannel Server)> OpenChannelAsync(TestPair pair)
   {
     var received = new TaskCompletionSource<RTCDataChannel>(TaskCreationOptions.RunContinuationsAsynchronously);
