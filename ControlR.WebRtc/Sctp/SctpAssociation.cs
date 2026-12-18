@@ -431,6 +431,13 @@ internal sealed class SctpAssociation : IAsyncDisposable
     return entries;
   }
 
+  // RFC 9260 section 3.2.1 Table 3 decides an action only for a type the processing endpoint does
+  // not recognize, so a type this stack knows takes none of them.
+  private static bool IsRecognizedParameter(SctpParameterType type)
+  {
+    return Enum.IsDefined(type);
+  }
+
   private static ReadOnlyMemory<byte>? ReadStateCookie(ReadOnlyMemory<byte> parameters)
   {
     var remaining = parameters;
@@ -479,22 +486,25 @@ internal sealed class SctpAssociation : IAsyncDisposable
       var raw = remaining[..declaredLength];
       remaining = remaining[consumed..];
 
-      if ((ushort)parameter.Type == 11)
+      if (parameter.Type == SctpParameterType.HostNameAddress)
       {
         hasHostNameAddress = true;
       }
 
-      var action = (ushort)parameter.Type >> 14;
-      if (action is 0b01 or 0b11)
+      if (!IsRecognizedParameter(parameter.Type))
       {
-        var buffer = new byte[SctpPacketCodec.PaddedLength(SctpParameterCodec.HeaderLength + raw.Length)];
-        SctpParameterCodec.Write(buffer, SctpParameterType.UnrecognizedParameter, raw.Span);
-        unrecognized.Add(buffer);
-      }
+        var action = (ushort)parameter.Type >> 14;
+        if (action is 0b01 or 0b11)
+        {
+          var buffer = new byte[SctpPacketCodec.PaddedLength(SctpParameterCodec.HeaderLength + raw.Length)];
+          SctpParameterCodec.Write(buffer, SctpParameterType.UnrecognizedParameter, raw.Span);
+          unrecognized.Add(buffer);
+        }
 
-      if (action is 0b00 or 0b01)
-      {
-        break;
+        if (action is 0b00 or 0b01)
+        {
+          break;
+        }
       }
     }
 

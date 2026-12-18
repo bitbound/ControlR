@@ -166,6 +166,28 @@ public class SctpAssociationTests
   }
 
   [Fact]
+  public async Task DatagramReceived_WhenAnInitCarriesAKnownParameterAndAnUnknownOne_ReportsOnlyTheUnknownOne()
+  {
+    // RFC 9260 section 3.2.1 Table 3 decides an action only for a type the processing endpoint does
+    // not recognize, so the Forward TSN support this stack reads must not come back quoted in an
+    // Unrecognized Parameter.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var parameters = new byte[24];
+    var length = SctpParameterCodec.Write(parameters, SctpParameterType.ForwardTsnSupported, []);
+    length += SctpParameterCodec.Write(parameters.AsSpan(length), (SctpParameterType)0xC001, [7]);
+
+    InjectInit(pair.RightChannel, 0x1234, parameters.AsSpan(0, length));
+
+    await WaitUntilAsync(
+        () => pair.RightChannel.Sent.Any(sent => QuotedParameterTypes(sent).Count > 0),
+        _wait);
+    var quoted = pair.RightChannel.Sent.SelectMany(QuotedParameterTypes).ToList();
+    Assert.Contains((ushort)0xC001, quoted);
+    Assert.DoesNotContain((ushort)49152, quoted);
+  }
+
+  [Fact]
   public async Task DatagramReceived_WhenAPacketCarriesABadChecksum_IgnoresIt()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -781,6 +803,52 @@ public class SctpAssociationTests
     length += SctpForwardTsnChunk.Encode(packet.AsSpan(length), newCumulativeTsn, streams);
     SctpPacketCodec.WriteChecksum(packet);
     channel.Inject(packet);
+  }
+
+  // Hands one INIT chunk to an association as if its peer had sent it. RFC 9260 section 8.5.1 rule
+  // A gives an INIT a zero verification tag and a packet to itself.
+  private static void InjectInit(PipeDatagramTransport channel, uint initiateTag, ReadOnlySpan<byte> parameters)
+  {
+    var chunkLength = SctpPacketCodec.PaddedLength(
+        SctpPacketCodec.ChunkHeaderLength + SctpInitChunk.FixedValueLength + parameters.Length);
+    var packet = new byte[SctpPacketCodec.HeaderLength + chunkLength];
+    var length = SctpPacketCodec.WriteHeader(packet, 5000, 5000, 0);
+    length += SctpInitChunk.Encode(packet.AsSpan(length), SctpChunkType.Init, initiateTag, 65536, 65535, 65535, 1, parameters);
+    SctpPacketCodec.WriteChecksum(packet);
+    channel.Inject(packet);
+  }
+
+  // The parameter types an INIT ACK quotes inside its Unrecognized Parameters.
+  private static List<ushort> QuotedParameterTypes(byte[] packet)
+  {
+    var types = new List<ushort>();
+    if (!SctpPacketCodec.TryRead(packet, out var read))
+    {
+      return types;
+    }
+
+    var chunks = read.Chunks;
+    while (!chunks.IsEmpty && SctpPacketCodec.TryReadChunk(chunks, out var chunk, out var chunkConsumed))
+    {
+      chunks = chunks[chunkConsumed..];
+      if (chunk.Type != SctpChunkType.InitAcknowledgement || !SctpInitChunk.TryParse(chunk, out var init))
+      {
+        continue;
+      }
+
+      var remaining = init.Parameters;
+      while (!remaining.IsEmpty && SctpParameterCodec.TryRead(remaining, out var parameter, out var consumed))
+      {
+        remaining = remaining[consumed..];
+        if (parameter.Type == SctpParameterType.UnrecognizedParameter
+            && SctpParameterCodec.TryRead(parameter.Value, out var quoted, out _))
+        {
+          types.Add((ushort)quoted.Type);
+        }
+      }
+    }
+
+    return types;
   }
 
   // The first TSN an association sends is the initial TSN of its own INIT, which the handshake put
