@@ -32,12 +32,17 @@ internal sealed class SctpAssociation : IAsyncDisposable
   private readonly Dictionary<(ushort StreamId, uint PayloadProtocolIdentifier), long> _dequeuedBytes = [];
   private readonly TaskCompletionSource _established = new(TaskCreationOptions.RunContinuationsAsynchronously);
   private readonly object _gate = new();
-  private readonly List<(ushort StreamId, ushort StreamSequenceNumber)> _lastForwardStreams = [];
   private readonly ushort _localPort;
   private readonly int _maximumPacketLength;
   private readonly int _maximumUserDataLength;
   private readonly Dictionary<ushort, ushort> _nextStreamSequenceNumbers = [];
   private readonly List<SctpOutboundChunk> _outbound = [];
+
+  // The streams a FORWARD TSN named that the peer has not acknowledged yet. RFC 3758 section 3.6
+  // makes the receiver examine only the streams a forward lists, and section 3.5 rule A2 lets the
+  // sender drop an abandoned chunk from its queue once the point covers it, so a stream left out of
+  // a later forward would wait for a report that never comes.
+  private readonly Dictionary<ushort, ushort> _outstandingForwardStreams = [];
   private readonly Dictionary<ushort, int> _outstandingOrderedMessages = [];
   private readonly int _pathMaximumDataChunkSize;
   private readonly uint _receiveBufferSize;
@@ -49,6 +54,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
   private uint _advancedPeerAckPoint;
   private bool _awaitingAcknowledgementAfterTimeout;
   private int _disposed;
+
+  // Whether a FORWARD TSN is out that the peer has not acknowledged. A stream list that grew since
+  // the last acknowledgement needs reporting too, so this cannot be derived from the point alone.
+  private bool _forwardTsnAwaitingAcknowledgement;
   private uint? _highestRetransmittedTsn;
   private uint _inboundStreamCount;
   private int _initRetransmits;
@@ -409,6 +418,19 @@ internal sealed class SctpAssociation : IAsyncDisposable
     return tag;
   }
 
+  // The stream list a FORWARD TSN chunk carries, which the chunk encoder takes as a list.
+  private static List<(ushort StreamId, ushort StreamSequenceNumber)> ForwardEntries(
+      IReadOnlyDictionary<ushort, ushort> streams)
+  {
+    var entries = new List<(ushort StreamId, ushort StreamSequenceNumber)>(streams.Count);
+    foreach (var (streamId, streamSequenceNumber) in streams)
+    {
+      entries.Add((streamId, streamSequenceNumber));
+    }
+
+    return entries;
+  }
+
   private static ReadOnlyMemory<byte>? ReadStateCookie(ReadOnlyMemory<byte> parameters)
   {
     var remaining = parameters;
@@ -575,6 +597,15 @@ internal sealed class SctpAssociation : IAsyncDisposable
       _sendCumulativeAckPoint = cumulativeTsnAck;
     }
 
+    // Only a FORWARD TSN moves the peer's cumulative point over a hole the sender will never fill,
+    // so a point that reached the last forward proves the peer took the stream list with it.
+    if (_forwardTsnAwaitingAcknowledgement
+        && !SctpTsn.IsGreater(_lastForwardTsnSent, _sendCumulativeAckPoint))
+    {
+      _forwardTsnAwaitingAcknowledgement = false;
+      _outstandingForwardStreams.Clear();
+    }
+
     foreach (var block in gapAckBlocks)
     {
       var start = SctpTsn.Add(cumulativeTsnAck, block.Start);
@@ -668,11 +699,8 @@ internal sealed class SctpAssociation : IAsyncDisposable
     // RFC 9260 section 6.3.2 rules R2 and R3. A forward the peer has not caught up with keeps the
     // timer running, because RFC 3758 section 3.5 rule C5 wants one running while a FORWARD TSN
     // is out and rule A5 retries it when the timer expires.
-    // RFC 9260 section 6.3.2 rules R2 and R3. A forward the peer has not caught up with keeps the
-    // timer running, because RFC 3758 section 3.5 rule C5 wants one running while a FORWARD TSN
-    // is out and rule A5 retries it when the timer expires.
     if (!_outbound.Exists(chunk => chunk.Sent && !chunk.Message.Abandoned)
-        && !SctpTsn.IsGreater(_lastForwardTsnSent, _sendCumulativeAckPoint))
+        && !_forwardTsnAwaitingAcknowledgement)
     {
       _t3Expiry = null;
     }
@@ -885,6 +913,26 @@ internal sealed class SctpAssociation : IAsyncDisposable
         return;
       }
     }
+  }
+
+  // Whether the peer already holds every stream entry the next FORWARD TSN would carry.
+  private bool ForwardStreamsUnchangedLocked(IReadOnlyDictionary<ushort, ushort> streams)
+  {
+    if (streams.Count != _outstandingForwardStreams.Count)
+    {
+      return false;
+    }
+
+    foreach (var (streamId, streamSequenceNumber) in streams)
+    {
+      if (!_outstandingForwardStreams.TryGetValue(streamId, out var reported)
+          || reported != streamSequenceNumber)
+      {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   private void HandleAbortLocked(SctpPacket packet, SctpChunk chunk)
@@ -2077,7 +2125,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     var point = SctpTsn.IsGreater(_sendCumulativeAckPoint, _advancedPeerAckPoint)
         ? _sendCumulativeAckPoint
         : _advancedPeerAckPoint;
-    var abandonedStreams = new Dictionary<ushort, ushort>();
+    var abandonedStreams = new Dictionary<ushort, ushort>(_outstandingForwardStreams);
     var covered = false;
     var available = _maximumPacketLength
         - SctpPacketCodec.HeaderLength
@@ -2135,23 +2183,22 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
     _outbound.RemoveAll(chunk => chunk.Message.Abandoned && SctpTsn.IsLessOrEqual(chunk.Tsn, _advancedPeerAckPoint));
 
-    if (!SctpTsn.IsGreater(_advancedPeerAckPoint, _lastForwardTsnSent))
+    if (!SctpTsn.IsGreater(_advancedPeerAckPoint, _lastForwardTsnSent) && ForwardStreamsUnchangedLocked(abandonedStreams))
     {
       return;
     }
 
-    var entries = new List<(ushort StreamId, ushort StreamSequenceNumber)>(abandonedStreams.Count);
-    foreach (var entry in abandonedStreams)
-    {
-      entries.Add((entry.Key, entry.Value));
-    }
-
+    var entries = ForwardEntries(abandonedStreams);
     var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, _peerTag ?? 0);
     length += SctpForwardTsnChunk.Encode(_scratch.AsSpan(length), _advancedPeerAckPoint, entries);
     outbound.Add(FinishPacket(length));
     _lastForwardTsnSent = _advancedPeerAckPoint;
-    _lastForwardStreams.Clear();
-    _lastForwardStreams.AddRange(entries);
+    _forwardTsnAwaitingAcknowledgement = true;
+    _outstandingForwardStreams.Clear();
+    foreach (var (streamId, streamSequenceNumber) in entries)
+    {
+      _outstandingForwardStreams[streamId] = streamSequenceNumber;
+    }
 
     // Rule C5 keeps a retransmission timer running while a FORWARD TSN is out.
     _t3Expiry ??= now + _transmission.RetransmissionTimeout;
@@ -2187,13 +2234,13 @@ internal sealed class SctpAssociation : IAsyncDisposable
     if (!_peerSupportsForwardTsn
         || _state == SctpAssociationState.Closed
         || _peerTag is not { } peerTag
-        || !SctpTsn.IsGreater(_lastForwardTsnSent, _sendCumulativeAckPoint))
+        || !_forwardTsnAwaitingAcknowledgement)
     {
       return;
     }
 
     var length = SctpPacketCodec.WriteHeader(_scratch, _localPort, _remotePort, peerTag);
-    length += SctpForwardTsnChunk.Encode(_scratch.AsSpan(length), _lastForwardTsnSent, _lastForwardStreams);
+    length += SctpForwardTsnChunk.Encode(_scratch.AsSpan(length), _lastForwardTsnSent, ForwardEntries(_outstandingForwardStreams));
     outbound.Add(FinishPacket(length));
   }
 

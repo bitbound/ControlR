@@ -499,6 +499,44 @@ public class SctpAssociationTests
   }
 
   [Fact]
+  public async Task Send_WhenTheForwardThatAbandonedAStreamIsLost_TheMessageQueuedBehindItStillArrives()
+  {
+    // RFC 3758 section 3.6 examines only the streams a FORWARD TSN lists, so a stream the peer has
+    // not been told about has to ride along in every later forward until the peer catches up.
+    await using var pair = TestPair.Create(TimeSpan.FromMilliseconds(500));
+    await pair.ConnectAsync();
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    pair.Right.MessageReceived += message => received.Enqueue(message);
+    var forwards = 0;
+    pair.LeftChannel.Drop = packet =>
+    {
+      if (ContainsChunk(packet, SctpChunkType.ForwardTsn))
+      {
+        forwards++;
+        return forwards == 1;
+      }
+
+      return DataChunkMarkers(packet) is [1] or [3];
+    };
+
+    // The two timed messages own the first TSN of their stream and never reach the peer, so each
+    // stream is left with a reliable message queued behind a hole. The forward that abandons the
+    // first one is lost, and the second one replaces it.
+    pair.Left.Send(0, 53, new byte[] { 1 }, true, new SctpReliabilityPolicy { Lifetime = TimeSpan.FromMilliseconds(50) });
+    await Task.Delay(30, TestContext.Current.CancellationToken);
+    pair.Left.Send(1, 53, new byte[] { 2 }, true);
+    await Task.Delay(30, TestContext.Current.CancellationToken);
+    pair.Left.Send(2, 53, new byte[] { 3 }, true, new SctpReliabilityPolicy { Lifetime = TimeSpan.FromMilliseconds(50) });
+    await Task.Delay(30, TestContext.Current.CancellationToken);
+    pair.Left.Send(0, 53, new byte[] { 4 }, true);
+
+    await WaitUntilAsync(
+        () => received.Any(message => message.StreamId == 0 && message.Payload.Span[0] == 4),
+        _wait);
+    Assert.True(forwards >= 2, "The forward that replaced the lost one was never sent.");
+  }
+
+  [Fact]
   public async Task Send_WhenTheMessageIsEmpty_Throws()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -694,6 +732,29 @@ public class SctpAssociationTests
     }
 
     return false;
+  }
+
+  // The first payload byte of each DATA chunk a datagram carries, so a test can drop one message.
+  private static byte[] DataChunkMarkers(byte[] packet)
+  {
+    if (!SctpPacketCodec.TryRead(packet, out var read))
+    {
+      return [];
+    }
+
+    var markers = new List<byte>();
+    var remaining = read.Chunks;
+    while (!remaining.IsEmpty && SctpPacketCodec.TryReadChunk(remaining, out var chunk, out var consumed))
+    {
+      if (chunk.Type == SctpChunkType.Data && SctpDataChunk.TryParse(chunk, out var data) && !data.Payload.IsEmpty)
+      {
+        markers.Add(data.Payload.Span[0]);
+      }
+
+      remaining = remaining[consumed..];
+    }
+
+    return [.. markers];
   }
 
   // Hands one DATA chunk to an association as if its peer had sent it.
