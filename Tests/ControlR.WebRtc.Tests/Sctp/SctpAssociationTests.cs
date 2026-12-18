@@ -355,6 +355,54 @@ public class SctpAssociationTests
   }
 
   [Fact]
+  public async Task Send_WhenTheProbeIsTheLastQueuedChunk_ProbesAgainAfterItIsLost()
+  {
+    // RFC 9260 section 6.1 requires zero window probing so that a lost SACK which reopened the
+    // window cannot stall the association for good. The probe here is the last chunk queued, so
+    // nothing else would ever send it again.
+    var (leftChannel, rightChannel) = PipeDatagramTransport.CreatePair();
+    var closeWindow = true;
+    var dataPackets = 0;
+    var droppedProbe = false;
+    using var leftDatagrams = new InterceptingDatagramTransport(leftChannel, packet =>
+    {
+      if (droppedProbe || !ContainsChunk(packet, SctpChunkType.Data))
+      {
+        return packet;
+      }
+
+      dataPackets++;
+      if (dataPackets != 2)
+      {
+        return packet;
+      }
+
+      droppedProbe = true;
+      return null;
+    });
+    using var rightDatagrams = new InterceptingDatagramTransport(rightChannel, packet =>
+    {
+      return closeWindow ? CloseWindowInSack(packet) : packet;
+    });
+    await using var left = new SctpAssociation(leftDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    await using var right = new SctpAssociation(rightDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    var token = TestContext.Current.CancellationToken;
+    await Task.WhenAll(left.ConnectAsync(token), right.ConnectAsync(token));
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    right.MessageReceived += message => received.Enqueue(message);
+
+    left.Send(0, 53, new byte[] { 1 }, true);
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+    left.Send(0, 53, new byte[] { 2 }, true);
+    await WaitUntilAsync(() => droppedProbe, _wait);
+
+    closeWindow = false;
+
+    await WaitUntilAsync(() => received.Count == 2, _wait);
+    Assert.Equal([1, 2], received.Select(message => message.Payload.Span[0]));
+  }
+
+  [Fact]
   public async Task Send_WhenTheStreamIdentifierIsOutsideTheNegotiatedRange_Throws()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);

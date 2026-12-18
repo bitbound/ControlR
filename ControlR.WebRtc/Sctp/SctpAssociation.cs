@@ -458,10 +458,16 @@ internal sealed class SctpAssociation : IAsyncDisposable
     {
       var acknowledged = _outbound[index];
 
+      // A chunk a gap block already covered was counted as newly acknowledged then, so its bytes
+      // must not grow the window a second time.
+      if (!acknowledged.Acknowledged)
+      {
+        newlyAcknowledgedBytes += (uint)acknowledged.WireLength;
+      }
+
       // The chunk leaves the queue here, so it is marked acknowledged for the round trip
       // measurement and for anything else that reads the flag after the removal.
       acknowledged.Acknowledged = true;
-      newlyAcknowledgedBytes += (uint)acknowledged.WireLength;
       highestNewlyAcknowledged = acknowledged.Tsn;
       if (acknowledged.Ending && !acknowledged.Unordered)
       {
@@ -584,6 +590,15 @@ internal sealed class SctpAssociation : IAsyncDisposable
     TryFinishShutdownLocked(now, outbound);
   }
 
+  // RFC 9260 section 6.1 starts a new episode of probing one RTO after the window closes again, so
+  // the doubled interval returns to its starting value once the window opens or nothing is left.
+  private void ClearZeroWindowProbeLocked()
+  {
+    _zeroWindowProbeAt = null;
+    _zeroWindowProbeChunk = null;
+    _zeroWindowProbeInterval = _transmission.RetransmissionTimeout;
+  }
+
   private bool CloseLocked()
   {
     if (_state == SctpAssociationState.Closed)
@@ -614,7 +629,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
     if (ordered)
     {
       // RFC 9260 section 6.1 keeps at most 2^16 - 1 ordered user messages per stream in the send
-      // window, which counts the messages that went out and are not acknowledged yet.
+      // window. A stream sequence number is assigned here, before the message goes out, so the cap
+      // has to cover the queued messages as well. Counting only what was transmitted let two
+      // messages with the same number be outstanding at once.
       var outstanding = _outstandingOrderedMessages.TryGetValue(streamId, out var count) ? count : 0;
       if (outstanding >= ushort.MaxValue)
       {
@@ -623,6 +640,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
       streamSequenceNumber = _nextStreamSequenceNumbers.TryGetValue(streamId, out var next) ? next : (ushort)0;
       _nextStreamSequenceNumbers[streamId] = unchecked((ushort)(streamSequenceNumber + 1));
+      _outstandingOrderedMessages[streamId] = outstanding + 1;
     }
 
     // The association holds the bytes until the peer acknowledges them, so it owns a copy instead
@@ -1578,12 +1596,6 @@ internal sealed class SctpAssociation : IAsyncDisposable
         {
           _roundTripCandidate ??= chunk;
         }
-
-        // RFC 9260 section 6.1 counts an ordered message in the send window once it goes out.
-        if (chunk.Beginning && !chunk.Unordered)
-        {
-          _outstandingOrderedMessages[chunk.StreamId] = _outstandingOrderedMessages.GetValueOrDefault(chunk.StreamId) + 1;
-        }
       }
       else
       {
@@ -1936,39 +1948,43 @@ internal sealed class SctpAssociation : IAsyncDisposable
       return;
     }
 
+    // A probe that went out and was never acknowledged goes again on the doubled interval, because
+    // a lost probe would stall the association for good. Rule A keeps it out of the retransmission
+    // timer, so nothing else would send it again.
+    var outstandingProbe = _zeroWindowProbeChunk is { } candidate
+        && !candidate.Acknowledged
+        && _outbound.Contains(candidate)
+        ? candidate
+        : null;
     var next = _outbound.Find(chunk => !chunk.Sent);
-    if (next is null)
+
+    if (next is null && outstandingProbe is null)
     {
-      _zeroWindowProbeAt = null;
-      _zeroWindowProbeChunk = null;
+      ClearZeroWindowProbeLocked();
       return;
     }
 
     // RFC 9260 section 6.1 rule A probes only while the peer's window cannot hold the next chunk.
-    if (PeerReceiveWindowLocked() >= (uint)next.WireLength)
+    if (next is not null && PeerReceiveWindowLocked() >= (uint)next.WireLength)
     {
-      _zeroWindowProbeAt = null;
-      _zeroWindowProbeChunk = null;
+      ClearZeroWindowProbeLocked();
       return;
     }
 
-    // A probe that went out and was never acknowledged goes again on the doubled interval, because
-    // a lost probe would stall the association for good. Anything else in flight waits for its own
-    // acknowledgement.
     SctpOutboundChunk probe;
-    if (_zeroWindowProbeChunk is { } outstanding && !outstanding.Acknowledged && _outbound.Contains(outstanding))
+    if (outstandingProbe is not null)
     {
-      probe = outstanding;
+      probe = outstandingProbe;
     }
     else if (_outbound.Exists(chunk => chunk.Sent))
     {
-      _zeroWindowProbeAt = null;
-      _zeroWindowProbeChunk = null;
+      // Anything else in flight waits for its own acknowledgement.
+      ClearZeroWindowProbeLocked();
       return;
     }
     else
     {
-      probe = next;
+      probe = next!;
     }
 
     _zeroWindowProbeAt ??= now + _zeroWindowProbeInterval;

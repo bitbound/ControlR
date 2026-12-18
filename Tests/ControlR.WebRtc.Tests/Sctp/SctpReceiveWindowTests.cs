@@ -39,6 +39,19 @@ public class SctpReceiveWindowTests
   }
 
   [Fact]
+  public void GetGapAckBlocks_WhenARunCrossesTheWidestOffset_StopsTheRunAtTheFieldWidth()
+  {
+    // RFC 9260 section 3.3.4 gives the end offset sixteen bits, so a run cannot report past 65535.
+    var window = new SctpReceiveWindow(100, 8);
+    for (var offset = 65535u; offset <= 65542u; offset++)
+    {
+      window.Record(unchecked(99u + offset));
+    }
+
+    Assert.Equal([new SctpGapAckBlock(65535, 65535)], window.GetGapAckBlocks(8));
+  }
+
+  [Fact]
   public void GetGapAckBlocks_WhenOnlyOneBlockFits_ReportsTheLowestOne()
   {
     // RFC 9260 section 6.7 leaves the higher TSNs unacknowledged when the blocks do not all fit.

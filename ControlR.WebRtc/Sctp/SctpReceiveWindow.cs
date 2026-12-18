@@ -58,7 +58,10 @@ internal sealed class SctpReceiveWindow
       }
 
       var end = start;
-      while (index + 1 < _offsets.Count && _offsets[index + 1] == end + 1)
+
+      // RFC 9260 section 3.3.4 gives the end offset sixteen bits, so a run stops at the widest
+      // offset the field can hold and the TSNs above it stay unacknowledged.
+      while (index + 1 < _offsets.Count && _offsets[index + 1] == end + 1 && end < ushort.MaxValue)
       {
         index++;
         end = _offsets[index];
