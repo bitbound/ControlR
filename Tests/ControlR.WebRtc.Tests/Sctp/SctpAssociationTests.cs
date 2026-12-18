@@ -131,6 +131,10 @@ public class SctpAssociationTests
     var tag = ReadInitiateTag(pair.RightChannel);
     var initialTsn = ReadInitialTsn(pair.LeftChannel);
 
+    // The chunks below were injected, so the acknowledgements they provoke name a TSN the peer
+    // never sent and would end the association if they reached it.
+    pair.RightChannel.Drop = packet => ContainsChunk(packet, SctpChunkType.SelectiveAcknowledgement);
+
     // The message that owns the first TSN never arrives, so the second one waits behind it.
     InjectData(pair.RightChannel, tag, initialTsn + 1, 0, 1, [9]);
     Assert.Empty(received);
@@ -223,6 +227,70 @@ public class SctpAssociationTests
 
     Assert.Empty(received);
     Assert.Equal(SctpAssociationState.Established, pair.Right.State);
+  }
+
+  [Fact]
+  public async Task DatagramReceived_WhenASackAcknowledgesATsnThatWasNotSent_AbortsTheAssociation()
+  {
+    // RFC 9260 section 12.4 has the endpoint abort on a SACK that acknowledges a TSN it has not
+    // sent. Taken as it reads, the SACK drops data the peer never received, and every
+    // acknowledgement the peer sends afterwards falls below the point it set and is ignored.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var leftFailed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+    pair.Left.Failed += reason => leftFailed.TrySetResult(reason);
+    pair.LeftChannel.Drop = packet => ContainsChunk(packet, SctpChunkType.Data);
+    pair.Left.Send(0, 53, new byte[] { 7, 7, 7 }, true);
+
+    InjectSack(pair.LeftChannel, ReadInitiateTag(pair.LeftChannel), ReadInitialTsn(pair.LeftChannel) + 1, []);
+
+    var reason = await leftFailed.Task.WaitAsync(_wait, TestContext.Current.CancellationToken);
+    Assert.Contains("never sent", reason.Message);
+    Assert.Contains(pair.LeftChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.Abort));
+  }
+
+  [Fact]
+  public async Task DatagramReceived_WhenASackGapBlockCoversATsnThatWasNotSent_AbortsTheAssociation()
+  {
+    // A gap block marks every chunk in its range as received, so one that reaches a chunk still
+    // waiting for the congestion window keeps that chunk from ever going out.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var leftFailed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+    pair.Left.Failed += reason => leftFailed.TrySetResult(reason);
+    pair.LeftChannel.Drop = packet => ContainsChunk(packet, SctpChunkType.Data);
+
+    // RFC 9260 section 7.2.1 starts the congestion window at four packets, so a large message
+    // leaves everything past its fourth chunk queued.
+    pair.Left.Send(0, 53, new byte[100_000], true);
+
+    InjectSack(
+        pair.LeftChannel,
+        ReadInitiateTag(pair.LeftChannel),
+        ReadInitialTsn(pair.LeftChannel) - 1,
+        [new SctpGapAckBlock(50, 50)]);
+
+    var reason = await leftFailed.Task.WaitAsync(_wait, TestContext.Current.CancellationToken);
+    Assert.Contains("never sent", reason.Message);
+  }
+
+  [Fact]
+  public async Task DatagramReceived_WhenAShutdownAcknowledgesATsnThatWasNotSent_AbortsTheAssociation()
+  {
+    // RFC 9260 section 9.2 has the receiver apply a SHUTDOWN's cumulative point before it
+    // answers, so the point takes the same check a SACK does.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var leftFailed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+    pair.Left.Failed += reason => leftFailed.TrySetResult(reason);
+    pair.LeftChannel.Drop = packet => ContainsChunk(packet, SctpChunkType.Data);
+    pair.Left.Send(0, 53, new byte[] { 7, 7, 7 }, true);
+
+    InjectShutdown(pair.LeftChannel, ReadInitiateTag(pair.LeftChannel), ReadInitialTsn(pair.LeftChannel) + 1);
+
+    var reason = await leftFailed.Task.WaitAsync(_wait, TestContext.Current.CancellationToken);
+    Assert.Contains("never sent", reason.Message);
+    Assert.Contains(pair.LeftChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.Abort));
   }
 
   [Fact]
@@ -814,6 +882,26 @@ public class SctpAssociationTests
     var packet = new byte[SctpPacketCodec.HeaderLength + chunkLength];
     var length = SctpPacketCodec.WriteHeader(packet, 5000, 5000, 0);
     length += SctpInitChunk.Encode(packet.AsSpan(length), SctpChunkType.Init, initiateTag, 65536, 65535, 65535, 1, parameters);
+    SctpPacketCodec.WriteChecksum(packet);
+    channel.Inject(packet);
+  }
+
+  // Hands one SACK chunk to an association as if its peer had sent it.
+  private static void InjectSack(PipeDatagramTransport channel, uint tag, uint cumulativeTsnAck, SctpGapAckBlock[] gapAckBlocks)
+  {
+    var packet = new byte[SctpPacketCodec.HeaderLength + SctpPacketCodec.ChunkHeaderLength + SctpSackChunk.FixedValueLength + (gapAckBlocks.Length * 4)];
+    var length = SctpPacketCodec.WriteHeader(packet, 5000, 5000, tag);
+    length += SctpSackChunk.Encode(packet.AsSpan(length), cumulativeTsnAck, 1500, gapAckBlocks, []);
+    SctpPacketCodec.WriteChecksum(packet);
+    channel.Inject(packet);
+  }
+
+  // Hands one SHUTDOWN chunk to an association as if its peer had sent it.
+  private static void InjectShutdown(PipeDatagramTransport channel, uint tag, uint cumulativeTsnAck)
+  {
+    var packet = new byte[SctpPacketCodec.HeaderLength + SctpPacketCodec.ChunkHeaderLength + SctpShutdownChunk.ValueLength];
+    var length = SctpPacketCodec.WriteHeader(packet, 5000, 5000, tag);
+    length += SctpShutdownChunk.Encode(packet.AsSpan(length), cumulativeTsnAck);
     SctpPacketCodec.WriteChecksum(packet);
     channel.Inject(packet);
   }

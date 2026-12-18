@@ -59,6 +59,9 @@ internal sealed class SctpAssociation : IAsyncDisposable
   // the last acknowledgement needs reporting too, so this cannot be derived from the point alone.
   private bool _forwardTsnAwaitingAcknowledgement;
   private uint? _highestRetransmittedTsn;
+
+  // The highest TSN this endpoint has put on the wire, which is all the peer can have received.
+  private uint _highestSentTsn;
   private uint _inboundStreamCount;
   private int _initRetransmits;
   private uint _lastForwardTsnSent;
@@ -239,6 +242,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
       _sendCumulativeAckPoint = unchecked(_localInitialTsn - 1);
       _advancedPeerAckPoint = _sendCumulativeAckPoint;
       _lastForwardTsnSent = _sendCumulativeAckPoint;
+      _highestSentTsn = _sendCumulativeAckPoint;
       _state = SctpAssociationState.CookieWait;
       outbound = [];
       SendInitLocked(outbound);
@@ -548,6 +552,34 @@ internal sealed class SctpAssociation : IAsyncDisposable
       message.Outstanding = false;
       DecrementOutstandingMessagesLocked(message.StreamId);
     }
+  }
+
+  // RFC 9260 section 12.4 makes an acknowledgement of a TSN this endpoint never sent a protocol
+  // violation, so the association is aborted instead of dropping data the peer does not have.
+  private bool AbortForUnsentAcknowledgementLocked(
+      uint cumulativeTsnAck,
+      IReadOnlyList<SctpGapAckBlock> gapAckBlocks,
+      List<byte[]> outbound)
+  {
+    // The point of the last FORWARD TSN is the one TSN past the sent range the peer can report.
+    var acknowledgesUnsent = SctpTsn.IsGreater(cumulativeTsnAck, _highestSentTsn)
+        && SctpTsn.IsGreater(cumulativeTsnAck, _lastForwardTsnSent);
+    foreach (var block in gapAckBlocks)
+    {
+      acknowledgesUnsent |= SctpTsn.IsGreater(SctpTsn.Add(cumulativeTsnAck, block.End), _highestSentTsn);
+    }
+
+    if (!acknowledgesUnsent)
+    {
+      return false;
+    }
+
+    var information = "Acknowledged a TSN that was never sent."u8;
+    var causes = new byte[SctpPacketCodec.PaddedLength(SctpErrorCause.HeaderLength + information.Length)];
+    var causeLength = SctpErrorCause.WriteProtocolViolation(causes, information);
+    SendAbortLocked(outbound, _peerTag ?? 0, false, causes.AsSpan(0, causeLength));
+    FailLocked(new SctpException("The peer acknowledged a TSN that was never sent."));
+    return true;
   }
 
   private void AddDequeuedBytesLocked(SctpOutboundChunk chunk)
@@ -1293,6 +1325,11 @@ internal sealed class SctpAssociation : IAsyncDisposable
       return;
     }
 
+    if (AbortForUnsentAcknowledgementLocked(sack.CumulativeTsnAck, sack.GapAckBlocks, outbound))
+    {
+      return;
+    }
+
     // RFC 9260 section 6.2.1 rule D(i) drops a SACK whose cumulative point went backwards.
     if (SctpTsn.IsLess(sack.CumulativeTsnAck, _sendCumulativeAckPoint))
     {
@@ -1351,6 +1388,11 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
 
     if (!SctpShutdownChunk.TryParse(chunk, out var shutdown))
+    {
+      return;
+    }
+
+    if (AbortForUnsentAcknowledgementLocked(shutdown.CumulativeTsnAck, [], outbound))
     {
       return;
     }
@@ -1864,6 +1906,11 @@ internal sealed class SctpAssociation : IAsyncDisposable
     for (var sent = 0; sent < index; sent++)
     {
       var chunk = chunks[sent];
+      if (SctpTsn.IsGreater(chunk.Tsn, _highestSentTsn))
+      {
+        _highestSentTsn = chunk.Tsn;
+      }
+
       if (!chunk.Sent)
       {
         chunk.Sent = true;
