@@ -329,6 +329,7 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ScriptScheduleBackgroundService>());
     builder.Services.AddSingleton<IAssistSessionCache, AssistSessionCache>();
     builder.Services.AddSingleton<IAssistJoinAttemptTracker, AssistJoinAttemptTracker>();
+    builder.Services.AddSingleton<WebRtcSessionRegistry>();
     builder.Services.AddSingleton<AssistSessionCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<AssistSessionCleanupBackgroundService>());
     builder.Services.AddScoped<IAppDbSession, AppDbSession>();

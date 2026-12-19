@@ -142,6 +142,7 @@ app
 
 app.MapHub<ViewerHub>(AppConstants.ViewerHubPath);
 app.MapHub<AssistHub>(AppConstants.AssistHubPath);
+app.MapHub<WebRtcSessionHub>(AppConstants.WebRtcSessionHubPath);
 
 if (appOptions.UseInMemoryDatabase)
 {

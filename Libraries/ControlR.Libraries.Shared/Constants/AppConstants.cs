@@ -43,6 +43,7 @@ public static class AppConstants
     (MaxHubReceiveMessageSize - HubMessageEnvelopeReserveBytes) / 2;
 
   public const string ViewerHubPath = "/hubs/viewer";
+  public const string WebRtcSessionHubPath = "/hubs/webrtc-session";
   public const string WebSocketRelayPath = "/relay";
 
   public static string DesktopClientFileName =>

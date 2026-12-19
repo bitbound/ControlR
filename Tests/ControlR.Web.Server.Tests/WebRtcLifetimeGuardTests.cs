@@ -9,16 +9,6 @@ namespace ControlR.Web.Server.Tests;
 // the configuration that actually mints.
 public class WebRtcLifetimeGuardTests
 {
-  [Theory]
-  [InlineData("00:00:00")]
-  [InlineData("00:00:30")]
-  [InlineData("7.00:00:00")]
-  public async Task AddControlrServer_WhenTheMintIsEnabledAndTheLifetimeIsOutsideTheWindow_Throws(string lifetime)
-  {
-    await Assert.ThrowsAsync<InvalidOperationException>(
-        () => BuildServerWithMintAsync("s3cr3t", lifetime));
-  }
-
   [Fact]
   public async Task AddControlrServer_WhenTheMintIsDisabled_IgnoresTheLifetime()
   {
@@ -30,6 +20,17 @@ public class WebRtcLifetimeGuardTests
   {
     await BuildServerWithMintAsync("s3cr3t", "00:05:00");
   }
+
+  [Theory]
+  [InlineData("00:00:00")]
+  [InlineData("00:00:30")]
+  [InlineData("7.00:00:00")]
+  public async Task AddControlrServer_WhenTheMintIsEnabledAndTheLifetimeIsOutsideTheWindow_Throws(string lifetime)
+  {
+    await Assert.ThrowsAsync<InvalidOperationException>(
+        () => BuildServerWithMintAsync("s3cr3t", lifetime));
+  }
+
 
   // The guard runs before any service registration that needs a database, but the in-memory
   // settings keep the passing cases honest about building the whole method.

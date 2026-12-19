@@ -409,6 +409,72 @@ public sealed class RTCPeerConnection : IAsyncDisposable
     return (turn, stun);
   }
 
+  private static bool TryParseStunUrl(string url, out string host, out int port)
+  {
+    host = string.Empty;
+    port = TurnServerUrl.DefaultPort;
+    if (!url.StartsWith(StunScheme, StringComparison.Ordinal))
+    {
+      return false;
+    }
+
+    var rest = url.AsSpan(StunScheme.Length);
+    var queryStart = rest.IndexOf('?');
+    if (queryStart >= 0 && !rest[(queryStart + 1)..].Equals("transport=udp", StringComparison.Ordinal))
+    {
+      return false;
+    }
+
+    var authority = queryStart < 0 ? rest : rest[..queryStart];
+    if (authority.Length == 0)
+    {
+      return false;
+    }
+
+    if (authority[0] == '[')
+    {
+      var close = authority.IndexOf(']');
+      if (close < 0)
+      {
+        return false;
+      }
+
+      host = authority[1..close].ToString();
+      var afterBracket = authority[(close + 1)..];
+      return afterBracket.Length == 0
+        || (afterBracket[0] == ':' && TryPort(afterBracket[1..], out port));
+    }
+
+    var portStart = authority.IndexOf(':');
+    if (portStart < 0)
+    {
+      host = authority.ToString();
+      return true;
+    }
+
+    host = authority[..portStart].ToString();
+    return TryPort(authority[(portStart + 1)..], out port);
+  }
+
+  private static bool TryPort(ReadOnlySpan<char> value, out int port)
+  {
+    port = 0;
+    if (value.Length == 0 || value.Length > 5)
+    {
+      return false;
+    }
+
+    foreach (var c in value)
+    {
+      if (!char.IsAsciiDigit(c))
+      {
+        return false;
+      }
+    }
+
+    return int.TryParse(value, out port) && port is > 0 and <= ushort.MaxValue;
+  }
+
   private void ApplyRemoteCandidateLocked(RTCIceCandidate candidate)
   {
     var remote = _remoteDescription;
@@ -608,71 +674,5 @@ public sealed class RTCPeerConnection : IAsyncDisposable
     _connectStarted = true;
     SetState(RTCPeerConnectionState.Connecting);
     _connectTask = ConnectAndTransportAsync();
-  }
-
-  private static bool TryParseStunUrl(string url, out string host, out int port)
-  {
-    host = string.Empty;
-    port = TurnServerUrl.DefaultPort;
-    if (!url.StartsWith(StunScheme, StringComparison.Ordinal))
-    {
-      return false;
-    }
-
-    var rest = url.AsSpan(StunScheme.Length);
-    var queryStart = rest.IndexOf('?');
-    if (queryStart >= 0 && !rest[(queryStart + 1)..].Equals("transport=udp", StringComparison.Ordinal))
-    {
-      return false;
-    }
-
-    var authority = queryStart < 0 ? rest : rest[..queryStart];
-    if (authority.Length == 0)
-    {
-      return false;
-    }
-
-    if (authority[0] == '[')
-    {
-      var close = authority.IndexOf(']');
-      if (close < 0)
-      {
-        return false;
-      }
-
-      host = authority[1..close].ToString();
-      var afterBracket = authority[(close + 1)..];
-      return afterBracket.Length == 0
-        || (afterBracket[0] == ':' && TryPort(afterBracket[1..], out port));
-    }
-
-    var portStart = authority.IndexOf(':');
-    if (portStart < 0)
-    {
-      host = authority.ToString();
-      return true;
-    }
-
-    host = authority[..portStart].ToString();
-    return TryPort(authority[(portStart + 1)..], out port);
-  }
-
-  private static bool TryPort(ReadOnlySpan<char> value, out int port)
-  {
-    port = 0;
-    if (value.Length == 0 || value.Length > 5)
-    {
-      return false;
-    }
-
-    foreach (var c in value)
-    {
-      if (!char.IsAsciiDigit(c))
-      {
-        return false;
-      }
-    }
-
-    return int.TryParse(value, out port) && port is > 0 and <= ushort.MaxValue;
   }
 }
