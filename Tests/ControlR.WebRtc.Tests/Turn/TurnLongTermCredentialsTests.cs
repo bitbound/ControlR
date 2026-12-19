@@ -35,6 +35,16 @@ public class TurnLongTermCredentialsTests
   }
 
   [Theory]
+  [InlineData(0.0)]
+  [InlineData(-1.0)]
+  [InlineData(3651 * 86400.0)]
+  public void Generate_WhenTheLifetimeIsOutOfRange_Throws(double lifetimeSeconds)
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(
+        () => TurnLongTermCredentials.Generate("secret", lifetime: TimeSpan.FromSeconds(lifetimeSeconds)));
+  }
+
+  [Theory]
   [InlineData("")]
   [InlineData("   ")]
   public void Generate_WhenTheSecretIsBlank_Throws(string secret)

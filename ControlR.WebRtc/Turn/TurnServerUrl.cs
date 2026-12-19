@@ -40,17 +40,31 @@ public sealed record TurnServerUrl(string Host, int Port, bool UsesTls, bool Use
     var rest = url.AsSpan(schemeEnd + 1);
     var queryStart = rest.IndexOf('?');
     var authority = queryStart < 0 ? rest : rest[..queryStart];
-    var usesTcp = false;
+
+    // TURN over TLS is TLS-over-TCP, RFC 7065 section 3.2, so a turns: URL implies TCP even
+    // when it carries no transport query.
+    var usesTcp = usesTls;
 
     if (queryStart >= 0)
     {
       var query = rest[(queryStart + 1)..];
-      if (!query.Equals("transport=tcp", StringComparison.Ordinal) && !query.Equals("transport=udp", StringComparison.Ordinal))
+      if (query.Equals("transport=tcp", StringComparison.Ordinal))
+      {
+        usesTcp = true;
+      }
+      else if (query.Equals("transport=udp", StringComparison.Ordinal))
+      {
+        if (usesTls)
+        {
+          return false;
+        }
+
+        usesTcp = false;
+      }
+      else
       {
         return false;
       }
-
-      usesTcp = query.Equals("transport=tcp", StringComparison.Ordinal);
     }
 
     if (authority.Length == 0 || authority.IndexOf('@') >= 0)
@@ -93,7 +107,9 @@ public sealed record TurnServerUrl(string Host, int Port, bool UsesTls, bool Use
       }
     }
 
-    if (host.Length == 0 || host.IndexOf(' ') >= 0)
+    // RFC 7065 section 3.1 admits only host [":"port] before the query, so path, fragment,
+    // backslash, space, and control bytes are a misconfiguration rather than a server to dial.
+    if (host.Length == 0 || host.AsSpan().IndexOfAny(" /\\#") >= 0 || host.Any(char.IsControl))
     {
       return false;
     }

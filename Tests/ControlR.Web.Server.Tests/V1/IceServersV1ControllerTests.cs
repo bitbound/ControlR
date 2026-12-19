@@ -13,12 +13,55 @@ namespace ControlR.Web.Server.Tests.V1;
 
 /// <summary>
 /// The ICE server endpoint and the provider behind it. The minted credential is pinned to vectors
-/// from an independent HMAC-SHA1 implementation, and Cloudflare responses are the documented shapes.
+/// from an independent HMAC-SHA1 implementation. The Cloudflare wire shape is pinned in
+/// <see cref="CloudflareTurnApiTests"/>.
 /// </summary>
 public class IceServersV1ControllerTests(ITestOutputHelper testOutput)
 {
   private static readonly DateTimeOffset _fixedNow = new(2026, 12, 19, 0, 0, 0, TimeSpan.Zero);
   private readonly ITestOutputHelper _testOutput = testOutput;
+
+  [Fact]
+  public async Task GetIceServers_WhenAStaticServerCarriesNoUrls_OmitsIt()
+  {
+    var provider = CreateProvider(
+        new WebRtcOptions
+        {
+          IceServers =
+          [
+            new StaticIceServerOptions { Urls = [] },
+            new StaticIceServerOptions { Urls = ["stun:stun.example.org:3478"] },
+          ],
+        });
+
+    var servers = await provider.GetIceServers(TestContext.Current.CancellationToken);
+
+    Assert.Equal(["stun:stun.example.org:3478"], Assert.Single(servers).Urls);
+  }
+
+  [Fact]
+  public async Task GetIceServers_WhenCloudflareAnswersWithNoServers_FallsThroughToTheMintedCredential()
+  {
+    var cloudflare = new Mock<ICloudflareTurnApi>();
+    cloudflare
+        .Setup(c => c.GenerateIceServersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync([]);
+
+    var provider = CreateProvider(
+        new WebRtcOptions
+        {
+          CloudflareTurnApiToken = "token",
+          CloudflareTurnKeyId = "key",
+          TurnHost = "turn.example.org",
+          TurnSecret = "s3cr3t",
+        },
+        cloudflare.Object);
+
+    var servers = await provider.GetIceServers(TestContext.Current.CancellationToken);
+
+    var server = Assert.Single(servers);
+    Assert.Equal("1797640200:controlr", server.Username);
+  }
 
   [Fact]
   public async Task GetIceServers_WhenCloudflareFails_FallsThroughToTheMintedCredential()
@@ -86,6 +129,22 @@ public class IceServersV1ControllerTests(ITestOutputHelper testOutput)
     var servers = await provider.GetIceServers(TestContext.Current.CancellationToken);
 
     Assert.Equal(["turn:ce.example.org:3478"], Assert.Single(servers).Urls);
+  }
+
+  [Fact]
+  public async Task GetIceServers_WhenTheTurnHostIsMalformed_FallsBackToTheStaticServers()
+  {
+    var provider = CreateProvider(
+        new WebRtcOptions
+        {
+          TurnHost = "turn exam ple",
+          TurnSecret = "s3cr3t",
+          IceServers = [new StaticIceServerOptions { Urls = ["stun:stun.example.org:3478"] }],
+        });
+
+    var servers = await provider.GetIceServers(TestContext.Current.CancellationToken);
+
+    Assert.Equal(["stun:stun.example.org:3478"], Assert.Single(servers).Urls);
   }
 
   [Fact]

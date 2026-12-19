@@ -31,9 +31,10 @@ public sealed class IceServerProvider(
       }
     }
 
-    if (!string.IsNullOrWhiteSpace(opts.TurnSecret))
+    if (!string.IsNullOrWhiteSpace(opts.TurnSecret) && TryGetTurnHost(opts) is { } host)
     {
-      if (TryGetTurnHost(opts) is { } host)
+      var url = $"turn:{host}:{opts.TurnPort}";
+      if (TurnServerUrl.TryParse(url, out _))
       {
         var credentials = TurnLongTermCredentials.Generate(
             opts.TurnSecret,
@@ -41,8 +42,10 @@ public sealed class IceServerProvider(
             opts.TurnCredentialLifetime,
             _timeProvider.GetUtcNow());
 
-        return [new IceServerInfo([$"turn:{host}:{opts.TurnPort}"], credentials.Username, credentials.Password)];
+        return [new IceServerInfo([url], credentials.Username, credentials.Password)];
       }
+
+      _logger.LogError("TURN host {Host} and port {Port} do not form a valid turn: URL, falling back to the static servers.", host, opts.TurnPort);
     }
 
     var staticServers = opts.IceServers

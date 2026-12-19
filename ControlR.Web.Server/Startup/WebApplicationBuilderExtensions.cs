@@ -225,6 +225,10 @@ public static class WebApplicationBuilderExtensions
         AnonymousAuthRateLimitPolicy.Create());
 
       options.AddPolicy(
+        IceServersRateLimitPolicy.PolicyName,
+        IceServersRateLimitPolicy.Create());
+
+      options.AddPolicy(
         ScriptResultIntakeRateLimitPolicy.PolicyName,
         ScriptResultIntakeRateLimitPolicy.Create());
     });
