@@ -122,7 +122,7 @@
   </div>
 
   <MudTooltip
-    Text="While a remote control session is fullscreen, send OS shortcuts such as Win and Alt+Tab to the remote device instead of acting on them locally. Chromium-based browsers only. Each session can turn this off from the Input menu.">
+    Text="While a remote control session is fullscreen, send OS shortcuts such as Win and Alt+Tab to the remote device instead of acting on them locally. Chromium-based browsers only.">
     <MudCheckBox T="bool" Value="_captureSystemShortcuts"
                  ValueChanged="@((bool value) => SetCaptureSystemShortcuts(value))"
                  Label="Capture system shortcuts in fullscreen" />
