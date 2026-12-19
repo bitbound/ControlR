@@ -122,8 +122,7 @@ jobs:
             "ControlR.DesktopClient.Tests.csproj",
             "ControlR.DesktopClient.Mac.Tests.csproj",
             "ControlR.DesktopClient.Windows.Tests.csproj",
-            "ControlR.Web.Server.Tests.csproj",
-            "ControlR.Web.Server.UITests.csproj"
+            "ControlR.Web.Server.Tests.csproj"
           )
 
           $testProjects = Get-ChildItem -Path "Tests" -Recurse -Filter "*.csproj" |
@@ -148,8 +147,7 @@ jobs:
             "ControlR.DesktopClient.Tests.csproj",
             "ControlR.DesktopClient.Mac.Tests.csproj",
             "ControlR.DesktopClient.Windows.Tests.csproj",
-            "ControlR.Web.Server.Tests.csproj",
-            "ControlR.Web.Server.UITests.csproj"
+            "ControlR.Web.Server.Tests.csproj"
           )
 
           $testProjects = Get-ChildItem -Path "Tests" -Recurse -Filter "*.csproj" |

@@ -261,11 +261,6 @@ services:
       # including the Identity account pages, render a not-found view. API endpoints are unaffected.
       ControlR_AppOptions__DisableMainUi: false
 
-      # Experimental features are incomplete and hidden by default. Enabling one is an explicit
-      # opt-in to a feature that may not work yet, not a supported production configuration.
-      ControlR_ExperimentalFeatures__EnableScripting: false
-      ControlR_ExperimentalFeatures__EnableFlashAssist: false
-
       # SMTP settings are used for sending account-related emails, such as
       # account confirmation and password reset emails.
       ControlR_AppOptions__SmtpDisplayName: ""
@@ -348,6 +343,11 @@ services:
       #ControlR_Bootstrap__ServerServiceAccountId: "11111111-2222-3333-4444-777777777777"
       #ControlR_Bootstrap__ServerServiceAccountTokenId: "11111111-2222-3333-4444-666666666666"
       #ControlR_Bootstrap__ServerServiceAccountTokenSecret: "a-very-strong-and-long-service-account-secret"
+
+      # WARNING: ExperimentalFeatures are intended for developer use only.
+      # Enabling these may result in data loss, inability to upgrade to future versions, or other unexpected behavior.
+      #ControlR_ExperimentalFeatures__EnableScripting: false
+      #ControlR_ExperimentalFeatures__EnableFlashAssist: false
 
   postgres:
     image: postgres:18

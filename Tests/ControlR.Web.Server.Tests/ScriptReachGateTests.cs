@@ -45,6 +45,29 @@ public class ScriptReachGateTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task RequireReachForExposure_WhenAScheduleWouldReachTheDeviceAndTheActorCanRunScriptsOnIt_ReturnsOk()
+  {
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
+    using var scope = testApp.App.Services.CreateScope();
+    var (tenantId, actor, deviceId) = await CreateActorWithDevice(testApp.Services);
+    await testApp.Services.GrantTenantPermissions(
+      tenantId, actor.PrincipalId, PermissionNames.DeviceScriptExecute);
+
+    var group = await CreateDeviceGroup(testApp.Services, tenantId);
+    await testApp.Services.CreateScheduleTargeting(
+      tenantId, actor.PrincipalId, FilterMatchMode.All, (ScriptScheduleTargetKind.DeviceGroup, group.Id));
+
+    var result = await scope.ServiceProvider.GetRequiredService<IScriptReachGate>().RequireReachForExposure(
+      actor,
+      tenantId,
+      new ScriptReachExposure(ScriptScheduleTargetKind.DeviceGroup, group.Id),
+      [deviceId],
+      TestContext.Current.CancellationToken);
+
+    Assert.True(result.IsSuccess);
+  }
+
+  [Fact]
   public async Task RequireReachForExposure_WhenNoScheduleTargetsTheAddedGroup_ReturnsOk()
   {
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutputHelper);
