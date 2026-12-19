@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using System.Collections;
 using System.Collections.Concurrent;
+using System.Reflection;
 using ControlR.WebRtc.Dtls;
 using ControlR.WebRtc.Sctp;
 using ControlR.WebRtc.Tests.Dtls;
@@ -143,6 +145,30 @@ public class SctpAssociationTests
 
     await WaitUntilAsync(() => received.Count == 1, _wait);
     Assert.Equal(new byte[] { 9 }, received.Single().Payload.ToArray());
+  }
+
+  [Fact]
+  public async Task DatagramReceived_WhenAForwardTsnNamesAStreamOutsideTheSignaledCount_IgnoresTheIdentifier()
+  {
+    // RFC 3758 section 3.6 has the receiver silently ignore identifiers outside the streams it knows,
+    // which keeps a peer from growing the stream table with names it never opens.
+    await using var pair = TestPair.Create(_retransmissionTimeout);
+    await pair.ConnectAsync();
+    var tag = ReadInitiateTag(pair.RightChannel);
+    var initialTsn = ReadInitialTsn(pair.LeftChannel);
+    pair.RightChannel.Drop = packet => ContainsChunk(packet, SctpChunkType.SelectiveAcknowledgement);
+
+    // Both sides signaled 65535 outbound streams, so identifier 65535 is the one just outside them.
+    InjectForwardTsn(pair.RightChannel, tag, initialTsn, [(ushort.MaxValue, (ushort)3)]);
+    await WaitUntilAsync(
+        () => pair.RightChannel.Sent.Any(packet => ContainsChunk(packet, SctpChunkType.SelectiveAcknowledgement)),
+        _wait);
+
+    var streams = (IDictionary)typeof(SctpAssociation)
+        .GetField("_streams", BindingFlags.NonPublic | BindingFlags.Instance)!
+        .GetValue(pair.Right)!;
+    Assert.DoesNotContain(ushort.MaxValue, streams.Keys.Cast<ushort>());
+    Assert.Equal(SctpAssociationState.Established, pair.Right.State);
   }
 
   [Fact]
@@ -777,6 +803,41 @@ public class SctpAssociationTests
 
   // Rewrites the a_rwnd of every SACK to zero, which is what a receiver that cannot take more data
   // looks like on the wire.
+  [Fact]
+  public async Task ShutdownAsync_WhenThePeerWindowClosedWhileDataQueues_KeepsProbingAndCompletes()
+  {
+    // RFC 9260 section 9.2 requires a SHUTDOWN-PENDING endpoint to keep transmitting all outstanding
+    // data, and a zero peer window makes that transmission the zero window probe of section 6.1 rule A.
+    // Gating the probe on ESTABLISHED alone deadlocks the drain.
+    var (leftChannel, rightChannel) = PipeDatagramTransport.CreatePair();
+    var closeWindow = true;
+    using var leftDatagrams = new InterceptingDatagramTransport(leftChannel, packet => packet);
+    using var rightDatagrams = new InterceptingDatagramTransport(rightChannel, packet => closeWindow ? CloseWindowInSack(packet) : packet);
+    await using var left = new SctpAssociation(leftDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    await using var right = new SctpAssociation(rightDatagrams, 5000, 5000, 1100, 1024 * 1024, _retransmissionTimeout);
+    var token = TestContext.Current.CancellationToken;
+    await Task.WhenAll(left.ConnectAsync(token), right.ConnectAsync(token));
+    var received = new ConcurrentQueue<SctpReceivedMessage>();
+    right.MessageReceived += message => received.Enqueue(message);
+
+    left.Send(0, 53, new byte[] { 1 }, true);
+    await WaitUntilAsync(() => received.Count == 1, _wait);
+
+    // The zero window closed with the acknowledgement of the first message, so the second one queues.
+    left.Send(0, 53, new byte[] { 2 }, true);
+    var draining = left.ShutdownAsync(token);
+
+    // The probe has to go out while the association drains in SHUTDOWN-PENDING.
+    await WaitUntilAsync(
+        () => leftChannel.Sent.Count(packet => ContainsChunk(packet, SctpChunkType.Data)) >= 2,
+        _wait);
+
+    closeWindow = false;
+    await draining.WaitAsync(_wait, token);
+    await WaitUntilAsync(() => received.Count == 2, _wait);
+    Assert.Equal([1, 2], received.Select(message => message.Payload.Span[0]));
+  }
+
   private static byte[] CloseWindowInSack(byte[] packet)
   {
     if (!SctpPacketCodec.TryRead(packet, out var read))

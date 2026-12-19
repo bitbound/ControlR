@@ -23,9 +23,14 @@ internal readonly record struct DcepOpenMessage(
   {
     var labelBytes = Encoding.UTF8.GetBytes(label);
     var protocolBytes = Encoding.UTF8.GetBytes(protocol);
-    if (labelBytes.Length > ushort.MaxValue || protocolBytes.Length > ushort.MaxValue)
+    if (labelBytes.Length > ushort.MaxValue)
     {
-      throw new ArgumentException("A DCEP label or protocol cannot be longer than 65535 bytes.", nameof(label));
+      throw new ArgumentException("A DCEP label cannot be longer than 65535 bytes.", nameof(label));
+    }
+
+    if (protocolBytes.Length > ushort.MaxValue)
+    {
+      throw new ArgumentException("A DCEP protocol cannot be longer than 65535 bytes.", nameof(protocol));
     }
 
     destination[0] = (byte)DcepMessageType.DataChannelOpen;

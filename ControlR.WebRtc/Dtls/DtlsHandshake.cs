@@ -89,6 +89,11 @@ internal abstract class DtlsHandshake
     Log.Append(message);
   }
 
+  protected void LogReceived(DtlsHandshakeType type, ushort messageSequence, ReadOnlySpan<byte> body)
+  {
+    Log.Append(type, messageSequence, body);
+  }
+
   protected abstract DtlsHandshakeStep ProcessDelivered(DtlsHandshakeMessage message, int maxFragmentLength);
 
   // Assigns the next message_seq, adds the message to the flight, and enters it in the transcript.
@@ -121,6 +126,7 @@ internal abstract class DtlsHandshake
     // RFC 8122 section 5 makes the fingerprint the hash of the DER-encoded certificate.
     if (!SHA256.HashData(parsed.RawData).AsSpan().SequenceEqual(RemoteFingerprint.Digest))
     {
+      parsed.Dispose();
       throw Fail(
           new DtlsAlert(DtlsAlertLevel.Fatal, DtlsAlertDescription.BadCertificate),
           "The peer certificate does not match the fingerprint received in SDP.");

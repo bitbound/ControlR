@@ -19,7 +19,8 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
   private static readonly TimeSpan _defaultHandshakeTimeout = TimeSpan.FromSeconds(30);
   private static readonly TimeSpan _defaultRetransmissionInterval = TimeSpan.FromSeconds(1);
 
-  // RFC 6347 section 4.2.4 has the sender of the last flight answer retransmits for twice the default MSL of RFC 793, two minutes.
+  // RFC 6347 section 4.2.4 has the sender of the last flight answer retransmits for twice the
+  // default MSL of RFC 793, which is two minutes, so the window is four.
   private static readonly TimeSpan _lastFlightResponseWindow = TimeSpan.FromMinutes(4);
   private static readonly TimeSpan _maxRetransmissionInterval = TimeSpan.FromSeconds(60);
 
@@ -76,8 +77,14 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
     ArgumentNullException.ThrowIfNull(localCertificate);
     ArgumentNullException.ThrowIfNull(datagramTransport);
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxHandshakeFragmentLength);
+    // An epoch 1 handshake record carries the AEAD overhead too, and one record is never split
+    // across datagrams, so the fragment bound has to leave room for it.
     ArgumentOutOfRangeException.ThrowIfGreaterThan(
-        DtlsRecordCodec.HeaderLength + DtlsHandshakeCodec.HeaderLength + maxHandshakeFragmentLength,
+        DtlsRecordCodec.HeaderLength
+        + DtlsHandshakeCodec.HeaderLength
+        + DtlsRecordCipher.ExplicitNonceLength
+        + DtlsRecordCipher.TagLength
+        + maxHandshakeFragmentLength,
         MaxDatagramLength);
     _role = role;
     _datagrams = datagramTransport;
@@ -135,9 +142,19 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
       }
 
       _state = RTCDtlsTransportState.Connecting;
-      if (_handshake.Start(_maxHandshakeFragmentLength) is { } firstFlight)
+      try
       {
-        SendFlightLocked(firstFlight);
+        if (_handshake.Start(_maxHandshakeFragmentLength) is { } firstFlight)
+        {
+          SendFlightLocked(firstFlight);
+        }
+      }
+      catch (Exception exception)
+      {
+        // The connect wait is already armed on the completion source, so a first flight that never
+        // left this endpoint has to fail it here or the caller waits out the whole handshake timeout.
+        FailLocked(new DtlsException("The DTLS transport failed while sending its first flight.", exception));
+        throw;
       }
     }
 
@@ -305,7 +322,15 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
   private void FailHandshakeLocked(DtlsHandshakeException exception)
   {
     // RFC 5246 section 7.2.2 sends the fatal alert before the connection state is destroyed.
-    SendAlertLocked(new DtlsAlert(DtlsAlertLevel.Fatal, exception.Alert.Description));
+    try
+    {
+      SendAlertLocked(new DtlsAlert(DtlsAlertLevel.Fatal, exception.Alert.Description));
+    }
+    catch (Exception)
+    {
+      // A dead channel must not keep the failure from being recorded.
+    }
+
     FailLocked(new DtlsException(exception.Message, exception));
   }
 
@@ -375,8 +400,10 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
     var payload = record.Fragment;
     if (record.Epoch == 0)
     {
-      // RFC 6347 section 4.1.2.7: once complete, an epoch-0 alert is unauthenticated and must not tear down the association.
-      if (_handshake.IsComplete && record.Type == DtlsContentType.Alert)
+      // RFC 6347 section 4.1.2.7: no MAC protects an epoch 0 record, so anyone on the path can forge
+      // an alert. Acting on one would tear down the association at the attacker's choosing, at any
+      // point in or after the handshake.
+      if (record.Type == DtlsContentType.Alert)
       {
         return;
       }
@@ -404,7 +431,11 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
       }
 
       var bodyLength = payload.Length - DtlsRecordCipher.ExplicitNonceLength - DtlsRecordCipher.TagLength;
-      if (bodyLength < 0)
+
+      // A protected record larger than the 2^14 plaintext ceiling of RFC 6347 section 4.1 can never
+      // authenticate, and dropping it before the resize keeps an unauthenticated sender from driving
+      // the decode buffer up on every record.
+      if (bodyLength < 0 || bodyLength > DtlsRecordCodec.MaxPlaintextLength)
       {
         return;
       }

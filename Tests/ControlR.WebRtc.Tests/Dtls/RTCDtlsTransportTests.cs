@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net.Sockets;
 using ControlR.WebRtc.Dtls;
 using ControlR.WebRtc.Sdp;
 
@@ -292,6 +293,85 @@ public class RTCDtlsTransportTests
     Assert.Throws<InvalidOperationException>(() => pair.Client.Send([1]));
   }
 
+  [Fact]
+  public async Task ConnectAsync_WhenTheFirstFlightCannotBeSent_FailsTheTransport()
+  {
+    using var certificate = RTCCertificate.GenerateCertificate();
+    using var channel = new RecordingDatagramTransport { SendFailure = new SocketException() };
+    await using var client = new RTCDtlsTransport(DtlsRole.Client, certificate, null, channel);
+
+    await Assert.ThrowsAsync<SocketException>(() => client.ConnectAsync(TestContext.Current.CancellationToken));
+
+    // A Connecting transport would leave the caller waiting out the whole handshake timeout.
+    Assert.Equal(RTCDtlsTransportState.Failed, client.State);
+  }
+
+  [Fact]
+  public async Task ConnectAsync_WhenAForgedEpochZeroAlertArrivesBeforeCompletion_DoesNotEndTheHandshake()
+  {
+    // RFC 6347 section 4.1.2.7: no MAC protects an epoch 0 record, so a forged plaintext alert must
+    // not close the association at the sender's choosing while the handshake runs.
+    await using var pair = TestPair.Create(handshakeTimeout: _wait);
+    var hold = 1;
+    pair.ClientChannel.Drop = _ => Volatile.Read(ref hold) == 1;
+    var token = TestContext.Current.CancellationToken;
+    var serverConnecting = pair.Server.ConnectAsync(token);
+
+    var forged = DtlsRecordCodec.Encode(
+        DtlsContentType.Alert,
+        0,
+        777,
+        new DtlsAlert(DtlsAlertLevel.Warning, DtlsAlertDescription.CloseNotify).Encode());
+    pair.ServerChannel.Inject(forged);
+    Volatile.Write(ref hold, 0);
+
+    var clientConnecting = pair.Client.ConnectAsync(token);
+    await Task.WhenAll(clientConnecting, serverConnecting);
+
+    Assert.Equal(RTCDtlsTransportState.Connected, pair.Client.State);
+    Assert.Equal(RTCDtlsTransportState.Connected, pair.Server.State);
+  }
+
+  [Fact]
+  public void Constructor_WhenTheFragmentLeavesNoRoomForTheRecordProtection_Throws()
+  {
+    using var certificate = RTCCertificate.GenerateCertificate();
+    using var channel = new RecordingDatagramTransport();
+
+    // Epoch 1 handshake records carry the AEAD overhead too, and one record is never split across
+    // datagrams, so the fragment bound has to leave room for it inside the 1200-byte datagram.
+    var ceiling = 1200
+        - DtlsRecordCodec.HeaderLength
+        - DtlsHandshakeCodec.HeaderLength
+        - DtlsRecordCipher.ExplicitNonceLength
+        - DtlsRecordCipher.TagLength;
+
+    Assert.Throws<ArgumentOutOfRangeException>(() => new RTCDtlsTransport(
+        DtlsRole.Server, certificate, null, channel, null, null, ceiling + 1));
+
+    _ = new RTCDtlsTransport(DtlsRole.Server, certificate, null, channel, null, null, ceiling);
+  }
+
+  [Fact]
+  public async Task OnDatagram_WhenTheFatalAlertCannotBeSent_StillFailsTheTransport()
+  {
+    using var certificate = RTCCertificate.GenerateCertificate();
+    using var channel = new RecordingDatagramTransport();
+    await using var client = new RTCDtlsTransport(
+        DtlsRole.Client, certificate, null, channel, TimeSpan.FromMilliseconds(40));
+
+    var connecting = client.ConnectAsync(TestContext.Current.CancellationToken);
+
+    // The channel dies after the first flight, so the alert that reports the next failure cannot go out.
+    channel.SendFailure = new SocketException();
+    var body = new byte[DtlsHandshakeCodec.HeaderLength];
+    _ = DtlsHandshakeCodec.Encode(body, DtlsHandshakeType.CertificateRequest, 0, 0, [], 0);
+    channel.Deliver(DtlsRecordCodec.Encode(DtlsContentType.Handshake, 0, 0, body));
+
+    Assert.Equal(RTCDtlsTransportState.Failed, client.State);
+    await Assert.ThrowsAsync<DtlsException>(() => connecting);
+  }
+
   private static IEnumerable<DtlsHandshakeFragment> AllFragments(byte[] datagram)
   {
     var remaining = datagram;
@@ -383,6 +463,32 @@ public class RTCDtlsTransportTests
     }
 
     Assert.True(condition(), "The condition was not met before the timeout.");
+  }
+
+  // A one-sided channel that records sends, can be told to fail them, and lets the test deliver a
+  // datagram straight into the transport's receive path.
+  private sealed class RecordingDatagramTransport : IDtlsDatagramTransport
+  {
+    private readonly ConcurrentQueue<byte[]> _sent = [];
+
+    public event Action<ReadOnlyMemory<byte>>? DatagramReceived;
+
+    public Exception? SendFailure { get; set; }
+
+    public void Deliver(ReadOnlyMemory<byte> datagram) => DatagramReceived?.Invoke(datagram);
+
+    public void Dispose()
+    {
+    }
+
+    public void Send(ReadOnlySpan<byte> datagram)
+    {
+      _sent.Enqueue(datagram.ToArray());
+      if (SendFailure is { } failure)
+      {
+        throw failure;
+      }
+    }
   }
 
   private sealed class TestPair : IAsyncDisposable

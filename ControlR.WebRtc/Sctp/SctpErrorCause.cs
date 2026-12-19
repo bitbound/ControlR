@@ -26,7 +26,9 @@ internal static class SctpErrorCause
 
   public static int WriteInvalidStreamIdentifier(Span<byte> destination, ushort streamId)
   {
+    // RFC 9260 section 3.3.10.1 puts the identifier first and zeroes the reserved half.
     Span<byte> information = stackalloc byte[4];
+    information.Clear();
     BinaryPrimitives.WriteUInt16BigEndian(information, streamId);
     return Write(destination, SctpErrorCauseCode.InvalidStreamIdentifier, information);
   }

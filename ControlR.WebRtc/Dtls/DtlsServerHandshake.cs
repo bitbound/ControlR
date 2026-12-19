@@ -53,9 +53,17 @@ internal sealed class DtlsServerHandshake : DtlsHandshake
     }
 
     // A ClientHello with a valid cookie goes through the assembler, which tells a retransmission from a new one.
-    return DtlsClientHello.TryParse(fragment.Body.Span, out var hello) && HasValidCookie(hello)
-        ? null
-        : BuildCookieReply(fragment.Body.Span, fragment.MessageSequence, fragment.RecordSequence, maxFragmentLength);
+    if (DtlsClientHello.TryParse(fragment.Body.Span, out var hello) && HasValidCookie(hello))
+    {
+      return null;
+    }
+
+    // After the ClientHello is accepted, a replayed cookie-less one is an unauthenticated repeat of
+    // a message this server already answered. RFC 6347 section 4.1.2.7 gives no reason to answer it,
+    // and each answer would hand the sender another HelloVerifyRequest flight for free.
+    return _clientMessage == ClientMessage.ClientHello
+        ? BuildCookieReply(fragment.Body.Span, fragment.MessageSequence, fragment.RecordSequence, maxFragmentLength)
+        : DtlsHandshakeStep.None;
   }
 
   protected override DtlsHandshakeStep ProcessDelivered(DtlsHandshakeMessage message, int maxFragmentLength)
@@ -66,7 +74,7 @@ internal sealed class DtlsServerHandshake : DtlsHandshake
       case (DtlsHandshakeType.ClientHello, ClientMessage.ClientHello):
         // A fragmented first ClientHello reaches here too, and still needs the cookie reply.
         return DtlsClientHello.TryParse(body, out var hello) && HasValidCookie(hello)
-            ? StartServerFlight(message, maxFragmentLength)
+            ? StartServerFlight(message.Body, message.MessageSequence, message.RecordSequence, maxFragmentLength)
             : BuildCookieReply(body, message.MessageSequence, message.RecordSequence, maxFragmentLength);
       case (DtlsHandshakeType.Certificate, ClientMessage.Certificate):
         LogReceived(message);
@@ -221,10 +229,10 @@ internal sealed class DtlsServerHandshake : DtlsHandshake
         && CryptographicOperations.FixedTimeEquals(hello.Cookie, ComputeCookie(hello));
   }
 
-  private DtlsHandshakeStep StartServerFlight(DtlsHandshakeMessage message, int maxFragmentLength)
+  private DtlsHandshakeStep StartServerFlight(ReadOnlyMemory<byte> body, ushort messageSequence, ulong recordSequence, int maxFragmentLength)
   {
     // The unsequenced path already answered a ClientHello without a valid cookie.
-    if (!DtlsClientHello.TryParse(message.Body.Span, out var hello) || !HasValidCookie(hello))
+    if (!DtlsClientHello.TryParse(body.Span, out var hello) || !HasValidCookie(hello))
     {
       return DtlsHandshakeStep.None;
     }
@@ -251,15 +259,15 @@ internal sealed class DtlsServerHandshake : DtlsHandshake
       throw Fail(new DtlsAlert(DtlsAlertLevel.Fatal, DtlsAlertDescription.HandshakeFailure), "The client does not offer the P-256 curve, uncompressed points, and ecdsa_secp256r1_sha256.");
     }
 
-    LogReceived(message);
+    LogReceived(DtlsHandshakeType.ClientHello, messageSequence, body.Span);
     _clientRandom = hello.Random;
     _serverRandom = RandomNumberGenerator.GetBytes(DtlsServerHello.RandomLength);
     _extendedMasterSecret = DtlsHelloExtensions.TryGet(hello.Extensions, DtlsExtensionType.ExtendedMasterSecret, out _);
     _keyPair = new DtlsEcdhKeyPair();
 
     // RFC 6347 sections 4.2.1 and 4.2.2 have the first reply reuse the ClientHello's message_seq and record sequence number.
-    NextSendSequence = message.MessageSequence;
-    var flight = new DtlsFlight(maxFragmentLength) { ExpectsReply = true, FirstRecordSequence = message.RecordSequence };
+    NextSendSequence = messageSequence;
+    var flight = new DtlsFlight(maxFragmentLength) { ExpectsReply = true, FirstRecordSequence = recordSequence };
     Send(flight, DtlsHandshakeType.ServerHello, DtlsServerHello.Create(_serverRandom, _extendedMasterSecret).Encode());
     Send(flight, DtlsHandshakeType.Certificate, DtlsCertificateMessage.Encode(LocalCertificate.Certificate.RawData));
     Send(flight, DtlsHandshakeType.ServerKeyExchange, BuildServerKeyExchange());

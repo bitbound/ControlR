@@ -61,9 +61,11 @@ internal sealed class SctpReceiveWindow
     }
 
     // A TSN serially farther ahead than the buffer holds chunks is outside what flow control can
-    // produce, and recording one would occupy a slot no acknowledgement can free.
+    // produce, and recording one would occupy a slot no acknowledgement can free. The gap blocks of
+    // RFC 9260 section 3.3.4 carry sixteen-bit offsets, so a TSN past the widest one could never be
+    // acknowledged either.
     var offset = unchecked(tsn - CumulativeTsnAck);
-    return offset <= (uint)_maximumOutOfOrderChunks && _offsets.Count < _maximumOutOfOrderChunks;
+    return offset <= Math.Min((uint)_maximumOutOfOrderChunks, ushort.MaxValue) && _offsets.Count < _maximumOutOfOrderChunks;
   }
 
   public void ClearDuplicates()

@@ -1176,6 +1176,13 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
     foreach (var (streamId, streamSequenceNumber) in streams)
     {
+      // RFC 3758 section 3.6 has the receiver silently ignore identifiers outside the streams it
+      // knows, which also stops a peer from growing the stream table with names it never opens.
+      if (streamId >= _inboundStreamCount)
+      {
+        continue;
+      }
+
       if (!_streams.TryGetValue(streamId, out var stream))
       {
         stream = new SctpReceiveStream();
@@ -2354,6 +2361,7 @@ internal sealed class SctpAssociation : IAsyncDisposable
     // retransmitted chunk out of the peer's window again.
     var retransmissionBudget = _transmission.CongestionWindow;
     var window = PeerReceiveWindowLocked();
+    var retransmissionBytes = 0u;
     foreach (var chunk in _outbound)
     {
       if (!chunk.MarkedForRetransmission || chunk.Acknowledged || chunk.Message.Abandoned)
@@ -2367,13 +2375,16 @@ internal sealed class SctpAssociation : IAsyncDisposable
       }
 
       retransmissionBudget -= (uint)chunk.WireLength;
+      retransmissionBytes += (uint)chunk.WireLength;
       window = window > (uint)chunk.WireLength ? window - (uint)chunk.WireLength : 0;
       toSend.Add(chunk);
     }
 
     // RFC 9260 section 6.1 rule D limits a burst of new data to Max.Burst packets, and section
-    // 7.2.3 keeps new data out until an acknowledgement follows a timeout.
-    var flightsize = OutstandingBytesLocked();
+    // 7.2.3 keeps new data out until an acknowledgement follows a timeout. A chunk marked for
+    // retransmission left the outstanding count when loss recovery marked it, so the copy heading
+    // out now has to be charged back or the new-data allowance would double the congestion window.
+    var flightsize = OutstandingBytesLocked() + retransmissionBytes;
     var burstLimit = flightsize + (uint)(MaxBurst * _pathMaximumDataChunkSize);
     var allowed = Math.Min(_transmission.CongestionWindow, burstLimit);
     if (!_awaitingAcknowledgementAfterTimeout)
@@ -2415,7 +2426,11 @@ internal sealed class SctpAssociation : IAsyncDisposable
 
   private void TryZeroWindowProbeLocked(DateTimeOffset now, List<byte[]> outbound)
   {
-    if (_state != SctpAssociationState.Established)
+    // RFC 9260 section 9.2 keeps a draining endpoint transmitting until the queue is empty, so the
+    // states that still send above are the states that must still probe.
+    if (_state is not (SctpAssociationState.Established
+        or SctpAssociationState.ShutdownPending
+        or SctpAssociationState.ShutdownReceived))
     {
       return;
     }
