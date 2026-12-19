@@ -45,7 +45,6 @@ public partial class ScriptSchedules
   private int _runsTotal;
   private List<ScriptScheduleDto> _scheduleItems = [];
   private int _scheduleListKey;
-  private IDisposable? _scriptChangeRegistration;
   private bool _scrollToResults;
   private ScriptRunDto? _selectedRun;
   private ScriptScheduleDto? _selectedSchedule;
@@ -165,7 +164,6 @@ public partial class ScriptSchedules
   {
     _disposed = true;
     _deviceChangeRegistration?.Dispose();
-    _scriptChangeRegistration?.Dispose();
     _tagChangeRegistration?.Dispose();
   }
 
@@ -192,7 +190,6 @@ public partial class ScriptSchedules
       state.User.HasClientPolicy(PolicyNames.RequireServerAuditLogsRead);
 
     _deviceChangeRegistration = DeviceStore.RegisterChangeHandler(this, OnTargetNamesChanged);
-    _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnScriptsChanged);
     _tagChangeRegistration = TagStore.RegisterChangeHandler(this, OnTargetNamesChanged);
     IsLoading = true;
 
@@ -762,17 +759,6 @@ public partial class ScriptSchedules
   {
     _editingScriptId = value;
     return Task.CompletedTask;
-  }
-
-  private async Task OnScriptsChanged()
-  {
-    // A schedule stopped by a script delete keeps its empty selector, so saving stays blocked until an
-    // editor names a script on purpose.
-    if (_editingScriptId == Guid.Empty && SelectedSchedule?.ScriptId is not null)
-    {
-      _editingScriptId = ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty;
-      await InvokeAsync(RenderIfNotDisposed);
-    }
   }
 
   private Task OnStartDateChanged(DateTime? value)
