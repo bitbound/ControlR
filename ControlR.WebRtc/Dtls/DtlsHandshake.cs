@@ -26,17 +26,23 @@ internal abstract class DtlsHandshake
   protected ushort NextSendSequence { get; set; }
   protected SdpFingerprint? RemoteFingerprint { get; }
 
+  // Releases the ephemeral key material and secrets the role holds. Every terminal path calls
+  // it, and the success path already has, so it stays idempotent.
+  public void ClearSecrets()
+  {
+    ClearRoleSecrets();
+  }
+
   public DtlsHandshakeStep HandleFragment(in DtlsHandshakeFragment fragment, int maxFragmentLength)
   {
     if (fragment.Type == DtlsHandshakeType.HelloRequest)
     {
-      // RFC 5246 section 7.4.1.1 has a client ignore the message mid-handshake, and RFC 8827 section 6.5 rejects the renegotiation once complete.
-      return IsComplete
-          ? new DtlsHandshakeStep(alert: DtlsAlert.NoRenegotiation)
-          : DtlsHandshakeStep.None;
+      // This stack does not renegotiate, and RFC 6347 section 4.1.2.7 advises against answering unauthenticated records.
+      return DtlsHandshakeStep.None;
     }
 
-    var unsequenced = HandleUnsequenced(fragment, maxFragmentLength);
+    // A completed handshake answers no stateless path, which would only reply to unauthenticated records.
+    var unsequenced = IsComplete ? null : HandleUnsequenced(fragment, maxFragmentLength);
     if (unsequenced is not null)
     {
       return unsequenced;
@@ -50,6 +56,12 @@ internal abstract class DtlsHandshake
         var step = DtlsHandshakeStep.None;
         while (Inbound.TryTakeReady(out var message))
         {
+          if (IsComplete)
+          {
+            // Consume the sequence; a post-completion message is not from the authenticated peer.
+            continue;
+          }
+
           step = Merge(step, ProcessDelivered(message, maxFragmentLength));
         }
 
@@ -64,6 +76,10 @@ internal abstract class DtlsHandshake
   protected static DtlsHandshakeException Fail(DtlsAlert alert, string message)
   {
     return new DtlsHandshakeException(alert, message);
+  }
+
+  protected virtual void ClearRoleSecrets()
+  {
   }
 
   protected abstract DtlsHandshakeStep? HandleUnsequenced(in DtlsHandshakeFragment fragment, int maxFragmentLength);
@@ -100,7 +116,7 @@ internal abstract class DtlsHandshake
           $"The remote fingerprint uses {RemoteFingerprint.Algorithm}, and this stack verifies only sha-256.");
     }
 
-    var parsed = X509CertificateLoader.LoadCertificate(certificate);
+    var parsed = LoadPeerCertificate(certificate);
 
     // RFC 8122 section 5 makes the fingerprint the hash of the DER-encoded certificate.
     if (!SHA256.HashData(parsed.RawData).AsSpan().SequenceEqual(RemoteFingerprint.Digest))
@@ -111,6 +127,19 @@ internal abstract class DtlsHandshake
     }
 
     return parsed;
+  }
+
+  private static X509Certificate2 LoadPeerCertificate(ReadOnlySpan<byte> certificate)
+  {
+    try
+    {
+      return X509CertificateLoader.LoadCertificate(certificate);
+    }
+    catch (Exception exception) when (exception is FormatException or ArgumentException or CryptographicException)
+    {
+      // Malformed peer DER must surface as a DTLS alert, not as a generic processing failure.
+      throw Fail(new DtlsAlert(DtlsAlertLevel.Fatal, DtlsAlertDescription.DecodeError), "The peer certificate could not be parsed.");
+    }
   }
 
   private static DtlsHandshakeStep Merge(DtlsHandshakeStep earlier, DtlsHandshakeStep later)

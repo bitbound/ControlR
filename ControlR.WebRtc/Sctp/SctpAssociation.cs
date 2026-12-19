@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using ControlR.WebRtc.Dtls;
 
@@ -547,6 +546,13 @@ internal sealed class SctpAssociation : IAsyncDisposable
       }
     }
 
+    // An abandoned chunk never becomes acknowledged, so a candidate pointing at one would stall
+    // the round trip measurement for the life of the association.
+    if (_roundTripCandidate is { } candidate && ReferenceEquals(candidate.Message, message))
+    {
+      _roundTripCandidate = null;
+    }
+
     if (message.Outstanding)
     {
       message.Outstanding = false;
@@ -949,8 +955,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
       {
         _datagrams.Send(packet);
       }
-      catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
+      catch (Exception exception)
       {
+        // Any throw means the channel is unusable, and one that escapes would skip message
+        // delivery in the receive path and surface a raw transport exception to the caller.
         Fail(new SctpException("The datagram channel under the SCTP association failed.", exception));
         return;
       }
@@ -1231,6 +1239,10 @@ internal sealed class SctpAssociation : IAsyncDisposable
     _pendingCookie = cookie.Value.ToArray();
     _state = SctpAssociationState.CookieEchoed;
     SendCookieEchoLocked(outbound, _pendingCookie);
+
+    // RFC 9260 section 5.1.4 rule 3 counts COOKIE ECHO retransmissions on their own against
+    // Max.Init.Retransmits, so the counter starts over instead of carrying the INIT phase total.
+    _initRetransmits = 0;
     _t1Interval = _transmission.RetransmissionTimeout;
     _t1Expiry = now + _t1Interval;
   }
@@ -1350,6 +1362,13 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
 
     if (_state is not (SctpAssociationState.ShutdownSent or SctpAssociationState.ShutdownAckSent))
+    {
+      return;
+    }
+
+    // RFC 9260 section 8.5.1 rule E exempts only the out-of-the-blue case, so this state compares
+    // the tag before the chunk can end the association.
+    if (packet.VerificationTag != _localTag)
     {
       return;
     }
@@ -1644,14 +1663,21 @@ internal sealed class SctpAssociation : IAsyncDisposable
     }
 
     var sawData = false;
-    foreach (var chunk in chunks)
+    for (var index = 0; index < chunks.Count; index++)
     {
       if (_state == SctpAssociationState.Closed || _stopProcessingPacket)
       {
         break;
       }
 
-      ProcessChunkLocked(packet, chunk, now, outbound, delivered, ref sawData);
+      // RFC 9260 section 8.5.1 exempts each out-of-the-blue chunk type on its own, so a packet
+      // whose tag does not match processes only its first chunk.
+      if (index > 0 && packet.VerificationTag != _localTag)
+      {
+        break;
+      }
+
+      ProcessChunkLocked(packet, chunks[index], now, outbound, delivered, ref sawData);
     }
 
     if (_state == SctpAssociationState.Closed)

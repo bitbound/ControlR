@@ -32,6 +32,12 @@ internal static class DtlsCertificateMessage
         return false;
       }
 
+      // RFC 5246 section 4.7 bounds each ASN.1Cert at 1..2^24-1 bytes, so an empty entry is malformed.
+      if (certificate.IsEmpty)
+      {
+        return false;
+      }
+
       parsed.Add(certificate.ToArray());
     }
 

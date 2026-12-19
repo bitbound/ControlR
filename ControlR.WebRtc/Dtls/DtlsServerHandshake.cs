@@ -34,6 +34,16 @@ internal sealed class DtlsServerHandshake : DtlsHandshake
     return null;
   }
 
+  protected override void ClearRoleSecrets()
+  {
+    _keyPair?.Dispose();
+    _keyPair = null;
+    CryptographicOperations.ZeroMemory(_cookieSecret);
+    CryptographicOperations.ZeroMemory(_masterSecret);
+    _masterSecret = [];
+    _preMasterSecret = null;
+  }
+
   protected override DtlsHandshakeStep? HandleUnsequenced(in DtlsHandshakeFragment fragment, int maxFragmentLength)
   {
     // RFC 6347 section 4.2.1 answers a ClientHello before any state exists, so a spoofed one costs no work.
@@ -124,14 +134,6 @@ internal sealed class DtlsServerHandshake : DtlsHandshake
     return DtlsServerKeyExchange.Encode(point, signature);
   }
 
-  private void ClearSecrets()
-  {
-    _keyPair?.Dispose();
-    _keyPair = null;
-    CryptographicOperations.ZeroMemory(_masterSecret);
-    _masterSecret = [];
-  }
-
   private byte[] ComputeCookie(DtlsClientHello hello)
   {
     // RFC 6347 section 4.2.1 defines the cookie as HMAC over the client's parameters, hashed here over the ClientHello with no cookie.
@@ -160,7 +162,15 @@ internal sealed class DtlsServerHandshake : DtlsHandshake
 
   private DtlsHandshakeStep HandleClientFinished(DtlsHandshakeMessage message, int maxFragmentLength)
   {
-    if (!DtlsFinishedMessage.TryParse(message.Body.Span, out var verifyData) || !verifyData.SequenceEqual(DtlsPrf.ClientFinishedVerifyData(_masterSecret, Log.Sha256())))
+    if (!DtlsFinishedMessage.TryParse(message.Body.Span, out var verifyData))
+    {
+      throw Fail(new DtlsAlert(DtlsAlertLevel.Fatal, DtlsAlertDescription.DecryptError), "The client Finished message is malformed.");
+    }
+
+    var expected = DtlsPrf.ClientFinishedVerifyData(_masterSecret, Log.Sha256());
+    var verified = CryptographicOperations.FixedTimeEquals(verifyData, expected);
+    CryptographicOperations.ZeroMemory(expected);
+    if (!verified)
     {
       throw Fail(new DtlsAlert(DtlsAlertLevel.Fatal, DtlsAlertDescription.DecryptError), "The client Finished verify data does not match.");
     }
@@ -207,7 +217,8 @@ internal sealed class DtlsServerHandshake : DtlsHandshake
 
   private bool HasValidCookie(DtlsClientHello hello)
   {
-    return hello.Cookie.Length == CookieLength && hello.Cookie.AsSpan().SequenceEqual(ComputeCookie(hello));
+    return hello.Cookie.Length == CookieLength
+        && CryptographicOperations.FixedTimeEquals(hello.Cookie, ComputeCookie(hello));
   }
 
   private DtlsHandshakeStep StartServerFlight(DtlsHandshakeMessage message, int maxFragmentLength)

@@ -21,7 +21,7 @@ internal ref struct DtlsByteReader
   public bool TryRead(int length, out ReadOnlySpan<byte> value)
   {
     value = [];
-    if (length > _data.Length - _offset)
+    if (length < 0 || length > _data.Length - _offset)
     {
       return false;
     }

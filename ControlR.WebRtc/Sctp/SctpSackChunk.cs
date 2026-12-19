@@ -77,7 +77,9 @@ internal readonly struct SctpSackChunk
     var value = chunk.Value.Span;
     var gapCount = BinaryPrimitives.ReadUInt16BigEndian(value[8..]);
     var duplicateCount = BinaryPrimitives.ReadUInt16BigEndian(value[10..]);
-    if (chunk.Value.Length < FixedValueLength + (gapCount + duplicateCount) * 4)
+    // RFC 9260 section 3.3.4 gives the SACK a size the gap and duplicate counts fully determine,
+    // so trailing bytes mean a malformed chunk.
+    if (chunk.Value.Length != FixedValueLength + (gapCount + duplicateCount) * 4)
     {
       return false;
     }

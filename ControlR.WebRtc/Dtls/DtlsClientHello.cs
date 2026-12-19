@@ -59,7 +59,7 @@ internal sealed class DtlsClientHello
     }
 
     var extensions = DtlsHelloExtensions.Parse(ref reader);
-    if (!reader.IsEmpty || DtlsHelloExtensions.ContainsDuplicate(extensions))
+    if (extensions is null || !reader.IsEmpty || DtlsHelloExtensions.ContainsDuplicate(extensions))
     {
       return false;
     }

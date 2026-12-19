@@ -160,6 +160,7 @@ public sealed class IceAgent : IAsyncDisposable
     ArgumentNullException.ThrowIfNull(remoteUsernameFragment);
     ArgumentNullException.ThrowIfNull(remotePassword);
     var added = new List<IceCandidate>();
+    TurnAllocation[] allocations = [];
     lock (_gate)
     {
       if (_remoteGatheringCompleted)
@@ -185,6 +186,10 @@ public sealed class IceAgent : IAsyncDisposable
         }
       }
 
+      // StartAsync adds to _allocations as gathering produces them, so the live list is copied
+      // here rather than enumerated after the gate is released.
+      allocations = [.. _allocations];
+
       // Section 7.2.5.3.4: once a component is nominated its ICE processing is concluded, so a
       // late trickled candidate must not reopen the checklist and re-trigger checks.
       if (_selectedPair is null)
@@ -196,7 +201,7 @@ public sealed class IceAgent : IAsyncDisposable
     // RFC 8445 section 7.2.1: a relay forwards nothing from a peer until a permission exists
     // for its address, so each new address of the relayed family is permitted before any check
     // asks for it.
-    foreach (var allocation in _allocations)
+    foreach (var allocation in allocations)
     {
       var relayedFamily = allocation.RelayedEndPoint?.AddressFamily;
       foreach (var address in added.Select(static candidate => candidate.Address).Where(address => address.AddressFamily == relayedFamily).Distinct())
@@ -214,12 +219,20 @@ public sealed class IceAgent : IAsyncDisposable
     }
 
     _closed.Cancel();
-    foreach (var allocation in _allocations)
+    TurnAllocation[] allocations;
+    GatheredHostCandidate[] hosts;
+    lock (_gate)
+    {
+      allocations = [.. _allocations];
+      hosts = [.. _hosts];
+    }
+
+    foreach (var allocation in allocations)
     {
       await allocation.DisposeAsync().ConfigureAwait(false);
     }
 
-    foreach (var host in _hosts)
+    foreach (var host in hosts)
     {
       await host.Transport.DisposeAsync().ConfigureAwait(false);
     }
@@ -293,10 +306,10 @@ public sealed class IceAgent : IAsyncDisposable
       host.Transport.RequestVerificationPassword = LocalPassword;
       var captured = host;
       host.Transport.RequestReceived += (message, remote) => OnBindingRequest(message, remote, captured.Transport, captured.Candidate);
-      _hosts.Add(host);
-      _hostsByBase[host.Candidate.EndPoint] = host;
       lock (_gate)
       {
+        _hosts.Add(host);
+        _hostsByBase[host.Candidate.EndPoint] = host;
         _localCandidates.Add(host.Candidate);
       }
 
@@ -329,8 +342,31 @@ public sealed class IceAgent : IAsyncDisposable
     // from the same base the server-reflexive lookup used.
     foreach (var server in _turnServers)
     {
+      // The gatherer turns a cancelled token into a miss, so the caller's own cancellation is
+      // rechecked here and an aborted start stops before it gathers the rest.
+      cancellationToken.ThrowIfCancellationRequested();
       var bases = _hosts.Where(host => host.Candidate.Address.AddressFamily == server.EndPoint.AddressFamily).ToArray();
-      var gathered = await Task.WhenAll(bases.Select((host, index) => IceCandidateGatherer.GatherRelayedAsync(host, server, gathering.Token, (ushort)(IceCandidateGatherer.DefaultLocalPreference - index)))).ConfigureAwait(false);
+      Task<GatheredRelayedCandidate?>[] relayedTasks = [.. bases.Select((host, index) => IceCandidateGatherer.GatherRelayedAsync(host, server, gathering.Token, (ushort)(IceCandidateGatherer.DefaultLocalPreference - index)))];
+      GatheredRelayedCandidate?[] gathered;
+      try
+      {
+        gathered = await Task.WhenAll(relayedTasks).ConfigureAwait(false);
+      }
+      catch
+      {
+        // WhenAll has waited for every task, so a sibling that already succeeded holds an
+        // allocation that was never registered; release those before the failure propagates.
+        foreach (var relayedTask in relayedTasks)
+        {
+          if (relayedTask.Status == TaskStatus.RanToCompletion && relayedTask.Result?.Transport is { } orphan)
+          {
+            await orphan.DisposeAsync().ConfigureAwait(false);
+          }
+        }
+
+        throw;
+      }
+
       foreach (var relayed in gathered)
       {
         if (relayed is null)
@@ -349,12 +385,18 @@ public sealed class IceAgent : IAsyncDisposable
 
         relayed.Transport.RequestVerificationPassword = LocalPassword;
         relayed.Transport.RequestReceived += (message, remote) => OnBindingRequest(message, remote, relayed.Transport, candidate);
-        _allocations.Add(relayed.Transport);
-        _allocationsByRelayed[candidate.EndPoint] = relayed.Transport;
+        lock (_gate)
+        {
+          _allocations.Add(relayed.Transport);
+          _allocationsByRelayed[candidate.EndPoint] = relayed.Transport;
+        }
+
         Raise(LocalCandidateDiscovered, candidate);
       }
     }
 
+    // An aborted start must not reach the running pacing loop.
+    cancellationToken.ThrowIfCancellationRequested();
     lock (_gate)
     {
       RebuildChecklist();
@@ -520,6 +562,13 @@ public sealed class IceAgent : IAsyncDisposable
     IceCandidatePair? selected = null;
     lock (_gate)
     {
+      if (_disposed != 0)
+      {
+        // A queued request answered after DisposeAsync must not select a pair, raise
+        // PairSelected, or start a keepalive on the token of the disposed source.
+        return;
+      }
+
       var roleAttribute = Role == IceRole.Controlling ? StunAttributeType.IceControlling : StunAttributeType.IceControlled;
       var conflicts = request.TryGetUInt64(roleAttribute, out var peerTieBreaker);
       if (conflicts)
@@ -805,22 +854,14 @@ public sealed class IceAgent : IAsyncDisposable
         return;
       }
 
-      if (expectedTransactionId.AsSpan().SequenceEqual((response ?? request).TransactionId.Span))
+      if (!expectedTransactionId.AsSpan().SequenceEqual((response ?? request).TransactionId.Span))
       {
-        _pendingChecks.Remove(pair);
-      }
-      else if (response is null)
-      {
-        // RFC 8445 section 7.3.1.4: a triggered check cancels an In-Progress transaction, and the silence of a cancelled one is not a failure.
+        // A triggered recheck replaced this transaction. A response to the superseded one is
+        // stale: it scores nothing and must not retire the check that now owns the pair.
         return;
       }
-      else
-      {
-        // RFC 8445 section 7.3.1.4: a cancelled transaction still waits for its response, so this
-        // one counts, and it retires the triggered recheck that replaced it.
-        _pendingChecks.Remove(pair);
-        transport.CancelRequest(expectedTransactionId);
-      }
+
+      _pendingChecks.Remove(pair);
     }
 
     if (response is null || response.IsIndication)
@@ -932,16 +973,26 @@ public sealed class IceAgent : IAsyncDisposable
   {
     try
     {
+      var remote = pair.Remote.EndPoint;
       while (true)
       {
         await _delayAsync(KeepaliveInterval, cancellationToken).ConfigureAwait(false);
-        if (!TryResolveTransport(pair.Local, out var transport) || transport is null)
+
+        // This task is detached, so unlike the other callers it must take the gate itself:
+        // StartAsync writes the transport registries while gathering is still running.
+        IIceTransport? transport;
+        lock (_gate)
+        {
+          transport = TryResolveTransport(pair.Local, out var resolved) ? resolved : null;
+        }
+
+        if (transport is null)
         {
           return;
         }
 
         var indication = new StunMessage(StunMessageType.BindingIndication, StunMessage.GenerateTransactionId(), []);
-        transport.Send(indication.WriteWithFingerprint(), pair.Remote.EndPoint);
+        transport.Send(indication.WriteWithFingerprint(), remote);
       }
     }
     catch (OperationCanceledException)

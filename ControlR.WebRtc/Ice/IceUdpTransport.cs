@@ -108,7 +108,19 @@ public sealed class IceUdpTransport : IIceTransport
       while (true)
       {
         cancellationToken.ThrowIfCancellationRequested();
-        var received = await _udp.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+        UdpReceiveResult received;
+        try
+        {
+          received = await _udp.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (SocketException) when (_disposed == 0 && !cancellationToken.IsCancellationRequested)
+        {
+          // Windows raises WSAECONNRESET on the next receive after a send drew an ICMP
+          // port-unreachable from a closed peer port, which is routine during connectivity
+          // checks. The socket stays usable, so the loop keeps pumping instead of going deaf.
+          continue;
+        }
+
         if (DtlsRecordCodec.IsDtlsDatagram(received.Buffer.AsSpan()))
         {
           try

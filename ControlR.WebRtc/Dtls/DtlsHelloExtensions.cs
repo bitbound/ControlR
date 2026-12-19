@@ -104,7 +104,8 @@ internal static class DtlsHelloExtensions
   }
 
   // RFC 5246 section 7.4.1.4 lays the extension block out as a uint16 length followed by extensions.
-  public static IReadOnlyList<DtlsExtension> Parse(ref DtlsByteReader reader)
+  // A null result means the block is corrupt; an empty list means none were present.
+  public static IReadOnlyList<DtlsExtension>? Parse(ref DtlsByteReader reader)
   {
     var extensions = new List<DtlsExtension>();
     if (reader.IsEmpty)
@@ -114,7 +115,7 @@ internal static class DtlsHelloExtensions
 
     if (!reader.TryReadVector16(out var block))
     {
-      return [];
+      return null;
     }
 
     var blockReader = new DtlsByteReader(block);
@@ -122,7 +123,7 @@ internal static class DtlsHelloExtensions
     {
       if (!blockReader.TryReadUInt16(out var type) || !blockReader.TryReadVector16(out var data))
       {
-        return [];
+        return null;
       }
 
       extensions.Add(new DtlsExtension((DtlsExtensionType)type, data.ToArray()));

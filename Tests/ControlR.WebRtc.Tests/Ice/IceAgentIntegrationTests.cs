@@ -501,10 +501,23 @@ public class IceAgentIntegrationTests
         ]);
     peer.Send(request.WriteSigned(agent.LocalPassword, StunIntegrityAlgorithm.Sha1), relay.EndPoint);
 
-    var answer = await peer.ReceiveAsync(cancellation.Token);
+    // The agent is also running its own connectivity checks against this peer, so the first
+    // datagrams may be those checks. Skip them and wait for the answer to this request.
+    UdpReceiveResult answer = default;
+    StunMessage response = null!;
+    while (true)
+    {
+      answer = await peer.ReceiveAsync(cancellation.Token);
+      if (StunMessage.TryParse(answer.Buffer, agent.LocalPassword, true, out var parsed, out _)
+          && parsed.MessageType == StunMessageType.BindingSuccessResponse
+          && parsed.TransactionId.Span.SequenceEqual(request.TransactionId.Span))
+      {
+        response = parsed;
+        break;
+      }
+    }
 
     Assert.Equal(relay.EndPoint, answer.RemoteEndPoint);
-    Assert.True(StunMessage.TryParse(answer.Buffer, agent.LocalPassword, true, out var response, out var error), error);
     Assert.Equal(StunMessageType.BindingSuccessResponse, response.MessageType);
     Assert.True(response.TryGetEndpoint(StunAttributeType.XorMappedAddress, out var mapped));
     Assert.Equal(peerEndPoint, mapped);

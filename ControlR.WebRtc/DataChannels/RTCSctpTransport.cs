@@ -27,8 +27,9 @@ public sealed class RTCSctpTransport : IAsyncDisposable
       DtlsRole role,
       RTCDtlsTransport datagramTransport,
       ushort localPort = 5000,
-      ushort remotePort = 5000)
-      : this(role, new DtlsDatagramTransport(datagramTransport), localPort, remotePort, 1100, 1024 * 1024, null, 65536)
+      ushort remotePort = 5000,
+      uint remoteMaximumMessageSize = 65536)
+      : this(role, new DtlsDatagramTransport(datagramTransport), localPort, remotePort, 1100, 1024 * 1024, null, remoteMaximumMessageSize)
   {
   }
 
@@ -87,6 +88,13 @@ public sealed class RTCSctpTransport : IAsyncDisposable
     await _association.ConnectAsync(cancellationToken).ConfigureAwait(false);
     lock (_gate)
     {
+      // The association can fail right after it establishes, and this continuation runs
+      // afterwards on a thread-pool thread, so a closed transport must not come back.
+      if (_state == RTCSctpTransportState.Closed)
+      {
+        throw new InvalidOperationException("The SCTP transport was closed before it finished connecting.");
+      }
+
       _state = RTCSctpTransportState.Connected;
       MaxChannels = (ushort)Math.Min(_association.InboundStreamCount, _association.OutboundStreamCount);
     }
@@ -111,6 +119,14 @@ public sealed class RTCSctpTransport : IAsyncDisposable
     if (Encoding.UTF8.GetByteCount(options.Label) > ushort.MaxValue || Encoding.UTF8.GetByteCount(protocolName) > ushort.MaxValue)
     {
       throw new ArgumentException("A data channel label or protocol cannot be longer than 65535 bytes.", nameof(options));
+    }
+
+    // The DATA_CHANNEL_OPEN travels as one SCTP message, so it has to stay within the maximum the
+    // peer advertised, or the peer can discard it and the channel would never open.
+    var openLength = DcepOpenMessage.HeaderLength + Encoding.UTF8.GetByteCount(options.Label) + Encoding.UTF8.GetByteCount(protocolName);
+    if (openLength > MaximumMessageSize)
+    {
+      throw new ArgumentException($"A data channel label and protocol cannot exceed {MaximumMessageSize} bytes together.", nameof(options));
     }
 
     // The W3C createDataChannel throws a TypeError when both reliability limits are set.
@@ -165,7 +181,7 @@ public sealed class RTCSctpTransport : IAsyncDisposable
     }
 
     // RFC 8832 section 6 sends DATA_CHANNEL_OPEN on the stream the channel will use.
-    var open = new byte[DcepOpenMessage.HeaderLength + Encoding.UTF8.GetByteCount(options.Label) + Encoding.UTF8.GetByteCount(protocolName)];
+    var open = new byte[openLength];
     var length = DcepOpenMessage.Encode(
         open,
         ToChannelType(options),
@@ -173,7 +189,23 @@ public sealed class RTCSctpTransport : IAsyncDisposable
         ToReliabilityParameter(options),
         options.Label,
         protocolName);
-    _association.Send(channel.Id, WebRtcPayloadProtocolIdentifier.Dcep, open.AsMemory(0, length), true);
+
+    try
+    {
+      _association.Send(channel.Id, WebRtcPayloadProtocolIdentifier.Dcep, open.AsMemory(0, length), true);
+    }
+    catch (Exception)
+    {
+      // A channel whose OPEN could not leave must not keep its stream identifier.
+      lock (_gate)
+      {
+        _channels.Remove(channel.Id);
+        _nextStreamIdentifier = Math.Min(_nextStreamIdentifier, channel.Id);
+      }
+
+      throw;
+    }
+
     return channel;
   }
 
@@ -198,9 +230,23 @@ public sealed class RTCSctpTransport : IAsyncDisposable
       // A shutdown that does not finish in time ends in an ABORT instead.
     }
 
-    _association.Abort();
-    await _association.DisposeAsync().ConfigureAwait(false);
-    CloseChannels();
+    try
+    {
+      _association.Abort();
+    }
+    catch (Exception)
+    {
+      // The datagram channel can reject the ABORT packet, and the association still has to be released.
+    }
+
+    try
+    {
+      await _association.DisposeAsync().ConfigureAwait(false);
+    }
+    finally
+    {
+      CloseChannels();
+    }
   }
 
   private static DcepChannelType ToChannelType(DataChannelOptions options)
@@ -330,7 +376,12 @@ public sealed class RTCSctpTransport : IAsyncDisposable
     }
 
     var options = ToOptions(open);
-    if (options is null || streamId > MaximumStreamIdentifier || streamId >= _association.InboundStreamCount)
+
+    // The ACK is an outbound send, so an asymmetric peer that opens a stream above our outbound
+    // range could not be answered on.
+    if (options is null || streamId > MaximumStreamIdentifier
+        || streamId >= _association.InboundStreamCount
+        || streamId >= _association.OutboundStreamCount)
     {
       return;
     }
@@ -338,7 +389,9 @@ public sealed class RTCSctpTransport : IAsyncDisposable
     RTCDataChannel channel;
     lock (_gate)
     {
-      if (_state != RTCSctpTransportState.Connected || _channels.ContainsKey(streamId))
+      // The transport publishes Connected on a continuation that can lag the first OPEN, so the
+      // association's own established state is the gate here.
+      if (_state == RTCSctpTransportState.Closed || _association.State != SctpAssociationState.Established || _channels.ContainsKey(streamId))
       {
         return;
       }
@@ -359,8 +412,22 @@ public sealed class RTCSctpTransport : IAsyncDisposable
       _channels[streamId] = channel;
     }
 
-    // RFC 8832 section 6 answers on the same stream with an ordered and reliable ACK.
-    _association.Send(streamId, WebRtcPayloadProtocolIdentifier.Dcep, new byte[] { (byte)DcepMessageType.DataChannelAck }, true);
+    try
+    {
+      // RFC 8832 section 6 answers on the same stream with an ordered and reliable ACK.
+      _association.Send(streamId, WebRtcPayloadProtocolIdentifier.Dcep, new byte[] { (byte)DcepMessageType.DataChannelAck }, true);
+    }
+    catch (Exception)
+    {
+      // A channel whose ACK could not leave must not stay registered as open.
+      lock (_gate)
+      {
+        _channels.Remove(streamId);
+      }
+
+      return;
+    }
+
     DataChannelReceived?.Invoke(channel);
   }
 

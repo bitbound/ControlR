@@ -178,6 +178,21 @@ public sealed class StunMessage
       return false;
     }
 
+    // A request carrying an unknown comprehension-required attribute is parsed so the receiver can
+    // answer it with 420 UNKNOWN-ATTRIBUTES (RFC 8489 section 6.3.1). An indication or response
+    // carrying one is discarded (sections 6.3.2 through 6.3.4).
+    if (((ushort)messageType & ClassBitsMask) != 0x0000)
+    {
+      foreach (var attribute in attributes)
+      {
+        if (StunAttributeType.IsComprehensionRequired(attribute.Type) && !_knownAttributeSet.Contains(attribute.Type))
+        {
+          error = $"The message carries the unknown comprehension-required attribute {attribute.Type}. RFC 8489 section 6.3.2.";
+          return false;
+        }
+      }
+    }
+
     message = new StunMessage((StunMessageType)messageType, data.Slice(8, HeaderLength - 8).ToArray(), attributes);
     return true;
   }
@@ -451,6 +466,14 @@ public sealed class StunMessage
 
       if (type == StunAttributeType.MessageIntegrity)
       {
+        if (integritySha256Offset >= 0)
+        {
+          // Attributes beyond MESSAGE-INTEGRITY-SHA256 are ignored except FINGERPRINT, so a trailing
+          // MESSAGE-INTEGRITY is not processed and never lands in the attribute list. RFC 8489 section 9.1.2.
+          offset += 4 + paddedLength;
+          continue;
+        }
+
         if (length != IntegritySha1Length)
         {
           error = "MESSAGE-INTEGRITY carries a 20-byte HMAC-SHA1. RFC 8489 section 14.5.";

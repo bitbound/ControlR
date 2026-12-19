@@ -14,6 +14,7 @@ public sealed class TurnAllocation : IIceTransport
 {
   // RFC 8656 section 12: channel numbers run from 0x4000 through 0x4FFF.
   private const ushort FirstChannelNumber = 0x4000;
+  private const ushort LastChannelNumber = 0x4FFF;
 
   // RFC 8656 section 9 expires a permission after 300 seconds and a Refresh request does not
   // renew it, so the allocation refreshes everything at half of that at most.
@@ -32,8 +33,10 @@ public sealed class TurnAllocation : IIceTransport
   private readonly string? _username;
 
   private Authentication? _authentication;
+  private int _disposeCompleted;
   private int _disposed;
-  private DateTime _expiresAt;
+  // A monotonic clock keeps a wall-clock adjustment from expiring the allocation early or holding a dead one alive.
+  private long _expiresAtMs;
   private TimeSpan _lifetime;
   private ushort _nextChannelNumber = FirstChannelNumber;
   private Task? _receiveLoop;
@@ -98,7 +101,7 @@ public sealed class TurnAllocation : IIceTransport
     RelayedEndPoint = relayed;
     MappedEndPoint = response.TryGetEndpoint(StunAttributeType.XorMappedAddress, out var mapped) ? mapped : null;
     _lifetime = TimeSpan.FromSeconds(lifetime);
-    _expiresAt = DateTime.UtcNow + _lifetime;
+    _expiresAtMs = Environment.TickCount64 + (long)_lifetime.TotalMilliseconds;
     _refreshLoop = Task.Run(() => RunRefreshAsync(_closed.Token), CancellationToken.None);
   }
 
@@ -112,7 +115,14 @@ public sealed class TurnAllocation : IIceTransport
     ushort channel;
     lock (_gate)
     {
-      channel = _nextChannelNumber++;
+      // The number wraps inside the RFC 8656 section 12 range and skips any live binding.
+      channel = _nextChannelNumber;
+      while (_peersByChannel.ContainsKey(channel))
+      {
+        channel = channel == LastChannelNumber ? FirstChannelNumber : (ushort)(channel + 1);
+      }
+
+      _nextChannelNumber = channel == LastChannelNumber ? FirstChannelNumber : (ushort)(channel + 1);
       _peersByChannel[channel] = peer;
     }
 
@@ -135,8 +145,15 @@ public sealed class TurnAllocation : IIceTransport
 
     lock (_gate)
     {
+      if (_boundChannels.TryGetValue(peer, out var previous))
+      {
+        _peersByChannel.Remove(previous);
+      }
+
       _boundChannels[peer] = channel;
-      _permissions.TryAdd(peer.Address, Task.CompletedTask);
+
+      // ChannelBind created the permission server-side, so the mirror replaces any pending attempt.
+      _permissions[peer.Address] = Task.CompletedTask;
     }
   }
 
@@ -147,25 +164,40 @@ public sealed class TurnAllocation : IIceTransport
 
   public async ValueTask DisposeAsync()
   {
-    if (Interlocked.Exchange(ref _disposed, 1) != 0)
+    // Abandon sets _disposed without running this cleanup, so idempotency needs its own flag.
+    if (Interlocked.Exchange(ref _disposeCompleted, 1) != 0)
     {
       return;
     }
 
-    if (RelayedEndPoint is not null)
+    var abandoned = Interlocked.Exchange(ref _disposed, 1) != 0;
+
+    // The loops stop first, so no in-flight Refresh can reach the server after the delete.
+    _closed.Cancel();
+    try
+    {
+      await Task.WhenAll(_receiveLoop ?? Task.CompletedTask, _refreshLoop ?? Task.CompletedTask).ConfigureAwait(false);
+    }
+    catch (Exception)
+    {
+      // A faulted loop must not keep the token source, the delete, and the socket from being released.
+    }
+    finally
+    {
+      _closed.Dispose();
+    }
+
+    if (!abandoned && RelayedEndPoint is not null)
     {
       SendDelete();
     }
 
-    _closed.Cancel();
     _udp.Dispose();
-    await Task.WhenAll(_receiveLoop ?? Task.CompletedTask, _refreshLoop ?? Task.CompletedTask).ConfigureAwait(false);
-    _closed.Dispose();
   }
 
   // RFC 8445 section 7.2.1: a check through a relayed candidate needs a permission for the
   // peer's address first, and concurrent callers share one transaction per address.
-  public async Task EnsurePermissionAsync(IPEndPoint peer)
+  public async Task EnsurePermissionAsync(IPEndPoint peer, CancellationToken cancellationToken = default)
   {
     ArgumentNullException.ThrowIfNull(peer);
     ThrowIfUnusable();
@@ -174,7 +206,7 @@ public sealed class TurnAllocation : IIceTransport
     {
       pending = _permissions.TryGetValue(peer.Address, out var installed)
           ? installed
-          : _permissions[peer.Address] = CreatePermissionAsync(peer.Address);
+          : _permissions[peer.Address] = CreatePermissionAsync(peer.Address, cancellationToken);
     }
 
     try
@@ -224,7 +256,7 @@ public sealed class TurnAllocation : IIceTransport
     ThrowIfUnusable();
     try
     {
-      await EnsurePermissionAsync(remote).ConfigureAwait(false);
+      await EnsurePermissionAsync(remote, cancellationToken).ConfigureAwait(false);
     }
     catch (TurnException)
     {
@@ -292,13 +324,14 @@ public sealed class TurnAllocation : IIceTransport
     return attributes;
   }
 
-  private async Task CreatePermissionAsync(IPAddress address)
+  private async Task CreatePermissionAsync(IPAddress address, CancellationToken cancellationToken)
   {
     // The server ignores the port of a permission's XOR-PEER-ADDRESS. RFC 8656 section 10.1.
+    using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closed.Token);
     await RequestAsync(
         StunMessageType.CreatePermissionRequest,
         transactionId => [StunAttribute.XorPeerAddress(new IPEndPoint(address, 0), transactionId.Span)],
-        _closed.Token).ConfigureAwait(false);
+        linked.Token).ConfigureAwait(false);
   }
 
   private void Deliver(ReadOnlyMemory<byte> data, IPEndPoint peer)
@@ -461,7 +494,7 @@ public sealed class TurnAllocation : IIceTransport
 
     // RFC 8656 section 7.3: the lifetime to keep is the one the server granted.
     _lifetime = TimeSpan.FromSeconds(lifetime);
-    _expiresAt = DateTime.UtcNow + _lifetime;
+    _expiresAtMs = Environment.TickCount64 + (long)_lifetime.TotalMilliseconds;
   }
 
   private async Task<StunMessage> RequestAsync(
@@ -539,7 +572,7 @@ public sealed class TurnAllocation : IIceTransport
       while (true)
       {
         await _delayAsync(RefreshInterval, cancellationToken).ConfigureAwait(false);
-        if (DateTime.UtcNow >= _expiresAt)
+        if (Environment.TickCount64 >= _expiresAtMs)
         {
           Abandon();
           return;

@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using ControlR.WebRtc.Sdp;
 
@@ -144,10 +145,15 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
     var expired = Task.Delay(_handshakeTimeout, timeout.Token);
     if (await Task.WhenAny(_handshakeComplete.Task, expired).ConfigureAwait(false) == expired)
     {
-      cancellationToken.ThrowIfCancellationRequested();
       lock (_gate)
       {
-        FailLocked(new DtlsException($"The DTLS handshake did not complete within {_handshakeTimeout}."));
+        // A handshake that completed as the wait ended stays complete.
+        if (!_handshakeComplete.Task.IsCompleted)
+        {
+          FailLocked(cancellationToken.IsCancellationRequested
+              ? new OperationCanceledException("The DTLS handshake was canceled by the caller.", cancellationToken)
+              : new DtlsException($"The DTLS handshake did not complete within {_handshakeTimeout}."));
+        }
       }
     }
 
@@ -168,7 +174,14 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
     {
       if (_state == RTCDtlsTransportState.Connected)
       {
-        SendAlertLocked(DtlsAlert.CloseNotify);
+        try
+        {
+          SendAlertLocked(DtlsAlert.CloseNotify);
+        }
+        catch (Exception)
+        {
+          // A dead channel must not skip the rest of the disposal.
+        }
       }
 
       retransmit = _retransmitTask;
@@ -185,6 +198,9 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
         cipher?.Dispose();
       }
 
+      _handshake.ClearSecrets();
+      CryptographicOperations.ZeroMemory(_decodeBuffer);
+      CryptographicOperations.ZeroMemory(_outboundBuffer);
       _handshakeComplete.TrySetException(new DtlsException("The DTLS transport was closed before the handshake completed."));
     }
 
@@ -265,6 +281,7 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
     _pendingFlight = null;
     _pendingFlightGeneration++;
     _state = RTCDtlsTransportState.Closed;
+    _handshake.ClearSecrets();
     _handshakeComplete.TrySetException(reason);
   }
 
@@ -302,25 +319,33 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
     _pendingFlight = null;
     _pendingFlightGeneration++;
     _state = RTCDtlsTransportState.Failed;
+    _handshake.ClearSecrets();
     _handshakeComplete.TrySetException(reason);
   }
 
   private void HandleAlertLocked(ReadOnlySpan<byte> payload)
   {
-    if (!DtlsAlert.TryParse(payload, out var alert))
+    // Alerts arrive as 2-byte messages, and one record may carry several of them.
+    while (payload.Length >= 2)
     {
-      return;
-    }
+      if (!DtlsAlert.TryParse(payload[..2], out var alert))
+      {
+        return;
+      }
 
-    if (alert.Description == DtlsAlertDescription.CloseNotify)
-    {
-      CloseLocked(new DtlsException("The peer closed the DTLS association."));
-      return;
-    }
+      if (alert.Description == DtlsAlertDescription.CloseNotify)
+      {
+        CloseLocked(new DtlsException("The peer closed the DTLS association."));
+        return;
+      }
 
-    if (alert.IsFatal)
-    {
-      FailLocked(new DtlsException($"The peer aborted the DTLS association with a fatal {alert.Description} alert."));
+      if (alert.IsFatal)
+      {
+        FailLocked(new DtlsException($"The peer aborted the DTLS association with a fatal {alert.Description} alert."));
+        return;
+      }
+
+      payload = payload[2..];
     }
   }
 
@@ -350,6 +375,12 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
     var payload = record.Fragment;
     if (record.Epoch == 0)
     {
+      // RFC 6347 section 4.1.2.7: once complete, an epoch-0 alert is unauthenticated and must not tear down the association.
+      if (_handshake.IsComplete && record.Type == DtlsContentType.Alert)
+      {
+        return;
+      }
+
       // No MAC authenticates an epoch 0 record, so it may repeat-check but never move a window edge.
       if (!_epochZeroSeen.IsNew(record.SequenceNumber))
       {
@@ -530,11 +561,12 @@ public sealed class RTCDtlsTransport : IAsyncDisposable
     catch (OperationCanceledException)
     {
     }
-    catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
+    catch (Exception exception)
     {
+      // Retransmission fails the association on any exception, matching the receive path's rule.
       lock (_gate)
       {
-        FailLocked(new DtlsException("The datagram channel under the DTLS transport failed.", exception));
+        FailLocked(new DtlsException("The DTLS transport failed while retransmitting.", exception));
       }
     }
   }

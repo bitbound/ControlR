@@ -24,41 +24,66 @@ public static class IceCandidateGatherer
   {
     var gathered = new List<GatheredHostCandidate>();
     var localPreference = DefaultLocalPreference;
-    foreach (var networkInterface in NetworkInterface.GetAllNetworkInterfaces())
+    try
     {
-      if (networkInterface.OperationalStatus != OperationalStatus.Up)
+      foreach (var networkInterface in NetworkInterface.GetAllNetworkInterfaces())
       {
-        continue;
-      }
-
-      if (!includeLoopback && networkInterface.NetworkInterfaceType == NetworkInterfaceType.Loopback)
-      {
-        continue;
-      }
-
-      foreach (var unicast in networkInterface.GetIPProperties().UnicastAddresses)
-      {
-        if (!IsGatherableAddress(unicast.Address, includeLoopback))
+        if (networkInterface.OperationalStatus != OperationalStatus.Up)
         {
           continue;
         }
 
-        var transport = new IceUdpTransport(new IPEndPoint(unicast.Address, 0));
-        transport.Start();
-        var candidate = new IceCandidate
+        if (!includeLoopback && networkInterface.NetworkInterfaceType == NetworkInterfaceType.Loopback)
         {
-          Foundation = IceCandidate.ComputeFoundation(IceCandidateType.Host, transport.LocalEndPoint.Address, null),
-          Priority = IceCandidate.ComputePriority(IceCandidateType.Host, localPreference, 1),
-          Address = transport.LocalEndPoint.Address,
-          Port = transport.LocalEndPoint.Port,
-          Type = IceCandidateType.Host,
-        };
-        gathered.Add(new GatheredHostCandidate(transport, candidate));
-        localPreference--;
-      }
-    }
+          continue;
+        }
 
-    return gathered;
+        foreach (var unicast in networkInterface.GetIPProperties().UnicastAddresses)
+        {
+          if (!IsGatherableAddress(unicast.Address, includeLoopback))
+          {
+            continue;
+          }
+
+          IceUdpTransport transport;
+          try
+          {
+            transport = new IceUdpTransport(new IPEndPoint(unicast.Address, 0));
+            transport.Start();
+          }
+          catch (SocketException)
+          {
+            // The address went away between enumeration and bind. One bad address must not
+            // abort the gather, and a failed bind leaves no bound socket to release.
+            continue;
+          }
+
+          var candidate = new IceCandidate
+          {
+            Foundation = IceCandidate.ComputeFoundation(IceCandidateType.Host, transport.LocalEndPoint.Address, null),
+            Priority = IceCandidate.ComputePriority(IceCandidateType.Host, localPreference, 1),
+            Address = transport.LocalEndPoint.Address,
+            Port = transport.LocalEndPoint.Port,
+            Type = IceCandidateType.Host,
+          };
+          gathered.Add(new GatheredHostCandidate(transport, candidate));
+          localPreference--;
+        }
+      }
+
+      return gathered;
+    }
+    catch
+    {
+      // A failure after the first bind would otherwise discard the list with every bound socket
+      // and its receive loop still running, and the caller never receives the partial list.
+      foreach (var host in gathered)
+      {
+        host.Transport.DisposeAsync().AsTask().GetAwaiter().GetResult();
+      }
+
+      throw;
+    }
   }
 
   // Allocates on the TURN server from the host candidate's address and turns the relayed
@@ -69,32 +94,41 @@ public static class IceCandidateGatherer
     ArgumentNullException.ThrowIfNull(host);
     ArgumentNullException.ThrowIfNull(server);
     var allocation = new TurnAllocation(server, host.Transport.LocalEndPoint.Address);
+    GatheredRelayedCandidate relayed;
     try
     {
       await allocation.AllocateAsync(cancellationToken).ConfigureAwait(false);
+      var relayedEndPoint = allocation.RelayedEndPoint ?? throw new InvalidOperationException("A completed allocation has a relayed address.");
+      // RFC 8445 section 3 gives a relayed candidate the mapped address of the Allocate response
+      // as its related address.
+      var mappedEndPoint = allocation.MappedEndPoint ?? host.Transport.LocalEndPoint;
+      relayed = new GatheredRelayedCandidate(
+          allocation,
+          new IceCandidate
+          {
+            Foundation = IceCandidate.ComputeFoundation(IceCandidateType.Relay, relayedEndPoint.Address, server.EndPoint.Address),
+            Priority = IceCandidate.ComputePriority(IceCandidateType.Relay, localPreference, 1),
+            Address = relayedEndPoint.Address,
+            Port = relayedEndPoint.Port,
+            Type = IceCandidateType.Relay,
+            RelatedAddress = mappedEndPoint.Address,
+            RelatedPort = mappedEndPoint.Port,
+          });
     }
     catch (Exception exception) when (exception is TurnException or OperationCanceledException or SocketException)
     {
       await allocation.DisposeAsync().ConfigureAwait(false);
       return null;
     }
+    catch
+    {
+      // An unexpected failure is not a gathering miss, but it must not orphan the bound
+      // allocation and its receive loop either, so it is released before it propagates.
+      await allocation.DisposeAsync().ConfigureAwait(false);
+      throw;
+    }
 
-    var relayedEndPoint = allocation.RelayedEndPoint ?? throw new InvalidOperationException("A completed allocation has a relayed address.");
-    // RFC 8445 section 3 gives a relayed candidate the mapped address of the Allocate response
-    // as its related address.
-    var mappedEndPoint = allocation.MappedEndPoint ?? host.Transport.LocalEndPoint;
-    return new GatheredRelayedCandidate(
-        allocation,
-        new IceCandidate
-        {
-          Foundation = IceCandidate.ComputeFoundation(IceCandidateType.Relay, relayedEndPoint.Address, server.EndPoint.Address),
-          Priority = IceCandidate.ComputePriority(IceCandidateType.Relay, localPreference, 1),
-          Address = relayedEndPoint.Address,
-          Port = relayedEndPoint.Port,
-          Type = IceCandidateType.Relay,
-          RelatedAddress = mappedEndPoint.Address,
-          RelatedPort = mappedEndPoint.Port,
-        });
+    return relayed;
   }
 
   // Sends one Binding request from the host candidate's socket and turns the mapped address of
@@ -159,11 +193,12 @@ public static class IceCandidateGatherer
         return false;
       }
     }
-    else if (address.IsIPv4MappedToIPv6 || IsDeprecatedIpv4CompatibleAddress(address))
+    else if (address.IsIPv4MappedToIPv6 || (!IPAddress.IsLoopback(address) && IsDeprecatedIpv4CompatibleAddress(address)))
     {
       // RFC 8445 section 5.1.1.1: IPv4-mapped addresses SHOULD NOT be gathered on a stack that
       // also supports IPv4, which this one always does, and the RFC 4291 IPv4-compatible form
-      // MUST NOT be gathered.
+      // MUST NOT be gathered. ::1 sits inside ::/96 but is the loopback address rather than an
+      // IPv4-compatible one, so it stays exempt and the opt-in return below can still gather it.
       return false;
     }
 

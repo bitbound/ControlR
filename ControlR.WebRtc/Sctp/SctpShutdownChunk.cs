@@ -27,7 +27,7 @@ internal readonly struct SctpShutdownChunk
   public static bool TryParse(SctpChunk chunk, out SctpShutdownChunk shutdown)
   {
     shutdown = default;
-    if (chunk.Type != SctpChunkType.Shutdown || chunk.Value.Length < ValueLength)
+    if (chunk.Type != SctpChunkType.Shutdown || chunk.Value.Length != ValueLength)
     {
       return false;
     }

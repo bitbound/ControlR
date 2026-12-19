@@ -86,6 +86,9 @@ public sealed record DataSessionSdp
     return hash.ToHashCode();
   }
 
+  // The record default ToString would print IcePwd in any log or exception that stringifies the model.
+  public override string ToString() => "[REDACTED]";
+
   // The mask yields 63 random bits per RFC 9429 section 5.2.1. long.MaxValue itself is resampled
   // because the sess-id is compared exclusive against that bound on parse and serialize.
   public static string GenerateOriginSessionId()

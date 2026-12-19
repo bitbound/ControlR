@@ -96,7 +96,6 @@ internal sealed class FakeTurnServer : IAsyncDisposable
   public async ValueTask DisposeAsync()
   {
     _closed.Cancel();
-    _serverSocket.Dispose();
     RelayPort[] relays;
     UdpClient[] sockets;
     lock (_gate)
@@ -105,12 +104,26 @@ internal sealed class FakeTurnServer : IAsyncDisposable
       sockets = [.. _relaySockets];
     }
 
+    Task loops = Task.WhenAll([_loop ?? Task.CompletedTask, .. relays.Select(static relay => relay.Loop)]);
+
+    // The loops must end before their sockets are disposed, or a response send races the dispose.
+    // Cancellation ends them; a receive that ignores it is forced out by a dispose after a grace window.
+    if (await Task.WhenAny(loops, Task.Delay(TimeSpan.FromMilliseconds(250))).ConfigureAwait(false) != loops)
+    {
+      _serverSocket.Dispose();
+      foreach (var socket in sockets)
+      {
+        socket.Dispose();
+      }
+    }
+
+    await loops.ConfigureAwait(false);
+    _serverSocket.Dispose();
     foreach (var socket in sockets)
     {
       socket.Dispose();
     }
 
-    await Task.WhenAll([_loop ?? Task.CompletedTask, .. relays.Select(static relay => relay.Loop)]).ConfigureAwait(false);
     _closed.Dispose();
   }
 
@@ -292,6 +305,17 @@ internal sealed class FakeTurnServer : IAsyncDisposable
     }
   }
 
+  private void RaiseRequest(StunMessage message, byte[] datagram)
+  {
+    try
+    {
+      Request?.Invoke(message, datagram);
+    }
+    catch (Exception)
+    {
+    }
+  }
+
   private async Task RunAsync(CancellationToken cancellationToken)
   {
     try
@@ -326,19 +350,13 @@ internal sealed class FakeTurnServer : IAsyncDisposable
         }
 
         _requests.Enqueue(datagram);
-        try
-        {
-          Request?.Invoke(message, datagram);
-        }
-        catch (Exception)
-        {
-        }
 
         if (message.MessageType == StunMessageType.SendIndication
             && message.TryGetEndpoint(StunAttributeType.XorPeerAddress, out var peer)
             && peer is not null
             && message.TryGetRaw(StunAttributeType.Data, out var payload))
         {
+          RaiseRequest(message, datagram);
           // RFC 8656 section 11.2 relays the DATA attribute to XOR-PEER-ADDRESS from the relayed
           // address of the allocation the indication arrived on.
           if (FindRelay(from) is { } sending)
@@ -351,10 +369,13 @@ internal sealed class FakeTurnServer : IAsyncDisposable
 
         if (!message.IsRequest)
         {
+          RaiseRequest(message, datagram);
           continue;
         }
 
         var response = Handle(message, from, IsSigned(message), FindRelay(from));
+        // Raised after Handle so a test waiting on this request observes the state the request created.
+        RaiseRequest(message, datagram);
         if (response is not null)
         {
           _serverSocket.Send(response, from);

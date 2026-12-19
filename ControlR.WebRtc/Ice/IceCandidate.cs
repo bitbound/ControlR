@@ -35,7 +35,11 @@ public sealed record IceCandidate
 
   public IPEndPoint EndPoint => new(Address, Port);
 
-  public IPEndPoint? RelatedEndPoint => RelatedAddress is null ? null : new IPEndPoint(RelatedAddress, RelatedPort!.Value);
+  public IPEndPoint? RelatedEndPoint => RelatedAddress is null
+      ? null
+      : RelatedPort is null
+          ? throw new InvalidOperationException("The related address and the related port must be set together. RFC 8839 section 5.1.")
+          : new IPEndPoint(RelatedAddress, RelatedPort.Value);
 
   // RFC 8445 section 5.1.2.1: type-preference * 2^24 + local-preference * 2^8 +
   // (256 - component-id). The component id range is 1 to 256 per RFC 8839 section 5.1.

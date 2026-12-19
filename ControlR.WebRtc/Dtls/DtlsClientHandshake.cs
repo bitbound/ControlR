@@ -35,6 +35,15 @@ internal sealed class DtlsClientHandshake : DtlsHandshake
     return flight;
   }
 
+  protected override void ClearRoleSecrets()
+  {
+    _keyPair?.Dispose();
+    _keyPair = null;
+    CryptographicOperations.ZeroMemory(_masterSecret);
+    _masterSecret = [];
+    _preMasterSecret = null;
+  }
+
   protected override DtlsHandshakeStep? HandleUnsequenced(in DtlsHandshakeFragment fragment, int maxFragmentLength)
   {
     // RFC 6347 section 4.2.1 sends a HelloVerifyRequest without state at any message_seq, so a fragmented one arrives through the assembler.
@@ -169,14 +178,6 @@ internal sealed class DtlsClientHandshake : DtlsHandshake
     return flight;
   }
 
-  private void ClearSecrets()
-  {
-    _keyPair?.Dispose();
-    _keyPair = null;
-    CryptographicOperations.ZeroMemory(_masterSecret);
-    _masterSecret = [];
-  }
-
   private void HandleServerHello(ReadOnlySpan<byte> body)
   {
     if (!DtlsServerHello.TryParse(body, out var hello))
@@ -242,7 +243,10 @@ internal sealed class DtlsClientHandshake : DtlsHandshake
       throw Fail(new DtlsAlert(DtlsAlertLevel.Fatal, DtlsAlertDescription.DecodeError), "The server Finished message is malformed.");
     }
 
-    if (!verifyData.SequenceEqual(DtlsPrf.ServerFinishedVerifyData(_masterSecret, Log.Sha256())))
+    var expected = DtlsPrf.ServerFinishedVerifyData(_masterSecret, Log.Sha256());
+    var verified = CryptographicOperations.FixedTimeEquals(verifyData, expected);
+    CryptographicOperations.ZeroMemory(expected);
+    if (!verified)
     {
       throw Fail(new DtlsAlert(DtlsAlertLevel.Fatal, DtlsAlertDescription.DecryptError), "The server Finished verify data does not match.");
     }

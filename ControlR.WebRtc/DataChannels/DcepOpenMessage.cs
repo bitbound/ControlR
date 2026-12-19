@@ -47,15 +47,25 @@ internal readonly record struct DcepOpenMessage(
       return false;
     }
 
+    var channelType = (DcepChannelType)payload[1];
+
+    // RFC 8832 section 8.2.2 reserves every channel type outside the six it assigns.
+    if (!Enum.IsDefined(typeof(DcepChannelType), channelType))
+    {
+      return false;
+    }
+
     var labelLength = BinaryPrimitives.ReadUInt16BigEndian(payload[8..]);
     var protocolLength = BinaryPrimitives.ReadUInt16BigEndian(payload[10..]);
-    if (payload.Length < HeaderLength + labelLength + protocolLength)
+
+    // The message ends after the protocol, so trailing bytes mark a malformed open.
+    if (payload.Length != HeaderLength + labelLength + protocolLength)
     {
       return false;
     }
 
     message = new DcepOpenMessage(
-        (DcepChannelType)payload[1],
+        channelType,
         BinaryPrimitives.ReadUInt16BigEndian(payload[2..]),
         BinaryPrimitives.ReadUInt32BigEndian(payload[4..]),
         Encoding.UTF8.GetString(payload.Slice(HeaderLength, labelLength)),

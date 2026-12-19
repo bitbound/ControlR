@@ -11,7 +11,10 @@ internal sealed class DtlsEcdhKeyPair : IDisposable
   public byte[] DeriveSharedSecret(ReadOnlySpan<byte> peerPoint)
   {
     using var peer = ImportPublicPoint(peerPoint);
-    return _key.DeriveRawSecretAgreement(peer.PublicKey);
+
+    // PublicKey builds a fresh disposable wrapper on every access, so it gets its own using.
+    using var publicKey = peer.PublicKey;
+    return _key.DeriveRawSecretAgreement(publicKey);
   }
 
   public void Dispose()

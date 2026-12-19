@@ -80,6 +80,11 @@ public sealed class RTCDataChannel
 
     set
     {
+      if (value < 0)
+      {
+        throw new ArgumentOutOfRangeException(nameof(value), "The buffered amount low threshold cannot be negative.");
+      }
+
       lock (_gate)
       {
         _bufferedAmountLowThreshold = value;

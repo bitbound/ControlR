@@ -55,7 +55,15 @@ internal sealed class SctpReceiveWindow
   // Whether the window can hold one more out of order TSN. The next expected TSN takes no slot.
   public bool CanRecord(uint tsn)
   {
-    return tsn == SctpTsn.Add(CumulativeTsnAck, 1) || _offsets.Count < _maximumOutOfOrderChunks;
+    if (tsn == SctpTsn.Add(CumulativeTsnAck, 1))
+    {
+      return true;
+    }
+
+    // A TSN serially farther ahead than the buffer holds chunks is outside what flow control can
+    // produce, and recording one would occupy a slot no acknowledgement can free.
+    var offset = unchecked(tsn - CumulativeTsnAck);
+    return offset <= (uint)_maximumOutOfOrderChunks && _offsets.Count < _maximumOutOfOrderChunks;
   }
 
   public void ClearDuplicates()
@@ -109,7 +117,7 @@ internal sealed class SctpReceiveWindow
   public void Record(uint tsn)
   {
     var offset = unchecked(tsn - CumulativeTsnAck);
-    if (offset == 0)
+    if (offset == 1)
     {
       // The next expected TSN closes the gap at the cumulative point, which moves every offset.
       CumulativeTsnAck = SctpTsn.Add(CumulativeTsnAck, 1);

@@ -30,6 +30,11 @@ internal static class TurnChannelData
 
   internal static void Write(Span<byte> destination, ushort channel, ReadOnlySpan<byte> data)
   {
+    if (data.Length > ushort.MaxValue)
+    {
+      throw new ArgumentOutOfRangeException(nameof(data), "A ChannelData payload cannot exceed 65535 bytes. RFC 8656 section 12.4.");
+    }
+
     BinaryPrimitives.WriteUInt16BigEndian(destination, channel);
     BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)data.Length);
     data.CopyTo(destination[HeaderLength..]);

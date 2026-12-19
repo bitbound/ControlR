@@ -59,9 +59,15 @@ internal static class SctpPacketCodec
       return false;
     }
 
-    // A sender that leaves the last chunk unpadded still yields a readable chunk, so the padding
-    // never reaches past the packet.
-    consumed = Math.Min(PaddedLength(length), remaining.Length);
+    // RFC 9260 section 3.2 pads every chunk to a four byte boundary, so a packet that ends inside
+    // the padding is malformed unless the chunk itself ends the packet.
+    var padded = PaddedLength(length);
+    if (padded > remaining.Length && remaining.Length != length)
+    {
+      return false;
+    }
+
+    consumed = Math.Min(padded, remaining.Length);
     chunk = new SctpChunk((SctpChunkType)span[0], span[1], remaining.Slice(ChunkHeaderLength, length - ChunkHeaderLength));
     return true;
   }

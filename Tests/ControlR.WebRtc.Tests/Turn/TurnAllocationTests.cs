@@ -174,7 +174,7 @@ public class TurnAllocationTests
     using var cancellation = new CancellationTokenSource(_timeout);
     var received = new TaskCompletionSource<(byte[] Datagram, IPEndPoint Peer)>(TaskCreationOptions.RunContinuationsAsynchronously);
     allocation.DtlsDatagramReceived += (datagram, sender) => received.TrySetResult((datagram.ToArray(), sender));
-    await allocation.EnsurePermissionAsync(peerEndPoint);
+    await allocation.EnsurePermissionAsync(peerEndPoint, TestContext.Current.CancellationToken);
 
     peer.Send([0x16, 0xfe, 0xfd, 9, 8], server.RelayedEndPoint);
 
@@ -210,7 +210,7 @@ public class TurnAllocationTests
     await using var allocation = await AllocatedAsync(server);
     var peer = new IPEndPoint(IPAddress.Parse("192.0.2.10"), 5555);
 
-    await allocation.EnsurePermissionAsync(peer);
+    await allocation.EnsurePermissionAsync(peer, TestContext.Current.CancellationToken);
 
     Assert.Equal([peer.Address], server.Permissions);
     var request = server.Parse(Assert.Single(server.Requests, raw => FakeTurnServer.MessageTypeOf(raw) == StunMessageType.CreatePermissionRequest));
@@ -240,7 +240,7 @@ public class TurnAllocationTests
           StunIntegrityAlgorithm.Sha1,
           sender);
     };
-    await allocation.EnsurePermissionAsync(peerEndPoint);
+    await allocation.EnsurePermissionAsync(peerEndPoint, TestContext.Current.CancellationToken);
     var check = new StunMessage(
         StunMessageType.BindingRequest,
         StunMessage.GenerateTransactionId(),
@@ -271,7 +271,7 @@ public class TurnAllocationTests
     await allocation.AllocateAsync(cancellation.Token);
     using var peer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
     var peerEndPoint = (IPEndPoint)peer.Client.LocalEndPoint!;
-    await allocation.EnsurePermissionAsync(peerEndPoint);
+    await allocation.EnsurePermissionAsync(peerEndPoint, TestContext.Current.CancellationToken);
     await allocation.BindChannelAsync(peerEndPoint, cancellation.Token);
     var refreshed = new TaskCompletionSource<StunMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
     server.Request += (message, _) =>
@@ -368,7 +368,7 @@ public class TurnAllocationTests
     using var peer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
     var peerEndPoint = (IPEndPoint)peer.Client.LocalEndPoint!;
     using var cancellation = new CancellationTokenSource(_timeout);
-    await allocation.EnsurePermissionAsync(peerEndPoint);
+    await allocation.EnsurePermissionAsync(peerEndPoint, TestContext.Current.CancellationToken);
 
     allocation.Send([0x16, 0xfe, 0xfd, 1, 2, 3], peerEndPoint);
 

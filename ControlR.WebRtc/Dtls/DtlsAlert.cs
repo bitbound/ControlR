@@ -4,9 +4,9 @@ namespace ControlR.WebRtc.Dtls;
 internal readonly record struct DtlsAlert(DtlsAlertLevel Level, DtlsAlertDescription Description)
 {
   public static readonly DtlsAlert CloseNotify = new(DtlsAlertLevel.Warning, DtlsAlertDescription.CloseNotify);
-  public static readonly DtlsAlert NoRenegotiation = new(DtlsAlertLevel.Warning, DtlsAlertDescription.NoRenegotiation);
 
-  public bool IsFatal => Level == DtlsAlertLevel.Fatal;
+  // RFC 5246 defines only warning(1) and fatal(2); an unrecognized level is treated as fatal.
+  public bool IsFatal => Level != DtlsAlertLevel.Warning;
 
   public byte[] Encode()
   {

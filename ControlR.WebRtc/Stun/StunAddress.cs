@@ -60,6 +60,11 @@ internal static class StunAddress
     var port = BinaryPrimitives.ReadUInt16BigEndian(value[2..]);
     if (xor)
     {
+      if (transactionId.Length != StunMessage.TransactionIdLength)
+      {
+        return false;
+      }
+
       port = (ushort)(port ^ (StunMessage.MagicCookie >> 16));
       Xor(address, transactionId, family);
     }

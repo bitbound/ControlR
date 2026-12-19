@@ -60,7 +60,9 @@ internal static class DtlsPrf
         chunk = HmacSha256(key, input);
         chunk.AsSpan(0, Math.Min(Sha256Length, output.Length - offset)).CopyTo(output.AsSpan(offset));
         offset += Sha256Length;
-        block = HmacSha256(key, block);
+        var nextBlock = HmacSha256(key, block);
+        CryptographicOperations.ZeroMemory(block);
+        block = nextBlock;
         CryptographicOperations.ZeroMemory(input);
         CryptographicOperations.ZeroMemory(chunk);
       }

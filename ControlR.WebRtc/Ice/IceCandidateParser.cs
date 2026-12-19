@@ -88,6 +88,7 @@ public static class IceCandidateParser
     var extensions = new List<string>();
     IPAddress? relatedAddress = null;
     int? relatedPort = null;
+    string? usernameFragment = null;
     var index = 8;
     while (index < fields.Length)
     {
@@ -119,6 +120,13 @@ public static class IceCandidateParser
         {
           error = $"Every candidate extension is a token name and a printable value. RFC 8839 section 5.1. Found: {candidate}";
           return false;
+        }
+
+        // The ufrag extension names the candidate's credential realm, so it is surfaced on the
+        // property and also kept in the opaque tail so the line round trips.
+        if (fields[index].Equals("ufrag", StringComparison.OrdinalIgnoreCase))
+        {
+          usernameFragment ??= fields[index + 1];
         }
 
         extensions.Add(fields[index]);
@@ -157,6 +165,7 @@ public static class IceCandidateParser
       Type = type,
       RelatedAddress = relatedAddress,
       RelatedPort = relatedPort,
+      UsernameFragment = usernameFragment,
       Extensions = string.Join(' ', extensions),
     };
     error = null;
