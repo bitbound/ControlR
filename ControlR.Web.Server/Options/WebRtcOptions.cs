@@ -14,6 +14,13 @@ public class WebRtcOptions
   public const string SectionKey = "WebRtc";
 
   /// <summary>
+  /// The shortest lifetime the startup guard accepts for a configured mint. The mint's protocol
+  /// floor is 1 s, but a credential that short expires before a client on a real network finishes
+  /// ICE gathering and the Allocate round trip.
+  /// </summary>
+  public static readonly TimeSpan MinConfiguredCredentialLifetime = TimeSpan.FromMinutes(1);
+
+  /// <summary>
   /// Bearer token of the Cloudflare TURN key from the Cloudflare Realtime dashboard. Together with
   /// <see cref="CloudflareTurnKeyId"/> it makes Cloudflare the first provider tried.
   /// </summary>
@@ -35,9 +42,9 @@ public class WebRtcOptions
   public List<StaticIceServerOptions> IceServers { get; init; } = [];
 
   /// <summary>
-  /// Lifetime of a minted shared-secret credential. Values outside the mint's accepted range,
-  /// <see cref="TurnLongTermCredentials.MinLifetime"/> to <see cref="TurnLongTermCredentials.MaxLifetime"/>,
-  /// fail startup.
+  /// Lifetime of a minted shared-secret credential. With <see cref="TurnSecret"/> set, values
+  /// outside <see cref="MinConfiguredCredentialLifetime"/> to
+  /// <see cref="TurnLongTermCredentials.MaxLifetime"/> fail startup.
   /// </summary>
   public TimeSpan TurnCredentialLifetime { get; init; } = TimeSpan.FromMinutes(30);
 

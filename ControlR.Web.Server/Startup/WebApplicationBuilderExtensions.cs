@@ -94,14 +94,20 @@ public static class WebApplicationBuilderExtensions
       builder.Configuration.GetSection(WebRtcOptions.SectionKey));
 
     // Out-of-range mint lifetimes would silently degrade every credential fetch to the static
-    // servers, so the misconfiguration fails here instead, at startup.
-    var webRtcLifetime = builder.Configuration
+    // servers, so the misconfiguration fails here instead, at startup. Only a configured secret
+    // consumes the value, and the window is wider than the mint's 1 s protocol floor: a client
+    // on a real network must finish ICE gathering and the Allocate round trip inside the
+    // credential's life.
+    var webRtcOptions = builder.Configuration
       .GetSection(WebRtcOptions.SectionKey)
-      .Get<WebRtcOptions>()?.TurnCredentialLifetime ?? TimeSpan.FromMinutes(30);
-    if (webRtcLifetime < TurnLongTermCredentials.MinLifetime || webRtcLifetime > TurnLongTermCredentials.MaxLifetime)
+      .Get<WebRtcOptions>() ?? new WebRtcOptions();
+
+    if (!string.IsNullOrWhiteSpace(webRtcOptions.TurnSecret)
+        && (webRtcOptions.TurnCredentialLifetime < WebRtcOptions.MinConfiguredCredentialLifetime
+            || webRtcOptions.TurnCredentialLifetime > TurnLongTermCredentials.MaxLifetime))
     {
       throw new InvalidOperationException(
-          $"WebRtc:TurnCredentialLifetime must be between {TurnLongTermCredentials.MinLifetime} and {TurnLongTermCredentials.MaxLifetime} to mint credentials.");
+          $"WebRtc:TurnCredentialLifetime must be between {WebRtcOptions.MinConfiguredCredentialLifetime} and {TurnLongTermCredentials.MaxLifetime} when WebRtc:TurnSecret is set.");
     }
 
     var appOptions = builder.Configuration
