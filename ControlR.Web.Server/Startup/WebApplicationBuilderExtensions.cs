@@ -9,6 +9,7 @@ using ControlR.Web.Server.Constants;
 using ControlR.Libraries.WebSocketRelay.Common.Extensions;
 using ControlR.Web.Server.Services.Users;
 using ControlR.Web.Server.Services.WebRtc;
+using ControlR.WebRtc.Turn;
 using ControlR.Web.Server.Services.Tenants;
 using ControlR.Web.Server.Services.LogonTokens;
 using ControlR.Web.Client.Services;
@@ -91,6 +92,17 @@ public static class WebApplicationBuilderExtensions
 
     builder.Services.Configure<WebRtcOptions>(
       builder.Configuration.GetSection(WebRtcOptions.SectionKey));
+
+    // Out-of-range mint lifetimes would silently degrade every credential fetch to the static
+    // servers, so the misconfiguration fails here instead, at startup.
+    var webRtcLifetime = builder.Configuration
+      .GetSection(WebRtcOptions.SectionKey)
+      .Get<WebRtcOptions>()?.TurnCredentialLifetime ?? TimeSpan.FromMinutes(30);
+    if (webRtcLifetime < TurnLongTermCredentials.MinLifetime || webRtcLifetime > TurnLongTermCredentials.MaxLifetime)
+    {
+      throw new InvalidOperationException(
+          $"WebRtc:TurnCredentialLifetime must be between {TurnLongTermCredentials.MinLifetime} and {TurnLongTermCredentials.MaxLifetime} to mint credentials.");
+    }
 
     var appOptions = builder.Configuration
       .GetSection(AppOptions.SectionKey)

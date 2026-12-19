@@ -68,6 +68,14 @@ public class TurnLongTermCredentialsTests
     Assert.Equal($"{FixedNowUnix + 86400}", credentials.Username);
   }
 
+  [Fact]
+  public void Generate_WhenTheLifetimeIsTheFloor_Mints()
+  {
+    var credentials = TurnLongTermCredentials.Generate("secret", lifetime: TurnLongTermCredentials.MinLifetime, now: _fixedNow);
+
+    Assert.Equal($"{FixedNowUnix + 1}", credentials.Username);
+  }
+
   [Theory]
   [InlineData("")]
   [InlineData("   ")]

@@ -1,3 +1,5 @@
+using ControlR.WebRtc.Turn;
+
 namespace ControlR.Web.Server.Options;
 
 /// <summary>
@@ -33,7 +35,9 @@ public class WebRtcOptions
   public List<StaticIceServerOptions> IceServers { get; init; } = [];
 
   /// <summary>
-  /// Lifetime of a minted shared-secret credential.
+  /// Lifetime of a minted shared-secret credential. Values outside the mint's accepted range,
+  /// <see cref="TurnLongTermCredentials.MinLifetime"/> to <see cref="TurnLongTermCredentials.MaxLifetime"/>,
+  /// fail startup.
   /// </summary>
   public TimeSpan TurnCredentialLifetime { get; init; } = TimeSpan.FromMinutes(30);
 

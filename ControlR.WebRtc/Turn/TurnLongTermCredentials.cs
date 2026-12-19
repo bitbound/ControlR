@@ -17,7 +17,7 @@ public sealed record TurnLongTermCredentials(string Username, string Password)
   public static readonly TimeSpan MaxLifetime = TimeSpan.FromDays(1);
 
   // A shorter lifetime truncates to the current second, and the relay rejects it on sight.
-  private static readonly TimeSpan _minLifetime = TimeSpan.FromSeconds(1);
+  public static readonly TimeSpan MinLifetime = TimeSpan.FromSeconds(1);
 
   // The password stays out of the representation, so logging credentials cannot leak it.
   public override string ToString() => $"TurnLongTermCredentials {{ Username = {Username}, Password = redacted }}";
@@ -31,7 +31,7 @@ public sealed record TurnLongTermCredentials(string Username, string Password)
     ArgumentException.ThrowIfNullOrWhiteSpace(secret);
 
     var effectiveLifetime = lifetime ?? DefaultLifetime;
-    ArgumentOutOfRangeException.ThrowIfLessThan(effectiveLifetime, _minLifetime);
+    ArgumentOutOfRangeException.ThrowIfLessThan(effectiveLifetime, MinLifetime);
     ArgumentOutOfRangeException.ThrowIfGreaterThan(effectiveLifetime, MaxLifetime);
 
     var expiry = (now ?? DateTimeOffset.UtcNow) + effectiveLifetime;

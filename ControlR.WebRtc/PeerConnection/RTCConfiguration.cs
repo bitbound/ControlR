@@ -1,7 +1,7 @@
 namespace ControlR.WebRtc.PeerConnection;
 
-// The configuration of an `RTCPeerConnection`. The shape matches what the ControlR ice-servers
-// endpoint returns, so a client can feed the response straight in.
+// The configuration of an `RTCPeerConnection`. Each entry matches one item of the ControlR
+// ice-servers response, so a client can map the response items straight in.
 public sealed record RTCConfiguration
 {
   public IReadOnlyList<RTCIceServer> IceServers { get; init; } = [];

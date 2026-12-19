@@ -152,6 +152,19 @@ public sealed class IceAgent : IAsyncDisposable
     }
   }
 
+  // True once the peer's end-of-candidates indication has been recorded, whether by
+  // EndRemoteCandidates or never at all. Exposed for the facade's tests.
+  internal bool RemoteGatheringCompleted
+  {
+    get
+    {
+      lock (_gate)
+      {
+        return _remoteGatheringCompleted;
+      }
+    }
+  }
+
   // Supplies the peer's session credentials and candidate list. Rebuilds the checklist so the
   // RFC 8445 section 6.1.2 steps run again over the updated candidates.
   public void AddRemoteCandidates(IEnumerable<IceCandidate> candidates, string remoteUsernameFragment, string remotePassword)

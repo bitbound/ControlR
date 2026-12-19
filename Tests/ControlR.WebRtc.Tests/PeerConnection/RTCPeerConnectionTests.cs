@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using ControlR.WebRtc.DataChannels;
 using ControlR.WebRtc.PeerConnection;
 using ControlR.WebRtc.Sdp;
@@ -7,6 +8,7 @@ namespace ControlR.WebRtc.Tests.PeerConnection;
 
 public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
 {
+  private const string ValidCandidate = "candidate:1 1 udp 2122260223 192.0.2.1 54321 typ host";
   private static readonly TimeSpan _wait = TimeSpan.FromSeconds(30);
   private readonly ITestOutputHelper _testOutput = testOutput;
 
@@ -16,7 +18,76 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
     await using var offerer = new RTCPeerConnection();
     await offerer.CreateOfferAsync(TestContext.Current.CancellationToken);
 
-    await offerer.AddIceCandidateAsync(new RTCIceCandidate("garbage", "data", 0, null), TestContext.Current.CancellationToken);
+    await offerer.AddIceCandidateAsync(new RTCIceCandidate(ValidCandidate, "data", 0, null), TestContext.Current.CancellationToken);
+  }
+
+  [Fact]
+  public async Task AddIceCandidate_WhenTheCandidateIsMalformed_ThrowsOnArrivalEvenBeforeTheAgent()
+  {
+    await using var offerer = new RTCPeerConnection();
+    await offerer.CreateOfferAsync(TestContext.Current.CancellationToken);
+
+    await Assert.ThrowsAsync<ArgumentException>(
+        () => offerer.AddIceCandidateAsync(new RTCIceCandidate("garbage", "data", 0, null), TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task AddIceCandidate_WhenTheEndSignalArrivesBeforeTheAgentStarts_IsConveyedOnlyAfterCredentialsExist()
+  {
+    await using var offerer = new RTCPeerConnection(new RTCConfiguration { IncludeLoopbackCandidates = true });
+    await using var answerer = new RTCPeerConnection(new RTCConfiguration { IncludeLoopbackCandidates = true });
+    var offer = await offerer.CreateOfferAsync(TestContext.Current.CancellationToken);
+    await answerer.SetRemoteDescriptionAsync(offer, TestContext.Current.CancellationToken);
+    var answer = await answerer.CreateAnswerAsync(TestContext.Current.CancellationToken);
+
+    await offerer.AddIceCandidateAsync(null, TestContext.Current.CancellationToken);
+    Assert.False(offerer.RemoteEndOfCandidatesConveyed);
+
+    await offerer.SetRemoteDescriptionAsync(answer, TestContext.Current.CancellationToken);
+    Assert.False(offerer.RemoteEndOfCandidatesConveyed);
+
+    await offerer.SetLocalDescriptionAsync(offer, TestContext.Current.CancellationToken);
+    Assert.True(offerer.RemoteEndOfCandidatesConveyed);
+  }
+
+  [Theory]
+  [InlineData("stun:stun.example.org?transport=udp", true)]
+  [InlineData("stun:stun.example.org?transport=tcp", false)]
+  [InlineData("stun:stun.example.org:0", false)]
+  [InlineData("stun:stun.example.org:99999", false)]
+  [InlineData("stun:stun.example.org:abc", false)]
+  [InlineData("stun:[2001:db8::1]", true)]
+  [InlineData("stun:", false)]
+  public void ClassifyConfiguredServers_PinsTheStunGrammar(string url, bool accepted)
+  {
+    var (_, stun) = RTCPeerConnection.ClassifyConfiguredServers([new RTCIceServer([url])]);
+
+    Assert.Equal(accepted, stun is not null);
+  }
+
+  [Fact]
+  public async Task ClassifyConfiguredServers_WhenEntriesMixSchemes_KeepsTurnUdpAndTheFirstStun()
+  {
+    var servers = new[]
+    {
+      new RTCIceServer(["turn:relay.example.org:3478"], "user", "secret"),
+      new RTCIceServer(["turns:secure.example.org:443"], "tu", "tc"),
+      new RTCIceServer(["stun:a.example.org", "stun:b.example.org"]),
+      new RTCIceServer(["turn:tcp.example.org:3478?transport=tcp"]),
+      new RTCIceServer(["stuns:secure.example.org"]),
+      new RTCIceServer(["turn:[2001:db8::1]:3479"]),
+    };
+
+    var (turn, stun) = RTCPeerConnection.ClassifyConfiguredServers(servers);
+
+    var relay = Assert.Single(turn, entry => entry.Host == "relay.example.org");
+    Assert.Equal(3478, relay.Port);
+    Assert.Equal("user", relay.Username);
+    Assert.Equal("secret", relay.Credential);
+    Assert.Contains(turn, entry => entry.Host == "2001:db8::1" && entry.Port == 3479);
+    Assert.DoesNotContain(turn, entry => entry.Host == "tcp.example.org");
+    Assert.Equal("a.example.org", stun?.Host);
+    Assert.Equal(3478, stun?.Port);
   }
 
   [Fact]
@@ -40,11 +111,12 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task CreateDataChannel_WhenNotConnected_Throws()
+  public async Task CreateDataChannelAsync_WhenNotConnected_Throws()
   {
     await using var connection = new RTCPeerConnection();
 
-    Assert.Throws<InvalidOperationException>(() => connection.CreateDataChannel("early"));
+    await Assert.ThrowsAsync<InvalidOperationException>(
+        () => connection.CreateDataChannelAsync("early", cancellationToken: TestContext.Current.CancellationToken).AsTask());
   }
 
   [Fact]
@@ -55,6 +127,18 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
 
     await Assert.ThrowsAsync<InvalidOperationException>(
         () => connection.CreateOfferAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task CreateOffer_WhenThePeerAlreadyOffered_Throws()
+  {
+    await using var peer = new RTCPeerConnection();
+    await using var other = new RTCPeerConnection();
+    var offer = await other.CreateOfferAsync(TestContext.Current.CancellationToken);
+    await peer.SetRemoteDescriptionAsync(offer, TestContext.Current.CancellationToken);
+
+    await Assert.ThrowsAsync<InvalidOperationException>(
+        () => peer.CreateOfferAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -75,6 +159,45 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task SetLocalDescription_WhenTheSubscriberCallsBackIntoTheConnection_DoesNotDeadlock()
+  {
+    await using var offerer = new RTCPeerConnection(new RTCConfiguration { IncludeLoopbackCandidates = true });
+    await using var answerer = new RTCPeerConnection(new RTCConfiguration { IncludeLoopbackCandidates = true });
+    answerer.ConnectionStateChange += state =>
+    {
+      if (state == RTCPeerConnectionState.Connecting)
+      {
+        answerer.AddIceCandidateAsync(null).GetAwaiter().GetResult();
+      }
+    };
+
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    var offer = await offerer.CreateOfferAsync(timeout.Token);
+    await answerer.SetRemoteDescriptionAsync(offer, timeout.Token);
+    var answer = await answerer.CreateAnswerAsync(timeout.Token);
+    await offerer.SetRemoteDescriptionAsync(answer, timeout.Token);
+    await offerer.SetLocalDescriptionAsync(offer, timeout.Token);
+
+    var setLocal = answerer.SetLocalDescriptionAsync(answer, TestContext.Current.CancellationToken);
+    var winner = await Task.WhenAny(setLocal, Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+    Assert.True(setLocal.IsCompleted, "SetLocalDescriptionAsync stalled: a subscriber that calls back into the connection deadlocked on its gate.");
+    await setLocal;
+  }
+
+  [Fact]
+  public async Task SetRemoteDescription_WhenCalledTwice_Throws()
+  {
+    await using var offerer = new RTCPeerConnection();
+    await using var answerer = new RTCPeerConnection();
+    var offer = await offerer.CreateOfferAsync(TestContext.Current.CancellationToken);
+    await answerer.SetRemoteDescriptionAsync(offer, TestContext.Current.CancellationToken);
+
+    await Assert.ThrowsAsync<InvalidOperationException>(
+        () => answerer.SetRemoteDescriptionAsync(offer, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task SetRemoteDescription_WhenTheTypeCarriesNoSession_Throws()
   {
     await using var connection = new RTCPeerConnection();
@@ -86,17 +209,30 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task SetRemoteDescription_WhenTheTypeIsNotThePeersForTheRole_Throws()
+  {
+    await using var offerer = new RTCPeerConnection();
+    var offer = await offerer.CreateOfferAsync(TestContext.Current.CancellationToken);
+
+    await Assert.ThrowsAsync<ArgumentException>(
+        () => offerer.SetRemoteDescriptionAsync(offer, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task TwoConnections_ConnectOverLoopbackAndCarryMessagesBothWays()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(90));
     await using var offerer = new RTCPeerConnection(new RTCConfiguration { IncludeLoopbackCandidates = true });
     await using var answerer = new RTCPeerConnection(new RTCConfiguration { IncludeLoopbackCandidates = true });
-    var offererStates = new List<RTCPeerConnectionState>();
-    var answererStates = new List<RTCPeerConnectionState>();
-    offerer.ConnectionStateChange += state => offererStates.Add(state);
-    answerer.ConnectionStateChange += state => answererStates.Add(state);
-    offerer.IceCandidateGenerated += candidate => _ = answerer.AddIceCandidateAsync(candidate);
-    answerer.IceCandidateGenerated += candidate => _ = offerer.AddIceCandidateAsync(candidate);
+    var offererStates = new ConcurrentQueue<RTCPeerConnectionState>();
+    var answererStates = new ConcurrentQueue<RTCPeerConnectionState>();
+    var forwarded = new ConcurrentQueue<Task>();
+    offerer.ConnectionStateChange += state => offererStates.Enqueue(state);
+    answerer.ConnectionStateChange += state => answererStates.Enqueue(state);
+    offerer.IceCandidateGenerated += candidate => forwarded.Enqueue(answerer.AddIceCandidateAsync(candidate, cancellation.Token));
+    answerer.IceCandidateGenerated += candidate => forwarded.Enqueue(offerer.AddIceCandidateAsync(candidate, cancellation.Token));
+    offerer.IceGatheringCompleted += () => forwarded.Enqueue(answerer.AddIceCandidateAsync(null, cancellation.Token));
+    answerer.IceGatheringCompleted += () => forwarded.Enqueue(offerer.AddIceCandidateAsync(null, cancellation.Token));
 
     var offer = await offerer.CreateOfferAsync(cancellation.Token);
     await NegotiateAsync(offerer, answerer, offer, cancellation.Token);
@@ -109,7 +245,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
 
     var opened = new TaskCompletionSource<RTCDataChannel>(TaskCreationOptions.RunContinuationsAsynchronously);
     answerer.DataChannelReceived += channel => opened.TrySetResult(channel);
-    var outbound = offerer.CreateDataChannel("facade");
+    var outbound = await offerer.CreateDataChannelAsync("facade", cancellationToken: cancellation.Token);
     var inbound = await opened.Task.WaitAsync(_wait, cancellation.Token);
     await WaitUntilAsync(
         () => inbound.ReadyState == RTCDataChannelState.Open && outbound.ReadyState == RTCDataChannelState.Open,
@@ -128,6 +264,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
     Assert.Equal([7, 8, 9], outboundMessage.Data.ToArray());
 
     Assert.Equal(outbound.Id, inbound.Id);
+    await Task.WhenAll(forwarded.ToArray());
   }
 
   private static async Task NegotiateAsync(
