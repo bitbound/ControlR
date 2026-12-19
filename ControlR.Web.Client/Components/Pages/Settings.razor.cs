@@ -32,6 +32,8 @@ public partial class Settings : IDisposable
   [Inject]
   public required IClipboardManager ClipboardManager { get; init; }
   [Inject]
+  public required IDialogService DialogService { get; init; }
+  [Inject]
   public required IEffectiveUserPreferences EffectiveUserPreferences { get; init; }
   [Inject]
   public required IJsInterop JsInterop { get; init; }
@@ -315,5 +317,10 @@ public partial class Settings : IDisposable
     _viewMode = value;
     await UserPreferences.SetPreference(UserPreferenceNames.ViewMode, value);
     Snackbar.Add("View mode updated", Severity.Success);
+  }
+
+  private async Task ShowCaptureHelp()
+  {
+    await DialogService.ShowAsync<FullscreenCaptureHelpDialog>();
   }
 }

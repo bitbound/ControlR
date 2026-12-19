@@ -112,9 +112,14 @@
 </div>
 
 <div class="mt-10">
-  <MudText Typo="Typo.h6" Color="Color.Primary" GutterBottom>
-    Fullscreen System Shortcuts
-  </MudText>
+  <div class="d-flex align-center">
+    <MudText Typo="Typo.h6" Color="Color.Primary" GutterBottom>
+      Fullscreen System Shortcuts
+    </MudText>
+    <MudTooltip Text="How this works, and what to do if Microsoft Edge blocks it">
+      <MudIconButton Icon="@Icons.Material.Filled.HelpOutline" Size="Size.Small" OnClick="ShowCaptureHelp" />
+    </MudTooltip>
+  </div>
 
   <MudTooltip
     Text="While a remote control session is fullscreen, send OS shortcuts such as Win and Alt+Tab to the remote device instead of acting on them locally. Chromium-based browsers only. Each session can turn this off from the Input menu.">
