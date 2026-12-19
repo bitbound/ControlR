@@ -237,6 +237,7 @@ public partial class RemoteDisplay : JsInteropableComponent
 
       await JsModule.InvokeVoidAsync("initialize", _componentRef, _canvasId);
       await SyncCaptureSystemShortcuts();
+      await SyncVirtualKeyboardFocus();
 
       if (RemoteControlStream.IsConnected)
       {
@@ -268,12 +269,6 @@ public partial class RemoteDisplay : JsInteropableComponent
         await InvokeAsync(SyncVirtualKeyboardFocus);
       })
     );
-
-    _lastSyncedVirtualKeyboardToggled = RemoteControlState.IsVirtualKeyboardToggled;
-    if (_lastSyncedVirtualKeyboardToggled)
-    {
-      await _virtualKeyboard.FocusAsync();
-    }
 
     var preferences = await UserPreferences.GetPreferences();
     RemoteControlState.KeyboardInputMode = preferences.KeyboardInputMode;
