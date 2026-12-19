@@ -7,8 +7,9 @@ namespace ControlR.Web.Server.Hubs;
 /// <summary>
 /// Session-scoped SDP and trickle-ICE relay between exactly two signed-in peers. The relay reads
 /// only enough to refuse oversized or misshapen payloads; it never needs to understand a
-/// description. Each relay call addresses the caller's one peer, so a third connection that
-/// guessed the session id can neither join nor siphon the exchange.
+/// description. Each relay call addresses the caller's one peer, so a connection that guessed the
+/// session id can neither read nor siphon another pair's exchange. It can still claim an unclaimed
+/// id, so ids that stand for a real pairing must be unguessable.
 /// </summary>
 [Authorize]
 public class WebRtcSessionHub(WebRtcSessionRegistry sessionRegistry)
@@ -20,7 +21,7 @@ public class WebRtcSessionHub(WebRtcSessionRegistry sessionRegistry)
 
   private readonly WebRtcSessionRegistry _sessionRegistry = sessionRegistry;
 
-  public Task<HubResult<string>> JoinWebRtcSessionAsync(JoinWebRtcSessionRequestDto request)
+  public Task<HubResult<string>> JoinWebRtcSession(JoinWebRtcSessionRequestDto request)
   {
     if (IsInvalidSessionId(request.SessionId))
     {
@@ -28,14 +29,21 @@ public class WebRtcSessionHub(WebRtcSessionRegistry sessionRegistry)
         HubResult.Fail<string>("The session id is invalid.", OperationFailureCode.InvalidInput));
     }
 
-    var joined = _sessionRegistry.TryJoin(request.SessionId, Context.ConnectionId, request.Token);
+    var joined = _sessionRegistry.TryJoin(
+      request.SessionId,
+      Context.ConnectionId,
+      Context.UserIdentifier ?? Context.ConnectionId,
+      request.Token);
+
     return Task.FromResult(
-      joined.Success
-        ? HubResult.Ok(joined.ConnectionToken!)
-        : HubResult.Fail<string>(joined.FailureReason!, joined.FailureCode));
+      joined.ConnectionToken is { } token
+        ? HubResult.Ok(token)
+        : HubResult.Fail<string>(
+            joined.FailureReason ?? "The session could not be joined.",
+            joined.FailureCode));
   }
 
-  public Task<HubResult> LeaveWebRtcSessionAsync(LeaveWebRtcSessionRequestDto request)
+  public Task<HubResult> LeaveWebRtcSession(LeaveWebRtcSessionRequestDto request)
   {
     if (IsInvalidSessionId(request.SessionId))
     {
@@ -56,13 +64,14 @@ public class WebRtcSessionHub(WebRtcSessionRegistry sessionRegistry)
   {
     foreach (var left in _sessionRegistry.TryLeaveAll(Context.ConnectionId))
     {
-      await Clients.Client(left.PeerConnectionId!).PeerGone(new WebRtcPeerGoneDto(left.SessionId));
+      await Clients.Client(left.PeerConnectionId!)
+        .PeerGone(new WebRtcPeerGoneDto(left.SessionId, left.PeerToken));
     }
 
     await base.OnDisconnectedAsync(exception);
   }
 
-  public async Task<HubResult> SendIceCandidateAsync(WebRtcIceCandidateMessageDto message)
+  public async Task<HubResult> SendIceCandidate(WebRtcIceCandidateMessageDto message)
   {
     if (IsInvalidSessionId(message.SessionId))
     {
@@ -90,7 +99,7 @@ public class WebRtcSessionHub(WebRtcSessionRegistry sessionRegistry)
     return HubResult.Ok();
   }
 
-  public async Task<HubResult> SendSdpAnswerAsync(WebRtcSdpMessageDto message)
+  public async Task<HubResult> SendSdpAnswer(WebRtcSdpMessageDto message)
   {
     return await SendSdpAsync(
       message,
@@ -98,7 +107,7 @@ public class WebRtcSessionHub(WebRtcSessionRegistry sessionRegistry)
       (client, payload) => client.ReceiveSdpAnswer(payload));
   }
 
-  public async Task<HubResult> SendSdpOfferAsync(WebRtcSdpMessageDto message)
+  public async Task<HubResult> SendSdpOffer(WebRtcSdpMessageDto message)
   {
     return await SendSdpAsync(
       message,
@@ -113,7 +122,8 @@ public class WebRtcSessionHub(WebRtcSessionRegistry sessionRegistry)
 
   private async Task<HubResult> NotifyPeerGoneAsync(WebRtcSessionRegistry.LeaveNote left)
   {
-    await Clients.Client(left.PeerConnectionId!).PeerGone(new WebRtcPeerGoneDto(left.SessionId));
+    await Clients.Client(left.PeerConnectionId!)
+      .PeerGone(new WebRtcPeerGoneDto(left.SessionId, left.PeerToken));
     return HubResult.Ok();
   }
 

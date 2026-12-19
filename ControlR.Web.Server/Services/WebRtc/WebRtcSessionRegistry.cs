@@ -15,13 +15,19 @@ public sealed class WebRtcSessionRegistry
 {
   public const int MaxParticipants = 2;
   public const int MaxSessions = 1_000;
+  public const int MaxSessionsPerUser = 10;
 
   private const int TokenByteLength = 16;
 
   private readonly Dictionary<string, HashSet<string>> _connectionsToSessions = new(StringComparer.Ordinal);
   private readonly object _gate = new();
   private readonly Dictionary<string, Session> _sessions = new(StringComparer.Ordinal);
+  private readonly Dictionary<string, HashSet<string>> _usersToSessions = new(StringComparer.Ordinal);
 
+  /// <summary>
+  /// The other participant's connection id, or null when the caller is not in the session or the
+  /// session has no peer to relay to.
+  /// </summary>
   public string? TryGetPeerConnectionId(string sessionId, string connectionId)
   {
     lock (_gate)
@@ -41,7 +47,11 @@ public sealed class WebRtcSessionRegistry
   /// A later participant must present the token the existing one received. Rejoining with a
   /// connection that is already a participant returns that participant's original token.
   /// </summary>
-  public JoinResult TryJoin(string sessionId, string connectionId, string? presentedToken)
+  public JoinResult TryJoin(
+    string sessionId,
+    string connectionId,
+    string userKey,
+    string? presentedToken)
   {
     lock (_gate)
     {
@@ -71,23 +81,33 @@ public sealed class WebRtcSessionRegistry
             OperationFailureCode.PermissionDenied);
         }
       }
-      else
+      else if (_sessions.Count >= MaxSessions)
       {
-        if (_sessions.Count >= MaxSessions)
-        {
-          return new JoinResult(
-            false,
-            null,
-            "The server is at its session limit.",
-            OperationFailureCode.Unknown);
-        }
+        return new JoinResult(
+          false,
+          null,
+          "The server is at its session limit.",
+          OperationFailureCode.Unknown);
+      }
 
+      var userSessions = GetUserSessions(userKey);
+      if (userSessions.Count >= MaxSessionsPerUser)
+      {
+        return new JoinResult(
+          false,
+          null,
+          "The user is at its session limit.",
+          OperationFailureCode.Unknown);
+      }
+
+      if (session is null)
+      {
         session = new Session(sessionId);
         _sessions[sessionId] = session;
       }
 
       var token = GenerateToken();
-      _ = session.Participants.TryAdd(connectionId, new Participant(token));
+      _ = session.Participants.TryAdd(connectionId, new Participant(token, userKey));
       if (!_connectionsToSessions.TryGetValue(connectionId, out var sessionsForConnection))
       {
         sessionsForConnection = [];
@@ -95,12 +115,14 @@ public sealed class WebRtcSessionRegistry
       }
 
       _ = sessionsForConnection.Add(sessionId);
+      _ = userSessions.Add(sessionId);
       return new JoinResult(true, token, null, OperationFailureCode.Unknown);
     }
   }
 
   /// <summary>
-  /// Removes one participant. Returns the peer that must be told, when one remains.
+  /// Removes one participant. Returns the surviving peer and its token, when one remains, so the
+  /// peer can pass the token to whoever should take the departed slot.
   /// </summary>
   public LeaveNote? TryLeave(string sessionId, string connectionId)
   {
@@ -112,8 +134,8 @@ public sealed class WebRtcSessionRegistry
         return null;
       }
 
-      _ = RemoveParticipant(session, connectionId);
-      return new LeaveNote(sessionId, session.Participants.Keys.FirstOrDefault());
+      RemoveParticipant(session, connectionId);
+      return RemainingPeerNote(session);
     }
   }
 
@@ -131,18 +153,18 @@ public sealed class WebRtcSessionRegistry
       }
 
       List<LeaveNote> notes = [];
-      foreach (var sessionId in sessionsForConnection)
+      foreach (var sessionId in sessionsForConnection.ToArray())
       {
         if (!_sessions.TryGetValue(sessionId, out var session))
         {
           continue;
         }
 
-        _ = RemoveParticipant(session, connectionId);
-        var peerConnectionId = session.Participants.Keys.FirstOrDefault();
-        if (peerConnectionId is not null)
+        RemoveParticipant(session, connectionId);
+        var note = RemainingPeerNote(session);
+        if (note is not null)
         {
-          notes.Add(new LeaveNote(sessionId, peerConnectionId));
+          notes.Add(note);
         }
       }
 
@@ -157,19 +179,55 @@ public sealed class WebRtcSessionRegistry
 
   private static bool TokensMatch(string issuedToken, string? presentedToken)
   {
-    if (string.IsNullOrEmpty(presentedToken))
+    // Attacker-controlled, so the length is checked against the fixed issued length before any
+    // allocation.
+    if (string.IsNullOrEmpty(presentedToken) || presentedToken.Length != issuedToken.Length)
     {
       return false;
     }
 
     return CryptographicOperations.FixedTimeEquals(
       Encoding.UTF8.GetBytes(issuedToken),
-      Encoding.UTF8.GetBytes(presentedToken.Trim().ToLowerInvariant()));
+      Encoding.UTF8.GetBytes(presentedToken.ToLowerInvariant()));
   }
 
-  private bool RemoveParticipant(Session session, string connectionId)
+  private HashSet<string> GetUserSessions(string userKey)
   {
-    var removed = session.Participants.Remove(connectionId);
+    if (!_usersToSessions.TryGetValue(userKey, out var userSessions))
+    {
+      userSessions = [];
+      _usersToSessions[userKey] = userSessions;
+    }
+
+    return userSessions;
+  }
+
+  private LeaveNote? RemainingPeerNote(Session session)
+  {
+    if (session.Participants.Count == 0)
+    {
+      return null;
+    }
+
+    var peer = session.Participants.First();
+    return new LeaveNote(session.SessionId, peer.Key, peer.Value.Token);
+  }
+
+  private void RemoveParticipant(Session session, string connectionId)
+  {
+    if (session.Participants.TryGetValue(connectionId, out var participant))
+    {
+      _ = session.Participants.Remove(connectionId);
+      if (_usersToSessions.TryGetValue(participant.UserKey, out var userSessions))
+      {
+        _ = userSessions.Remove(session.SessionId);
+        if (userSessions.Count == 0)
+        {
+          _ = _usersToSessions.Remove(participant.UserKey);
+        }
+      }
+    }
+
     if (_connectionsToSessions.TryGetValue(connectionId, out var sessionsForConnection))
     {
       _ = sessionsForConnection.Remove(session.SessionId);
@@ -183,8 +241,6 @@ public sealed class WebRtcSessionRegistry
     {
       _ = _sessions.Remove(session.SessionId);
     }
-
-    return removed;
   }
 
   public sealed record JoinResult(
@@ -193,13 +249,9 @@ public sealed class WebRtcSessionRegistry
     string? FailureReason,
     OperationFailureCode FailureCode);
 
-  public sealed record LeaveNote(string SessionId, string? PeerConnectionId);
+  public sealed record LeaveNote(string SessionId, string? PeerConnectionId, string? PeerToken);
 
-  /// <summary>
-  /// The other participant's connection id, or null when the caller is not in the session or the
-  /// session has no peer to relay to.
-  /// </summary>
-  private sealed record Participant(string Token);
+  private sealed record Participant(string Token, string UserKey);
 
   private sealed class Session(string sessionId)
   {

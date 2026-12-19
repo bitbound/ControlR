@@ -21,7 +21,7 @@ public class WebRtcSessionHubTests
   {
     var hub = CreateHub("conn-1");
 
-    var result = await hub.JoinWebRtcSessionAsync(new JoinWebRtcSessionRequestDto("session-1", null));
+    var result = await hub.JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
 
     Assert.True(result.IsSuccess);
     Assert.Equal(32, result.Value!.Length);
@@ -32,9 +32,9 @@ public class WebRtcSessionHubTests
   public async Task JoinWebRtcSession_SameConnectionRejoining_KeepsItsOriginalToken()
   {
     var hub = CreateHub("conn-1");
-    var joined = await hub.JoinWebRtcSessionAsync(new JoinWebRtcSessionRequestDto("session-1", null));
+    var joined = await hub.JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
 
-    var again = await hub.JoinWebRtcSessionAsync(new JoinWebRtcSessionRequestDto("session-1", null));
+    var again = await hub.JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
 
     Assert.True(again.IsSuccess);
     Assert.Equal(joined.Value, again.Value);
@@ -43,10 +43,23 @@ public class WebRtcSessionHubTests
   [Fact]
   public async Task JoinWebRtcSession_SecondParticipantWithoutTheToken_IsRejected()
   {
-    _ = await CreateHub("conn-1").JoinWebRtcSessionAsync(new JoinWebRtcSessionRequestDto("session-1", null));
+    _ = await CreateHub("conn-1").JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
 
     var result = await CreateHub("conn-2")
-      .JoinWebRtcSessionAsync(new JoinWebRtcSessionRequestDto("session-1", null));
+      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal(OperationFailureCode.PermissionDenied, result.FailureCode);
+  }
+
+  [Fact]
+  public async Task JoinWebRtcSession_SecondParticipantWithAPaddedToken_IsRejected()
+  {
+    var joined = await CreateHub("conn-1").JoinWebRtcSession(
+      new JoinWebRtcSessionRequestDto("session-1", null));
+
+    var result = await CreateHub("conn-2").JoinWebRtcSession(
+      new JoinWebRtcSessionRequestDto("session-1", " " + joined.Value + " "));
 
     Assert.False(result.IsSuccess);
     Assert.Equal(OperationFailureCode.PermissionDenied, result.FailureCode);
@@ -55,10 +68,10 @@ public class WebRtcSessionHubTests
   [Fact]
   public async Task JoinWebRtcSession_SecondParticipantWithTheToken_Joins()
   {
-    var joined = await CreateHub("conn-1").JoinWebRtcSessionAsync(
+    var joined = await CreateHub("conn-1").JoinWebRtcSession(
       new JoinWebRtcSessionRequestDto("session-1", null));
 
-    var result = await CreateHub("conn-2").JoinWebRtcSessionAsync(
+    var result = await CreateHub("conn-2").JoinWebRtcSession(
       new JoinWebRtcSessionRequestDto("session-1", joined.Value));
 
     Assert.True(result.IsSuccess);
@@ -68,12 +81,12 @@ public class WebRtcSessionHubTests
   [Fact]
   public async Task JoinWebRtcSession_ThirdParticipant_IsRejected()
   {
-    var joined = await CreateHub("conn-1").JoinWebRtcSessionAsync(
+    var joined = await CreateHub("conn-1").JoinWebRtcSession(
       new JoinWebRtcSessionRequestDto("session-1", null));
-    _ = await CreateHub("conn-2").JoinWebRtcSessionAsync(
+    _ = await CreateHub("conn-2").JoinWebRtcSession(
       new JoinWebRtcSessionRequestDto("session-1", joined.Value));
 
-    var result = await CreateHub("conn-3").JoinWebRtcSessionAsync(
+    var result = await CreateHub("conn-3").JoinWebRtcSession(
       new JoinWebRtcSessionRequestDto("session-1", joined.Value));
 
     Assert.False(result.IsSuccess);
@@ -81,9 +94,30 @@ public class WebRtcSessionHubTests
   }
 
   [Fact]
+  public async Task JoinWebRtcSession_WhenTheUserIsAtItsSessionLimit_IsRejected()
+  {
+    for (var i = 0; i < WebRtcSessionRegistry.MaxSessionsPerUser; i++)
+    {
+      var hub = CreateHub($"conn-{i}", "user-a");
+      var joined = await hub.JoinWebRtcSession(new JoinWebRtcSessionRequestDto($"session-{i}", null));
+      Assert.True(joined.IsSuccess);
+    }
+
+    var eleventh = await CreateHub("conn-over", "user-a")
+      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-over", null));
+
+    Assert.False(eleventh.IsSuccess);
+
+    // A different user is unaffected by the first user's footprint.
+    var other = await CreateHub("conn-b", "user-b")
+      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-b", null));
+    Assert.True(other.IsSuccess);
+  }
+
+  [Fact]
   public async Task JoinWebRtcSession_WithABlankSessionId_IsRejected()
   {
-    var result = await CreateHub("conn-1").JoinWebRtcSessionAsync(
+    var result = await CreateHub("conn-1").JoinWebRtcSession(
       new JoinWebRtcSessionRequestDto(" ", null));
 
     Assert.False(result.IsSuccess);
@@ -95,48 +129,77 @@ public class WebRtcSessionHubTests
   {
     var hub = CreateHub("conn-outsider");
 
-    var result = await hub.LeaveWebRtcSessionAsync(new LeaveWebRtcSessionRequestDto("session-1"));
+    var result = await hub.LeaveWebRtcSession(new LeaveWebRtcSessionRequestDto("session-1"));
 
     Assert.True(result.IsSuccess);
   }
 
   [Fact]
-  public async Task LeaveWebRtcSession_WithAPeerPresent_NotifiesThePeer()
+  public async Task LeaveWebRtcSession_WithAPeerPresent_NotifiesThePeerWithItsToken()
   {
     var creator = CreateHub("conn-1");
-    var joined = await creator.JoinWebRtcSessionAsync(new JoinWebRtcSessionRequestDto("session-1", null));
-    _ = await CreateHub("conn-2").JoinWebRtcSessionAsync(
+    var joined = await creator.JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
+    var joiner = await CreateHub("conn-2").JoinWebRtcSession(
       new JoinWebRtcSessionRequestDto("session-1", joined.Value));
 
-    var result = await creator.LeaveWebRtcSessionAsync(new LeaveWebRtcSessionRequestDto("session-1"));
+    var result = await creator.LeaveWebRtcSession(new LeaveWebRtcSessionRequestDto("session-1"));
 
     Assert.True(result.IsSuccess);
     PeerProxy("conn-2").Verify(
-      x => x.PeerGone(new WebRtcPeerGoneDto("session-1")),
+      x => x.PeerGone(new WebRtcPeerGoneDto("session-1", joiner.Value)),
       Times.Once);
+  }
+
+  [Fact]
+  public async Task OnDisconnectedAsync_FromMultipleSessions_NotifiesEveryPeer()
+  {
+    var shared = CreateHub("conn-1");
+    var first = await shared.JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
+    var second = await shared.JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-2", null));
+    var peerOne = await CreateHub("conn-2", "user-b")
+      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", first.Value));
+    var peerTwo = await CreateHub("conn-3", "user-c")
+      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-2", second.Value));
+
+    await shared.OnDisconnectedAsync(exception: null);
+
+    PeerProxy("conn-2").Verify(
+      x => x.PeerGone(new WebRtcPeerGoneDto("session-1", peerOne.Value)),
+      Times.Once);
+    PeerProxy("conn-3").Verify(
+      x => x.PeerGone(new WebRtcPeerGoneDto("session-2", peerTwo.Value)),
+      Times.Once);
+
+    // Both sessions released the departed connection, so neither peer can relay to it any more.
+    var relay = await CreateHub("conn-2", "user-b")
+      .SendSdpOffer(new WebRtcSdpMessageDto("session-1", "offer", "v=0"));
+    Assert.False(relay.IsSuccess);
+    Assert.Equal(OperationFailureCode.NotFound, relay.FailureCode);
   }
 
   [Fact]
   public async Task OnDisconnectedAsync_WithAPeerPresent_NotifiesThePeerAndKeepsTheSessionOpen()
   {
     var creator = CreateHub("conn-1");
-    var joined = await creator.JoinWebRtcSessionAsync(new JoinWebRtcSessionRequestDto("session-1", null));
-    var joiner = await CreateHub("conn-2").JoinWebRtcSessionAsync(
+    var joined = await creator.JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
+    var joiner = await CreateHub("conn-2").JoinWebRtcSession(
       new JoinWebRtcSessionRequestDto("session-1", joined.Value));
 
     await creator.OnDisconnectedAsync(exception: null);
 
-    PeerProxy("conn-2").Verify(x => x.PeerGone(new WebRtcPeerGoneDto("session-1")), Times.Once);
+    PeerProxy("conn-2").Verify(
+      x => x.PeerGone(new WebRtcPeerGoneDto("session-1", joiner.Value)),
+      Times.Once);
 
     // The token belongs to a participant, not to the session. The departed creator's token no
-    // longer matches, but the remaining joiner's token still admits a replacement.
+    // longer matches, but the token PeerGone gave the survivor admits a replacement.
     var stale = await CreateHub("conn-3")
-      .JoinWebRtcSessionAsync(new JoinWebRtcSessionRequestDto("session-1", joined.Value));
+      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", joined.Value));
     Assert.False(stale.IsSuccess);
     Assert.Equal(OperationFailureCode.PermissionDenied, stale.FailureCode);
 
     var replacement = await CreateHub("conn-3")
-      .JoinWebRtcSessionAsync(new JoinWebRtcSessionRequestDto("session-1", joiner.Value));
+      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", joiner.Value));
     Assert.True(replacement.IsSuccess);
   }
 
@@ -146,7 +209,7 @@ public class WebRtcSessionHubTests
     var (offerer, _) = await CreateJoinedPair();
     var endOfCandidates = new WebRtcIceCandidateMessageDto("session-1", null, null, null, null);
 
-    var result = await offerer.SendIceCandidateAsync(endOfCandidates);
+    var result = await offerer.SendIceCandidate(endOfCandidates);
 
     Assert.True(result.IsSuccess);
     PeerProxy("conn-2").Verify(x => x.ReceiveIceCandidate(endOfCandidates), Times.Once);
@@ -158,7 +221,7 @@ public class WebRtcSessionHubTests
     var (_, _) = await CreateJoinedPair();
     var candidate = new WebRtcIceCandidateMessageDto("session-1", "candidate:1 1 UDP 2130706431 10.0.0.1 5000 typ host", "0", 0, null);
 
-    var result = await CreateHub("conn-3").SendIceCandidateAsync(candidate);
+    var result = await CreateHub("conn-3").SendIceCandidate(candidate);
 
     Assert.False(result.IsSuccess);
     Assert.Equal(OperationFailureCode.NotFound, result.FailureCode);
@@ -175,7 +238,7 @@ public class WebRtcSessionHubTests
     var candidateString = shape == "long" ? new string('c', WebRtcSessionHub.MaxCandidateLength + 1) : shape;
     var (offerer, _) = await CreateJoinedPair();
 
-    var result = await offerer.SendIceCandidateAsync(
+    var result = await offerer.SendIceCandidate(
       new WebRtcIceCandidateMessageDto("session-1", candidateString, null, null, null));
 
     Assert.False(result.IsSuccess);
@@ -187,7 +250,7 @@ public class WebRtcSessionHubTests
   {
     var (_, answerer) = await CreateJoinedPair();
 
-    var result = await answerer.SendSdpAnswerAsync(
+    var result = await answerer.SendSdpAnswer(
       new WebRtcSdpMessageDto(
         "session-1",
         "ANSWER",
@@ -202,7 +265,7 @@ public class WebRtcSessionHubTests
   {
     var (offerer, _) = await CreateJoinedPair();
 
-    var result = await offerer.SendSdpOfferAsync(
+    var result = await offerer.SendSdpOffer(
       new WebRtcSdpMessageDto("session-1", "answer", "v=0"));
 
     Assert.False(result.IsSuccess);
@@ -218,7 +281,7 @@ public class WebRtcSessionHubTests
     var (offerer, _) = await CreateJoinedPair();
     var offer = new WebRtcSdpMessageDto("session-1", "offer", "v=0\r\n");
 
-    var result = await offerer.SendSdpOfferAsync(offer);
+    var result = await offerer.SendSdpOffer(offer);
 
     Assert.True(result.IsSuccess);
     PeerProxy("conn-2").Verify(x => x.ReceiveSdpOffer(offer), Times.Once);
@@ -231,7 +294,7 @@ public class WebRtcSessionHubTests
   {
     _ = await CreateJoinedPair();
 
-    var result = await CreateHub("conn-3").SendSdpOfferAsync(
+    var result = await CreateHub("conn-3").SendSdpOffer(
       new WebRtcSdpMessageDto("session-1", "offer", "v=0"));
 
     Assert.False(result.IsSuccess);
@@ -241,6 +304,7 @@ public class WebRtcSessionHubTests
   private static WebRtcSessionHub CreateHubWithRegistry(
     WebRtcSessionRegistry registry,
     string connectionId,
+    string? userIdentifier,
     Dictionary<string, Mock<IWebRtcSessionHubClient>> proxies)
   {
     var clients = new Mock<IHubCallerClients<IWebRtcSessionHubClient>>();
@@ -251,7 +315,7 @@ public class WebRtcSessionHubTests
     return new WebRtcSessionHub(registry)
     {
       Clients = clients.Object,
-      Context = new TestHubCallerContext(connectionId)
+      Context = new TestHubCallerContext(connectionId, userIdentifier)
     };
   }
 
@@ -268,15 +332,15 @@ public class WebRtcSessionHubTests
     return proxy;
   }
 
-  private WebRtcSessionHub CreateHub(string connectionId) =>
-    CreateHubWithRegistry(_registry, connectionId, _proxies);
+  private WebRtcSessionHub CreateHub(string connectionId, string? userIdentifier = null) =>
+    CreateHubWithRegistry(_registry, connectionId, userIdentifier, _proxies);
 
   private async Task<(WebRtcSessionHub Offerer, WebRtcSessionHub Answerer)> CreateJoinedPair()
   {
     var offerer = CreateHub("conn-1");
-    var joined = await offerer.JoinWebRtcSessionAsync(new JoinWebRtcSessionRequestDto("session-1", null));
+    var joined = await offerer.JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
     var answerer = CreateHub("conn-2");
-    _ = await answerer.JoinWebRtcSessionAsync(
+    _ = await answerer.JoinWebRtcSession(
       new JoinWebRtcSessionRequestDto("session-1", joined.Value));
     return (offerer, answerer);
   }
@@ -288,9 +352,10 @@ public class WebRtcSessionHubTests
   {
     private readonly CancellationTokenSource _connectionAborted = new();
 
-    public TestHubCallerContext(string connectionId)
+    public TestHubCallerContext(string connectionId, string? userIdentifier)
     {
       ConnectionId = connectionId;
+      UserIdentifier = userIdentifier;
     }
 
     public override CancellationToken ConnectionAborted => _connectionAborted.Token;
@@ -298,7 +363,7 @@ public class WebRtcSessionHubTests
     public override IFeatureCollection Features { get; } = new FeatureCollection();
     public override IDictionary<object, object?> Items { get; } = new Dictionary<object, object?>();
     public override ClaimsPrincipal User { get; } = new();
-    public override string? UserIdentifier => null;
+    public override string? UserIdentifier { get; }
 
     public override void Abort()
     {

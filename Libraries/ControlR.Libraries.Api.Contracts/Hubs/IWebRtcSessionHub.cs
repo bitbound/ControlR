@@ -14,29 +14,32 @@ public interface IWebRtcSessionHub
   /// <summary>
   /// Adds the caller to a session. The first joiner creates it and gets the token it hands to its
   /// peer out of band; a later joiner must present that token. The return value is the caller's own
-  /// token, which it forwards to whoever it wants as its peer.
+  /// token, which it forwards to whoever it wants as its peer. A token belongs to a participant,
+  /// not to the session, so a peer that loses its connection rejoins by presenting the surviving
+  /// peer's token, which <see cref="Clients.IWebRtcSessionHubClient.PeerGone"/> delivers to that
+  /// peer. Both peers should forward their own token before any drop.
   /// </summary>
-  Task<HubResult<string>> JoinWebRtcSessionAsync(JoinWebRtcSessionRequestDto request);
+  Task<HubResult<string>> JoinWebRtcSession(JoinWebRtcSessionRequestDto request);
 
   /// <summary>
   /// Removes the caller from a session. The session's peers are independent of the connection, so
   /// an abrupt disconnect is equivalent; this method exists for a deliberate, early exit.
   /// </summary>
-  Task<HubResult> LeaveWebRtcSessionAsync(LeaveWebRtcSessionRequestDto request);
+  Task<HubResult> LeaveWebRtcSession(LeaveWebRtcSessionRequestDto request);
 
   /// <summary>
   /// Relays one trickle ICE candidate to the peer. A null candidate carries the end-of-candidates
   /// indication.
   /// </summary>
-  Task<HubResult> SendIceCandidateAsync(WebRtcIceCandidateMessageDto message);
+  Task<HubResult> SendIceCandidate(WebRtcIceCandidateMessageDto message);
 
   /// <summary>
   /// Relays an answer to the peer. The message's type must be "answer".
   /// </summary>
-  Task<HubResult> SendSdpAnswerAsync(WebRtcSdpMessageDto message);
+  Task<HubResult> SendSdpAnswer(WebRtcSdpMessageDto message);
 
   /// <summary>
   /// Relays an offer to the peer. The message's type must be "offer".
   /// </summary>
-  Task<HubResult> SendSdpOfferAsync(WebRtcSdpMessageDto message);
+  Task<HubResult> SendSdpOffer(WebRtcSdpMessageDto message);
 }
