@@ -132,6 +132,23 @@ public class IceServersV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task GetIceServers_WhenTheTurnCredentialLifetimeIsUnusable_FallsBackToTheStaticServers()
+  {
+    var provider = CreateProvider(
+        new WebRtcOptions
+        {
+          TurnHost = "turn.example.org",
+          TurnSecret = "s3cr3t",
+          TurnCredentialLifetime = TimeSpan.Zero,
+          IceServers = [new StaticIceServerOptions { Urls = ["stun:stun.example.org:3478"] }],
+        });
+
+    var servers = await provider.GetIceServers(TestContext.Current.CancellationToken);
+
+    Assert.Equal(["stun:stun.example.org:3478"], Assert.Single(servers).Urls);
+  }
+
+  [Fact]
   public async Task GetIceServers_WhenTheTurnHostIsMalformed_FallsBackToTheStaticServers()
   {
     var provider = CreateProvider(

@@ -12,8 +12,12 @@ public sealed record TurnLongTermCredentials(string Username, string Password)
 {
   public static readonly TimeSpan DefaultLifetime = TimeSpan.FromMinutes(30);
 
-  // The ceiling keeps the expiry addition from overflowing DateTimeOffset.
-  public static readonly TimeSpan MaxLifetime = TimeSpan.FromDays(3650);
+  // The REST credential is short-lived by design, and the ceiling also keeps the expiry addition
+  // far from DateTimeOffset overflow.
+  public static readonly TimeSpan MaxLifetime = TimeSpan.FromDays(1);
+
+  // A shorter lifetime truncates to the current second, and the relay rejects it on sight.
+  private static readonly TimeSpan _minLifetime = TimeSpan.FromSeconds(1);
 
   // The password stays out of the representation, so logging credentials cannot leak it.
   public override string ToString() => $"TurnLongTermCredentials {{ Username = {Username}, Password = redacted }}";
@@ -27,7 +31,7 @@ public sealed record TurnLongTermCredentials(string Username, string Password)
     ArgumentException.ThrowIfNullOrWhiteSpace(secret);
 
     var effectiveLifetime = lifetime ?? DefaultLifetime;
-    ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(effectiveLifetime, TimeSpan.Zero);
+    ArgumentOutOfRangeException.ThrowIfLessThan(effectiveLifetime, _minLifetime);
     ArgumentOutOfRangeException.ThrowIfGreaterThan(effectiveLifetime, MaxLifetime);
 
     var expiry = (now ?? DateTimeOffset.UtcNow) + effectiveLifetime;

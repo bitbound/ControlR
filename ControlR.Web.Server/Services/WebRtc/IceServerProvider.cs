@@ -34,18 +34,14 @@ public sealed class IceServerProvider(
     if (!string.IsNullOrWhiteSpace(opts.TurnSecret) && TryGetTurnHost(opts) is { } host)
     {
       var url = $"turn:{host}:{opts.TurnPort}";
-      if (TurnServerUrl.TryParse(url, out _))
+      if (!TurnServerUrl.TryParse(url, out _))
       {
-        var credentials = TurnLongTermCredentials.Generate(
-            opts.TurnSecret,
-            opts.TurnUsername,
-            opts.TurnCredentialLifetime,
-            _timeProvider.GetUtcNow());
-
-        return [new IceServerInfo([url], credentials.Username, credentials.Password)];
+        _logger.LogError("TURN host {Host} and port {Port} do not form a valid turn: URL, falling back to the static servers.", host, opts.TurnPort);
       }
-
-      _logger.LogError("TURN host {Host} and port {Port} do not form a valid turn: URL, falling back to the static servers.", host, opts.TurnPort);
+      else if (TryMintTurnServerInfo(opts.TurnSecret, opts.TurnUsername, opts.TurnCredentialLifetime, url) is { } minted)
+      {
+        return [minted];
+      }
     }
 
     var staticServers = opts.IceServers
@@ -98,5 +94,19 @@ public sealed class IceServerProvider(
 
     _logger.LogError("No TURN host configured and no trustworthy public origin. Unable to provide self-hosted TURN ICE servers.");
     return null;
+  }
+
+  private IceServerInfo? TryMintTurnServerInfo(string secret, string? username, TimeSpan lifetime, string url)
+  {
+    try
+    {
+      var credentials = TurnLongTermCredentials.Generate(secret, username, lifetime, _timeProvider.GetUtcNow());
+      return new IceServerInfo([url], credentials.Username, credentials.Password);
+    }
+    catch (ArgumentException ex)
+    {
+      _logger.LogError(ex, "The configured TURN credential settings are unusable, falling back to the static servers.");
+      return null;
+    }
   }
 }

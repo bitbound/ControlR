@@ -27,6 +27,32 @@ public class TurnLongTermCredentialsTests
   }
 
   [Fact]
+  public void Generate_WhenTheInputsAreNotAscii_HashesTheUtf8Bytes()
+  {
+    var credentials = TurnLongTermCredentials.Generate("sécr3t", "aliçe", now: _fixedNow);
+
+    Assert.Equal($"{FixedNowUnix + 1800}:aliçe", credentials.Username);
+    Assert.Equal("mT78JejFxNWxh/nNweQTxUdoSE0=", credentials.Password);
+  }
+
+  [Fact]
+  public void Generate_WhenTheLifetimeExceedsTheCeiling_Throws()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(
+        () => TurnLongTermCredentials.Generate("secret", lifetime: TurnLongTermCredentials.MaxLifetime + TimeSpan.FromSeconds(1)));
+  }
+
+  [Theory]
+  [InlineData(0.0)]
+  [InlineData(-1.0)]
+  [InlineData(0.5)]
+  public void Generate_WhenTheLifetimeIsBelowTheFloor_Throws(double lifetimeSeconds)
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(
+        () => TurnLongTermCredentials.Generate("secret", lifetime: TimeSpan.FromSeconds(lifetimeSeconds)));
+  }
+
+  [Fact]
   public void Generate_WhenTheLifetimeIsGiven_ExpiresThatFarOut()
   {
     var credentials = TurnLongTermCredentials.Generate("secret", lifetime: TimeSpan.FromHours(1), now: _fixedNow);
@@ -34,14 +60,12 @@ public class TurnLongTermCredentialsTests
     Assert.Equal($"{FixedNowUnix + 3600}", credentials.Username);
   }
 
-  [Theory]
-  [InlineData(0.0)]
-  [InlineData(-1.0)]
-  [InlineData(3651 * 86400.0)]
-  public void Generate_WhenTheLifetimeIsOutOfRange_Throws(double lifetimeSeconds)
+  [Fact]
+  public void Generate_WhenTheLifetimeIsTheCeiling_Mints()
   {
-    Assert.Throws<ArgumentOutOfRangeException>(
-        () => TurnLongTermCredentials.Generate("secret", lifetime: TimeSpan.FromSeconds(lifetimeSeconds)));
+    var credentials = TurnLongTermCredentials.Generate("secret", lifetime: TurnLongTermCredentials.MaxLifetime, now: _fixedNow);
+
+    Assert.Equal($"{FixedNowUnix + 86400}", credentials.Username);
   }
 
   [Theory]
