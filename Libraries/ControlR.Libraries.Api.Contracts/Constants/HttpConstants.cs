@@ -49,6 +49,7 @@ public static class HttpConstants
     public const string DeviceTagsEndpoint = "/api/v1/device-tags";
     public const string EffectivePermissionsEndpoint = "/api/v1/effective-permissions";
     public const string EffectiveUserPreferencesEndpoint = "/api/v1/effective-user-preferences";
+    public const string IceServersEndpoint = "/api/v1/ice-servers";
     public const string InstallerKeysEndpoint = "/api/v1/installer-keys";
     public const string InvitesEndpoint = "/api/v1/invites";
     public const string LogonTokensEndpoint = "/api/v1/logon-tokens";

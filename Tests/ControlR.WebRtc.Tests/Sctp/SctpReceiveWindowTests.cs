@@ -16,16 +16,6 @@ public class SctpReceiveWindowTests
     Assert.Equal(32, window.DuplicateTsns.Count);
   }
 
-  [Fact]
-  public void CanRecord_WhenTheTsnIsPastTheSixteenBitGapCeiling_ReturnsFalse()
-  {
-    // RFC 9260 section 3.3.4 gap blocks carry sixteen-bit offsets, so a TSN past the widest one could
-    // never be acknowledged and must not occupy a slot the buffer has to hold for flow control.
-    var window = new SctpReceiveWindow(1000, 70_000);
-
-    Assert.False(window.CanRecord(999 + 65_536));
-    Assert.True(window.CanRecord(999 + 65_535));
-  }
 
   [Fact]
   public void AdvanceTo_WhenThePointMovesPastRecordedOffsets_DropsTheOnesItCovers()
@@ -67,6 +57,17 @@ public class SctpReceiveWindowTests
 
     Assert.False(window.CanRecord(104));
     Assert.True(window.CanRecord(100));
+  }
+
+  [Fact]
+  public void CanRecord_WhenTheTsnIsPastTheSixteenBitGapCeiling_ReturnsFalse()
+  {
+    // RFC 9260 section 3.3.4 gap blocks carry sixteen-bit offsets, so a TSN past the widest one could
+    // never be acknowledged and must not occupy a slot the buffer has to hold for flow control.
+    var window = new SctpReceiveWindow(1000, 70_000);
+
+    Assert.False(window.CanRecord(999 + 65_536));
+    Assert.True(window.CanRecord(999 + 65_535));
   }
 
   [Fact]

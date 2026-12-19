@@ -27,6 +27,7 @@
 		<ProjectReference Include="..\Libraries\ControlR.Libraries.Shared\ControlR.Libraries.Shared.csproj" />
 		<ProjectReference Include="..\Libraries\ControlR.Libraries.Branding\ControlR.Libraries.Branding.csproj" />
 		<ProjectReference Include="..\Libraries\ControlR.Libraries.WebSocketRelay.Common\ControlR.Libraries.WebSocketRelay.Common.csproj" />
+		<ProjectReference Include="..\ControlR.WebRtc\ControlR.WebRtc.csproj" />
 		<!--
 			The in-repo analyzers, as a compiler asset rather than an assembly reference. CR0001 and CR0002 are
 			off by default. ControlR.Web.Server.globalconfig raises them to errors for this project alone.

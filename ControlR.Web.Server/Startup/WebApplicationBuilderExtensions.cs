@@ -8,6 +8,7 @@ using ControlR.Web.Server.Components.Account;
 using ControlR.Web.Server.Constants;
 using ControlR.Libraries.WebSocketRelay.Common.Extensions;
 using ControlR.Web.Server.Services.Users;
+using ControlR.Web.Server.Services.WebRtc;
 using ControlR.Web.Server.Services.Tenants;
 using ControlR.Web.Server.Services.LogonTokens;
 using ControlR.Web.Client.Services;
@@ -87,6 +88,9 @@ public static class WebApplicationBuilderExtensions
 
     builder.Services.Configure<BootstrapOptions>(
       builder.Configuration.GetSection(BootstrapOptions.SectionKey));
+
+    builder.Services.Configure<WebRtcOptions>(
+      builder.Configuration.GetSection(WebRtcOptions.SectionKey));
 
     var appOptions = builder.Configuration
       .GetSection(AppOptions.SectionKey)
@@ -265,6 +269,11 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddSingleton<IPublicUrlProvider, PublicUrlProvider>();
     builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.AddHttpClient<ICloudflareTurnApi, CloudflareTurnApi>(client =>
+    {
+      client.BaseAddress = new Uri(CloudflareTurnApi.BaseUrl);
+    });
+    builder.Services.AddScoped<IIceServerProvider, IceServerProvider>();
     builder.Services.AddSingleton<IFileProvider>(new PhysicalFileProvider(builder.Environment.ContentRootPath));
     builder.Services.AddSingleton<IMemoryProvider, MemoryProvider>();
     builder.Services.AddSingleton<IRetryer, Retryer>();

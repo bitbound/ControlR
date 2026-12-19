@@ -15,6 +15,7 @@ internal partial class V1Api(ControlrApi client) :
   IDevicePwshApi,
   IEffectivePermissionsApi,
   IEffectiveUserPreferencesApi,
+  IIceServersApi,
   IInstallerKeysApi,
   IInvitesApi,
   ILogonTokensApi,
@@ -53,6 +54,7 @@ internal partial class V1Api(ControlrApi client) :
   public IDeviceTagsApi DeviceTags => this;
   public IEffectivePermissionsApi EffectivePermissions => this;
   public IEffectiveUserPreferencesApi EffectiveUserPreferences => this;
+  public IIceServersApi IceServers => this;
   public IInstallerKeysApi InstallerKeys => this;
   public IInvitesApi Invites => this;
   public ILogonTokensApi LogonTokens => this;

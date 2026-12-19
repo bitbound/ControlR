@@ -8,6 +8,22 @@ public class DtlsServerHandshakeTests
   private const int MaxFragmentLength = 1100;
 
   [Fact]
+  public void HandleFragment_WhenACookielessClientHelloIsReplayedAfterAcceptance_IsSilentlyDropped()
+  {
+    using var local = RTCCertificate.GenerateCertificate();
+    using var peer = RTCCertificate.GenerateCertificate();
+    var handshake = new DtlsServerHandshake(local, peer.Fingerprint);
+    var first = DtlsClientHello.Create(RandomNumberGenerator.GetBytes(DtlsClientHello.RandomLength));
+    var cookie = CookieOf(handshake, first, messageSequence: 0);
+    _ = handshake.HandleFragment(Fragment(DtlsHandshakeType.ClientHello, 1, first.WithCookie(cookie).Encode(), 1), MaxFragmentLength);
+
+    // RFC 6347 section 4.1.2.7 gives no reason to answer an unauthenticated repeat of the hello this
+    // server already left the cookie state behind for.
+    var replay = handshake.HandleFragment(Fragment(DtlsHandshakeType.ClientHello, 0, first.Encode(), 2), MaxFragmentLength);
+    Assert.Null(replay.Flight);
+  }
+
+  [Fact]
   public void HandleFragment_WhenTheCookieClientHelloChangesTheSessionId_AsksForTheCookieAgain()
   {
     using var local = RTCCertificate.GenerateCertificate();
@@ -54,21 +70,6 @@ public class DtlsServerHandshakeTests
     Assert.NotNull(handshake.Keys);
   }
 
-  [Fact]
-  public void HandleFragment_WhenACookielessClientHelloIsReplayedAfterAcceptance_IsSilentlyDropped()
-  {
-    using var local = RTCCertificate.GenerateCertificate();
-    using var peer = RTCCertificate.GenerateCertificate();
-    var handshake = new DtlsServerHandshake(local, peer.Fingerprint);
-    var first = DtlsClientHello.Create(RandomNumberGenerator.GetBytes(DtlsClientHello.RandomLength));
-    var cookie = CookieOf(handshake, first, messageSequence: 0);
-    _ = handshake.HandleFragment(Fragment(DtlsHandshakeType.ClientHello, 1, first.WithCookie(cookie).Encode(), 1), MaxFragmentLength);
-
-    // RFC 6347 section 4.1.2.7 gives no reason to answer an unauthenticated repeat of the hello this
-    // server already left the cookie state behind for.
-    var replay = handshake.HandleFragment(Fragment(DtlsHandshakeType.ClientHello, 0, first.Encode(), 2), MaxFragmentLength);
-    Assert.Null(replay.Flight);
-  }
 
   private static byte[] CookieOf(DtlsServerHandshake handshake, DtlsClientHello hello, ushort messageSequence)
   {
