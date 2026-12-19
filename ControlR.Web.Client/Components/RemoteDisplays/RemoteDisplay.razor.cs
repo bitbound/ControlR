@@ -746,10 +746,13 @@ public partial class RemoteDisplay : JsInteropableComponent
 
   private async Task HandleVirtualKeyboardBlurred(FocusEventArgs args)
   {
-    if (RemoteControlState.IsVirtualKeyboardToggled)
+    if (!RemoteControlState.IsVirtualKeyboardToggled)
     {
-      await _virtualKeyboard.FocusAsync();
+      return;
     }
+
+    await WaitForJsModule(ComponentClosing);
+    await JsModule.InvokeVoidAsync("focusNoScroll", _virtualKeyboard);
   }
 
   private async Task HandleVirtualKeyboardInput(string text)
