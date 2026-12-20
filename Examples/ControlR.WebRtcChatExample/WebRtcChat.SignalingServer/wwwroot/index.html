@@ -136,7 +136,7 @@ function createLink(peerId, name) {
   if (name) { peer.name = name; }
   if (!peer.pc) {
     peer.pc = new RTCPeerConnection(iceConfig());
-    dbg(`pc created for ${peer.name}.`);
+    dbg(`pc created for ${peer.name} with iceServers ${JSON.stringify(peer.pc.getConfiguration().iceServers)}.`);
     peer.pc.onicecandidate = (e) => {
       dbg(`pc ${peer.name}: gathered ${e.candidate ? e.candidate.candidate : '(end of candidates)'}`);
       signal(peerId, 'candidate', e.candidate ?? undefined);
