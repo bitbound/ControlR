@@ -578,7 +578,9 @@ public sealed class RTCPeerConnection : IAsyncDisposable
       return;
     }
 
-    Post(() => IceCandidateGenerated?.Invoke(new RTCIceCandidate(candidate.ToString(), DataMid, 0, local.IceUfrag)));
+    // The mid is the one this side's own description carries. An answer copies the offerer's mid,
+    // so an event that claimed the constant would not match the SDP the peer just accepted.
+    Post(() => IceCandidateGenerated?.Invoke(new RTCIceCandidate(candidate.ToString(), local.Mid, 0, local.IceUfrag)));
   }
 
   private void OnLocalGatheringCompleted()

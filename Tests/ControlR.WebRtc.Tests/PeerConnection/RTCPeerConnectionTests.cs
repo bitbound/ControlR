@@ -142,6 +142,44 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task IceCandidateGenerated_WhenTheConnectionAnswered_CarriesTheAnswersMid()
+  {
+    // A browser offer names its m-line "0", and the answer copies that mid. Chrome refuses any
+    // candidate whose sdpMid matches neither description, so the event must report the mid the
+    // answer actually carries, not the constant an offer would use.
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await using var answerer = new RTCPeerConnection(new RTCConfiguration { IncludeLoopbackCandidates = true });
+    var browserOffer = new RTCSessionDescription(
+        RTCSdpType.Offer,
+        "v=0\r\n" +
+        "o=- 5678453168657194781 2 IN IP4 127.0.0.1\r\n" +
+        "s=-\r\n" +
+        "t=0 0\r\n" +
+        "a=group:BUNDLE 0\r\n" +
+        "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n" +
+        "c=IN IP4 0.0.0.0\r\n" +
+        "a=ice-ufrag:p2BV\r\n" +
+        "a=ice-pwd:q9Vb78A/xGsilsTLxXyB5ttU\r\n" +
+        "a=ice-options:trickle\r\n" +
+        "a=fingerprint:sha-256 41:CD:01:AA:06:E7:95:D8:09:1F:1E:9C:E5:47:58:1F:73:30:97:52:3A:F5:5B:A5:05:9D:1B:25:D5:63:59:CC\r\n" +
+        "a=setup:actpass\r\n" +
+        "a=mid:0\r\n" +
+        "a=sctp-port:5000\r\n" +
+        "a=max-message-size:262144\r\n");
+    var firstCandidate = new TaskCompletionSource<RTCIceCandidate>(TaskCreationOptions.RunContinuationsAsynchronously);
+    answerer.IceCandidateGenerated += candidate => firstCandidate.TrySetResult(candidate);
+
+    await answerer.SetRemoteDescriptionAsync(browserOffer, cancellation.Token);
+
+    var answer = await answerer.CreateAnswerAsync(cancellation.Token);
+
+    await answerer.SetLocalDescriptionAsync(answer, cancellation.Token);
+    var candidate = await firstCandidate.Task.WaitAsync(_wait, cancellation.Token);
+
+    Assert.Equal("0", candidate.SdpMid);
+  }
+
+  [Fact]
   public async Task SetLocalDescription_WhenTheDescriptionIsNotTheCreatedOne_Throws()
   {
     await using var offerer = new RTCPeerConnection();
