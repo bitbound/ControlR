@@ -257,6 +257,31 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task TwoConnections_ConnectOnPeerReflexiveLearningWhenTheAnswererSignalsOnlyRefusedCandidates()
+  {
+    // The obfuscated-candidate shape: the answerer's every candidate is refused by the offerer's
+    // parser, so the offerer must conclude ICE purely from a pair learned off the answerer's
+    // inbound checks, with credentials supplied by the description alone.
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+    await using var offerer = new RTCPeerConnection(new RTCConfiguration { IncludeLoopbackCandidates = true });
+    await using var answerer = new RTCPeerConnection(new RTCConfiguration { IncludeLoopbackCandidates = true });
+    var forwarded = new ConcurrentQueue<Task>();
+    var refusedCandidates = 0;
+    offerer.IceCandidateGenerated += candidate => forwarded.Enqueue(answerer.AddIceCandidateAsync(candidate, cancellation.Token));
+    answerer.IceCandidateGenerated += _ => Interlocked.Increment(ref refusedCandidates);
+    offerer.IceGatheringCompleted += () => forwarded.Enqueue(answerer.AddIceCandidateAsync(null, cancellation.Token));
+    answerer.IceGatheringCompleted += () => forwarded.Enqueue(offerer.AddIceCandidateAsync(null, cancellation.Token));
+
+    var offer = await offerer.CreateOfferAsync(cancellation.Token);
+    await NegotiateAsync(offerer, answerer, offer, cancellation.Token);
+
+    await WaitForStateAsync(offerer, RTCPeerConnectionState.Connected, cancellation.Token);
+    await WaitForStateAsync(answerer, RTCPeerConnectionState.Connected, cancellation.Token);
+    Assert.True(Volatile.Read(ref refusedCandidates) > 0, "The answerer never gathered, so the filter proved nothing.");
+    await Task.WhenAll(forwarded.ToArray());
+  }
+
+  [Fact]
   public async Task TwoConnections_ConnectOverLoopbackAndCarryMessagesBothWays()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(90));

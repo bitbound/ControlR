@@ -29,6 +29,7 @@ public sealed class RTCPeerConnection : IAsyncDisposable
   private readonly ConcurrentQueue<Action> _eventQueue = new();
   private readonly SemaphoreSlim _gate = new(1, 1);
   private readonly List<RTCIceCandidate> _pendingRemoteCandidates = [];
+
   private IceAgent? _agent;
   private bool _agentStarted;
   private bool _closed;
@@ -40,7 +41,6 @@ public sealed class RTCPeerConnection : IAsyncDisposable
   private CancellationTokenSource _lifetimeCts = new();
   private RTCCertificate? _localCertificate;
   private DataSessionSdp? _localDescription;
-
   private bool _pendingEndOfCandidates;
   private DataSessionSdp? _remoteDescription;
   private RTCSctpTransport? _sctp;
@@ -337,6 +337,7 @@ public sealed class RTCPeerConnection : IAsyncDisposable
         _agentStarted = true;
       }
 
+      SupplyRemoteCredentialsLocked();
       FlushPendingRemoteCandidatesLocked();
       TryStartConnectLocked();
     }
@@ -377,6 +378,7 @@ public sealed class RTCPeerConnection : IAsyncDisposable
       }
 
       _remoteDescription = SdpParser.Parse(description.Sdp, description.Type);
+      SupplyRemoteCredentialsLocked();
       FlushPendingRemoteCandidatesLocked();
       TryStartConnectLocked();
     }
@@ -663,6 +665,16 @@ public sealed class RTCPeerConnection : IAsyncDisposable
 
       Post(() => ConnectionStateChange?.Invoke(next));
       return;
+    }
+  }
+
+  // The peer's ICE credentials come from its description, not from its candidates, so checks can
+  // authenticate even when every signaled candidate was refused at the door.
+  private void SupplyRemoteCredentialsLocked()
+  {
+    if (_agent is { } agent && _remoteDescription is { } remote)
+    {
+      agent.SetRemoteCredentials(remote.IceUfrag, remote.IcePwd);
     }
   }
 

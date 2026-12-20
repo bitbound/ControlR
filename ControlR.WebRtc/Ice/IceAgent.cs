@@ -266,13 +266,19 @@ public sealed class IceAgent : IAsyncDisposable
   }
 
   // Records the peer's end-of-candidates indication. RFC 8838 section 14: no candidate can
-  // arrive for the session after it, so a checklist that formed no pair has failed at once.
+  // arrive for the session after it, so a checklist whose visible candidates formed no pair
+  // has failed at once. An agent handed no candidates at all, because a caller filtered every
+  // signaled one, can still conclude through peer-reflexive learning of section 7.3.1.3, so it
+  // keeps waiting for inbound checks.
   public void EndRemoteCandidates()
   {
     lock (_gate)
     {
       _remoteGatheringCompleted = true;
-      if (_selectedPair is null && _remoteCredentialsSupplied && _checklist.Pairs.Count == 0)
+      if (_selectedPair is null
+          && _remoteCredentialsSupplied
+          && _remoteCandidates.Count > 0
+          && _checklist.Pairs.Count == 0)
       {
         _checklist.Fail();
         _completion.TrySetException(new IceConnectivityFailedException());
@@ -300,6 +306,22 @@ public sealed class IceAgent : IAsyncDisposable
       }
 
       return new IcePairDatagramTransport(transport, remote);
+    }
+  }
+
+  // RFC 8445 section 7.1.2: connectivity checks authenticate with the peer's ICE credentials,
+  // which the applied description carries even when every signaled candidate was filtered
+  // before reaching this agent.
+  public void SetRemoteCredentials(string remoteUsernameFragment, string remotePassword)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(remoteUsernameFragment);
+    ArgumentException.ThrowIfNullOrWhiteSpace(remotePassword);
+
+    lock (_gate)
+    {
+      _remoteUsernameFragment = remoteUsernameFragment;
+      _remotePassword = remotePassword;
+      _remoteCredentialsSupplied = true;
     }
   }
 
