@@ -50,8 +50,9 @@ Chrome hides LAN host candidates as mDNS `.local` names, and this facade accepts
 literal addresses (RFC 8839). A Chrome peer whose only candidate is `.local` completes
 ICE locally but never reaches DTLS with a .NET peer. Launch Chrome with
 `--disable-features=WebRtcHideLocalIpsWithMdns`, or set the same in
-`chrome://flags/#webrtc-hide-local-ips-with-mdns`. A TURN or STUN server gives both
-sides server-reflexive candidates and works around it without the flag.
+`chrome://flags/#webrtc-hide-local-ips-with-mdns`. A TURN server works around it without the flag.
+
+Whether you hit it depends on who joined last. The late joiner sends the offers and becomes the controlling agent, which nominates the pair, so it must be able to reach the other side's candidates. A .NET peer that joined last cannot reach a Chrome peer that offers only `.local` host candidates, and a public server-reflexive address needs NAT hairpinning on most home routers, so that direction fails even though the other direction (browser joining last) connects fine. Use the flag above, or keep TURN enabled so relay candidates exist for both directions.
 
 Peers on one machine need `--loopback` on the .NET side (loopback candidates are off by
 default) and the browser flag above, or the pair has no shared candidate.
