@@ -30,6 +30,8 @@ peers from an IDE or:
 dotnet run --project Examples/ControlR.WebRtcChatExample/WebRtcChat.Desktop
 ```
 
+The desktop app remembers the connection and ICE fields in `%LOCALAPPDATA%\ControlR.WebRtcChatExample\settings.json`, written on each Connect. The browser page remembers the same fields in `localStorage`. The `Use` checkbox on desktop and `Use TURN` on the browser take TURN out of the configuration without deleting the saved credential.
+
 Console peer, for scripted or headless runs:
 
 ```bash

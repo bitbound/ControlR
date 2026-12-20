@@ -157,6 +157,25 @@ public class IceCandidateParserTests
     Assert.Contains("family", error, StringComparison.Ordinal);
   }
 
+  [Theory]
+  [InlineData("65536")]
+  [InlineData("abc")]
+  public void TryParse_RelatedPortOutsideZeroTo65535_Fails(string rport)
+  {
+    Assert.False(IceCandidateParser.TryParse($"candidate:1 1 udp 1 192.0.2.1 5000 typ srflx raddr 192.0.2.9 rport {rport}", out _, out _));
+  }
+
+  [Fact]
+  public void TryParse_RelatedPortZero_IsAccepted()
+  {
+    // The exact shape libwebrtc puts on every server-reflexive candidate it advertises.
+    Assert.True(IceCandidateParser.TryParse("candidate:1525136109 1 udp 1677729535 192.168.0.7 57401 typ srflx raddr 0.0.0.0 rport 0", out var candidate, out _));
+
+    Assert.Equal(IceCandidateType.ServerReflexive, candidate!.Type);
+    Assert.Equal(new IPEndPoint(IPAddress.Any, 0), candidate.RelatedEndPoint);
+    Assert.Equal("candidate:1525136109 1 udp 1677729535 192.168.0.7 57401 typ srflx raddr 0.0.0.0 rport 0", candidate.ToString());
+  }
+
   [Fact]
   public void TryParse_Rfc8839ExampleServerReflexive_PopulatesTheRelatedEndpoint()
   {

@@ -34,6 +34,7 @@
 </header>
 <details>
   <summary>TURN (optional)</summary>
+  <div><label><input type="checkbox" id="turnEnabled" checked> Use TURN (uncheck to keep the config but stop using it)</label></div>
   <div><input id="turnUrl" placeholder="turn:host:3478"></div>
   <div><input id="turnUser" placeholder="username"><input id="turnPass" type="password" placeholder="credential"></div>
 </details>
@@ -51,6 +52,30 @@ const $ = (id) => document.getElementById(id);
 let ws = null;
 let me = null;
 const peers = new Map();
+
+const SETTINGS_KEY = 'controlr-chat-settings';
+
+function saveSettings() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+      server: $('server').value, room: $('room').value, name: $('name').value,
+      turnUrl: $('turnUrl').value, turnUser: $('turnUser').value,
+      turnPass: $('turnPass').value, turnEnabled: $('turnEnabled').checked,
+    }));
+  } catch (e) { /* storage may be unavailable in private browsing */ }
+}
+
+function restoreSettings() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); } catch (e) { saved = null; }
+  if (!saved) { return; }
+  for (const id of ['server', 'room', 'name', 'turnUrl', 'turnUser', 'turnPass']) {
+    if (typeof saved[id] === 'string' && saved[id]) { $(id).value = saved[id]; }
+  }
+  $('turnEnabled').checked = saved.turnEnabled !== false;
+}
+
+restoreSettings();
 
 function log(text, activity = true) {
   const p = document.createElement('p');
@@ -80,7 +105,7 @@ function renderPeers() {
 function iceConfig() {
   const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
   const url = $('turnUrl').value.trim();
-  if (url) { iceServers.push({ urls: url, username: $('turnUser').value, credential: $('turnPass').value }); }
+  if ($('turnEnabled').checked && url) { iceServers.push({ urls: url, username: $('turnUser').value, credential: $('turnPass').value }); }
   return { iceServers };
 }
 
@@ -214,6 +239,7 @@ function disconnect() {
 }
 
 $('connect').onclick = () => {
+  saveSettings();
   if (ws) { disconnect(); return; }
   const socket = new WebSocket($('server').value);
   ws = socket;

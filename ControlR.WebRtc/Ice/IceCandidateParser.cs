@@ -105,7 +105,7 @@ public static class IceCandidateParser
       }
       else if (fields[index].Equals("rport", StringComparison.OrdinalIgnoreCase))
       {
-        if (relatedPort is not null || remaining < 2 || !TryParsePort(fields[index + 1], out var related))
+        if (relatedPort is not null || remaining < 2 || !TryParseRelatedPort(fields[index + 1], out var related))
         {
           error = $"The rport field is duplicated, missing a value, or out of range. RFC 8839 section 5.1. Found: {candidate}";
           return false;
@@ -238,6 +238,20 @@ public static class IceCandidateParser
     }
 
     if (value is < 1 or > 65535)
+    {
+      return false;
+    }
+
+    port = value;
+    return true;
+  }
+
+  // The rel-port production of RFC 8839 section 5.1 borrows the RFC 4566 port grammar, a bare
+  // 1*5DIGIT that admits zero, and libwebrtc sends "rport 0" on every server-reflexive candidate.
+  private static bool TryParseRelatedPort(string text, out int port)
+  {
+    port = 0;
+    if (!IsDigits(text, 5) || !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value > 65535)
     {
       return false;
     }

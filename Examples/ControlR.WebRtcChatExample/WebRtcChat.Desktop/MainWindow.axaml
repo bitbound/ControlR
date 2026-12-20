@@ -26,6 +26,11 @@
         <StackPanel Spacing="6" Margin="0,6,0,0">
           <TextBox Text="{Binding StunUrl}" PlaceholderText="stun:host:port (blank for none)" />
           <StackPanel Orientation="Horizontal" Spacing="6">
+            <CheckBox
+              IsChecked="{Binding UseTurn}"
+              VerticalAlignment="Center"
+              Content="Use"
+              ToolTip.Tip="Include this TURN server on the next Connect" />
             <TextBox Text="{Binding TurnUrl}" Width="200" PlaceholderText="turn:host:3478 (optional)" />
             <TextBox Text="{Binding TurnUsername}" Width="110" PlaceholderText="username" />
             <TextBox Text="{Binding TurnCredential}" Width="140" PlaceholderText="credential" />
