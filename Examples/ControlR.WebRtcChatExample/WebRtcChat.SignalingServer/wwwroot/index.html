@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ControlR WebRTC Chat</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0 auto; max-width: 640px; padding: 16px; }
+  header { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  header input { flex: 1 1 120px; padding: 6px; }
+  details { margin-bottom: 8px; }
+  details div { display: flex; gap: 8px; margin-top: 6px; }
+  details input { flex: 1; padding: 6px; }
+  button { padding: 6px 14px; }
+  #status { color: gray; margin: 8px 0; min-height: 1.2em; }
+  #peers { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .peer { border-radius: 10px; padding: 2px 10px; background: rgba(128,128,128,.25); }
+  .peer.open { background: rgba(40,160,80,.35); }
+  #transcript { border: 1px solid rgba(128,128,128,.4); border-radius: 6px;
+                height: 320px; overflow-y: auto; padding: 8px; margin-bottom: 8px; }
+  #transcript p { margin: 2px 0; }
+  #transcript .activity { color: gray; font-style: italic; }
+  footer { display: flex; gap: 8px; }
+  #input { flex: 1; padding: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <input id="server" value="ws://localhost:5199/ws">
+  <input id="room" value="demo" style="flex:0 1 90px">
+  <input id="name" value="browser" style="flex:0 1 110px">
+  <button id="connect">Connect</button>
+</header>
+<details>
+  <summary>TURN (optional)</summary>
+  <div><label><input type="checkbox" id="turnEnabled" checked> Use TURN (uncheck to keep the config but stop using it)</label></div>
+  <div><input id="turnUrl" placeholder="turn:host:3478"></div>
+  <div><input id="turnUser" placeholder="username"><input id="turnPass" type="password" placeholder="credential"></div>
+</details>
+<div id="status">Not connected.</div>
+<div id="peers"></div>
+<div id="transcript"></div>
+<footer>
+  <input id="input" placeholder="Message" disabled>
+  <button id="send" disabled>Send</button>
+</footer>
+<script>
+// Same dialect as the .NET ChatClient: one WebSocket for signaling, one RTCPeerConnection and one
+// open channel per peer. The joiner offers, so a pair never races for the initiator role.
+const $ = (id) => document.getElementById(id);
+let ws = null;
+let me = null;
+const peers = new Map();
+
+const SETTINGS_KEY = 'controlr-chat-settings';
+
+function saveSettings() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+      server: $('server').value, room: $('room').value, name: $('name').value,
+      turnUrl: $('turnUrl').value, turnUser: $('turnUser').value,
+      turnPass: $('turnPass').value, turnEnabled: $('turnEnabled').checked,
+    }));
+  } catch (e) { /* storage may be unavailable in private browsing */ }
+}
+
+function restoreSettings() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); } catch (e) { saved = null; }
+  if (!saved) { return; }
+  for (const id of ['server', 'room', 'name', 'turnUrl', 'turnUser', 'turnPass']) {
+    if (typeof saved[id] === 'string' && saved[id]) { $(id).value = saved[id]; }
+  }
+  $('turnEnabled').checked = saved.turnEnabled !== false;
+}
+
+restoreSettings();
+
+function log(text, activity = true) {
+  const p = document.createElement('p');
+  p.textContent = `${new Date().toLocaleTimeString()} ${text}`;
+  if (activity) { p.className = 'activity'; }
+  $('transcript').appendChild(p);
+  $('transcript').scrollTop = $('transcript').scrollHeight;
+}
+
+function dbg(text) {
+  const stamp = new Date().toISOString().slice(11, 23);
+  console.log(`${stamp} ${text}`);
+  log(`${stamp} ${text}`);
+}
+
+function renderPeers() {
+  const box = $('peers');
+  box.textContent = '';
+  for (const peer of peers.values()) {
+    const chip = document.createElement('span');
+    chip.className = 'peer' + (peer.channel && peer.channel.readyState === 'open' ? ' open' : '');
+    chip.textContent = `${peer.name} (${peer.channel && peer.channel.readyState === 'open' ? 'open' : 'connecting'})`;
+    box.appendChild(chip);
+  }
+}
+
+function iceConfig() {
+  const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+  const url = $('turnUrl').value.trim();
+  if ($('turnEnabled').checked && url) { iceServers.push({ urls: url, username: $('turnUser').value, credential: $('turnPass').value }); }
+  return { iceServers };
+}
+
+function signal(to, kind, payload) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) { return; }
+  const message = { type: 'signal', from: me, to, kind };
+  if (payload !== undefined && payload !== null) { message.payload = payload; }
+  const json = JSON.stringify(message);
+  dbg(`ws tx signal/${kind} to ${to} (${json.length} bytes)`);
+  ws.send(json);
+}
+
+function wireChannel(peer, channel) {
+  peer.channel = channel;
+  dbg(`dc ${peer.name}: channel "${channel.label}" wired (id ${channel.id}).`);
+  channel.onopen = () => { dbg(`dc ${peer.name}: channel open.`); renderPeers(); };
+  channel.onclose = () => { dbg(`dc ${peer.name}: channel closed.`); renderPeers(); };
+  channel.onmessage = (e) => { dbg(`dc ${peer.name}: rx text ${e.data.length} bytes`); log(`${peer.name}: ${e.data}`, false); };
+  renderPeers();
+}
+
+function createLink(peerId, name) {
+  let peer = peers.get(peerId);
+  if (!peer) {
+    peer = { peerId, name, pc: null, channel: null, pending: [] };
+    peers.set(peerId, peer);
+  }
+  if (name) { peer.name = name; }
+  if (!peer.pc) {
+    peer.pc = new RTCPeerConnection(iceConfig());
+    dbg(`pc created for ${peer.name} with iceServers ${JSON.stringify(peer.pc.getConfiguration().iceServers)}.`);
+    peer.pc.onicecandidate = (e) => {
+      dbg(`pc ${peer.name}: gathered ${e.candidate ? e.candidate.candidate : '(end of candidates)'}`);
+      signal(peerId, 'candidate', e.candidate ?? undefined);
+    };
+    peer.pc.onconnectionstatechange = () => dbg(`pc ${peer.name}: connection state ${peer.pc.connectionState}.`);
+    peer.pc.oniceconnectionstatechange = () => dbg(`pc ${peer.name}: ice connection state ${peer.pc.iceConnectionState}.`);
+    peer.pc.onicegatheringstatechange = () => dbg(`pc ${peer.name}: gathering state ${peer.pc.iceGatheringState}.`);
+    peer.pc.ondatachannel = (e) => wireChannel(peer, e.channel);
+  }
+  return peer;
+}
+
+async function addCandidate(peer, candidate) {
+  if (!peer.pc.remoteDescription) {
+    dbg(`pc ${peer.name}: buffering candidate, no remote description yet (${peer.pending.length + 1} held).`);
+    peer.pending.push(candidate);
+    return;
+  }
+  try {
+    await peer.pc.addIceCandidate(candidate);
+    dbg(`dc ${peer.name}: candidate applied (${candidate ? candidate.candidate : 'end of candidates'}).`);
+  }
+  catch (e) { log(`candidate from ${peer.name} refused: ${e.message}`); }
+}
+
+async function flushCandidates(peer) {
+  for (const candidate of peer.pending.splice(0)) { await addCandidate(peer, candidate); }
+}
+
+async function offerTo(info) {
+  const peer = createLink(info.peerId, info.name);
+  const channel = peer.pc.createDataChannel(`chat-${me}-${peer.peerId}`);
+  wireChannel(peer, channel);
+  const offer = await peer.pc.createOffer();
+  await peer.pc.setLocalDescription(offer);
+  signal(peer.peerId, 'offer', { type: offer.type, sdp: offer.sdp });
+}
+
+async function handleOffer(from, payload) {
+  const peer = createLink(from);
+  await peer.pc.setRemoteDescription(payload);
+  await flushCandidates(peer);
+  const answer = await peer.pc.createAnswer();
+  await peer.pc.setLocalDescription(answer);
+  signal(from, 'answer', { type: answer.type, sdp: answer.sdp });
+}
+
+async function handleMessage(data) {
+  const message = JSON.parse(data);
+  dbg(`ws rx ${message.type}${message.kind ? '/' + message.kind : ''} from=${message.from ?? '-'} to=${message.to ?? '-'} (${data.length} bytes)`);
+  switch (message.type) {
+    case 'welcome':
+      me = message.peerId;
+      $('status').textContent = `Connected as ${me}.`;
+      $('input').disabled = false;
+      $('send').disabled = false;
+      $('connect').textContent = 'Disconnect';
+      for (const peerInfo of message.peers ?? []) { await offerTo(peerInfo); }
+      break;
+    case 'peer-joined':
+      createLink(message.peerId, message.name);
+      log(`${message.name} joined.`);
+      break;
+    case 'peer-left': {
+      const peer = peers.get(message.peerId);
+      if (peer) { peer.pc?.close(); peers.delete(message.peerId); renderPeers(); }
+      log(`${message.peerId} left.`);
+      break;
+    }
+    case 'signal':
+      if (message.to !== me) { return; }
+      if (message.kind === 'offer') { await handleOffer(message.from, message.payload); }
+      else if (message.kind === 'answer') {
+        const peer = peers.get(message.from);
+        if (peer?.pc) {
+          await peer.pc.setRemoteDescription(message.payload);
+          await flushCandidates(peer);
+        }
+      } else if (message.kind === 'candidate') {
+        const peer = peers.get(message.from);
+        if (!peer) { log(`dropped a candidate from unknown peer ${message.from}.`); return; }
+        const payload = message.payload;
+        await addCandidate(peer, payload && payload.candidate ? payload : null);
+      }
+      break;
+  }
+}
+
+function disconnect() {
+  for (const peer of peers.values()) { peer.pc?.close(); }
+  peers.clear();
+  ws?.close();
+  ws = null;
+  me = null;
+  renderPeers();
+  $('status').textContent = 'Not connected.';
+  $('input').disabled = true;
+  $('send').disabled = true;
+  $('connect').textContent = 'Connect';
+}
+
+$('connect').onclick = () => {
+  saveSettings();
+  if (ws) { disconnect(); return; }
+  const socket = new WebSocket($('server').value);
+  ws = socket;
+  socket.onopen = () => {
+    dbg('ws open.');
+    const join = JSON.stringify({ type: 'join', room: $('room').value, name: $('name').value });
+    dbg(`ws tx join (${join.length} bytes)`);
+    socket.send(join);
+  };
+  socket.onmessage = (e) => handleMessage(e.data).catch((err) => log(`signaling failed: ${err.message}`));
+  // The closing handshake is async, so a stale socket's close must not tear down a newer one.
+  socket.onclose = () => { if (ws === socket) { disconnect(); } };
+  socket.onerror = () => { if (ws === socket) { $('status').textContent = 'Connection failed.'; } };
+};
+
+async function sendMessage() {
+  const text = $('input').value;
+  if (!text) { return; }
+  for (const peer of peers.values()) {
+    if (peer.channel?.readyState === 'open') { peer.channel.send(text); }
+  }
+  log(`${$('name').value} (me): ${text}`, false);
+  $('input').value = '';
+}
+
+$('send').onclick = sendMessage;
+$('input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { sendMessage(); } });
+</script>
+</body>
+</html>
