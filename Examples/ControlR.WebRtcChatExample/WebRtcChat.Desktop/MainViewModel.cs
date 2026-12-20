@@ -2,6 +2,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ControlR.WebRtc.PeerConnection;
 using System.Collections.ObjectModel;
 
 namespace ControlR.WebRtcChatExample.Desktop;
@@ -29,7 +30,47 @@ public partial class MainViewModel : ObservableObject
 
   [ObservableProperty]
   public partial string Status { get; set; } = "Not connected.";
+
+  [ObservableProperty]
+  public partial string StunUrl { get; set; } = "stun:stun.l.google.com:19302";
   public ObservableCollection<string> Transcript { get; } = [];
+
+  [ObservableProperty]
+  public partial string TurnCredential { get; set; } = string.Empty;
+
+  [ObservableProperty]
+  public partial string TurnUrl { get; set; } = string.Empty;
+
+  [ObservableProperty]
+  public partial string TurnUsername { get; set; } = string.Empty;
+
+  [ObservableProperty]
+  public partial bool UseLoopbackCandidates { get; set; }
+
+  private RTCConfiguration BuildConfiguration()
+  {
+    List<RTCIceServer> iceServers = [];
+
+    if (!string.IsNullOrWhiteSpace(StunUrl))
+    {
+      iceServers.Add(new RTCIceServer([StunUrl.Trim()]));
+    }
+
+    if (!string.IsNullOrWhiteSpace(TurnUrl))
+    {
+      iceServers.Add(
+        new RTCIceServer(
+          [TurnUrl.Trim()],
+          string.IsNullOrWhiteSpace(TurnUsername) ? null : TurnUsername.Trim(),
+          string.IsNullOrWhiteSpace(TurnCredential) ? null : TurnCredential));
+    }
+
+    return new RTCConfiguration
+    {
+      IceServers = iceServers,
+      IncludeLoopbackCandidates = UseLoopbackCandidates
+    };
+  }
 
   [RelayCommand]
   private async Task Connect()
@@ -46,7 +87,7 @@ public partial class MainViewModel : ObservableObject
       return;
     }
 
-    var client = new ChatClient(uri, Room, DisplayName);
+    var client = new ChatClient(uri, Room, DisplayName, BuildConfiguration());
     client.ActivityLogged += message =>
     {
       if (ReferenceEquals(_client, client))

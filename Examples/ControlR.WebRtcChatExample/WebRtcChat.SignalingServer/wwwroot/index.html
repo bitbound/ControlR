@@ -60,6 +60,12 @@ function log(text, activity = true) {
   $('transcript').scrollTop = $('transcript').scrollHeight;
 }
 
+function dbg(text) {
+  const stamp = new Date().toISOString().slice(11, 23);
+  console.log(`${stamp} ${text}`);
+  log(`${stamp} ${text}`);
+}
+
 function renderPeers() {
   const box = $('peers');
   box.textContent = '';
@@ -72,23 +78,27 @@ function renderPeers() {
 }
 
 function iceConfig() {
+  const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
   const url = $('turnUrl').value.trim();
-  if (!url) { return {}; }
-  return { iceServers: [{ urls: url, username: $('turnUser').value, credential: $('turnPass').value }] };
+  if (url) { iceServers.push({ urls: url, username: $('turnUser').value, credential: $('turnPass').value }); }
+  return { iceServers };
 }
 
 function signal(to, kind, payload) {
   if (!ws || ws.readyState !== WebSocket.OPEN) { return; }
   const message = { type: 'signal', from: me, to, kind };
   if (payload !== undefined && payload !== null) { message.payload = payload; }
-  ws.send(JSON.stringify(message));
+  const json = JSON.stringify(message);
+  dbg(`ws tx signal/${kind} to ${to} (${json.length} bytes)`);
+  ws.send(json);
 }
 
 function wireChannel(peer, channel) {
   peer.channel = channel;
-  channel.onopen = renderPeers;
-  channel.onclose = renderPeers;
-  channel.onmessage = (e) => log(`${peer.name}: ${e.data}`, false);
+  dbg(`dc ${peer.name}: channel "${channel.label}" wired (id ${channel.id}).`);
+  channel.onopen = () => { dbg(`dc ${peer.name}: channel open.`); renderPeers(); };
+  channel.onclose = () => { dbg(`dc ${peer.name}: channel closed.`); renderPeers(); };
+  channel.onmessage = (e) => { dbg(`dc ${peer.name}: rx text ${e.data.length} bytes`); log(`${peer.name}: ${e.data}`, false); };
   renderPeers();
 }
 
@@ -101,16 +111,29 @@ function createLink(peerId, name) {
   if (name) { peer.name = name; }
   if (!peer.pc) {
     peer.pc = new RTCPeerConnection(iceConfig());
-    peer.pc.onicecandidate = (e) => signal(peerId, 'candidate', e.candidate ?? undefined);
-    peer.pc.onconnectionstatechange = () => log(`${peer.name} is ${peer.pc.connectionState}.`);
+    dbg(`pc created for ${peer.name}.`);
+    peer.pc.onicecandidate = (e) => {
+      dbg(`pc ${peer.name}: gathered ${e.candidate ? e.candidate.candidate : '(end of candidates)'}`);
+      signal(peerId, 'candidate', e.candidate ?? undefined);
+    };
+    peer.pc.onconnectionstatechange = () => dbg(`pc ${peer.name}: connection state ${peer.pc.connectionState}.`);
+    peer.pc.oniceconnectionstatechange = () => dbg(`pc ${peer.name}: ice connection state ${peer.pc.iceConnectionState}.`);
+    peer.pc.onicegatheringstatechange = () => dbg(`pc ${peer.name}: gathering state ${peer.pc.iceGatheringState}.`);
     peer.pc.ondatachannel = (e) => wireChannel(peer, e.channel);
   }
   return peer;
 }
 
 async function addCandidate(peer, candidate) {
-  if (!peer.pc.remoteDescription) { peer.pending.push(candidate); return; }
-  try { await peer.pc.addIceCandidate(candidate); }
+  if (!peer.pc.remoteDescription) {
+    dbg(`pc ${peer.name}: buffering candidate, no remote description yet (${peer.pending.length + 1} held).`);
+    peer.pending.push(candidate);
+    return;
+  }
+  try {
+    await peer.pc.addIceCandidate(candidate);
+    dbg(`dc ${peer.name}: candidate applied (${candidate ? candidate.candidate : 'end of candidates'}).`);
+  }
   catch (e) { log(`candidate from ${peer.name} refused: ${e.message}`); }
 }
 
@@ -138,6 +161,7 @@ async function handleOffer(from, payload) {
 
 async function handleMessage(data) {
   const message = JSON.parse(data);
+  dbg(`ws rx ${message.type}${message.kind ? '/' + message.kind : ''} from=${message.from ?? '-'} to=${message.to ?? '-'} (${data.length} bytes)`);
   switch (message.type) {
     case 'welcome':
       me = message.peerId;
@@ -193,8 +217,12 @@ $('connect').onclick = () => {
   if (ws) { disconnect(); return; }
   const socket = new WebSocket($('server').value);
   ws = socket;
-  socket.onopen = () => socket.send(JSON.stringify({
-    type: 'join', room: $('room').value, name: $('name').value }));
+  socket.onopen = () => {
+    dbg('ws open.');
+    const join = JSON.stringify({ type: 'join', room: $('room').value, name: $('name').value });
+    dbg(`ws tx join (${join.length} bytes)`);
+    socket.send(join);
+  };
   socket.onmessage = (e) => handleMessage(e.data).catch((err) => log(`signaling failed: ${err.message}`));
   // The closing handshake is async, so a stale socket's close must not tear down a newer one.
   socket.onclose = () => { if (ws === socket) { disconnect(); } };

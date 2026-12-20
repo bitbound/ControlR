@@ -22,6 +22,17 @@
           MinWidth="96" />
       </StackPanel>
       <TextBlock Text="{Binding Status}" Foreground="Gray" TextWrapping="Wrap" />
+      <Expander Header="ICE servers (applied on Connect)">
+        <StackPanel Spacing="6" Margin="0,6,0,0">
+          <TextBox Text="{Binding StunUrl}" PlaceholderText="stun:host:port (blank for none)" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBox Text="{Binding TurnUrl}" Width="200" PlaceholderText="turn:host:3478 (optional)" />
+            <TextBox Text="{Binding TurnUsername}" Width="110" PlaceholderText="username" />
+            <TextBox Text="{Binding TurnCredential}" Width="140" PlaceholderText="credential" />
+          </StackPanel>
+          <CheckBox IsChecked="{Binding UseLoopbackCandidates}" Content="Include loopback candidates (same-machine peers)" />
+        </StackPanel>
+      </Expander>
       <ItemsControl ItemsSource="{Binding Peers}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
