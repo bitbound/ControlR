@@ -12,13 +12,13 @@ public partial class MainViewModel : ObservableObject
 
   [ObservableProperty]
   public partial string ConnectLabel { get; set; } = "Connect";
+  public ObservableCollection<string> DebugLog { get; } = [];
 
   [ObservableProperty]
   public partial string DisplayName { get; set; } = "desktop";
 
   [ObservableProperty]
   public partial string InputText { get; set; } = string.Empty;
-
   public ObservableCollection<PeerRow> Peers { get; } = [];
 
   [ObservableProperty]
@@ -29,7 +29,6 @@ public partial class MainViewModel : ObservableObject
 
   [ObservableProperty]
   public partial string Status { get; set; } = "Not connected.";
-
   public ObservableCollection<string> Transcript { get; } = [];
 
   [RelayCommand]
@@ -60,6 +59,22 @@ public partial class MainViewModel : ObservableObject
       if (ReferenceEquals(_client, client))
       {
         Dispatcher.UIThread.Post(() => Transcript.Add($"{from}: {text}"));
+      }
+    };
+    client.DebugLogged += message =>
+    {
+      if (ReferenceEquals(_client, client))
+      {
+        Dispatcher.UIThread.Post(() =>
+        {
+          DebugLog.Add(message);
+
+          // A long-lived session gathers candidates every connection; keep the panel bounded.
+          while (DebugLog.Count > 2000)
+          {
+            DebugLog.RemoveAt(0);
+          }
+        });
       }
     };
     client.PeersChanged += () =>
@@ -97,6 +112,7 @@ public partial class MainViewModel : ObservableObject
     ConnectLabel = "Connect";
     Status = "Not connected.";
     Peers.Clear();
+    DebugLog.Clear();
   }
 
   private void RefreshPeers()

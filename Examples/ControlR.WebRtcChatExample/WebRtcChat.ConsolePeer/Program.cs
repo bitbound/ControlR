@@ -19,6 +19,10 @@ await using var client = new ChatClient(new Uri(server), room, name, configurati
 
 client.ActivityLogged += Console.WriteLine;
 client.ChatMessageReceived += (from, text) => Console.WriteLine($"{from}: {text}");
+if (args.Contains("--debug", StringComparer.Ordinal))
+{
+  client.DebugLogged += Console.WriteLine;
+}
 
 await client.Connect();
 Console.WriteLine($"Connected as {client.PeerId}. Type messages, Enter to send. Ctrl+C quits.");

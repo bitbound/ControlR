@@ -54,6 +54,16 @@
         KeyDown="OnInputKeyDown" />
       <Button Content="Send" Command="{Binding SendCommand}" MinWidth="96" />
     </StackPanel>
-    <ListBox ItemsSource="{Binding Transcript}" />
+    <TabControl>
+      <TabItem Header="Chat">
+        <ListBox ItemsSource="{Binding Transcript}" />
+      </TabItem>
+      <TabItem Header="Debug">
+        <ListBox
+          ItemsSource="{Binding DebugLog}"
+          FontFamily="Consolas,Menlo,monospace"
+          FontSize="11" />
+      </TabItem>
+    </TabControl>
   </DockPanel>
 </Window>

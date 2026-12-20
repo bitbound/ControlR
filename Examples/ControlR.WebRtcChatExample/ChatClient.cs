@@ -39,6 +39,7 @@ public sealed class ChatClient : IAsyncDisposable
   }
 
   public event Action<string>? ActivityLogged;
+  public event Action<string>? DebugLogged;
   public event Action<string, string>? ChatMessageReceived;
   public event Action? PeersChanged;
 
@@ -61,8 +62,10 @@ public sealed class ChatClient : IAsyncDisposable
 
   public async Task Connect()
   {
+    Debug($"ws connecting to {_serverUri}.");
     _socket = new ClientWebSocket();
     await _socket.ConnectAsync(_serverUri, _shutdown.Token);
+    Debug("ws open.");
     await SendEnvelope(new ChatEnvelope { Type = "join", Room = _room, Name = _displayName });
     _ = Task.Run(() => Receive());
   }
@@ -115,6 +118,7 @@ public sealed class ChatClient : IAsyncDisposable
         // The channel can leave Open between the snapshot and the write, and an oversized paste
         // exceeds the message cap. One closed peer must not fail the broadcast or fault the caller.
         Log($"dropped a message: {ex.Message}");
+        Debug($"dc tx dropped: {ex.Message}");
       }
     }
   }
@@ -125,6 +129,7 @@ public sealed class ChatClient : IAsyncDisposable
     {
       await connection.AddIceCandidateAsync(candidate);
       Log($"applied candidate to {link.Name}: {candidate?.Candidate ?? "(end of candidates)"}");
+      Debug($"dc {link.Name}: candidate applied ({candidate?.Candidate ?? "end of candidates"}).");
     }
     catch (ArgumentException ex)
     {
@@ -132,6 +137,7 @@ public sealed class ChatClient : IAsyncDisposable
       // the facade refuses them at the door. Dropping keeps the loop alive. The pair still meets
       // on any usable candidate both sides were given.
       Log($"dropping candidate from {link.Name}: {ex.Message}");
+      Debug($"dc {link.Name}: candidate refused: {ex.Message}");
     }
   }
 
@@ -143,6 +149,7 @@ public sealed class ChatClient : IAsyncDisposable
     connection.ConnectionStateChange += state =>
     {
       Log($"{link.Name} is {state}.");
+      Debug($"pc {link.Name}: connection state {state}.");
       if (state == RTCPeerConnectionState.Connected && link.IsOfferer && !link.ChannelOpened)
       {
         _ = OpenOfferedChannel(link);
@@ -154,15 +161,29 @@ public sealed class ChatClient : IAsyncDisposable
         _ = RetireLink(link, $"{link.Name} failed to connect.");
       }
     };
-    connection.DataChannelReceived += channel => WireChannel(link, channel);
+    connection.DataChannelReceived += channel =>
+    {
+      Debug($"dc {link.Name}: peer opened channel \"{channel.Label}\" (id {channel.Id}).");
+      WireChannel(link, channel);
+    };
     connection.IceCandidateGenerated += candidate =>
     {
       Log($"gathered for {link.Name}: {candidate.Candidate}");
+      Debug($"pc {link.Name}: gathered {candidate.Candidate}");
       _ = SignalSafely(link.PeerId, "candidate", candidate);
     };
-    connection.IceGatheringCompleted += () => _ = SignalSafely(link.PeerId, "candidate", null);
+    connection.IceGatheringCompleted += () =>
+    {
+      Debug($"pc {link.Name}: gathering complete.");
+      _ = SignalSafely(link.PeerId, "candidate", null);
+    };
 
     return connection;
+  }
+
+  private void Debug(string message)
+  {
+    DebugLogged?.Invoke($"{DateTime.Now:HH:mm:ss.fff} {message}");
   }
 
   private async Task DisposeConnection(RTCPeerConnection? connection)
@@ -184,6 +205,11 @@ public sealed class ChatClient : IAsyncDisposable
 
   private async Task FlushPendingCandidates(PeerLink link, RTCPeerConnection connection)
   {
+    if (link.PendingCandidates.Count > 0)
+    {
+      Debug($"pc {link.Name}: flushing {link.PendingCandidates.Count} buffered candidates.");
+    }
+
     foreach (var candidate in link.PendingCandidates)
     {
       await ApplyCandidate(link, connection, candidate);
@@ -286,6 +312,7 @@ public sealed class ChatClient : IAsyncDisposable
     // A peer's candidates ride separate relay hops from its offer, so they can arrive first.
     if (link.Connection is not { } connection)
     {
+      Debug($"pc {link.Name}: buffering candidate, no connection yet ({link.PendingCandidates.Count + 1} held).");
       link.PendingCandidates.Add(candidate);
       return;
     }
@@ -342,6 +369,7 @@ public sealed class ChatClient : IAsyncDisposable
     {
       // One peer's bad payload must not take the receive loop, and with it every other session.
       Log($"could not process {envelope.Kind} from {from}: {ex.Message}");
+      Debug($"ws {envelope.Kind} from {from} failed: {ex}");
     }
   }
 
@@ -395,6 +423,7 @@ public sealed class ChatClient : IAsyncDisposable
 
       var channel = await connection.CreateDataChannelAsync($"chat-{_peerId}-{link.PeerId}");
 
+      Debug($"dc {link.Name}: opened channel \"{channel.Label}\" (id {channel.Id}).");
       WireChannel(link, channel);
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
@@ -405,6 +434,7 @@ public sealed class ChatClient : IAsyncDisposable
       }
 
       Log($"could not open the channel to {link.Name}: {ex.Message}");
+      Debug($"dc {link.Name}: opening failed: {ex}");
     }
   }
 
@@ -425,6 +455,7 @@ public sealed class ChatClient : IAsyncDisposable
             result = await socket.ReceiveAsync(buffer, _shutdown.Token);
             if (result.MessageType == WebSocketMessageType.Close)
             {
+              Debug("ws closed by the server.");
               return;
             }
 
@@ -432,20 +463,23 @@ public sealed class ChatClient : IAsyncDisposable
           }
           while (!result.EndOfMessage);
 
+          Debug($"ws rx {text.Length} bytes");
           await Handle(JsonSerializer.Deserialize<ChatEnvelope>(text.ToString(), ChatJson.Options));
         }
         catch (OperationCanceledException)
         {
           return;
         }
-        catch (WebSocketException)
+        catch (WebSocketException ex)
         {
+          Debug($"ws failed: {ex.Message}");
           return;
         }
         catch (Exception ex)
         {
           // One malformed frame must not end signaling for every session.
           Log($"could not process a frame: {ex.Message}");
+          Debug($"frame failed: {ex}");
         }
       }
     }
@@ -486,6 +520,7 @@ public sealed class ChatClient : IAsyncDisposable
     }
 
     var json = JsonSerializer.Serialize(envelope, ChatJson.Options);
+    Debug($"ws tx {envelope.Type}{(envelope.Kind is { } kind ? $"/{kind} to {envelope.To}" : string.Empty)} ({json.Length} bytes)");
     await _sendLock.WaitAsync(_shutdown.Token);
 
     try
@@ -525,6 +560,7 @@ public sealed class ChatClient : IAsyncDisposable
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
       Log($"could not send {kind} to {to}: {ex.Message}");
+      Debug($"ws signal {kind} to {to} failed: {ex}");
     }
   }
 
@@ -542,11 +578,24 @@ public sealed class ChatClient : IAsyncDisposable
     {
       if (message.IsText)
       {
+        Debug($"dc {link.Name}: rx text {message.Data.Length} bytes");
         ChatMessageReceived?.Invoke(link.Name, Encoding.UTF8.GetString(message.Data.Span));
       }
+      else
+      {
+        Debug($"dc {link.Name}: rx binary {message.Data.Length} bytes, ignored");
+      }
     };
-    channel.Opened += () => PeersChanged?.Invoke();
-    channel.Closed += () => PeersChanged?.Invoke();
+    channel.Opened += () =>
+    {
+      Debug($"dc {link.Name}: channel \"{channel.Label}\" open (id {channel.Id}).");
+      PeersChanged?.Invoke();
+    };
+    channel.Closed += () =>
+    {
+      Debug($"dc {link.Name}: channel \"{channel.Label}\" closed.");
+      PeersChanged?.Invoke();
+    };
     PeersChanged?.Invoke();
   }
 
