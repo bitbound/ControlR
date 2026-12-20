@@ -1,9 +1,11 @@
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 using ControlR.Libraries.Api.Contracts.Hubs.Clients;
+using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Hubs;
 using ControlR.Web.Server.Services.WebRtc;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System.Security.Claims;
 
@@ -13,8 +15,10 @@ namespace ControlR.Web.Server.Tests;
 // after the possession token admitted the sender. These pin both halves.
 public class WebRtcSessionHubTests
 {
+  private static readonly Guid _tenantId = Guid.NewGuid();
   private readonly Dictionary<string, Mock<IWebRtcSessionHubClient>> _proxies = [];
   private readonly WebRtcSessionRegistry _registry = new();
+  private readonly Dictionary<string, Guid> _userIds = [];
 
   [Fact]
   public async Task JoinWebRtcSession_FirstParticipant_ReceivesItsOwnToken()
@@ -41,18 +45,6 @@ public class WebRtcSessionHubTests
   }
 
   [Fact]
-  public async Task JoinWebRtcSession_SecondParticipantWithoutTheToken_IsRejected()
-  {
-    _ = await CreateHub("conn-1").JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
-
-    var result = await CreateHub("conn-2")
-      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
-
-    Assert.False(result.IsSuccess);
-    Assert.Equal(OperationFailureCode.PermissionDenied, result.FailureCode);
-  }
-
-  [Fact]
   public async Task JoinWebRtcSession_SecondParticipantWithAPaddedToken_IsRejected()
   {
     var joined = await CreateHub("conn-1").JoinWebRtcSession(
@@ -60,6 +52,18 @@ public class WebRtcSessionHubTests
 
     var result = await CreateHub("conn-2").JoinWebRtcSession(
       new JoinWebRtcSessionRequestDto("session-1", " " + joined.Value + " "));
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal(OperationFailureCode.PermissionDenied, result.FailureCode);
+  }
+
+  [Fact]
+  public async Task JoinWebRtcSession_SecondParticipantWithoutTheToken_IsRejected()
+  {
+    _ = await CreateHub("conn-1").JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
+
+    var result = await CreateHub("conn-2")
+      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
 
     Assert.False(result.IsSuccess);
     Assert.Equal(OperationFailureCode.PermissionDenied, result.FailureCode);
@@ -94,24 +98,59 @@ public class WebRtcSessionHubTests
   }
 
   [Fact]
-  public async Task JoinWebRtcSession_WhenTheUserIsAtItsSessionLimit_IsRejected()
+  public async Task JoinWebRtcSession_WhenOnePrincipalIsAtItsSessionLimit_OtherPrincipalsAreUnaffected()
   {
+    // One principal spread over many connections is still one principal: the cap keys on the
+    // durable claims, not the connection.
     for (var i = 0; i < WebRtcSessionRegistry.MaxSessionsPerUser; i++)
     {
-      var hub = CreateHub($"conn-{i}", "user-a");
-      var joined = await hub.JoinWebRtcSession(new JoinWebRtcSessionRequestDto($"session-{i}", null));
+      var joined = await CreateHub($"conn-{i}", "user-a")
+        .JoinWebRtcSession(new JoinWebRtcSessionRequestDto($"session-{i}", null));
       Assert.True(joined.IsSuccess);
     }
 
     var eleventh = await CreateHub("conn-over", "user-a")
       .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-over", null));
-
     Assert.False(eleventh.IsSuccess);
 
-    // A different user is unaffected by the first user's footprint.
     var other = await CreateHub("conn-b", "user-b")
       .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-b", null));
     Assert.True(other.IsSuccess);
+  }
+
+  [Fact]
+  public async Task JoinWebRtcSession_WhenTheCallerClaimsAreUnusable_IsRejected()
+  {
+    var clients = new Mock<IHubCallerClients<IWebRtcSessionHubClient>>();
+    var hub = new WebRtcSessionHub(_registry, NullLogger<WebRtcSessionHub>.Instance)
+    {
+      Clients = clients.Object,
+      Context = new TestHubCallerContext("conn-anon", new ClaimsPrincipal())
+    };
+
+    var result = await hub.JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal(OperationFailureCode.PermissionDenied, result.FailureCode);
+  }
+
+  [Fact]
+  public async Task JoinWebRtcSession_WhenTheUserLeavesASession_TheSlotOpensAgain()
+  {
+    var hubs = new List<WebRtcSessionHub>();
+    for (var i = 0; i < WebRtcSessionRegistry.MaxSessionsPerUser; i++)
+    {
+      var hub = CreateHub($"conn-{i}", "user-a");
+      hubs.Add(hub);
+      var joined = await hub.JoinWebRtcSession(new JoinWebRtcSessionRequestDto($"session-{i}", null));
+      Assert.True(joined.IsSuccess);
+    }
+
+    _ = await hubs[0].LeaveWebRtcSession(new LeaveWebRtcSessionRequestDto("session-0"));
+
+    var replacement = await CreateHub("conn-replacement", "user-a")
+      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-new", null));
+    Assert.True(replacement.IsSuccess);
   }
 
   [Fact]
@@ -175,6 +214,27 @@ public class WebRtcSessionHubTests
       .SendSdpOffer(new WebRtcSdpMessageDto("session-1", "offer", "v=0"));
     Assert.False(relay.IsSuccess);
     Assert.Equal(OperationFailureCode.NotFound, relay.FailureCode);
+  }
+
+  [Fact]
+  public async Task OnDisconnectedAsync_WhenAPeerSendThrows_StillNotifiesTheOtherPeers()
+  {
+    var shared = CreateHub("conn-1");
+    var first = await shared.JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", null));
+    var second = await shared.JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-2", null));
+    _ = await CreateHub("conn-2", "user-b")
+      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-1", first.Value));
+    var peerTwo = await CreateHub("conn-3", "user-c")
+      .JoinWebRtcSession(new JoinWebRtcSessionRequestDto("session-2", second.Value));
+    PeerProxy("conn-2")
+      .Setup(x => x.PeerGone(It.IsAny<WebRtcPeerGoneDto>()))
+      .ThrowsAsync(new InvalidOperationException("the peer vanished mid-invocation"));
+
+    await shared.OnDisconnectedAsync(exception: null);
+
+    PeerProxy("conn-3").Verify(
+      x => x.PeerGone(new WebRtcPeerGoneDto("session-2", peerTwo.Value)),
+      Times.Once);
   }
 
   [Fact]
@@ -304,7 +364,7 @@ public class WebRtcSessionHubTests
   private static WebRtcSessionHub CreateHubWithRegistry(
     WebRtcSessionRegistry registry,
     string connectionId,
-    string? userIdentifier,
+    ClaimsPrincipal principal,
     Dictionary<string, Mock<IWebRtcSessionHubClient>> proxies)
   {
     var clients = new Mock<IHubCallerClients<IWebRtcSessionHubClient>>();
@@ -312,10 +372,10 @@ public class WebRtcSessionHubTests
       .Setup(x => x.Client(It.IsAny<string>()))
       .Returns((string id) => GetProxy(proxies, id).Object);
 
-    return new WebRtcSessionHub(registry)
+    return new WebRtcSessionHub(registry, NullLogger<WebRtcSessionHub>.Instance)
     {
       Clients = clients.Object,
-      Context = new TestHubCallerContext(connectionId, userIdentifier)
+      Context = new TestHubCallerContext(connectionId, principal)
     };
   }
 
@@ -332,8 +392,8 @@ public class WebRtcSessionHubTests
     return proxy;
   }
 
-  private WebRtcSessionHub CreateHub(string connectionId, string? userIdentifier = null) =>
-    CreateHubWithRegistry(_registry, connectionId, userIdentifier, _proxies);
+  private WebRtcSessionHub CreateHub(string connectionId, string? userKey = null) =>
+    CreateHubWithRegistry(_registry, connectionId, CreatePrincipal(userKey ?? connectionId), _proxies);
 
   private async Task<(WebRtcSessionHub Offerer, WebRtcSessionHub Answerer)> CreateJoinedPair()
   {
@@ -345,6 +405,24 @@ public class WebRtcSessionHubTests
     return (offerer, answerer);
   }
 
+  private ClaimsPrincipal CreatePrincipal(string userKey)
+  {
+    if (!_userIds.TryGetValue(userKey, out var userId))
+    {
+      userId = Guid.NewGuid();
+      _userIds[userKey] = userId;
+    }
+
+    var identity = new ClaimsIdentity(
+      [
+        new Claim(PrincipalClaimTypes.PrincipalType, PrincipalClaimValues.User),
+        new Claim(PrincipalClaimTypes.PrincipalId, userId.ToString()),
+        new Claim(UserClaimTypes.TenantId, _tenantId.ToString())
+      ],
+      "Test");
+    return new ClaimsPrincipal(identity);
+  }
+
   private Mock<IWebRtcSessionHubClient> PeerProxy(string connectionId) =>
     GetProxy(_proxies, connectionId);
 
@@ -352,18 +430,18 @@ public class WebRtcSessionHubTests
   {
     private readonly CancellationTokenSource _connectionAborted = new();
 
-    public TestHubCallerContext(string connectionId, string? userIdentifier)
+    public TestHubCallerContext(string connectionId, ClaimsPrincipal user)
     {
       ConnectionId = connectionId;
-      UserIdentifier = userIdentifier;
+      User = user;
     }
 
     public override CancellationToken ConnectionAborted => _connectionAborted.Token;
     public override string ConnectionId { get; }
     public override IFeatureCollection Features { get; } = new FeatureCollection();
     public override IDictionary<object, object?> Items { get; } = new Dictionary<object, object?>();
-    public override ClaimsPrincipal User { get; } = new();
-    public override string? UserIdentifier { get; }
+    public override ClaimsPrincipal User { get; }
+    public override string? UserIdentifier => null;
 
     public override void Abort()
     {

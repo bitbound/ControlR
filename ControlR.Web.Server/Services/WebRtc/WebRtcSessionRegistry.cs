@@ -59,13 +59,12 @@ public sealed class WebRtcSessionRegistry
       {
         if (session.Participants.TryGetValue(connectionId, out var existing))
         {
-          return new JoinResult(true, existing.Token, null, OperationFailureCode.Unknown);
+          return new JoinResult(existing.Token, null, OperationFailureCode.Unknown);
         }
 
         if (session.Participants.Count >= MaxParticipants)
         {
           return new JoinResult(
-            false,
             null,
             "The session already has two participants.",
             OperationFailureCode.AlreadyExists);
@@ -75,7 +74,6 @@ public sealed class WebRtcSessionRegistry
             !TokensMatch(session.Participants.Values.First().Token, presentedToken))
         {
           return new JoinResult(
-            false,
             null,
             "The session token is invalid.",
             OperationFailureCode.PermissionDenied);
@@ -84,7 +82,6 @@ public sealed class WebRtcSessionRegistry
       else if (_sessions.Count >= MaxSessions)
       {
         return new JoinResult(
-          false,
           null,
           "The server is at its session limit.",
           OperationFailureCode.Unknown);
@@ -94,7 +91,6 @@ public sealed class WebRtcSessionRegistry
       if (userSessions.Count >= MaxSessionsPerUser)
       {
         return new JoinResult(
-          false,
           null,
           "The user is at its session limit.",
           OperationFailureCode.Unknown);
@@ -116,7 +112,7 @@ public sealed class WebRtcSessionRegistry
 
       _ = sessionsForConnection.Add(sessionId);
       _ = userSessions.Add(sessionId);
-      return new JoinResult(true, token, null, OperationFailureCode.Unknown);
+      return new JoinResult(token, null, OperationFailureCode.Unknown);
     }
   }
 
@@ -244,12 +240,11 @@ public sealed class WebRtcSessionRegistry
   }
 
   public sealed record JoinResult(
-    bool Success,
     string? ConnectionToken,
     string? FailureReason,
     OperationFailureCode FailureCode);
 
-  public sealed record LeaveNote(string SessionId, string? PeerConnectionId, string? PeerToken);
+  public sealed record LeaveNote(string SessionId, string? PeerConnectionId, string? SurvivorToken);
 
   private sealed record Participant(string Token, string UserKey);
 

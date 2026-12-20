@@ -16,8 +16,9 @@ public interface IWebRtcSessionHub
   /// peer out of band; a later joiner must present that token. The return value is the caller's own
   /// token, which it forwards to whoever it wants as its peer. A token belongs to a participant,
   /// not to the session, so a peer that loses its connection rejoins by presenting the surviving
-  /// peer's token, which <see cref="Clients.IWebRtcSessionHubClient.PeerGone"/> delivers to that
-  /// peer. Both peers should forward their own token before any drop.
+  /// peer's token. <see cref="Clients.IWebRtcSessionHubClient.PeerGone"/> delivers that token to
+  /// the survivor as <see cref="Dtos.HubDtos.WebRtcPeerGoneDto.OwnToken"/>. Both peers should
+  /// forward their own token before any drop.
   /// </summary>
   Task<HubResult<string>> JoinWebRtcSession(JoinWebRtcSessionRequestDto request);
 
