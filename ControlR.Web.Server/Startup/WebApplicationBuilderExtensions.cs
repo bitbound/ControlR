@@ -8,8 +8,6 @@ using ControlR.Web.Server.Components.Account;
 using ControlR.Web.Server.Constants;
 using ControlR.Libraries.WebSocketRelay.Common.Extensions;
 using ControlR.Web.Server.Services.Users;
-using ControlR.Web.Server.Services.WebRtc;
-using ControlR.WebRtc.Turn;
 using ControlR.Web.Server.Services.Tenants;
 using ControlR.Web.Server.Services.LogonTokens;
 using ControlR.Web.Client.Services;
@@ -89,26 +87,6 @@ public static class WebApplicationBuilderExtensions
 
     builder.Services.Configure<BootstrapOptions>(
       builder.Configuration.GetSection(BootstrapOptions.SectionKey));
-
-    builder.Services.Configure<WebRtcOptions>(
-      builder.Configuration.GetSection(WebRtcOptions.SectionKey));
-
-    // Out-of-range mint lifetimes would silently degrade every credential fetch to the static
-    // servers, so the misconfiguration fails here instead, at startup. Only a configured secret
-    // consumes the value, and the window is wider than the mint's 1 s protocol floor: a client
-    // on a real network must finish ICE gathering and the Allocate round trip inside the
-    // credential's life.
-    var webRtcOptions = builder.Configuration
-      .GetSection(WebRtcOptions.SectionKey)
-      .Get<WebRtcOptions>() ?? new WebRtcOptions();
-
-    if (!string.IsNullOrWhiteSpace(webRtcOptions.TurnSecret)
-        && (webRtcOptions.TurnCredentialLifetime < WebRtcOptions.MinConfiguredCredentialLifetime
-            || webRtcOptions.TurnCredentialLifetime > TurnLongTermCredentials.MaxLifetime))
-    {
-      throw new InvalidOperationException(
-          $"WebRtc:TurnCredentialLifetime must be between {WebRtcOptions.MinConfiguredCredentialLifetime} and {TurnLongTermCredentials.MaxLifetime} when WebRtc:TurnSecret is set.");
-    }
 
     var appOptions = builder.Configuration
       .GetSection(AppOptions.SectionKey)
@@ -243,10 +221,6 @@ public static class WebApplicationBuilderExtensions
         AnonymousAuthRateLimitPolicy.Create());
 
       options.AddPolicy(
-        IceServersRateLimitPolicy.PolicyName,
-        IceServersRateLimitPolicy.Create());
-
-      options.AddPolicy(
         ScriptResultIntakeRateLimitPolicy.PolicyName,
         ScriptResultIntakeRateLimitPolicy.Create());
     });
@@ -291,11 +265,6 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddSingleton<IPublicUrlProvider, PublicUrlProvider>();
     builder.Services.AddSingleton(TimeProvider.System);
-    builder.Services.AddHttpClient<ICloudflareTurnApi, CloudflareTurnApi>(client =>
-    {
-      client.BaseAddress = new Uri(CloudflareTurnApi.BaseUrl);
-    });
-    builder.Services.AddScoped<IIceServerProvider, IceServerProvider>();
     builder.Services.AddSingleton<IFileProvider>(new PhysicalFileProvider(builder.Environment.ContentRootPath));
     builder.Services.AddSingleton<IMemoryProvider, MemoryProvider>();
     builder.Services.AddSingleton<IRetryer, Retryer>();
@@ -329,7 +298,6 @@ public static class WebApplicationBuilderExtensions
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ScriptScheduleBackgroundService>());
     builder.Services.AddSingleton<IAssistSessionCache, AssistSessionCache>();
     builder.Services.AddSingleton<IAssistJoinAttemptTracker, AssistJoinAttemptTracker>();
-    builder.Services.AddSingleton<WebRtcSessionRegistry>();
     builder.Services.AddSingleton<AssistSessionCleanupBackgroundService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<AssistSessionCleanupBackgroundService>());
     builder.Services.AddScoped<IAppDbSession, AppDbSession>();

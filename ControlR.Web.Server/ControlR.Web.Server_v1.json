@@ -5696,79 +5696,6 @@
         ]
       }
     },
-    "/api/v1/ice-servers": {
-      "get": {
-        "tags": [
-          "IceServers"
-        ],
-        "parameters": [
-          {
-            "name": "api-version",
-            "in": "query",
-            "description": "The requested API version",
-            "schema": {
-              "enum": [
-                "1.0"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/IceServersResponseDto"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IceServersResponseDto"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IceServersResponseDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ServiceAccountCredential": [ ]
-          },
-          {
-            "Cookie": [ ]
-          },
-          {
-            "PersonalAccessToken": [ ]
-          }
-        ]
-      }
-    },
     "/api/v1/installer-keys": {
       "post": {
         "tags": [
@@ -20565,48 +20492,6 @@
           }
         }
       },
-      "IceServerDto": {
-        "required": [
-          "urls",
-          "username",
-          "credential"
-        ],
-        "type": "object",
-        "properties": {
-          "urls": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "username": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "credential": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "IceServersResponseDto": {
-        "required": [
-          "items"
-        ],
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/IceServerDto"
-            }
-          }
-        }
-      },
       "ImageFormat": {
         "enum": [
           "Jpeg",
@@ -23421,9 +23306,6 @@
     },
     {
       "name": "EffectiveUserPreferences"
-    },
-    {
-      "name": "IceServers"
     },
     {
       "name": "InstallerKeys"

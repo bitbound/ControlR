@@ -13,7 +13,6 @@ public interface IControlrV1Api
   IDeviceTagsApi DeviceTags { get; }
   IEffectivePermissionsApi EffectivePermissions { get; }
   IEffectiveUserPreferencesApi EffectiveUserPreferences { get; }
-  IIceServersApi IceServers { get; }
   IInstallerKeysApi InstallerKeys { get; }
   IInvitesApi Invites { get; }
   ILogonTokensApi LogonTokens { get; }
