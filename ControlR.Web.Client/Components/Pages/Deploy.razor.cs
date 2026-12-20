@@ -12,32 +12,23 @@ public partial class Deploy
 {
   private readonly SemaphoreSlim _tagCapabilityLock = new(1, 1);
 
+  private InstallerKeyLimits? _activeKeyLimits;
   private bool _addTags;
   private bool _appendInstanceId = true;
-  private bool _autoDelete;
   private bool _canAssignDeviceTags;
   private bool _canReadCustomers;
   private IReadOnlyList<CustomerDto> _customers = [];
   private string? _deviceId;
   private IEnumerable<InstallerKeyDto> _existingKeys = [];
   private string? _existingKeySecretInput;
-  private string? _friendlyName;
-  private DateTime? _inputExpirationDate;
-  private TimeSpan? _inputExpirationTime;
   private Guid? _installerKeyId;
   private string? _installerKeySecret;
   private string? _instanceId;
-  private string? _keyExpiration;
-  private bool _limitExpiration;
-  private bool _limitUses;
-  private bool _revokeAutoUninstalls;
-  private bool _revokeBlocksAuth;
   private CustomerDto? _selectedCustomer;
   private InstallerKeyDto? _selectedExistingKey;
   private IReadOnlyCollection<TagResponseDto>? _selectedTags;
   private TagResponseDto[] _tags = [];
   private Guid? _tenantId;
-  private uint _totalUsesAllowed = 1;
   private bool _useExistingKey;
 
   [Inject]
@@ -55,9 +46,6 @@ public partial class Deploy
   [Inject]
   public required ISnackbar Snackbar { get; init; }
 
-  [Inject]
-  public required TimeProvider TimeProvider { get; init; }
-
   private static Func<string?, string?> DeviceIdValidator => deviceId =>
   {
     if (string.IsNullOrEmpty(deviceId))
@@ -74,29 +62,34 @@ public partial class Deploy
   {
     get
     {
+      if (_activeKeyLimits is null)
+      {
+        return "with no limits, so it installs devices until it is revoked";
+      }
+
       var limits = new List<string>();
 
-      if (_keyExpiration is { } expiration)
+      if (_activeKeyLimits.Expiration is { } expiration)
       {
-        limits.Add($"expire at {expiration}");
+        limits.Add($"expire at {expiration.ToLocalTime():g}");
       }
 
-      if (_limitUses)
+      if (_activeKeyLimits.AllowedUses is { } allowedUses)
       {
-        limits.Add($"install at most {_totalUsesAllowed} device{(_totalUsesAllowed == 1 ? string.Empty : "s")}");
+        limits.Add($"install at most {allowedUses} device{(allowedUses == 1 ? string.Empty : "s")}");
       }
 
-      if (_revokeAutoUninstalls)
+      if (_activeKeyLimits.RevokeAutoUninstalls)
       {
         limits.Add("uninstall its agents when revoked");
       }
 
-      if (_revokeBlocksAuth)
+      if (_activeKeyLimits.RevokeBlocksAuth)
       {
         limits.Add("block its devices' sign-in when revoked");
       }
 
-      if (_autoDelete)
+      if (_activeKeyLimits.AutoDelete)
       {
         limits.Add("remove itself the next time it is checked after it expires or runs out of uses");
       }
@@ -170,11 +163,6 @@ public partial class Deploy
   protected override async Task OnInitializedAsync()
   {
     await base.OnInitializedAsync();
-
-    // Pre-set the pickers an hour ahead so checking the lifetime box yields a valid default.
-    var defaultExpiration = TimeProvider.GetLocalNow().AddHours(1);
-    _inputExpirationDate = defaultExpiration.Date;
-    _inputExpirationTime = defaultExpiration.TimeOfDay;
 
     var state = await AuthState.GetAuthenticationStateAsync();
     if (state.User.TryGetTenantId(out var tenantId))
@@ -365,67 +353,6 @@ public partial class Deploy
     Snackbar.Add("Install script copied to clipboard", Severity.Success);
   }
 
-  private async Task GenerateKey()
-  {
-    if (_tenantId is not { } tenantId)
-    {
-      Snackbar.Add(ClaimsPrincipalExtensions.NoTenantMessage, Severity.Error);
-      return;
-    }
-
-    uint? allowedUses = null;
-    if (_limitUses)
-    {
-      if (_totalUsesAllowed < 1)
-      {
-        Snackbar.Add("Total uses must be greater than 0", Severity.Error);
-        return;
-      }
-
-      allowedUses = _totalUsesAllowed;
-    }
-
-    DateTimeOffset? expiration = null;
-    if (_limitExpiration)
-    {
-      if (_inputExpirationDate is null || _inputExpirationTime is null)
-      {
-        Snackbar.Add("Expiration date and time are required", Severity.Error);
-        return;
-      }
-
-      expiration = _inputExpirationDate.Value
-        .Add(_inputExpirationTime.Value)
-        .ToDateTimeOffset();
-
-      if (expiration < TimeProvider.GetLocalNow())
-      {
-        Snackbar.Add("Expiration date must be in the future", Severity.Error);
-        return;
-      }
-    }
-
-    var dto = new CreateInstallerKeyRequestDto(
-      TenantId: tenantId,
-      FriendlyName: _friendlyName,
-      AllowedUses: allowedUses,
-      Expiration: expiration,
-      RevokeBlocksAuth: _revokeBlocksAuth,
-      RevokeAutoUninstalls: _revokeAutoUninstalls,
-      AutoDelete: _autoDelete);
-
-    var createResult = await ControlrApi.V1.InstallerKeys.CreateInstallerKey(dto);
-    if (!createResult.IsSuccess)
-    {
-      Snackbar.Add(createResult.Reason, Severity.Error);
-      return;
-    }
-
-    _keyExpiration = createResult.Value.Expiration?.ToLocalTime().ToString("g");
-    _installerKeySecret = createResult.Value.KeySecret;
-    _installerKeyId = createResult.Value.Id;
-  }
-
   private string GetCommonArgs()
   {
     var serverUri = GetServerUri();
@@ -530,6 +457,18 @@ public partial class Deploy
     await RefreshTagCapability();
   }
 
+  private void OnInstallerKeyCreated(CreateInstallerKeyResponseDto createdKey)
+  {
+    _installerKeyId = createdKey.Id;
+    _installerKeySecret = createdKey.KeySecret;
+    _activeKeyLimits = new InstallerKeyLimits(
+      createdKey.AllowedUses,
+      createdKey.Expiration,
+      createdKey.RevokeBlocksAuth,
+      createdKey.RevokeAutoUninstalls,
+      createdKey.AutoDelete);
+  }
+
   private async Task RefreshTagCapability()
   {
     await _tagCapabilityLock.WaitAsync();
@@ -583,14 +522,9 @@ public partial class Deploy
 
   private void ResetToKeySelection()
   {
+    _activeKeyLimits = null;
     _installerKeySecret = null;
     _installerKeyId = null;
-    _keyExpiration = null;
-    _limitUses = false;
-    _limitExpiration = false;
-    _revokeAutoUninstalls = false;
-    _revokeBlocksAuth = false;
-    _autoDelete = false;
     _useExistingKey = false;
     _selectedExistingKey = null;
     _existingKeySecretInput = null;
@@ -628,11 +562,18 @@ public partial class Deploy
 
     _installerKeyId = _selectedExistingKey.Id;
     _installerKeySecret = _existingKeySecretInput;
-    _keyExpiration = _selectedExistingKey.Expiration?.ToLocalTime().ToString("g");
-    _limitUses = _selectedExistingKey.AllowedUses.HasValue;
-    _totalUsesAllowed = _selectedExistingKey.AllowedUses ?? 1;
-    _revokeBlocksAuth = _selectedExistingKey.RevokeBlocksAuth;
-    _revokeAutoUninstalls = _selectedExistingKey.RevokeAutoUninstalls;
-    _autoDelete = _selectedExistingKey.AutoDelete;
+    _activeKeyLimits = new InstallerKeyLimits(
+      _selectedExistingKey.AllowedUses,
+      _selectedExistingKey.Expiration,
+      _selectedExistingKey.RevokeBlocksAuth,
+      _selectedExistingKey.RevokeAutoUninstalls,
+      _selectedExistingKey.AutoDelete);
   }
+
+  private sealed record InstallerKeyLimits(
+    uint? AllowedUses,
+    DateTimeOffset? Expiration,
+    bool RevokeBlocksAuth,
+    bool RevokeAutoUninstalls,
+    bool AutoDelete);
 }

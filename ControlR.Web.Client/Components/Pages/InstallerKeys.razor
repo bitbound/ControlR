@@ -26,6 +26,13 @@
              Loading="@_loading"
              QuickFilter="@QuickFilter">
     <ToolBarContent>
+        @if (_hasSelfWrite)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="mr-4"
+                       StartIcon="@Icons.Material.Filled.Add" OnClick="CreateKeyClicked">
+                Create Key
+            </MudButton>
+        }
         <MudSpacer />
         <MudTextField @bind-Value="_searchString"
                       Placeholder="Search"
@@ -87,13 +94,17 @@
                 }
             </CellTemplate>
         </TemplateColumn>
-        <PropertyColumn Property="@(x => x.AllowedUses)" Title="Allowed Uses" />
-        <PropertyColumn Property="@(x => x.UsageCount)" Title="Times Used" />
-        <PropertyColumn Property="@(x => x.Expiration)" Title="Expiration">
+        <TemplateColumn Title="Allowed Uses" SortBy="x => x.AllowedUses" Filterable="false">
             <CellTemplate>
-                @context.Item.Expiration?.ToLocalTime()
+                @(context.Item.AllowedUses?.ToString() ?? "∞")
             </CellTemplate>
-        </PropertyColumn>
+        </TemplateColumn>
+        <PropertyColumn Property="@(x => x.UsageCount)" Title="Times Used" />
+        <TemplateColumn Title="Expiration" SortBy="x => x.Expiration" Filterable="false">
+            <CellTemplate>
+                @(context.Item.Expiration?.ToLocalTime().ToString() ?? "Never")
+            </CellTemplate>
+        </TemplateColumn>
         <PropertyColumn Property="@(x => x.CreatedAt)" Title="Created">
             <CellTemplate>
                 @context.Item.CreatedAt.ToLocalTime()

@@ -1,6 +1,8 @@
 using System.Runtime.Versioning;
+using ControlR.Agent.Shared.Options;
 using ControlR.Libraries.Branding;
 using ControlR.Libraries.Shared.Services.FileSystem;
+using Microsoft.Extensions.Options;
 
 namespace ControlR.Agent.Shared.Services.Windows;
 
@@ -55,18 +57,23 @@ public interface ILegacyPathMigrationWindows
   /// its own settings from. Nothing under the old directories is touched here, which is what leaves the
   /// old install bootable if the move fails after this point.
   /// </summary>
-  bool TryStageSettings(WindowsPathRelocation relocation);
+  Task<bool> TryStageSettings(WindowsPathRelocation relocation);
 }
 
 [SupportedOSPlatform("windows")]
 internal sealed class LegacyPathMigrationWindows(
+  TimeProvider timeProvider,
   IFileSystem fileSystem,
   IFileSystemPathProvider pathProvider,
   IOptionsAccessor optionsAccessor,
+  IOptionsMonitor<AgentAppOptions> appOptions,
   ILogger<LegacyPathMigrationWindows> logger) : ILegacyPathMigrationWindows
 {
   private const string AppSettingsFileName = "appsettings.json";
 
+  private static readonly TimeSpan _settingsChangeTimeout = TimeSpan.FromSeconds(30);
+
+  private readonly IOptionsMonitor<AgentAppOptions> _appOptions = appOptions;
   private readonly IFileSystem _fileSystem = fileSystem;
   private readonly ILogger<LegacyPathMigrationWindows> _logger = logger;
   private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
@@ -125,7 +132,7 @@ internal sealed class LegacyPathMigrationWindows(
     TryDeleteFile(GetFile(relocation.SettingsDirectory, BrandingConstants.BundleHashFileName));
   }
 
-  public bool TryStageSettings(WindowsPathRelocation relocation)
+  public async Task<bool> TryStageSettings(WindowsPathRelocation relocation)
   {
     using var _ = _logger.BeginMemberScope();
 
@@ -147,6 +154,10 @@ internal sealed class LegacyPathMigrationWindows(
     try
     {
       _fileSystem.CreateDirectory(destinationDirectory);
+
+      var tcs = new TaskCompletionSource();
+      using var changeRegistration = _appOptions.OnChange(_ => tcs.TrySetResult());
+
       var destinationSettingsPath = GetFile(destinationDirectory, AppSettingsFileName);
       _fileSystem.CopyFile(sourceSettingsPath, destinationSettingsPath, overwrite: true);
 
@@ -161,10 +172,22 @@ internal sealed class LegacyPathMigrationWindows(
         _fileSystem.CopyFile(sourceHashPath, GetFile(destinationDirectory, hashFileName), overwrite: true);
       }
 
+      using var cts = new CancellationTokenSource(_settingsChangeTimeout, timeProvider);
+      await tcs.Task.WaitAsync(cts.Token);
+
       _logger.LogInformation(
         "Staged this install's settings from {SourceSettingsPath} into {DestinationDirectory} for the relocated install to read.",
         sourceSettingsPath,
         destinationDirectory);
+      return true;
+    }
+    catch (OperationCanceledException)
+    {
+      // The copy is on disk and correct, so a monitor that has not reloaded costs nothing here.
+      _logger.LogWarning(
+        "Staged the settings into {DestinationDirectory}, but the configuration monitor did not reload within {TimeoutSeconds} seconds.",
+        destinationDirectory,
+        _settingsChangeTimeout.TotalSeconds);
       return true;
     }
     catch (Exception ex)

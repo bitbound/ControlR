@@ -24,7 +24,7 @@
   <Grid RowDefinitions="Auto,*">
     <!-- Connection Status Bar -->
     <Border Grid.Row="0" Padding="10">
-      <Grid ColumnDefinitions="*,Auto">
+      <Grid ColumnDefinitions="*,Auto,Auto">
         <Button Grid.Column="0"
                 Classes="TransparentButton"
                 Cursor="Hand"
@@ -63,6 +63,17 @@
                   HorizontalAlignment="Right"
                   ToolTip.Tip="{Binding ConnectionStatus}"
                   IsVisible="{Binding ConnectionState, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static signalr:HubConnectionState.Reconnecting}}" />
+
+        <Button Grid.Column="2"
+                Classes="TransparentButton"
+                Cursor="Hand"
+                Margin="12,0,0,0"
+                Command="{Binding ShowVersionCompatibilityCommand}"
+                ToolTip.Tip="{x:Static assets:Resources.VersionCompatibility_ToolTip}"
+                HorizontalAlignment="Right">
+
+          <PathIcon Classes="Info" Data="{DynamicResource info_regular}" />
+        </Button>
       </Grid>
     </Border>
 

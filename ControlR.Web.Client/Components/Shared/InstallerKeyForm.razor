@@ -1,0 +1,48 @@
+<MudGrid>
+  <MudItem xs="12" sm="6">
+    <MudTextField T="string" @bind-Value="_friendlyName" Label="Friendly Name (Optional)" Class="mb-4"
+                  UserAttributes="InputAttributesHelper.SuppressAutofill" />
+
+    <MudText Color="Color.Info">
+      Key Limits
+    </MudText>
+
+    <MudCheckBox T="bool" @bind-Value="_limitUses" Label="Limit the number of installs" Dense />
+
+    @if (_limitUses)
+    {
+      <div class="mt-2 mb-3">
+        <MudNumericField T="uint" @bind-Value="_totalUsesAllowed" Min="1" Label="Total installs allowed" Required
+                         UserAttributes="InputAttributesHelper.SuppressAutofill" />
+      </div>
+    }
+
+    <MudCheckBox T="bool" @bind-Value="_limitExpiration" Label="Limit the key lifetime" Dense />
+
+    @if (_limitExpiration)
+    {
+      <div class="mt-2">
+        <MudDatePicker @bind-Date="_inputExpirationDate" Label="Expiration Date" MinDate="@MinExpirationDate" Required
+                       UserAttributes="InputAttributesHelper.SuppressAutofill" />
+      </div>
+      <div class="mt-2 mb-3">
+        <MudTimePicker @bind-Time="_inputExpirationTime" Label="Expiration Time" AmPm="true" Required
+                       UserAttributes="InputAttributesHelper.SuppressAutofill" />
+      </div>
+    }
+
+    <MudText Color="Color.Info" Class="mt-4">
+      Revocation Policy
+    </MudText>
+
+    <MudCheckBox T="bool" @bind-Value="_revokeBlocksAuth" Label="Block device sign-in when revoked" Dense />
+    <MudCheckBox T="bool" @bind-Value="_revokeAutoUninstalls" Label="Uninstall its agents when revoked" Dense />
+    <MudCheckBox T="bool" @bind-Value="_autoDelete" Label="Remove the key the next time it is checked after it expires or runs out of uses" Dense />
+
+    <div class="mt-4">
+      <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="CreateKey" Disabled="@_creating">
+        Generate Key
+      </MudButton>
+    </div>
+  </MudItem>
+</MudGrid>

@@ -1,10 +1,13 @@
 using System.Runtime.Versioning;
+using ControlR.Agent.Shared.Options;
 using ControlR.Agent.Shared.Services;
 using ControlR.Agent.Shared.Services.Windows;
 using ControlR.Libraries.Shared.Constants;
 using ControlR.Libraries.Shared.Services.FileSystem;
 using ControlR.Libraries.TestingUtilities.FileSystem;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace ControlR.Agent.Shared.Tests;
@@ -116,6 +119,47 @@ public class LegacyPathMigrationWindowsTests
     Assert.True(fileSystem.FileExists(oldLogFile));
   }
 
+  [Fact]
+  public async Task TryStageSettings_WhenTheMonitorNeverReloads_ContinuesWithTheStagedCopy()
+  {
+    const string settingsDirectory = @"C:\ProgramData\ControlR\default";
+    var fileSystem = new FakeFileSystem('\\');
+    fileSystem.AddFile($@"{settingsDirectory}\appsettings.json", "{}");
+    var timeProvider = new FakeTimeProvider();
+    var sut = CreateSut(
+      CreatePathProvider(),
+      fileSystem,
+      Mock.Of<IOptionsMonitor<AgentAppOptions>>(),
+      timeProvider);
+
+    var staging = sut.TryStageSettings(
+      new WindowsPathRelocation(@"C:\Program Files\ControlR\default", settingsDirectory));
+
+    // The wait for the monitor is what this test spends its clock on, so nothing may finish before the
+    // clock moves.
+    Assert.False(staging.IsCompleted);
+
+    timeProvider.Advance(TimeSpan.FromSeconds(31));
+
+    // The copy is already correct on disk, so a monitor that has not reloaded must not refuse the move.
+    var staged = await staging;
+
+    Assert.True(staged);
+    Assert.True(fileSystem.FileExists(@"C:\ProgramData\Bitbound\ControlR\default\appsettings.json"));
+  }
+
+  private static IOptionsMonitor<AgentAppOptions> CreateOptionsMonitor()
+  {
+    var monitor = new Mock<IOptionsMonitor<AgentAppOptions>>();
+
+    monitor
+      .Setup(x => x.OnChange(It.IsAny<Action<AgentAppOptions, string?>>()))
+      .Callback<Action<AgentAppOptions, string?>>(listener => listener(new AgentAppOptions(), null))
+      .Returns((IDisposable?)null);
+
+    return monitor.Object;
+  }
+
   private static Mock<IFileSystemPathProvider> CreatePathProvider()
   {
     var pathProvider = new Mock<IFileSystemPathProvider>();
@@ -139,18 +183,29 @@ public class LegacyPathMigrationWindowsTests
       .Setup(x => x.GetSettingsDirectoryFor(null, It.IsAny<string>(), It.IsAny<string?>()))
       .Returns<string, string, string?>(
         (publisher, brand, instanceId) => $@"C:\ProgramData\{brand}\{Resolve(instanceId)}");
+    pathProvider
+      .Setup(x => x.GetSettingsDirectoryFor("Bitbound", It.IsAny<string>(), It.IsAny<string?>()))
+      .Returns<string, string, string?>(
+        (publisher, brand, instanceId) => $@"C:\ProgramData\Bitbound\{brand}\{Resolve(instanceId)}");
+    pathProvider
+      .Setup(x => x.GetEffectiveInstanceId())
+      .Returns(AppConstants.DefaultInstanceId);
 
     return pathProvider;
   }
 
   private static LegacyPathMigrationWindows CreateSut(
     Mock<IFileSystemPathProvider> pathProvider,
-    IFileSystem? fileSystem = null)
+    IFileSystem? fileSystem = null,
+    IOptionsMonitor<AgentAppOptions>? appOptions = null,
+    TimeProvider? timeProvider = null)
   {
     return new LegacyPathMigrationWindows(
+      timeProvider ?? TimeProvider.System,
       fileSystem ?? Mock.Of<IFileSystem>(),
       pathProvider.Object,
       Mock.Of<IOptionsAccessor>(),
+      appOptions ?? CreateOptionsMonitor(),
       NullLogger<LegacyPathMigrationWindows>.Instance);
   }
 

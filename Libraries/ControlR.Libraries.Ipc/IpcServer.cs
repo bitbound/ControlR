@@ -1,7 +1,6 @@
 ﻿using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Diagnostics.CodeAnalysis;
-using PolyType.SourceGenerator;
 using StreamJsonRpc;
 using ControlR.Libraries.Ipc.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -48,10 +47,7 @@ internal class IpcServer(
   public void Start()
   {
     _logger.LogInformation("Starting JsonRpc IPC server.");
-    var formatter = new NerdbankMessagePackFormatter
-    {
-      TypeShapeProvider = TypeShapeProvider_ControlR_Libraries_Ipc.Default
-    };
+    var formatter = new MessagePackFormatter();
     var messageHandler = new LengthHeaderMessageHandler(_stream, _stream, formatter);
     _jsonRpc = new JsonRpc(messageHandler, _rpcService);
     _jsonRpc.StartListening();

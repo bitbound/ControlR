@@ -1,0 +1,31 @@
+@using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1
+
+<MudDialog>
+  <TitleContent>
+    <MudText Typo="Typo.h5" Color="Color.Primary">
+      @(_createdKey is null ? "Create Installer Key" : "Installer Key Created")
+    </MudText>
+  </TitleContent>
+  <DialogContent>
+    @if (_createdKey is null)
+    {
+      <InstallerKeyForm TenantId="@TenantId" OnCreated="OnKeyCreated" />
+    }
+    else
+    {
+      var createdKey = _createdKey;
+      <SecretDisplay Secret="@createdKey.KeySecret" SecretLabel="Installer Key Secret"
+        Subtitle="@createdKey.FriendlyName" SubtitleLabel="Friendly Name" Revealable="true" />
+    }
+  </DialogContent>
+  <DialogActions>
+    @if (_createdKey is null)
+    {
+      <MudButton OnClick="Cancel">Cancel</MudButton>
+    }
+    else
+    {
+      <MudButton Color="Color.Primary" Variant="Variant.Outlined" OnClick="Close">Close</MudButton>
+    }
+  </DialogActions>
+</MudDialog>

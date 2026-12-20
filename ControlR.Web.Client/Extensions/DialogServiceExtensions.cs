@@ -31,6 +31,35 @@ public static class DialogServiceExtensions
   }
 
   /// <summary>
+  /// Returns the name and timeout the author entered, or null when the dialog was canceled.
+  /// </summary>
+  public static async Task<CreateScriptDialogResult?> ShowCreateScriptDialog(
+    this IDialogService dialogService,
+    string initialName,
+    Func<string?, string?> nameValidator)
+  {
+    var dialogOptions = new DialogOptions
+    {
+      BackdropClick = false,
+      FullWidth = true,
+      MaxWidth = MaxWidth.Small
+    };
+
+    var parameters = new DialogParameters<CreateScriptDialog>
+    {
+      { x => x.InitialName, initialName },
+      { x => x.NameValidator, nameValidator }
+    };
+
+    var dialogRef = await dialogService.ShowAsync<CreateScriptDialog>("New Script", parameters, dialogOptions);
+    var result = await dialogRef.Result;
+
+    return result is not null && !result.Canceled && result.Data is CreateScriptDialogResult createResult
+      ? createResult
+      : null;
+  }
+
+  /// <summary>
   /// Returns true only when the caller confirmed a delete they are permitted to make.
   /// </summary>
   public static async Task<bool> ShowDeleteScriptDialog(

@@ -4,9 +4,12 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using ControlR.ApiClient;
 using ControlR.ApiClient.Auth;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
+using ControlR.Libraries.Avalonia.Controls.Dialogs;
 using ControlR.Libraries.Avalonia.Controls.Snackbar;
 using ControlR.Libraries.Messenger.Extensions.Messages;
 using ControlR.Libraries.Shared.Primitives;
+using ControlR.Viewer.Avalonia.ViewModels.Dialogs;
+using ControlR.Viewer.Avalonia.Views.Dialogs;
 using Microsoft.AspNetCore.SignalR.Client;
 using Avalonia.Threading;
 
@@ -24,6 +27,7 @@ public interface IViewerShellViewModel : IViewModelBase, INotifyPropertyChanged
   bool IsDeviceOffline { get; }
   IAsyncRelayCommand ReconnectCommand { get; }
   bool ShowReconnectButton { get; }
+  IRelayCommand ShowVersionCompatibilityCommand { get; }
   Task ReinitializeCurrentView();
 }
 
@@ -33,12 +37,14 @@ public partial class ViewerShellViewModel : ViewModelBase<ViewerShell>, IViewerS
   private readonly IControlrAuthSession _authSession;
   private readonly IChatState _chatState;
   private readonly IDeviceState _deviceState;
+  private readonly IDialogProvider _dialogProvider;
   private readonly IViewerHubConnector _hubConnector;
   private readonly ILogger<ViewerShellViewModel> _logger;
   private readonly IMessenger _messenger;
   private readonly INavigationProvider _navigationProvider;
   private readonly ControlrViewerOptions _options;
   private readonly ISnackbar _snackbar;
+  private readonly IVersionCompatibilityDialogViewModel _versionCompatibilityDialogViewModel;
 
   private bool _isShellInitialized;
 
@@ -51,6 +57,8 @@ public partial class ViewerShellViewModel : ViewModelBase<ViewerShell>, IViewerS
     ISnackbar snackbar,
     IChatState chatState,
     IDeviceState deviceState,
+    IDialogProvider dialogProvider,
+    IVersionCompatibilityDialogViewModel versionCompatibilityDialogViewModel,
     IOptions<ControlrViewerOptions> options,
     ILogger<ViewerShellViewModel> logger)
   {
@@ -62,6 +70,8 @@ public partial class ViewerShellViewModel : ViewModelBase<ViewerShell>, IViewerS
     _snackbar = snackbar;
     _deviceState = deviceState;
     _chatState = chatState;
+    _dialogProvider = dialogProvider;
+    _versionCompatibilityDialogViewModel = versionCompatibilityDialogViewModel;
     _options = options.Value;
     _logger = logger;
 
@@ -387,5 +397,14 @@ public partial class ViewerShellViewModel : ViewModelBase<ViewerShell>, IViewerS
       AlertSeverity = SnackbarSeverity.Error;
       return;
     }
+  }
+
+  [RelayCommand]
+  private void ShowVersionCompatibility()
+  {
+    _dialogProvider.Show<IVersionCompatibilityDialogViewModel, VersionCompatibilityDialogView>(
+      Resources.VersionCompatibility_Title,
+      _versionCompatibilityDialogViewModel,
+      maxWidth: 520);
   }
 }
