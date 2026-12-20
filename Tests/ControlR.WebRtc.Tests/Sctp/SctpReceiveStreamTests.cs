@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Sctp;
 
 public class SctpReceiveStreamTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void DropAssembliesMissingAtOrBelow_WhenAnAssemblyMissesACoveredTsn_DropsItAndFreesItsBytes()
   {
     // RFC 3758 section 3.6 removes a partially reassembled message that still misses a TSN at or
@@ -25,7 +25,7 @@ public class SctpReceiveStreamTests
     Assert.Empty(delivered);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ReleaseThrough_WhenMessagesAreStrandedBehindAnAbandonedOne_DeliversAndDropsThem()
   {
     // RFC 3758 section 3.6 makes every message at or below the forwarded stream sequence number
@@ -42,7 +42,7 @@ public class SctpReceiveStreamTests
     Assert.Equal(0, stream.BufferedBytes);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryAccept_WhenAFragmentIsMissing_HoldsTheMessageAndItsBytes()
   {
     var stream = new SctpReceiveStream();
@@ -58,7 +58,7 @@ public class SctpReceiveStreamTests
     Assert.Single(delivered);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryAccept_WhenAMessageIsFragmented_ReassemblesItOnceEveryFragmentArrived()
   {
     // RFC 9260 section 3.3.1 marks the fragments with the beginning and ending bits.
@@ -76,7 +76,7 @@ public class SctpReceiveStreamTests
     Assert.Equal(0, stream.BufferedBytes);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryAccept_WhenAMessageIsMoreThanHalfTheSequenceSpaceAhead_HoldsItInsteadOfDroppingIt()
   {
     // RFC 9260 section 6.6 holds a message until every earlier one is delivered. A stream
@@ -98,7 +98,7 @@ public class SctpReceiveStreamTests
     Assert.Equal(0, stream.BufferedBytes);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryAccept_WhenAMessageIsUnordered_DeliversItWithoutWaitingForItsPredecessor()
   {
     // RFC 9260 section 6.6 dispatches an unordered message as soon as it is reassembled.
@@ -111,7 +111,7 @@ public class SctpReceiveStreamTests
     Assert.Equal(new byte[] { 7 }, delivered[0].Payload.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryAccept_WhenAnOrderedMessageArrivesEarly_HoldsItUntilItsPredecessor()
   {
     // RFC 9260 section 6.6 holds an ordered message until every earlier one has been delivered.
@@ -127,7 +127,7 @@ public class SctpReceiveStreamTests
     Assert.Equal(0, stream.BufferedBytes);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryAccept_WhenAnUnorderedFragmentArrivesBeforeItsBeginning_ReturnsFalse()
   {
     // The fragment cannot be placed, so the caller leaves its TSN unacknowledged and the peer
@@ -144,7 +144,7 @@ public class SctpReceiveStreamTests
     Assert.Equal(new byte[] { 1, 2 }, Assert.Single(delivered).Payload.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryAccept_WhenOneStreamSequenceNumberCarriesSeveralMessages_CountsOnlyTheOneItHolds()
   {
     // RFC 9260 section 6.5 forbids reusing a stream sequence number, so a peer that does cannot be
@@ -165,7 +165,7 @@ public class SctpReceiveStreamTests
     Assert.Equal(1, stream.BufferedBytes);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryAccept_WhenOrderedMessagesArriveInOrder_DeliversThemInOrder()
   {
     var stream = new SctpReceiveStream();
@@ -178,7 +178,7 @@ public class SctpReceiveStreamTests
     Assert.Equal(0, stream.BufferedBytes);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryAccept_WhenTheFragmentsOfOneMessageAreNotSequential_HoldsTheMessage()
   {
     // RFC 9260 section 3.3.1 requires strictly sequential TSNs inside one message, so a gap the
@@ -193,7 +193,7 @@ public class SctpReceiveStreamTests
     Assert.Equal(2, stream.BufferedBytes);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryAccept_WhenTheStreamSequenceNumberWraps_DeliversInOrder()
   {
     // RFC 9260 section 6.5 sets the next stream sequence number to zero after 65535.

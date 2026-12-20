@@ -11,7 +11,7 @@ public class IceConnectivityCheckTests
   private const string RemoteUfrag = "RFRAG";
   private const ulong TieBreaker = 0x932FF9B151263B36ul;
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void BuildRequest_WhenControlled_CarriesIceControlledAndNoIceControlling()
   {
     var request = IceConnectivityCheck.BuildRequest(Pair(IceRole.Controlled), TieBreaker, false, LocalUfrag, RemoteUfrag);
@@ -21,7 +21,7 @@ public class IceConnectivityCheckTests
     Assert.False(request.Contains(StunAttributeType.IceControlling));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void BuildRequest_WhenControlling_CarriesTheCheckAttributes()
   {
     var request = IceConnectivityCheck.BuildRequest(Pair(IceRole.Controlling), TieBreaker, false, LocalUfrag, RemoteUfrag);
@@ -36,7 +36,7 @@ public class IceConnectivityCheckTests
     Assert.False(request.Contains(StunAttributeType.UseCandidate));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void BuildRequest_WhenLocalIsServerReflexive_PriorityCarriesThePeerReflexivePreference()
   {
     var local = new IceCandidate
@@ -57,7 +57,7 @@ public class IceConnectivityCheckTests
     Assert.Equal(1862270975u, priority);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void BuildRequest_WhenSentUnsignedButParsingRequiresIntegrity_Fails()
   {
     var request = IceConnectivityCheck.BuildRequest(Pair(IceRole.Controlling), TieBreaker, false, LocalUfrag, RemoteUfrag);
@@ -65,7 +65,7 @@ public class IceConnectivityCheckTests
     Assert.False(StunMessage.TryParse(request.Write(), RemotePassword, true, out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void BuildRequest_WhenSignedButParsedWithTheWrongPassword_Fails()
   {
     var request = IceConnectivityCheck.BuildRequest(Pair(IceRole.Controlling), TieBreaker, false, LocalUfrag, RemoteUfrag);
@@ -74,7 +74,7 @@ public class IceConnectivityCheckTests
     Assert.False(StunMessage.TryParse(datagram, "wrong", true, out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void BuildRequest_WhenSignedWithTheRemotePassword_RoundTripsThroughParsing()
   {
     var request = IceConnectivityCheck.BuildRequest(Pair(IceRole.Controlling), TieBreaker, true, LocalUfrag, RemoteUfrag);
@@ -88,7 +88,7 @@ public class IceConnectivityCheckTests
     Assert.Equal("RFRAG:LFRAG", username);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void BuildRequest_WhenUseCandidateOnControlled_ThrowsInvalidOperationException()
   {
     var exception = Assert.Throws<InvalidOperationException>(
@@ -97,7 +97,7 @@ public class IceConnectivityCheckTests
     Assert.Contains("controlled agent must not include USE-CANDIDATE", exception.Message);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void BuildRequest_WhenUseCandidate_CarriesAZeroLengthFlag()
   {
     var request = IceConnectivityCheck.BuildRequest(Pair(IceRole.Controlling), TieBreaker, true, LocalUfrag, RemoteUfrag);

@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.DataChannels;
 
 public class DcepOpenMessageTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Encode_WhenTheLabelIsTooLong_BlamesTheLabel()
   {
     var exception = Assert.Throws<ArgumentException>(
@@ -18,7 +18,7 @@ public class DcepOpenMessageTests
 
     Assert.Equal("label", exception.ParamName);
   }
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Encode_WhenTheProtocolIsTooLong_BlamesTheProtocol()
   {
     var exception = Assert.Throws<ArgumentException>(

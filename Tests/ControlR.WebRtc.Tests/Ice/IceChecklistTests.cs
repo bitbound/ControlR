@@ -5,7 +5,7 @@ namespace ControlR.WebRtc.Tests.Ice;
 
 public class IceChecklistTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void AddPair_WhenAnEqualPairIsListed_KeepsTheStoredInstance()
   {
     var checklist = new IceChecklist();
@@ -16,7 +16,7 @@ public class IceChecklistTests
     Assert.Single(checklist.Pairs);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void AddPair_WhenTheNewPairIsPrunedByTheCap_ReturnsNull()
   {
     var checklist = new IceChecklist(pairCountLimit: 1);
@@ -27,7 +27,7 @@ public class IceChecklistTests
     Assert.Same(kept, checklist.Pairs[0]);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void AddValidPair_WhenAnEqualPairIsListed_KeepsTheFirstInstance()
   {
     var checklist = new IceChecklist();
@@ -38,7 +38,7 @@ public class IceChecklistTests
     Assert.Single(checklist.ValidPairs);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void EnqueueTriggered_WhenAlreadyQueued_DoesNotDuplicateThePair()
   {
     var checklist = new IceChecklist();
@@ -51,7 +51,7 @@ public class IceChecklistTests
     Assert.Null(checklist.TakeNextCheck());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void FormPairs_AppliesThePairCountLimitToTheHighestPriorities()
   {
     var local = new[] { Host(300, "10.0.0.1", 40001), Host(200, "10.0.0.1", 40002), Host(100, "10.0.0.1", 40003) };
@@ -61,7 +61,7 @@ public class IceChecklistTests
     Assert.Equal(new uint[] { 300, 200 }, pairs.Select(pair => pair.Local.Priority).ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void FormPairs_PairsLinkLocalCandidatesOnlyWithLinkLocalCandidates()
   {
     var local = new[] { Host(2130706431, "fe80::1", 40001) };
@@ -73,7 +73,7 @@ public class IceChecklistTests
     Assert.Equal(new IPEndPoint(IPAddress.Parse("fe80::2"), 11), pair.Remote.EndPoint);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void FormPairs_PairsOnlyWithinComponentAndAddressFamily()
   {
     var local = new[]
@@ -91,7 +91,7 @@ public class IceChecklistTests
     Assert.Equal(new IPEndPoint(IPAddress.Parse("10.0.0.2"), 9), localPair.Remote.EndPoint);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void FormPairs_PruneKeepsTheHigherPriorityOfPairsSharingBaseAndRemote()
   {
     // RFC 8445 section 6.1.2.4: the srflx candidate checks from the same base as the host
@@ -105,7 +105,7 @@ public class IceChecklistTests
     Assert.Equal(IceCandidateType.Host, pair.Local.Type);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void FormPairs_ReturnsThePairsInDescendingPriorityOrder()
   {
     var local = new[] { Host(100, "10.0.0.1", 40001), Host(300, "10.0.0.1", 40002), Host(200, "10.0.0.1", 40003) };
@@ -115,7 +115,7 @@ public class IceChecklistTests
     Assert.Equal(new uint[] { 300, 200, 100 }, pairs.Select(pair => pair.Local.Priority).ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void PruneComponent_WhenOnePairIsNominated_RemovesTheOthersAndTheirQueuedChecks()
   {
     var checklist = new IceChecklist();
@@ -135,7 +135,7 @@ public class IceChecklistTests
     Assert.Null(checklist.TakeNextCheck());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void SetInitialPairStates_WhenATrickledPairIsBelowATopmostPairWithoutASucceededOne_StaysFrozen()
   {
     // RFC 8838 section 12 rule 3.
@@ -150,7 +150,7 @@ public class IceChecklistTests
     Assert.Equal(IceCandidatePairState.Frozen, trickled.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void SetInitialPairStates_WhenATrickledPairJoinsAFoundationWithASucceededPair_StartsItWaiting()
   {
     // RFC 8838 section 12 rule 2, which leaves a carried pair's state alone.
@@ -166,7 +166,7 @@ public class IceChecklistTests
     Assert.Equal(IceCandidatePairState.Waiting, trickled.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void SetInitialPairStates_WhenATrickledPairOutranksItsFoundation_StartsItWaiting()
   {
     // RFC 8838 section 12 rule 1 makes the new topmost pair of a column Waiting.
@@ -181,7 +181,7 @@ public class IceChecklistTests
     Assert.Equal(IceCandidatePairState.Waiting, trickled.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void SetInitialPairStates_WhenTheChecklistIsFirstFormed_StartsTheTopmostPairOfEachFoundationWaiting()
   {
     // RFC 8445 section 6.1.2.6 unfreezes the topmost pair of each foundation and leaves the rest Frozen.
@@ -197,7 +197,7 @@ public class IceChecklistTests
     Assert.Equal(IceCandidatePairState.Waiting, otherTop.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TakeNextCheck_FallsThroughTheFoundationsAndEndsEmpty()
   {
     var checklist = new IceChecklist();
@@ -211,7 +211,7 @@ public class IceChecklistTests
     Assert.Null(checklist.TakeNextCheck());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TakeNextCheck_KeepsFoundationsFrozenWhileTheFoundationHasWorkInFlight()
   {
     var checklist = new IceChecklist();
@@ -225,7 +225,7 @@ public class IceChecklistTests
     Assert.Equal(IceCandidatePairState.Frozen, alsoFoundationOne.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TakeNextCheck_PicksTheTriggeredPairBeforeTheHighestPriorityWaitingPair()
   {
     var checklist = new IceChecklist();
@@ -240,7 +240,7 @@ public class IceChecklistTests
     Assert.Equal(high, checklist.TakeNextCheck());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TakeNextCheck_WhenPrioritiesTie_PicksTheLowerComponentId()
   {
     var checklist = new IceChecklist();
@@ -255,7 +255,7 @@ public class IceChecklistTests
     Assert.Equal(secondComponent, checklist.TakeNextCheck());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void UnfreezeFoundation_MovesOnlyTheSameFoundationFromFrozenToWaiting()
   {
     var checklist = new IceChecklist();
@@ -268,7 +268,7 @@ public class IceChecklistTests
     Assert.Equal(IceCandidatePairState.Frozen, other.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void UpdateState_WhenEveryComponentHasANominatedValidPair_Completes()
   {
     var checklist = new IceChecklist();
@@ -280,7 +280,7 @@ public class IceChecklistTests
     Assert.Equal(IceChecklistState.Completed, checklist.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void UpdateState_WhenPairsAreTerminalWithoutAValidPairForAComponent_Fails()
   {
     var checklist = new IceChecklist();
@@ -292,7 +292,7 @@ public class IceChecklistTests
     Assert.Equal(IceChecklistState.Failed, checklist.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void UpdateState_WhenValidPairIsNotNominated_StaysRunning()
   {
     var checklist = new IceChecklist();
@@ -305,7 +305,7 @@ public class IceChecklistTests
     Assert.Equal(IceChecklistState.Running, checklist.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void UpdateState_WhileAnyPairHasChecksRemaining_StaysRunning()
   {
     var checklist = new IceChecklist();

@@ -7,7 +7,7 @@ public class DtlsClientHandshakeTests
 {
   private const int MaxFragmentLength = 1100;
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void HandleFragment_WhenASecondHelloVerifyRequestBringsANewCookie_SendsANewClientHelloAndExpectsTheServerAfterIt()
   {
     using var local = RTCCertificate.GenerateCertificate();

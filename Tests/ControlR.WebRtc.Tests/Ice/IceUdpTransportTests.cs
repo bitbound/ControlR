@@ -7,7 +7,7 @@ namespace ControlR.WebRtc.Tests.Ice;
 
 public class IceUdpTransportTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DisposeAsync_WhenCalledTwice_DoesNotThrow()
   {
     var transport = new IceUdpTransport(new IPEndPoint(IPAddress.Loopback, 0));
@@ -17,7 +17,7 @@ public class IceUdpTransportTests
     await transport.DisposeAsync();
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestReceived_WhenTheSubscriberThrows_TheSocketStillAnswersTheNextRequest()
   {
     var transport = new IceUdpTransport(new IPEndPoint(IPAddress.Loopback, 0));

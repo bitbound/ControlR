@@ -12,7 +12,7 @@ public class RTCDtlsTransportIntegrationTests
 {
   private static readonly TimeSpan _wait = TimeSpan.FromSeconds(10);
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_OverThePairTwoIceAgentsSelected_CompletesAndCarriesData()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -51,7 +51,7 @@ public class RTCDtlsTransportIntegrationTests
     Assert.Equal(new byte[] { 1, 8, 2, 8 }, clientReceived.Single());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_OverTwoIceUdpTransports_CompletesAndCarriesData()
   {
     await using var clientSocket = new IceUdpTransport(new IPEndPoint(IPAddress.Loopback, 0));

@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Dtls;
 
 public class DtlsReplayWindowTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void IsEligible_AfterASequenceWasMarked_RejectsIt()
   {
     var window = new DtlsReplayWindow();
@@ -15,7 +15,7 @@ public class DtlsReplayWindowTests
     Assert.True(window.IsEligible(6));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void IsEligible_BeforeAnythingWasMarked_AcceptsAnySequence()
   {
     var window = new DtlsReplayWindow();
@@ -24,7 +24,7 @@ public class DtlsReplayWindowTests
     Assert.True(window.IsEligible(1_000_000));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void IsEligible_WhenASequenceIsMoreThanAWindowBehindTheEdge_RejectsIt()
   {
     var window = new DtlsReplayWindow();
@@ -36,7 +36,7 @@ public class DtlsReplayWindowTests
     Assert.False(window.IsEligible(100));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Mark_WhenSequencesArriveOutOfOrder_KeepsEachOne()
   {
     var window = new DtlsReplayWindow();

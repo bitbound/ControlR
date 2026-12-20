@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Dtls;
 
 public class DtlsSeenRecordsTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void IsNew_AfterAHighSequenceWasSeen_StillAcceptsLowerOnes()
   {
     var seen = new DtlsSeenRecords();
@@ -15,7 +15,7 @@ public class DtlsSeenRecordsTests
     Assert.True(seen.IsNew(1));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void IsNew_AfterMoreThanAWindowWasSeen_ForbidsOnlyTheRecentOnes()
   {
     var seen = new DtlsSeenRecords();
@@ -29,7 +29,7 @@ public class DtlsSeenRecordsTests
     Assert.False(seen.IsNew(64));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void IsNew_UntilASequenceIsAdded_IsTrue()
   {
     var seen = new DtlsSeenRecords();

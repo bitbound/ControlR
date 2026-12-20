@@ -12,7 +12,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
   private static readonly TimeSpan _wait = TimeSpan.FromSeconds(30);
   private readonly ITestOutputHelper _testOutput = testOutput;
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task AddIceCandidate_WhenTheCandidateArrivesBeforeTheAgent_IsBufferedWithoutThrowing()
   {
     await using var offerer = new RTCPeerConnection();
@@ -21,7 +21,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
     await offerer.AddIceCandidateAsync(new RTCIceCandidate(ValidCandidate, "data", 0, null), TestContext.Current.CancellationToken);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task AddIceCandidate_WhenTheCandidateIsMalformed_ThrowsOnArrivalEvenBeforeTheAgent()
   {
     await using var offerer = new RTCPeerConnection();
@@ -31,7 +31,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
         () => offerer.AddIceCandidateAsync(new RTCIceCandidate("garbage", "data", 0, null), TestContext.Current.CancellationToken));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task AddIceCandidate_WhenTheEndSignalArrivesBeforeTheAgentStarts_IsConveyedOnlyAfterCredentialsExist()
   {
     await using var offerer = new RTCPeerConnection(new RTCConfiguration { IncludeLoopbackCandidates = true });
@@ -50,7 +50,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
     Assert.True(offerer.RemoteEndOfCandidatesConveyed);
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("stun:stun.example.org?transport=udp", true)]
   [InlineData("stun:stun.example.org?transport=tcp", false)]
   [InlineData("stun:stun.example.org:0", false)]
@@ -65,7 +65,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
     Assert.Equal(accepted, stun is not null);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ClassifyConfiguredServers_WhenEntriesMixSchemes_KeepsTurnUdpAndTheFirstStun()
   {
     var servers = new[]
@@ -90,7 +90,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
     Assert.Equal(3478, stun?.Port);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CloseAsync_WhenCalledTwice_CompletesQuietly()
   {
     var connection = new RTCPeerConnection();
@@ -101,7 +101,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
     Assert.Equal(RTCPeerConnectionState.Closed, connection.ConnectionState);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateAnswer_WhenTheOfferIsNotSet_Throws()
   {
     await using var connection = new RTCPeerConnection();
@@ -110,7 +110,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
         () => connection.CreateAnswerAsync(TestContext.Current.CancellationToken));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateDataChannelAsync_WhenNotConnected_Throws()
   {
     await using var connection = new RTCPeerConnection();
@@ -119,7 +119,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
         () => connection.CreateDataChannelAsync("early", cancellationToken: TestContext.Current.CancellationToken).AsTask());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateOffer_WhenCalledTwice_Throws()
   {
     await using var connection = new RTCPeerConnection();
@@ -129,7 +129,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
         () => connection.CreateOfferAsync(TestContext.Current.CancellationToken));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateOffer_WhenThePeerAlreadyOffered_Throws()
   {
     await using var peer = new RTCPeerConnection();
@@ -141,7 +141,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
         () => peer.CreateOfferAsync(TestContext.Current.CancellationToken));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task IceCandidateGenerated_WhenTheConnectionAnswered_CarriesTheAnswersMid()
   {
     // A browser offer names its m-line "0", and the answer copies that mid. Chrome refuses any
@@ -179,7 +179,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
     Assert.Equal("0", candidate.SdpMid);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task SetLocalDescription_WhenTheDescriptionIsNotTheCreatedOne_Throws()
   {
     await using var offerer = new RTCPeerConnection();
@@ -196,7 +196,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
             TestContext.Current.CancellationToken));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task SetLocalDescription_WhenTheSubscriberCallsBackIntoTheConnection_DoesNotDeadlock()
   {
     await using var offerer = new RTCPeerConnection(new RTCConfiguration { IncludeLoopbackCandidates = true });
@@ -223,7 +223,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
     await setLocal;
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task SetRemoteDescription_WhenCalledTwice_Throws()
   {
     await using var offerer = new RTCPeerConnection();
@@ -235,7 +235,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
         () => answerer.SetRemoteDescriptionAsync(offer, TestContext.Current.CancellationToken));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task SetRemoteDescription_WhenTheTypeCarriesNoSession_Throws()
   {
     await using var connection = new RTCPeerConnection();
@@ -246,7 +246,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
             TestContext.Current.CancellationToken));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task SetRemoteDescription_WhenTheTypeIsNotThePeersForTheRole_Throws()
   {
     await using var offerer = new RTCPeerConnection();
@@ -256,7 +256,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
         () => offerer.SetRemoteDescriptionAsync(offer, TestContext.Current.CancellationToken));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task TwoConnections_ConnectOnPeerReflexiveLearningWhenTheAnswererSignalsOnlyRefusedCandidates()
   {
     // The obfuscated-candidate shape: the answerer's every candidate is refused by the offerer's
@@ -281,7 +281,7 @@ public class RTCPeerConnectionTests(ITestOutputHelper testOutput)
     await Task.WhenAll(forwarded.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task TwoConnections_ConnectOverLoopbackAndCarryMessagesBothWays()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(90));

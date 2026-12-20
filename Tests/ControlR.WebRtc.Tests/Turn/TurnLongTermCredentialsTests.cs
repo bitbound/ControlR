@@ -8,7 +8,7 @@ public class TurnLongTermCredentialsTests
   private const long FixedNowUnix = 1_797_638_400;
   private static readonly DateTimeOffset _fixedNow = new(2026, 12, 19, 0, 0, 0, TimeSpan.Zero);
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Generate_WhenNoUsernameIsGiven_MintsTheExpiryAlone()
   {
     var credentials = TurnLongTermCredentials.Generate("qwerty", now: _fixedNow);
@@ -17,7 +17,7 @@ public class TurnLongTermCredentialsTests
     Assert.Equal("EQTxAPsSlcaO+lSsQYXD0aYHm8o=", credentials.Password);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Generate_WhenTheClockIsFixed_MatchesTheReferenceVector()
   {
     var credentials = TurnLongTermCredentials.Generate("secret", "alice", now: _fixedNow);
@@ -26,7 +26,7 @@ public class TurnLongTermCredentialsTests
     Assert.Equal("oP5OVmGUNaHuZ95GkjYa3HQPHlU=", credentials.Password);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Generate_WhenTheInputsAreNotAscii_HashesTheUtf8Bytes()
   {
     var credentials = TurnLongTermCredentials.Generate("sécr3t", "aliçe", now: _fixedNow);
@@ -35,14 +35,14 @@ public class TurnLongTermCredentialsTests
     Assert.Equal("mT78JejFxNWxh/nNweQTxUdoSE0=", credentials.Password);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Generate_WhenTheLifetimeExceedsTheCeiling_Throws()
   {
     Assert.Throws<ArgumentOutOfRangeException>(
         () => TurnLongTermCredentials.Generate("secret", lifetime: TurnLongTermCredentials.MaxLifetime + TimeSpan.FromSeconds(1)));
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(0.0)]
   [InlineData(-1.0)]
   [InlineData(0.5)]
@@ -52,7 +52,7 @@ public class TurnLongTermCredentialsTests
         () => TurnLongTermCredentials.Generate("secret", lifetime: TimeSpan.FromSeconds(lifetimeSeconds)));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Generate_WhenTheLifetimeIsGiven_ExpiresThatFarOut()
   {
     var credentials = TurnLongTermCredentials.Generate("secret", lifetime: TimeSpan.FromHours(1), now: _fixedNow);
@@ -60,7 +60,7 @@ public class TurnLongTermCredentialsTests
     Assert.Equal($"{FixedNowUnix + 3600}", credentials.Username);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Generate_WhenTheLifetimeIsTheCeiling_Mints()
   {
     var credentials = TurnLongTermCredentials.Generate("secret", lifetime: TurnLongTermCredentials.MaxLifetime, now: _fixedNow);
@@ -68,7 +68,7 @@ public class TurnLongTermCredentialsTests
     Assert.Equal($"{FixedNowUnix + 86400}", credentials.Username);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Generate_WhenTheLifetimeIsTheFloor_Mints()
   {
     var credentials = TurnLongTermCredentials.Generate("secret", lifetime: TurnLongTermCredentials.MinLifetime, now: _fixedNow);
@@ -76,7 +76,7 @@ public class TurnLongTermCredentialsTests
     Assert.Equal($"{FixedNowUnix + 1}", credentials.Username);
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("")]
   [InlineData("   ")]
   public void Generate_WhenTheSecretIsBlank_Throws(string secret)
@@ -84,13 +84,13 @@ public class TurnLongTermCredentialsTests
     Assert.Throws<ArgumentException>(() => TurnLongTermCredentials.Generate(secret));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Generate_WhenTheSecretIsNull_Throws()
   {
     Assert.Throws<ArgumentNullException>(() => TurnLongTermCredentials.Generate(null!));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ToString_NeverCarriesThePassword()
   {
     var credentials = TurnLongTermCredentials.Generate("secret", "alice", now: _fixedNow);

@@ -5,7 +5,7 @@ namespace ControlR.WebRtc.Tests.Sctp;
 
 public class SctpChunkTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void AbortChunk_WhenTheTagIsReflected_CarriesTheTBit()
   {
     var buffer = new byte[32];
@@ -19,7 +19,7 @@ public class SctpChunkTests
     Assert.Equal(causes.AsSpan(0, causeLength).ToArray(), abort.Causes.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void DataChunk_WhenTheUserDataIsNotAMultipleOfFour_PadsWithoutCountingItInTheLength()
   {
     // RFC 9260 section 3.3.1 leaves the padding out of the chunk length.
@@ -32,7 +32,7 @@ public class SctpChunkTests
     Assert.Equal(0, buffer[19]);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void DataChunk_WhenWrittenAndRead_KeepsEveryFieldAndItsFlags()
   {
     var buffer = new byte[64];
@@ -51,7 +51,7 @@ public class SctpChunkTests
     Assert.True(data.Unordered);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ErrorCause_WhenAnInvalidStreamIdentifierIsWritten_ReadsBackTheStream()
   {
     var causes = new byte[16];
@@ -62,7 +62,7 @@ public class SctpChunkTests
     Assert.Equal(4321, BinaryPrimitives.ReadUInt16BigEndian(cause.Value.Span));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void InitChunk_WhenWrittenAndRead_KeepsEveryField()
   {
     var buffer = new byte[64];
@@ -79,7 +79,7 @@ public class SctpChunkTests
     Assert.True(init.Parameters.IsEmpty);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void SackChunk_WhenTheGapBlockCountRunsPastTheChunk_ReturnsFalse()
   {
     var buffer = new byte[64];
@@ -90,7 +90,7 @@ public class SctpChunkTests
     Assert.False(SctpSackChunk.TryParse(chunk, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void SackChunk_WhenWrittenAndRead_KeepsTheGapBlocksAndTheDuplicates()
   {
     var buffer = new byte[64];
@@ -106,7 +106,7 @@ public class SctpChunkTests
     Assert.Equal(duplicates, sack.DuplicateTsns);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ShutdownChunk_WhenWrittenAndRead_KeepsTheCumulativePoint()
   {
     var buffer = new byte[16];

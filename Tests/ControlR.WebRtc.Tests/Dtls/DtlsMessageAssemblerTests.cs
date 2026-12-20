@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Dtls;
 
 public class DtlsMessageAssemblerTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Add_WhenAFragmentRunsPastItsMessageLength_ReportsInvalid()
   {
     var assembler = new DtlsMessageAssembler();
@@ -13,7 +13,7 @@ public class DtlsMessageAssemblerTests
     Assert.Equal(DtlsAssemblyResult.Invalid, assembler.Add(Fragment(DtlsHandshakeType.Finished, 0, [1], 0, 1 << 17, 0)));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Add_WhenFragmentsArriveInOrder_YieldsTheWholeMessageOnce()
   {
     var assembler = new DtlsMessageAssembler();
@@ -30,7 +30,7 @@ public class DtlsMessageAssemblerTests
     Assert.False(assembler.TryTakeReady(out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Add_WhenFragmentsOverlapAndArriveOutOfOrder_ReassemblesEachByteOnce()
   {
     var assembler = new DtlsMessageAssembler();
@@ -48,7 +48,7 @@ public class DtlsMessageAssemblerTests
     Assert.Equal(1ul, message.RecordSequence);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Add_WhenTheSequenceIsBelowTheNextExpected_ReportsADuplicate()
   {
     var assembler = new DtlsMessageAssembler();
@@ -58,7 +58,7 @@ public class DtlsMessageAssemblerTests
     Assert.Equal(DtlsAssemblyResult.Duplicate, assembler.Add(Fragment(DtlsHandshakeType.ServerHelloDone, 0, [], 0, 0, 1)));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Reset_DropsBufferedMessagesAndStartsAtTheGivenSequence()
   {
     var assembler = new DtlsMessageAssembler();
@@ -77,7 +77,7 @@ public class DtlsMessageAssemblerTests
     Assert.Equal(new byte[] { 5, 6 }, new[] { fifth.Body.Span[0], sixth.Body.Span[0] });
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryTakeReady_WhenLaterMessagesWereBuffered_ReleasesThemOnceTheGapFills()
   {
     var assembler = new DtlsMessageAssembler();

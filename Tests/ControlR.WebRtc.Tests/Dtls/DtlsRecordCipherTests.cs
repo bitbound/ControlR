@@ -15,7 +15,7 @@ public class DtlsRecordCipherTests
   private static readonly byte[] _serverIv = Convert.FromHexString("f781fad2");
   private static readonly byte[] _serverKey = Convert.FromHexString("1878acc22ad8bdd8c601a617126f6354");
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Protect_MatchesAesGcmOverTheRfc5288NonceAndAdditionalData()
   {
     using var cipher = new DtlsRecordCipher(_clientKey, _clientIv);
@@ -35,7 +35,7 @@ public class DtlsRecordCipherTests
     Assert.Equal(tag, record[^DtlsRecordCipher.TagLength..]);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Protect_TryUnprotect_RoundTripsARecord()
   {
     using var cipher = new DtlsRecordCipher(_serverKey, _serverIv);
@@ -48,7 +48,7 @@ public class DtlsRecordCipherTests
     Assert.Equal(_plaintext.Length, plaintextLength);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryUnprotect_UsesTheExplicitNonceCarriedInTheRecord()
   {
     // RFC 5288 section 3 lets the sender choose any distinct explicit nonce, so the receiver must take it from the record.
@@ -68,7 +68,7 @@ public class DtlsRecordCipherTests
     Assert.Equal(_plaintext, plaintext);
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(DtlsRecordCipher.ExplicitNonceLength - 1)]
   [InlineData(DtlsRecordCipher.ExplicitNonceLength)]
   [InlineData(DtlsRecordCipher.ExplicitNonceLength + 1)]
@@ -82,14 +82,14 @@ public class DtlsRecordCipherTests
     Assert.False(cipher.TryUnprotect(Sequence, DtlsContentType.ApplicationData, record, plaintext, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryUnprotect_WhenTheRecordIsShorterThanItsOverhead_ReturnsFalse()
   {
     using var cipher = new DtlsRecordCipher(_clientKey, _clientIv);
     Assert.False(cipher.TryUnprotect(Sequence, DtlsContentType.ApplicationData, new byte[23], new byte[16], out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryUnprotect_WhenTheSequenceTypeOrKeyDiffers_ReturnsFalse()
   {
     using var clientCipher = new DtlsRecordCipher(_clientKey, _clientIv);

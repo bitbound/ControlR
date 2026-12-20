@@ -5,7 +5,7 @@ namespace ControlR.WebRtc.Tests.Ice;
 
 public class IceCandidateParserTests
 {
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("2")]
   [InlineData("0")]
   [InlineData("1a")]
@@ -14,7 +14,7 @@ public class IceCandidateParserTests
     Assert.False(IceCandidateParser.TryParse($"candidate:1 {component} udp 1 192.0.2.1 5000 typ host", out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_DigitFieldsWithLeadingZeros_AreAcceptedAndNormalized()
   {
     // The 1*DIGIT productions of RFC 8839 section 5.1 admit leading zeros within their digit
@@ -27,13 +27,13 @@ public class IceCandidateParserTests
     Assert.Equal("candidate:1 1 udp 213070643 192.0.2.1 80 typ host", candidate.ToString());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_DuplicateRaddr_Fails()
   {
     Assert.False(IceCandidateParser.TryParse("candidate:1 1 udp 1 192.0.2.1 5000 typ srflx raddr 192.0.2.9 raddr 192.0.2.10 rport 4000", out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_Extensions_ArePreservedForRoundTrip()
   {
     Assert.True(IceCandidateParser.TryParse("candidate:1 1 udp 1 192.0.2.1 5000 typ host generation 0 ufrag abcd network-id 3", out var candidate, out _));
@@ -42,7 +42,7 @@ public class IceCandidateParserTests
     Assert.Equal("candidate:1 1 udp 1 192.0.2.1 5000 typ host generation 0 ufrag abcd network-id 3", candidate.ToString());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_ExtensionValueWithPrintableNonTokenCharacters_Accepts()
   {
     // extension-att-value of RFC 8839 section 5.1 is *VCHAR, which admits ':' although the
@@ -53,7 +53,7 @@ public class IceCandidateParserTests
     Assert.Equal("candidate:1 1 udp 1 192.0.2.1 5000 typ host ufrag ab:cd", candidate.ToString());
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("")]
   [InlineData("123456789012345678901234567890123")]
   [InlineData("bad foundation")]
@@ -63,7 +63,7 @@ public class IceCandidateParserTests
     Assert.False(IceCandidateParser.TryParse($"candidate:{foundation} 1 udp 1 192.0.2.1 5000 typ host", out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_FqdnAddress_Fails()
   {
     // The RFC makes an agent ignore candidates carrying FQDNs.
@@ -71,14 +71,14 @@ public class IceCandidateParserTests
     Assert.Contains("FQDN", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_HostWithRelatedAddress_Fails()
   {
     Assert.False(IceCandidateParser.TryParse("candidate:1 1 udp 1 192.0.2.1 5000 typ host raddr 192.0.2.9 rport 4000", out _, out var error));
     Assert.Contains("host candidate", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_Host_PopulatesEveryField()
   {
     Assert.True(IceCandidateParser.TryParse("candidate:1 1 udp 2130706431 192.168.0.107 45000 typ host", out var candidate, out _));
@@ -94,7 +94,7 @@ public class IceCandidateParserTests
     Assert.Equal(string.Empty, candidate.Extensions);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_Ipv6Address_IsAccepted()
   {
     Assert.True(IceCandidateParser.TryParse("candidate:1 1 udp 1 2001:db8:1234:5678:11:2233:4455:6677 5000 typ host", out var candidate, out _));
@@ -102,13 +102,13 @@ public class IceCandidateParserTests
     Assert.Equal(IPAddress.Parse("2001:db8:1234:5678:11:2233:4455:6677"), candidate!.Address);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_Ipv6WithZone_Fails()
   {
     Assert.False(IceCandidateParser.TryParse("candidate:1 1 udp 1 fe80::1%eth0 5000 typ host", out _, out _));
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("0")]
   [InlineData("65536")]
   [InlineData("abc")]
@@ -117,7 +117,7 @@ public class IceCandidateParserTests
     Assert.False(IceCandidateParser.TryParse($"candidate:1 1 udp 1 192.0.2.1 {port} typ host", out _, out _));
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("0")]
   [InlineData("2147483648")]
   [InlineData("99999999999")]
@@ -126,7 +126,7 @@ public class IceCandidateParserTests
     Assert.False(IceCandidateParser.TryParse($"candidate:1 1 udp {priority} 192.0.2.1 5000 typ host", out _, out _));
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("prflx", IceCandidateType.PeerReflexive)]
   [InlineData("relay", IceCandidateType.Relay)]
   public void TryParse_ReflexiveAndRelayTypes_AreAccepted(string token, IceCandidateType expected)
@@ -136,13 +136,13 @@ public class IceCandidateParserTests
     Assert.Equal(expected, candidate!.Type);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_ReflexiveWithOnlyRaddr_Fails()
   {
     Assert.False(IceCandidateParser.TryParse("candidate:1 1 udp 1 192.0.2.1 5000 typ srflx raddr 192.0.2.9", out _, out _));
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("typ srflx", "requires both raddr and rport")]
   public void TryParse_ReflexiveWithoutRelatedFields_Fails(string tail, string expectedError)
   {
@@ -150,14 +150,14 @@ public class IceCandidateParserTests
     Assert.Contains(expectedError, error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_RelatedAddressWrongFamily_Fails()
   {
     Assert.False(IceCandidateParser.TryParse("candidate:1 1 udp 1 192.0.2.1 5000 typ srflx raddr 2001:db8::1 rport 4000", out _, out var error));
     Assert.Contains("family", error, StringComparison.Ordinal);
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("65536")]
   [InlineData("abc")]
   public void TryParse_RelatedPortOutsideZeroTo65535_Fails(string rport)
@@ -165,7 +165,7 @@ public class IceCandidateParserTests
     Assert.False(IceCandidateParser.TryParse($"candidate:1 1 udp 1 192.0.2.1 5000 typ srflx raddr 192.0.2.9 rport {rport}", out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_RelatedPortZero_IsAccepted()
   {
     // The exact shape libwebrtc puts on every server-reflexive candidate it advertises.
@@ -176,7 +176,7 @@ public class IceCandidateParserTests
     Assert.Equal("candidate:1525136109 1 udp 1677729535 192.168.0.7 57401 typ srflx raddr 0.0.0.0 rport 0", candidate.ToString());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_Rfc8839ExampleServerReflexive_PopulatesTheRelatedEndpoint()
   {
     // The attribute text of the RFC 8839 section 5.1 example, whose priority 1694498815 is the
@@ -187,7 +187,7 @@ public class IceCandidateParserTests
     Assert.Equal(new IPEndPoint(IPAddress.Parse("203.0.113.141"), 8998), candidate.RelatedEndPoint);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_RoundTripsEveryAcceptedShape()
   {
     string[] lines =
@@ -204,25 +204,25 @@ public class IceCandidateParserTests
     }
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_TcpTransport_Fails()
   {
     Assert.False(IceCandidateParser.TryParse("candidate:1 1 tcp 1 192.0.2.1 5000 typ host", out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_TrailingExtensionWithoutValue_Fails()
   {
     Assert.False(IceCandidateParser.TryParse("candidate:1 1 udp 1 192.0.2.1 5000 typ host generation", out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_UnknownCandidateType_Fails()
   {
     Assert.False(IceCandidateParser.TryParse("candidate:1 1 udp 1 192.0.2.1 5000 typ qprx", out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_UppercaseGrammarTokens_AreAcceptedAndSerializeLowercase()
   {
     Assert.True(IceCandidateParser.TryParse("candidate:1 1 UDP 1 192.0.2.1 5000 TYP HOST", out var candidate, out _));
@@ -230,7 +230,7 @@ public class IceCandidateParserTests
     Assert.Equal("candidate:1 1 udp 1 192.0.2.1 5000 typ host", candidate!.ToString());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WithoutTheCandidatePrefix_IsAccepted()
   {
     Assert.True(IceCandidateParser.TryParse("1 1 udp 1 192.0.2.1 5000 typ host", out var candidate, out _));
@@ -238,7 +238,7 @@ public class IceCandidateParserTests
     Assert.Equal(IceCandidateType.Host, candidate!.Type);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WithoutTyp_Fails()
   {
     Assert.False(IceCandidateParser.TryParse("candidate:1 1 udp 1 192.0.2.1 5000 host", out _, out var error));

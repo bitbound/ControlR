@@ -5,7 +5,7 @@ namespace ControlR.WebRtc.Tests.Ice;
 
 public class IceCandidatePairTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void BaseEndPoint_IsTheBaseOfTheLocalCandidate()
   {
     var host = new IceCandidatePair(Host(2130706431, "10.0.0.1", 40000), Host(1694498815, "10.0.0.2", 9), IceRole.Controlling);
@@ -15,7 +15,7 @@ public class IceCandidatePairTests
     Assert.Equal(new IPEndPoint(IPAddress.Parse("10.0.0.1"), 40000), reflexive.BaseEndPoint);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ComputePriority_MatchesTheRfc8445Formula()
   {
     // RFC 8445 section 6.1.2.3 with G the priority provided by the controlling agent and D the
@@ -27,7 +27,7 @@ public class IceCandidatePairTests
     Assert.Equal(429496729800UL, IceCandidatePair.ComputePriority(100, 100));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Constructor_WhenAddressFamiliesDiffer_ThrowsArgumentException()
   {
     var local = Host(2130706431, "10.0.0.1");
@@ -44,7 +44,7 @@ public class IceCandidatePairTests
     Assert.Contains("same IP address family", exception.Message);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Constructor_WhenComponentIdsDiffer_ThrowsArgumentException()
   {
     var local = Host(2130706431, "10.0.0.1");
@@ -54,7 +54,7 @@ public class IceCandidatePairTests
     Assert.Contains("same component", exception.Message);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Equality_WhenLocalCandidatesDifferOnlyByReflexiveTypeWithTheSameBase_ComparesEqual()
   {
     // RFC 8445 section 6.1.2.4: two pairs are redundant when their local candidates have the
@@ -67,7 +67,7 @@ public class IceCandidatePairTests
     Assert.Equal(viaHost.GetHashCode(), viaReflexive.GetHashCode());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Equality_WhenRemoteTransportAddressDiffers_ComparesNotEqual()
   {
     var first = new IceCandidatePair(Host(2130706431, "10.0.0.1", 40000), Host(1694498815, "10.0.0.2", 9), IceRole.Controlling);
@@ -76,7 +76,7 @@ public class IceCandidatePairTests
     Assert.NotEqual(first, second);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Foundation_CombinesTheLocalAndRemoteCandidateFoundations()
   {
     var pair = new IceCandidatePair(Host(2130706431, "10.0.0.1", 40000, foundation: "localf"), Host(1694498815, "10.0.0.2", 9, foundation: "remotef"), IceRole.Controlling);
@@ -84,7 +84,7 @@ public class IceCandidatePairTests
     Assert.Equal("localf|remotef", pair.Foundation);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Priority_ComputedByEitherAgentForTheSamePair_IsIdentical()
   {
     var localHost = Host(2130706431, "10.0.0.1");

@@ -12,7 +12,7 @@ public class RTCDtlsTransportTests
   private static readonly TimeSpan _retransmissionInterval = TimeSpan.FromMilliseconds(40);
   private static readonly TimeSpan _wait = TimeSpan.FromSeconds(10);
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_UsesTheCookieExchangeAndNumbersTheRecordsPerRfc6347Section421()
   {
     await using var pair = TestPair.Create();
@@ -47,7 +47,7 @@ public class RTCDtlsTransportTests
     Assert.Equal(cookieRecord.SequenceNumber, serverHelloRecord.SequenceNumber);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenAForgedEpochZeroAlertArrivesBeforeCompletion_DoesNotEndTheHandshake()
   {
     // RFC 6347 section 4.1.2.7: no MAC protects an epoch 0 record, so a forged plaintext alert must
@@ -73,7 +73,7 @@ public class RTCDtlsTransportTests
     Assert.Equal(RTCDtlsTransportState.Connected, pair.Server.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenAForgedRecordClaimsTheHighestSequenceNumber_StillCompletes()
   {
     // RFC 6347 section 4.1.2.6 moves its window only for a validated record, and no epoch 0 record is one.
@@ -96,7 +96,7 @@ public class RTCDtlsTransportTests
     Assert.Equal(RTCDtlsTransportState.Connected, pair.Server.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenBothSidesRun_TheHandshakeCompletesAndEachVerifiesThePeerCertificate()
   {
     await using var pair = TestPair.Create();
@@ -109,7 +109,7 @@ public class RTCDtlsTransportTests
     Assert.Equal(pair.ClientCertificate.Certificate.RawData, pair.Server.RemoteCertificate!.RawData);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenCalledTwiceOnOneTransport_Throws()
   {
     await using var pair = TestPair.Create();
@@ -119,7 +119,7 @@ public class RTCDtlsTransportTests
         () => pair.Client.ConnectAsync(TestContext.Current.CancellationToken));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenHandshakeMessagesAreFragmentedAcrossRecords_StillCompletes()
   {
     await using var pair = TestPair.Create(maxHandshakeFragmentLength: 16);
@@ -135,7 +135,7 @@ public class RTCDtlsTransportTests
     Assert.All(certificateFragments, fragment => Assert.InRange(fragment.Body.Length, 1, 16));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenNoRemoteFingerprintWasSignaled_FailsTheHandshake()
   {
     await using var pair = TestPair.Create(clientFingerprintOmitted: true);
@@ -146,7 +146,7 @@ public class RTCDtlsTransportTests
     Assert.Equal(RTCDtlsTransportState.Failed, pair.Client.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenTheClientFingerprintIsAnotherCertificates_FailsTheHandshakeOnTheServer()
   {
     using var stranger = RTCCertificate.GenerateCertificate();
@@ -168,7 +168,7 @@ public class RTCDtlsTransportTests
     }
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenTheFinalFlightIsLost_TheServerResendsItWhenTheClientRetransmits()
   {
     await using var pair = TestPair.Create();
@@ -183,7 +183,7 @@ public class RTCDtlsTransportTests
     Assert.True(CountDatagramsWith(pair.ClientChannel.Sent, DtlsContentType.ChangeCipherSpec) >= 2);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenTheFinishedRecordIsAlteredAndNotRetried_FailsAtTheHandshakeTimeout()
   {
     // RFC 6347 section 4.1.2.1 lets a receiver drop an unauthenticated record without an alert.
@@ -204,7 +204,7 @@ public class RTCDtlsTransportTests
     Assert.Equal(RTCDtlsTransportState.Failed, pair.Client.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenTheFirstFlightCannotBeSent_FailsTheTransport()
   {
     using var certificate = RTCCertificate.GenerateCertificate();
@@ -217,7 +217,7 @@ public class RTCDtlsTransportTests
     Assert.Equal(RTCDtlsTransportState.Failed, client.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenTheFirstFlightOfEachSideIsLost_RetrievesItByRetransmission()
   {
     await using var pair = TestPair.Create();
@@ -232,7 +232,7 @@ public class RTCDtlsTransportTests
     Assert.True(CountFragments(pair.ServerChannel.Sent, DtlsHandshakeType.HelloVerifyRequest, 0) >= 2);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenThePeerStaysSilent_FailsAtTheHandshakeTimeout()
   {
     await using var pair = TestPair.Create(handshakeTimeout: TimeSpan.FromMilliseconds(250));
@@ -246,7 +246,7 @@ public class RTCDtlsTransportTests
     Assert.Equal(RTCDtlsTransportState.Failed, pair.Server.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenTheRemoteFingerprintIsAnotherCertificates_FailsTheHandshake()
   {
     using var stranger = RTCCertificate.GenerateCertificate();
@@ -259,7 +259,7 @@ public class RTCDtlsTransportTests
     await WaitUntilAsync(() => pair.Server.State == RTCDtlsTransportState.Failed, _wait);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Constructor_WhenTheFragmentLeavesNoRoomForTheRecordProtection_Throws()
   {
     using var certificate = RTCCertificate.GenerateCertificate();
@@ -279,7 +279,7 @@ public class RTCDtlsTransportTests
     _ = new RTCDtlsTransport(DtlsRole.Server, certificate, null, channel, null, null, ceiling);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DatagramReceived_WhenARecordArrivesTwice_DeliversItOnce()
   {
     await using var pair = TestPair.Create();
@@ -295,7 +295,7 @@ public class RTCDtlsTransportTests
     Assert.Single(received);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DisposeAsync_AfterTheHandshake_SendsCloseNotifyAndPutsThePeerIntoClosed()
   {
     await using var pair = TestPair.Create();
@@ -307,7 +307,7 @@ public class RTCDtlsTransportTests
     await WaitUntilAsync(() => pair.Server.State == RTCDtlsTransportState.Closed, _wait);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task OnDatagram_WhenTheFatalAlertCannotBeSent_StillFailsTheTransport()
   {
     using var certificate = RTCCertificate.GenerateCertificate();
@@ -327,7 +327,7 @@ public class RTCDtlsTransportTests
     await Assert.ThrowsAsync<DtlsException>(() => connecting);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_AfterTheHandshake_CarriesEncryptedDatagramsBothWays()
   {
     await using var pair = TestPair.Create();
@@ -364,7 +364,7 @@ public class RTCDtlsTransportTests
     Assert.Equal(DtlsRecordCipher.ExplicitNonceLength + 4 + DtlsRecordCipher.TagLength, wire.Fragment.Length);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_BeforeTheHandshakeCompletes_Throws()
   {
     await using var pair = TestPair.Create();

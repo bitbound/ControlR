@@ -14,7 +14,7 @@ namespace ControlR.WebRtc.Tests.Ice;
 // with the same nominated pair seen from opposite sides.
 public class IceAgentIntegrationTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task AddRemoteCandidates_AfterCompletion_KeepsTheConcludedChecklistClosed()
   {
     // RFC 8445 section 7.2.5.3.4: nomination concludes ICE processing for the component, so a
@@ -41,7 +41,7 @@ public class IceAgentIntegrationTests
     Assert.Equal(0, late.Available);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task AddRemoteCandidates_AfterThePeerEndedItsCandidates_IgnoresTheLateCandidate()
   {
     // RFC 8838 section 14: after the peer's end-of-candidates indication, a candidate that still
@@ -59,7 +59,7 @@ public class IceAgentIntegrationTests
     Assert.Empty(agent.RemoteCandidates);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task AddRemoteCandidates_WhenNoPairCanEverForm_FaultsCompletionInsteadOfPacingForever()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -84,7 +84,7 @@ public class IceAgentIntegrationTests
 
   // RFC 8445 section 7.3.1.1: a controlled agent switches to controlling when its tiebreaker is
   // larger than or equal to the ICE-CONTROLLED value and answers 487 retaining its role below it.
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(0ul, true)]
   [InlineData(ulong.MaxValue, false)]
   public async Task BindingRequest_WhenControlledAgentHasARoleConflict_RepairsPerTheTiebreakerRule(ulong peerTieBreaker, bool expectSwitch)
@@ -124,7 +124,7 @@ public class IceAgentIntegrationTests
 
   // RFC 8489 section 6.3.1 answers unknown comprehension-required attributes with 420 before
   // the method-usage checks, so the answer comes even without the ICE-required PRIORITY.
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(true)]
   [InlineData(false)]
   public async Task BindingRequest_WhenItCarriesAnUnknownComprehensionRequiredAttribute_AnswersWith420(bool includePriority)
@@ -162,7 +162,7 @@ public class IceAgentIntegrationTests
     Assert.Empty(agent.RemoteCandidates);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task BindingRequest_WhenSignedWithSha256_TheAnswerCarriesTheSameIntegrityAttribute()
   {
     // RFC 8489 section 9.1.3: a response to a request carrying MESSAGE-INTEGRITY-SHA256 carries
@@ -192,7 +192,7 @@ public class IceAgentIntegrationTests
     Assert.False(response.Contains(StunAttributeType.Username));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Checklist_WhenControlledAgentAwaitsNomination_StaysRunning()
   {
     // RFC 8445 section 7.2.5.4 leaves an all-terminal checklist Running while a nomination is
@@ -247,7 +247,7 @@ public class IceAgentIntegrationTests
     Assert.False(agent.Completion.IsCompleted);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task PairSelected_FiresOnceEvenWhenThePeerKeepsCheckingAfterCompletion()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -296,7 +296,7 @@ public class IceAgentIntegrationTests
   // RFC 8445 section 6.1.2.2 forms pairs only within one address family, so a success response
   // whose XOR-MAPPED-ADDRESS is of the other family yields no valid pair and the check must fail
   // instead of escaping the fire-and-forget check task with the pair In Progress forever.
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task PerformCheck_WhenTheResponseMapsToTheOtherFamily_FailsTheCheckAndTheSession()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -347,7 +347,7 @@ public class IceAgentIntegrationTests
     Assert.DoesNotContain(agent.LocalCandidates, candidate => candidate.Type == IceCandidateType.PeerReflexive);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RoleConflict_WhenControllingRoleIsLost_TheControlledAgentNeverSelfNominates()
   {
     // RFC 8445 section 7.2.5.3.4: only the controlling agent nominates through its own
@@ -410,13 +410,13 @@ public class IceAgentIntegrationTests
     Assert.All(agent.ValidPairs, pair => Assert.False(pair.Nominated));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task StartAsync_WhenGatheringTimeoutIsNotPositive_Throws()
   {
     Assert.Throws<ArgumentOutOfRangeException>(() => new IceAgent(IceRole.Controlling, gatheringTimeout: TimeSpan.Zero));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task StartAsync_WhenTheStunServerStaysSilent_EndsGatheringAtTheCapWithTheHostCandidates()
   {
     // RFC 8445 sets no gathering cap, so without one a silent server holds gathering for about
@@ -441,7 +441,7 @@ public class IceAgentIntegrationTests
     Assert.All(agent.LocalCandidates, candidate => Assert.Equal(IceCandidateType.Host, candidate.Type));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task StartAsync_WithATurnServer_GathersOneRelayedCandidateAndAnswersACheckThroughIt()
   {
     // RFC 8445 section 5.1.1.2: a relayed candidate is the relayed address of the allocation,
@@ -524,7 +524,7 @@ public class IceAgentIntegrationTests
     Assert.Contains(agent.RemoteCandidates, candidate => candidate.EndPoint.Equals(peerEndPoint));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task TwoAgents_ConcludeWithTheSameNominatedPair()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -550,7 +550,7 @@ public class IceAgentIntegrationTests
     Assert.Equal(IceCandidateType.Host, offererPair.Remote.Type);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task TwoAgents_WhenBothConveyTheEndOfTheirCandidates_StillConclude()
   {
     // RFC 8838 section 14: the indication only closes the candidate list. Pair nomination proceeds as before.

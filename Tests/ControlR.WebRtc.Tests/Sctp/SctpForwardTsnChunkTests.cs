@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Sctp;
 
 public class SctpForwardTsnChunkTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenTheChunkCarriesNoStream_ReadsThePointAlone()
   {
     var buffer = new byte[64];
@@ -17,7 +17,7 @@ public class SctpForwardTsnChunkTests
     Assert.Empty(streams);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenTheChunkCarriesStreams_ReadsThePointAndEveryStream()
   {
     // RFC 3758 section 3.2 puts the new cumulative TSN first and then one stream and stream
@@ -36,7 +36,7 @@ public class SctpForwardTsnChunkTests
     Assert.Equal((ushort)65535, streams[1].StreamSequenceNumber);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenTheChunkIsAnotherType_ReturnsFalse()
   {
     var buffer = new byte[64];
@@ -46,7 +46,7 @@ public class SctpForwardTsnChunkTests
     Assert.False(SctpForwardTsnChunk.TryParse(chunk, out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenTheStreamListIsCut_ReturnsFalse()
   {
     // A stream entry is four bytes, so a value that leaves a remainder cannot be a stream list.

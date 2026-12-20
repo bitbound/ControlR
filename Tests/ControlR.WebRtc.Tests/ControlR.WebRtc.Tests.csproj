@@ -23,9 +23,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\ControlR.WebRtc\ControlR.WebRtc.csproj" />
+    <ProjectReference Include="..\..\Libraries\ControlR.Libraries.TestingUtilities\ControlR.Libraries.TestingUtilities.csproj" />
   </ItemGroup>
 
   <ItemGroup>
+    <Using Include="ControlR.Libraries.TestingUtilities" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

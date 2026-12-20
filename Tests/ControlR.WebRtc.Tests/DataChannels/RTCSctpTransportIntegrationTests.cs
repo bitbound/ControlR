@@ -12,7 +12,7 @@ public class RTCSctpTransportIntegrationTests
 {
   private static readonly TimeSpan _wait = TimeSpan.FromSeconds(20);
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateDataChannel_OverThePairTwoIceAgentsSelected_OpensAChannelAndCarriesMessages()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(60));

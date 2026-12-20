@@ -40,7 +40,7 @@ public class StunMessageTests
     "000800149AEAA70CBFD8CB56781EF2B5B2D3F249C1B571A2" +
     "80280004E57A3BCF");
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Ctor_WhenTheTypeIsATurnMethod_ConstructsTheMessage()
   {
     var message = new StunMessage(StunMessageType.AllocateRequest, new byte[12], []);
@@ -49,7 +49,7 @@ public class StunMessageTests
     Assert.True(message.IsRequest);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Ctor_WhenTheTypeNamesAMethodOrClassThatIsNotDefined_ThrowsArgumentException()
   {
     var attributes = Array.Empty<StunAttribute>();
@@ -60,7 +60,7 @@ public class StunMessageTests
     Assert.Throws<ArgumentException>(() => new StunMessage((StunMessageType)0x0021, transactionId, attributes));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Ctor_WhenTransactionIdWrongLength_ThrowsArgumentException()
   {
     var attributes = Array.Empty<StunAttribute>();
@@ -68,7 +68,7 @@ public class StunMessageTests
     Assert.Throws<ArgumentException>(() => new StunMessage(StunMessageType.BindingRequest, new byte[8], attributes));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void GenerateTransactionId_ReturnsTwelveDistinctBytes()
   {
     var first = StunMessage.GenerateTransactionId();
@@ -78,7 +78,7 @@ public class StunMessageTests
     Assert.NotEqual(first, second);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void GetUnknownComprehensionRequiredAttributes_WhenUnknownCompulsoryAttributePresent_ReportsIt()
   {
     var message = BuildRequest([StunAttribute.Create(0x002E, new byte[4])]);
@@ -86,7 +86,7 @@ public class StunMessageTests
     Assert.Equal([0x002E], message.GetUnknownComprehensionRequiredAttributes());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void GetUnknownComprehensionRequiredAttributes_WhenUnknownOptionalAttributePresent_ReturnsNothing()
   {
     var message = BuildRequest([StunAttribute.Create(0x8030, new byte[4])]);
@@ -94,7 +94,7 @@ public class StunMessageTests
     Assert.Empty(message.GetUnknownComprehensionRequiredAttributes());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryGetEndpoint_WhenMappedAddressNotXored_Decodes()
   {
     var value = new byte[8];
@@ -107,7 +107,7 @@ public class StunMessageTests
     Assert.Equal("192.0.2.1:3478", endpoint?.ToString());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryGetErrorCode_WhenErrorCodeAttributePresent_DecodesClassAndNumber()
   {
     var message = BuildErrorResponse([StunAttribute.ErrorCode(487, "Role Conflict")]);
@@ -117,7 +117,7 @@ public class StunMessageTests
     Assert.Equal("Role Conflict", errorCode?.ReasonPhrase);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_AndTryGetEndpoint_DecodeTheTurnAllocateSuccessResponse()
   {
     // RFC 8656 section 7.3: the relayed address, the lifetime, and the mapped address of a
@@ -144,7 +144,7 @@ public class StunMessageTests
     Assert.Null(absent);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_AndTryGetEndpoint_DecodeXorPeerAddressOfASendIndication()
   {
     var transactionId = new byte[12];
@@ -161,7 +161,7 @@ public class StunMessageTests
     Assert.Equal(new byte[] { 1, 2, 3 }, data.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_Rfc5769Ipv4ResponseWithPassword_DecodesAttributes()
   {
     Assert.True(TryParse(_rfc5769Ipv4Response, "VOkJxbRl1RmTxUk/WvJxBt", true, out var message, out _));
@@ -174,7 +174,7 @@ public class StunMessageTests
     Assert.Equal(new IPEndPoint(IPAddress.Parse("192.0.2.1"), 32853), endpoint);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_Rfc5769Ipv6ResponseWithPassword_DecodesMappedAddress()
   {
     Assert.True(TryParse(_rfc5769Ipv6Response, "VOkJxbRl1RmTxUk/WvJxBt", true, out var message, out _));
@@ -183,14 +183,14 @@ public class StunMessageTests
     Assert.Equal(new IPEndPoint(IPAddress.Parse("2001:db8:1234:5678:11:2233:4455:6677"), 32853), endpoint);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_Rfc5769RequestWithoutPassword_FailsBecauseIntegrityUnverifiable()
   {
     Assert.False(TryParse(_rfc5769Request, (string?)null, false, out _, out var error));
     Assert.NotNull(error);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_Rfc5769RequestWithPassword_DecodesAttributes()
   {
     Assert.True(TryParse(_rfc5769Request, IceRequestPassword, true, out var message, out _));
@@ -210,7 +210,7 @@ public class StunMessageTests
     Assert.Equal([0x20, 0x20, 0x20], username.PaddedValue[9..].ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenAttributeDuplicated_ProcessesTheFirstOccurrence()
   {
     // Any attribute type may appear more than once; only the first occurrence is processed.
@@ -225,7 +225,7 @@ public class StunMessageTests
     Assert.Equal("remote:local"u8.ToArray(), username!.PaddedValue[..username.Length].ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenAttributeFollowsFingerprint_Fails()
   {
     // RFC 8489 section 14.7: when present, FINGERPRINT MUST be the last attribute.
@@ -237,7 +237,7 @@ public class StunMessageTests
     Assert.Contains("must be the last attribute", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenAttributeFollowsIntegrity_IsIgnored()
   {
     // Attributes that follow MESSAGE-INTEGRITY, except MESSAGE-INTEGRITY-SHA256 and
@@ -255,7 +255,7 @@ public class StunMessageTests
     Assert.False(parsed.TryGetEndpoint(StunAttributeType.XorMappedAddress, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenAttributeLengthNotMultipleOfFour_ParsesAndIgnoresPadding()
   {
     // The Length field is the value length prior to padding, so 11 is legal; only the padded span
@@ -267,7 +267,7 @@ public class StunMessageTests
     Assert.Equal("test vector", software);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenAttributeTruncated_Fails()
   {
     var data = _rfc5769Ipv4Response.ToArray();
@@ -277,14 +277,14 @@ public class StunMessageTests
     Assert.Contains("extends past", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenBothIntegrityAttributesPresentAndSha256IsBroken_Fails()
   {
     Assert.False(TryParse(BuildDualIntegrityResponse(false, true), IceRequestPassword, true, out _, out var error));
     Assert.Contains("MESSAGE-INTEGRITY-SHA256", error, StringComparison.Ordinal);
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(true, true)]
   [InlineData(true, false)]
   public void TryParse_WhenBothIntegrityAttributesPresent_ValidatesSha256Alone(bool sha256Valid, bool sha1Valid)
@@ -294,7 +294,7 @@ public class StunMessageTests
     Assert.True(TryParse(BuildDualIntegrityResponse(sha256Valid, sha1Valid), IceRequestPassword, true, out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenFingerprintAttributeLengthWrong_Fails()
   {
     var data = _rfc5769Ipv4Response.ToArray();
@@ -304,7 +304,7 @@ public class StunMessageTests
     Assert.Contains("4-byte", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenFirstTwoBitsSet_Fails()
   {
     var data = _rfc5769Ipv4Response.ToArray();
@@ -314,14 +314,14 @@ public class StunMessageTests
     Assert.Equal("The first two bits of a STUN message must be zero. RFC 8489 section 5.", error);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenIntegrityPresentWithoutPassword_Fails()
   {
     Assert.False(TryParse(_rfc5769Ipv4Response, (string?)null, false, out _, out var error));
     Assert.Contains("password", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenIntegrityRequiredButAbsent_Fails()
   {
     var data = BuildResponse([StunAttribute.Create(StunAttributeType.XorMappedAddress, new byte[8])]).Write();
@@ -330,7 +330,7 @@ public class StunMessageTests
     Assert.Contains("9.1.3", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenMagicCookieWrong_Fails()
   {
     var data = _rfc5769Ipv4Response.ToArray();
@@ -340,7 +340,7 @@ public class StunMessageTests
     Assert.Contains("magic cookie", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenMessageLengthFieldMismatch_Fails()
   {
     var data = _rfc5769Ipv4Response.ToArray();
@@ -350,7 +350,7 @@ public class StunMessageTests
     Assert.Contains("datagram size", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenResponseCarriesUsername_Fails()
   {
     var message = BuildResponse([StunAttribute.Create(StunAttributeType.Username, "remote:local")]);
@@ -359,7 +359,7 @@ public class StunMessageTests
     Assert.Contains("USERNAME", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenTamperedIpv4ResponsePayload_FailsIntegrity()
   {
     var data = _rfc5769Ipv4Response.ToArray();
@@ -369,7 +369,7 @@ public class StunMessageTests
     Assert.NotNull(error);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenTheTypeNamesAMethodOrClassThatIsNotDefined_Fails()
   {
     var data = _rfc5769Ipv4Response.ToArray();
@@ -379,14 +379,14 @@ public class StunMessageTests
     Assert.Contains("does not define", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryParse_WhenTruncatedBelowHeader_Fails()
   {
     Assert.False(TryParse(_rfc5769Ipv4Response[..10], out _, out var error));
     Assert.Contains("20-byte header", error, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void WriteSigned_Rfc5769Ipv4Response_AttributeOrderReproducesVectorBytes()
   {
     var message = BuildResponse([
@@ -397,7 +397,7 @@ public class StunMessageTests
     Assert.Equal(_rfc5769Ipv4Response, message.WriteSigned("VOkJxbRl1RmTxUk/WvJxBt", StunIntegrityAlgorithm.Sha1));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void WriteSigned_Rfc5769Ipv6Response_AttributeOrderReproducesVectorBytes()
   {
     var message = BuildResponse([
@@ -408,7 +408,7 @@ public class StunMessageTests
     Assert.Equal(_rfc5769Ipv6Response, message.WriteSigned("VOkJxbRl1RmTxUk/WvJxBt", StunIntegrityAlgorithm.Sha1));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void WriteSigned_Rfc5769Request_AttributeOrderReproducesVectorBytes()
   {
     var usernamePadded = new byte[12];
@@ -426,7 +426,7 @@ public class StunMessageTests
     Assert.Equal(_rfc5769Request, message.WriteSigned(IceRequestPassword, StunIntegrityAlgorithm.Sha1));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void WriteSigned_Sha1AndSha256_CarriesBothAttributesInOrderAndAuthenticates()
   {
     // RFC 8489 section 9.1.2 requires both attributes on a request when no external mechanism
@@ -457,7 +457,7 @@ public class StunMessageTests
     Assert.False(StunMessage.TryParse(tampered, "passw0rd", true, out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void WriteSigned_Sha256RoundTrip_VerifiesAndTamperingFails()
   {
     var message = BuildRequest([StunAttribute.Create(StunAttributeType.Username, "remote:local")]);
@@ -470,7 +470,7 @@ public class StunMessageTests
     Assert.False(StunMessage.TryParse(tampered, "passw0rd", true, out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void WriteSigned_WhenMessageAlreadyCarriesIntegrity_ThrowsInvalidOperationException()
   {
     var message = BuildRequest([StunAttribute.Create(StunAttributeType.MessageIntegrity, new byte[20])]);
@@ -478,7 +478,7 @@ public class StunMessageTests
     Assert.Throws<InvalidOperationException>(() => message.WriteSigned("passw0rd", StunIntegrityAlgorithm.Sha1));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void WriteWithFingerprint_AppendsAValidFingerprintWithoutIntegrity()
   {
     // The keepalive Binding indication of RFC 8445 section 11: no authentication, fingerprint
@@ -494,7 +494,7 @@ public class StunMessageTests
     Assert.False(StunMessage.TryParse(bytes, out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void WriteWithFingerprint_WhenFingerprintAlreadyPresent_ThrowsInvalidOperationException()
   {
     var message = new StunMessage(StunMessageType.BindingIndication, StunMessage.GenerateTransactionId(), [StunAttribute.Create(StunAttributeType.Fingerprint, 0u)]);
@@ -502,7 +502,7 @@ public class StunMessageTests
     Assert.Throws<InvalidOperationException>(message.WriteWithFingerprint);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Write_ThenTryParse_PreservesAttributes()
   {
     var message = BuildErrorResponse([StunAttribute.ErrorCode(487, "Role Conflict"), StunAttribute.Create(StunAttributeType.UnknownAttributes, new byte[] { 0x00, 0x2E, 0x00, 0x00 })]);

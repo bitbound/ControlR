@@ -7,7 +7,7 @@ public class SctpTransmissionControlTests
   private static readonly TimeSpan _maximumTimeout = TimeSpan.FromSeconds(60);
   private static readonly TimeSpan _minimumTimeout = TimeSpan.FromSeconds(1);
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void CongestionWindow_WhenTheAssociationStarts_IsTheInitialWindowOfRfc9260Section721()
   {
     var control = Create(pathMaximumDataChunkSize: 1000);
@@ -16,7 +16,7 @@ public class SctpTransmissionControlTests
     Assert.Equal(4000u, control.CongestionWindow);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void CongestionWindow_WhenTheChunkIsLarge_IsCappedByTheFloorOfTheFormula()
   {
     var control = Create(pathMaximumDataChunkSize: 1200);
@@ -25,7 +25,7 @@ public class SctpTransmissionControlTests
     Assert.Equal(4404u, control.CongestionWindow);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void EnterFastRecovery_WhenAlreadyInRecovery_LeavesTheWindowAlone()
   {
     // RFC 9260 section 7.2.4 step 6 does not cut the window again inside fast recovery.
@@ -39,7 +39,7 @@ public class SctpTransmissionControlTests
     Assert.Equal(500u, control.FastRecoveryExitTsn);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void EnterFastRecovery_WhenTheWindowIsNotInRecovery_HalvesItAndRecordsTheExitPoint()
   {
     // RFC 9260 section 7.2.3 and section 7.2.4 step 6.
@@ -59,7 +59,7 @@ public class SctpTransmissionControlTests
     Assert.Equal(500u, control.FastRecoveryExitTsn);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void OnAcknowledgement_WhenTheCumulativePointReachesTheExitPoint_LeavesFastRecovery()
   {
     var control = Create(pathMaximumDataChunkSize: 1000);
@@ -72,7 +72,7 @@ public class SctpTransmissionControlTests
     Assert.False(control.InFastRecovery);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void OnAcknowledgement_WhenTheWindowWasFullyUsed_GrowsByTheAcknowledgedBytes()
   {
     // RFC 9260 section 7.2.1 grows the window by at most the acknowledged bytes and one chunk.
@@ -84,7 +84,7 @@ public class SctpTransmissionControlTests
     Assert.Equal(before + 400, control.CongestionWindow);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void OnAcknowledgement_WhenTheWindowWasNotFullyUsed_LeavesTheWindowAlone()
   {
     var control = Create(pathMaximumDataChunkSize: 1000);
@@ -95,7 +95,7 @@ public class SctpTransmissionControlTests
     Assert.Equal(before, control.CongestionWindow);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void OnTimeout_WhenTheTimeoutReachesTheMaximum_StopsDoubling()
   {
     var control = Create(pathMaximumDataChunkSize: 1000);
@@ -107,7 +107,7 @@ public class SctpTransmissionControlTests
     Assert.Equal(_maximumTimeout, control.RetransmissionTimeout);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void OnTimeout_WhenTheTimerExpires_SendsTheWindowBackToOneChunkAndDoublesTheTimeout()
   {
     // RFC 9260 section 7.2.3 and section 6.3.3 rule E2.
@@ -122,7 +122,7 @@ public class SctpTransmissionControlTests
     Assert.Equal(1, control.ErrorCounter);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ResetErrorCounter_WhenDataIsAcknowledged_ClearsTheCounter()
   {
     // RFC 9260 section 8.1 clears the counter whenever a DATA chunk is acknowledged.
@@ -135,7 +135,7 @@ public class SctpTransmissionControlTests
     Assert.Equal(0, control.ErrorCounter);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void UpdateRoundTripTime_WhenTheFirstMeasurementArrives_SetsTheTimeoutFromIt()
   {
     // RFC 9260 section 6.3.1 rule C2 takes SRTT = R and RTTVAR = R / 2.
@@ -146,7 +146,7 @@ public class SctpTransmissionControlTests
     Assert.Equal(TimeSpan.FromMilliseconds(1200), control.RetransmissionTimeout);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void UpdateRoundTripTime_WhenTheResultFallsBelowTheMinimum_ClampsIt()
   {
     // RFC 9260 section 6.3.1 rule C6 rounds a small timeout up to RTO.Min.

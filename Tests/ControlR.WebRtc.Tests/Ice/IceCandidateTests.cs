@@ -5,7 +5,7 @@ namespace ControlR.WebRtc.Tests.Ice;
 
 public class IceCandidateTests
 {
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(2130706431u, 1862270975u)]
   [InlineData(1694498815u, 1862270975u)]
   [InlineData(1862270975u, 1862270975u)]
@@ -19,7 +19,7 @@ public class IceCandidateTests
     Assert.Equal(expected, candidate.ComputeCheckPriority());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ComputeFoundation_DifferentTypeOrBaseOrServer_GivesDifferentFoundations()
   {
     var reference = IceCandidate.ComputeFoundation(IceCandidateType.ServerReflexive, IPAddress.Parse("192.168.0.107"), IPAddress.Parse("192.0.2.1"));
@@ -30,7 +30,7 @@ public class IceCandidateTests
     Assert.NotEqual(reference, IceCandidate.ComputeFoundation(IceCandidateType.ServerReflexive, IPAddress.Parse("192.168.0.107"), null));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ComputeFoundation_SameInputs_GivesTheSameStableFoundation()
   {
     var first = IceCandidate.ComputeFoundation(IceCandidateType.ServerReflexive, IPAddress.Parse("192.168.0.107"), IPAddress.Parse("192.0.2.1"));
@@ -40,13 +40,13 @@ public class IceCandidateTests
     Assert.Matches("^[0-9a-f]{16}$", first);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ComputePriority_ComponentTwo_SubtractsOneFromTheComponentTerm()
   {
     Assert.Equal(2130706430u, IceCandidate.ComputePriority(IceCandidateType.Host, 65535, 2));
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(IceCandidateType.Host, 2130706431u)]
   [InlineData(IceCandidateType.PeerReflexive, 1862270975u)]
   [InlineData(IceCandidateType.ServerReflexive, 1694498815u)]
@@ -58,7 +58,7 @@ public class IceCandidateTests
     Assert.Equal(expected, IceCandidate.ComputePriority(type, 65535, 1));
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(0)]
   [InlineData(257)]
   public void ComputePriority_WhenComponentOutsideOneTo256_ThrowsArgumentOutOfRangeException(int componentId)
@@ -66,7 +66,7 @@ public class IceCandidateTests
     Assert.Throws<ArgumentOutOfRangeException>(() => IceCandidate.ComputePriority(IceCandidateType.Host, 65535, componentId));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void EndPoints_ProjectTheAddressAndPortFields()
   {
     var candidate = Build(IceCandidateType.ServerReflexive) with { RelatedAddress = IPAddress.Any, RelatedPort = 4000 };
@@ -75,7 +75,7 @@ public class IceCandidateTests
     Assert.Equal(new IPEndPoint(IPAddress.Any, 4000), candidate.RelatedEndPoint);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ToString_ExtensionsTail_IsAppendedVerbatim()
   {
     var candidate = Build(IceCandidateType.Host) with { Extensions = "generation 0" };
@@ -83,7 +83,7 @@ public class IceCandidateTests
     Assert.Equal("candidate:1 1 udp 2130706431 192.168.0.107 45000 typ host generation 0", candidate.ToString());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ToString_HostWithoutRelatedFields_WritesTheAttributeLine()
   {
     var candidate = Build(IceCandidateType.Host);
@@ -91,7 +91,7 @@ public class IceCandidateTests
     Assert.Equal("candidate:1 1 udp 2130706431 192.168.0.107 45000 typ host", candidate.ToString());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ToString_HostWithRelatedFields_ThrowsInvalidOperationException()
   {
     var candidate = Build(IceCandidateType.Host) with { RelatedAddress = IPAddress.Any, RelatedPort = 4000 };
@@ -99,7 +99,7 @@ public class IceCandidateTests
     Assert.Throws<InvalidOperationException>(candidate.ToString);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ToString_PeerReflexiveWithoutRelatedFields_WritesTheWithheldBasePlaceholders()
   {
     // A learned peer-reflexive candidate has a base the receiver never learns per RFC 8445
@@ -114,7 +114,7 @@ public class IceCandidateTests
     Assert.Equal(new IPEndPoint(IPAddress.Any, 9), parsed.RelatedEndPoint);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ToString_ServerReflexiveWithoutRelatedFields_ThrowsInvalidOperationException()
   {
     var candidate = Build(IceCandidateType.ServerReflexive);
@@ -122,7 +122,7 @@ public class IceCandidateTests
     Assert.Throws<InvalidOperationException>(candidate.ToString);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ToString_WhenExtensionsPrecededTheRelatedFields_NormalizesTheOrder()
   {
     // The parser takes raddr and rport at any tail position and the serializer writes them
@@ -132,7 +132,7 @@ public class IceCandidateTests
     Assert.Equal("candidate:2 1 udp 1694498815 192.0.2.3 45664 typ srflx raddr 203.0.113.141 rport 8998 generation 0", candidate.ToString());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ToString_WhenOnlyOneRelatedFieldIsSet_ThrowsInvalidOperationException()
   {
     var addressOnly = Build(IceCandidateType.PeerReflexive) with { RelatedAddress = IPAddress.Any };

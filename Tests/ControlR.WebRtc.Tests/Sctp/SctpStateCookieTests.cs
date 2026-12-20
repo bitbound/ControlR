@@ -6,7 +6,7 @@ public class SctpStateCookieTests
 {
   private static readonly byte[] _secret = [1, 2, 3, 4, 5, 6, 7, 8];
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryVerify_WhenOneByteWasAltered_ReturnsFalse()
   {
     var cookie = SctpStateCookie.Create(_secret, BuildContents(createdAt: 1_000_000));
@@ -15,7 +15,7 @@ public class SctpStateCookieTests
     Assert.False(SctpStateCookie.TryVerify(_secret, cookie, 1_000_500, out _, out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryVerify_WhenTheCookieAgedPastItsLifespan_ReportsItExpiredWithItsStaleness()
   {
     // RFC 9260 section 5.1.5 step 4 answers an expired cookie with a Stale Cookie error cause.
@@ -26,7 +26,7 @@ public class SctpStateCookieTests
     Assert.Equal(250_000u, staleness);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryVerify_WhenTheCookieWasJustCreated_ReturnsEveryFieldItCarries()
   {
     var contents = BuildContents(createdAt: 1_000_000);
@@ -37,7 +37,7 @@ public class SctpStateCookieTests
     Assert.Equal(contents, verified);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryVerify_WhenTheSecretDiffers_ReturnsFalse()
   {
     var cookie = SctpStateCookie.Create(_secret, BuildContents(createdAt: 1_000_000));

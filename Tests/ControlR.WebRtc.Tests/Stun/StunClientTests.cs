@@ -5,7 +5,7 @@ namespace ControlR.WebRtc.Tests.Stun;
 
 public class StunClientTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CancelTransaction_WhenInFlight_StopsRetransmissionAndCancelsTheAwaitingRequest()
   {
     // RFC 8445 section 7.3.1.4: the cancelled transaction retransmits no further and is not
@@ -24,7 +24,7 @@ public class StunClientTests
     Assert.Single(sends);
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(-1)]
   [InlineData(0)]
   public void Ctor_WhenRequestCountInvalid_ThrowsArgumentOutOfRangeException(int requestCount)
@@ -32,13 +32,13 @@ public class StunClientTests
     Assert.Throws<ArgumentOutOfRangeException>(() => new StunClient(static (_, _) => Task.CompletedTask, TimeSpan.FromMilliseconds(500), requestCount));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Ctor_WhenRetransmissionTimeoutNotPositive_ThrowsArgumentOutOfRangeException()
   {
     Assert.Throws<ArgumentOutOfRangeException>(() => new StunClient(static (_, _) => Task.CompletedTask, TimeSpan.Zero, 7));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestAsync_WhenAuthenticated_SendsIntegrityAndDemandsItOnTheResponse()
   {
     const string password = "VOkJxbRl1RmTxUk/WvJxBt";
@@ -62,7 +62,7 @@ public class StunClientTests
     gate.SetResult();
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestAsync_WhenCancelled_ThrowsOperationCanceled()
   {
     using var cancellation = new CancellationTokenSource();
@@ -75,7 +75,7 @@ public class StunClientTests
     await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pendingRequest);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestAsync_WhenErrorResponseArrives_CompletesWithItUninterpreted()
   {
     var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -92,7 +92,7 @@ public class StunClientTests
     gate.SetResult();
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestAsync_WhenExpectedRemoteEndPointSetAndSourceUnknown_IgnoresTheResponse()
   {
     var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -108,7 +108,7 @@ public class StunClientTests
     Assert.Null(await pendingRequest);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestAsync_WhenExpectedRemoteEndPointSet_CompletesOnlyForThatSourceAddress()
   {
     // RFC 8445 section 7.2.5.2.1: a response whose source is not the destination of the request
@@ -130,7 +130,7 @@ public class StunClientTests
     gate.SetResult();
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestAsync_WhenMatchingResponseArrives_CompletesWithIt()
   {
     var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -147,7 +147,7 @@ public class StunClientTests
     gate.SetResult();
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestAsync_WhenNeverAnswered_ReturnsNullAfterRetransmittingWithDoublingBackoff()
   {
     var delays = new List<TimeSpan>();
@@ -170,7 +170,7 @@ public class StunClientTests
     Assert.Equal(TimeSpan.FromSeconds(8), delays[6]);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestAsync_WhenNotARequest_ThrowsArgumentException()
   {
     var (client, _) = BuildClient();
@@ -179,7 +179,7 @@ public class StunClientTests
     await Assert.ThrowsAsync<ArgumentException>(() => client.RequestAsync(response, (string?)null, Send([]), CancellationToken.None));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestAsync_WhenSecondRequestReusesTheTransactionId_ThrowsArgumentException()
   {
     var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -194,7 +194,7 @@ public class StunClientTests
     Assert.Null(await pendingRequest);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestAsync_WhenUnauthenticated_IgnoresResponsesCarryingIntegrity()
   {
     var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -210,7 +210,7 @@ public class StunClientTests
     Assert.Null(await pendingRequest);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryHandleResponse_WhenGarbage_ReturnsFalse()
   {
     var (client, _) = BuildClient();
@@ -219,7 +219,7 @@ public class StunClientTests
     Assert.False(client.TryHandleResponse([]));
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(StunMessageType.BindingRequest)]
   [InlineData(StunMessageType.BindingIndication)]
   public void TryHandleResponse_WhenNotAResponse_ReturnsFalse(StunMessageType messageType)
@@ -230,7 +230,7 @@ public class StunClientTests
     Assert.False(client.TryHandleResponse(message.Write()));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryHandleResponse_WhenTransactionIdUnknown_ReturnsFalse()
   {
     var (client, _) = BuildClient();

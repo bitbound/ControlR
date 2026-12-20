@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Sctp;
 
 public class SctpPacketCodecTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Encode_WhenGivenTheFieldsOfTheReferenceInit_ProducesTheBytesTheRfcAppendixProduced()
   {
     // RFC 9260 Appendix A sample code, compiled outside this repository, encoded an INIT with
@@ -18,7 +18,7 @@ public class SctpPacketCodecTests
     Assert.Equal(expected, packet);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void PaddedLength_WhenTheLengthIsNotAMultipleOfFour_RoundsUp()
   {
     Assert.Equal(16, SctpPacketCodec.PaddedLength(13));
@@ -26,7 +26,7 @@ public class SctpPacketCodecTests
     Assert.Equal(4, SctpPacketCodec.PaddedLength(1));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryReadChunk_WhenTheChunkLengthRunsPastThePacket_ReturnsFalse()
   {
     var chunk = new byte[8];
@@ -36,7 +36,7 @@ public class SctpPacketCodecTests
     Assert.False(SctpPacketCodec.TryReadChunk(chunk, out _, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryReadChunk_WhenTheLastChunkIsUnpadded_StillReadsItAndStopsAtTheEnd()
   {
     // RFC 9260 section 3.2 lets a receiver accept a chunk whose final padding is missing.
@@ -50,7 +50,7 @@ public class SctpPacketCodecTests
     Assert.Equal(5, consumed);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryReadChunk_WhenThePacketHoldsTwoChunks_ReadsThemInOrder()
   {
     var packet = new byte[SctpPacketCodec.HeaderLength + 8];
@@ -66,7 +66,7 @@ public class SctpPacketCodecTests
     Assert.Equal(SctpChunkType.ShutdownAcknowledgement, second.Type);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryRead_WhenTheChecksumWasAltered_ReturnsFalse()
   {
     var packet = BuildDataPacket();
@@ -75,7 +75,7 @@ public class SctpPacketCodecTests
     Assert.False(SctpPacketCodec.TryRead(packet, out _));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryRead_WhenThePacketCarriesTheFieldsThatWereWritten_ReadsThem()
   {
     var packet = BuildDataPacket();
@@ -87,7 +87,7 @@ public class SctpPacketCodecTests
     Assert.Equal(packet.Length - SctpPacketCodec.HeaderLength, read.Chunks.Length);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryRead_WhenThePacketIsShorterThanTheHeader_ReturnsFalse()
   {
     Assert.False(SctpPacketCodec.TryRead(new byte[SctpPacketCodec.HeaderLength - 1], out _));

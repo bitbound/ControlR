@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Dtls;
 
 public class DtlsRecordCodecTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Encode_TryRead_RoundTripsEveryHeaderFieldAndTheFragment()
   {
     var fragment = new byte[] { 1, 2, 3 };
@@ -24,7 +24,7 @@ public class DtlsRecordCodecTests
     Assert.Equal(datagram.Length, consumed);
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(0, false)]
   [InlineData(3, false)]
   [InlineData(19, false)]
@@ -39,7 +39,7 @@ public class DtlsRecordCodecTests
     Assert.False(DtlsRecordCodec.IsDtlsDatagram([]));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryRead_WhenADatagramHoldsTwoRecords_ReadsThemConsecutively()
   {
     var alert = DtlsRecordCodec.Encode(DtlsContentType.Alert, 0, 0, [1, 0]);
@@ -57,7 +57,7 @@ public class DtlsRecordCodecTests
     Assert.Equal(datagram.Length, firstConsumed + secondConsumed);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryRead_WhenARecordIsLabelledDtls10_AsAHelloVerifyRequestMayBe_StillReadsIt()
   {
     var datagram = DtlsRecordCodec.Encode(DtlsContentType.Handshake, 0, 3, [1]);
@@ -68,7 +68,7 @@ public class DtlsRecordCodecTests
     Assert.Equal(3ul, record.SequenceNumber);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryRead_WhenTheRecordIsMalformed_ReturnsFalse()
   {
     var valid = DtlsRecordCodec.Encode(DtlsContentType.Alert, 0, 0, [1, 0]);

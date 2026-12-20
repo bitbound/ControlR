@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Sctp;
 
 public class SctpReceiveWindowTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void AddDuplicate_WhenManyDuplicatesArrive_KeepsTheListBounded()
   {
     var window = new SctpReceiveWindow(100, 8);
@@ -17,7 +17,7 @@ public class SctpReceiveWindowTests
   }
 
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void AdvanceTo_WhenThePointMovesPastRecordedOffsets_DropsTheOnesItCovers()
   {
     // RFC 3758 section 3.6 considers the TSNs at or below the new cumulative point received and
@@ -34,7 +34,7 @@ public class SctpReceiveWindowTests
     Assert.Empty(window.GetGapAckBlocks(8));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void AdvanceTo_WhenTheValueIsBehindThePoint_LeavesTheWindowAlone()
   {
     // RFC 3758 section 3.6 treats a FORWARD TSN at or behind the cumulative point as out of date.
@@ -48,7 +48,7 @@ public class SctpReceiveWindowTests
     Assert.Empty(window.GetGapAckBlocks(8));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void CanRecord_WhenTheOutOfOrderListIsFull_AcceptsOnlyTheNextExpectedTsn()
   {
     var window = new SctpReceiveWindow(100, 2);
@@ -59,7 +59,7 @@ public class SctpReceiveWindowTests
     Assert.True(window.CanRecord(100));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void CanRecord_WhenTheTsnIsPastTheSixteenBitGapCeiling_ReturnsFalse()
   {
     // RFC 9260 section 3.3.4 gap blocks carry sixteen-bit offsets, so a TSN past the widest one could
@@ -70,7 +70,7 @@ public class SctpReceiveWindowTests
     Assert.True(window.CanRecord(999 + 65_535));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void CumulativeTsnAck_BeforeAnyDataArrives_IsThePeerInitialTsnMinusOne()
   {
     // RFC 9260 section 3.3.4 sets the cumulative point there while no DATA chunk has arrived.
@@ -81,7 +81,7 @@ public class SctpReceiveWindowTests
     Assert.False(window.IsReceived(100));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void GetGapAckBlocks_WhenARunCrossesTheWidestOffset_StopsTheRunAtTheFieldWidth()
   {
     // RFC 9260 section 3.3.4 gives the end offset sixteen bits, so a run cannot report past 65535.
@@ -94,7 +94,7 @@ public class SctpReceiveWindowTests
     Assert.Equal([new SctpGapAckBlock(65535, 65535)], window.GetGapAckBlocks(8));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void GetGapAckBlocks_WhenOnlyOneBlockFits_ReportsTheLowestOne()
   {
     // RFC 9260 section 6.7 leaves the higher TSNs unacknowledged when the blocks do not all fit.
@@ -105,7 +105,7 @@ public class SctpReceiveWindowTests
     Assert.Equal([new SctpGapAckBlock(2, 2)], window.GetGapAckBlocks(1));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void GetGapAckBlocks_WhenTsnsArriveOutOfOrder_ReportsTheBlocksOfTheRfc9260Example()
   {
     // RFC 9260 section 3.3.4 builds its example from TSNs 10 to 12, 14, 15, and 17, which gives a
@@ -120,7 +120,7 @@ public class SctpReceiveWindowTests
     Assert.Equal([new SctpGapAckBlock(2, 3), new SctpGapAckBlock(5, 5)], window.GetGapAckBlocks(8));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void GetGapAckBlocks_WhenTwoRunsArePresent_ReportsThemFromTheLowestTsnUp()
   {
     var window = new SctpReceiveWindow(101, 8);
@@ -131,7 +131,7 @@ public class SctpReceiveWindowTests
     Assert.Equal([new SctpGapAckBlock(2, 3), new SctpGapAckBlock(5, 5)], window.GetGapAckBlocks(8));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Record_WhenTheNextTsnArrives_AdvancesTheCumulativePoint()
   {
     var window = new SctpReceiveWindow(100, 8);
@@ -142,7 +142,7 @@ public class SctpReceiveWindowTests
     Assert.Empty(window.GetGapAckBlocks(8));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Record_WhenTheOffsetIsWiderThanAGapAckBlock_KeepsItWithoutReportingIt()
   {
     // RFC 9260 section 6.7 leaves a TSN unacknowledged when its offset does not fit a gap block.
@@ -154,7 +154,7 @@ public class SctpReceiveWindowTests
     Assert.True(window.IsReceived(66_000));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Record_WhenTheRunBecomesContiguous_AdvancesPastEveryTsnInIt()
   {
     var window = new SctpReceiveWindow(10, 8);

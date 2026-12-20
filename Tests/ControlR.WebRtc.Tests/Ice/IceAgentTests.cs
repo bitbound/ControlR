@@ -7,7 +7,7 @@ namespace ControlR.WebRtc.Tests.Ice;
 
 public class IceAgentTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Constructor_WhenIntervalsSitOnTheFloors_AcceptsThem()
   {
     await using var agent = new IceAgent(
@@ -19,21 +19,21 @@ public class IceAgentTests
     Assert.Equal(TimeSpan.FromSeconds(15), agent.KeepaliveInterval);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Constructor_WhenKeepaliveIntervalIsBelowTheTrFloor_Throws()
   {
     // RFC 8445 section 11: agents MUST NOT use a Tr value smaller than 15 seconds.
     Assert.Throws<ArgumentOutOfRangeException>(() => new IceAgent(IceRole.Controlling, keepaliveInterval: TimeSpan.FromSeconds(14)));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Constructor_WhenPacingIntervalIsBelowTheTaFloor_Throws()
   {
     // RFC 8445 section 14.2: transactions MUST NOT be sent more often than once every 5 ms.
     Assert.Throws<ArgumentOutOfRangeException>(() => new IceAgent(IceRole.Controlling, pacingInterval: TimeSpan.FromMilliseconds(4)));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DisposeAsync_WhenCalledTwice_DoesNotThrow()
   {
     var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
@@ -44,7 +44,7 @@ public class IceAgentTests
     await agent.DisposeAsync();
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task OpenSelectedPair_BeforeAPairIsSelected_ReturnsNull()
   {
     var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
@@ -55,7 +55,7 @@ public class IceAgentTests
     await agent.DisposeAsync();
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RemoteCandidateLearned_WhenTheSubscriberThrows_TheAgentKeepsAnsweringInboundChecks()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -88,7 +88,7 @@ public class IceAgentTests
     }
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task StartAsync_AfterDisposeAsync_Throws()
   {
     var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
@@ -101,7 +101,7 @@ public class IceAgentTests
     Assert.Equal(candidates, agent.LocalCandidates.Count);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task StartAsync_WhenCalledTwice_Throws()
   {
     var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
@@ -114,7 +114,7 @@ public class IceAgentTests
     await agent.DisposeAsync();
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task StartAsync_WhenTheCandidateSubscriberThrows_StartsAnyway()
   {
     var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);

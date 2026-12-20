@@ -8,7 +8,7 @@ namespace ControlR.WebRtc.Tests.Ice;
 
 public class IceCandidateGathererTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task GatherHostCandidates_ExcludesLoopbackAndLinkLocalAndCarriesTheHostFields()
   {
     var gathered = IceCandidateGatherer.GatherHostCandidates();
@@ -34,7 +34,7 @@ public class IceCandidateGathererTests
     }
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task GatherHostCandidates_WhenLoopbackIncluded_IncludesLoopback()
   {
     var gathered = IceCandidateGatherer.GatherHostCandidates(includeLoopback: true);
@@ -48,7 +48,7 @@ public class IceCandidateGathererTests
     }
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task GatherHostCandidates_WhenTheHostHasSeveralAddresses_GivesEachADistinctPriority()
   {
     // RFC 8445 section 5.1.2.1: the local preference MUST be unique among same-type candidates
@@ -65,7 +65,7 @@ public class IceCandidateGathererTests
     }
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task GatherRelayedAsync_WhenTheServerAllocates_BuildsTheRelayCandidateFromTheRelayedAddress()
   {
     // RFC 8445 section 5.1.1.2 makes the XOR-RELAYED-ADDRESS the candidate, and section 3 makes
@@ -88,7 +88,7 @@ public class IceCandidateGathererTests
     Assert.EndsWith($" typ relay raddr {IPAddress.Loopback} rport {allocation.BaseEndPoint.Port}", candidate.ToString(), StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task GatherRelayedAsync_WhenTheServerRejectsTheCredentials_ReturnsNull()
   {
     await using var server = new FakeTurnServer(rejectCredentials: true);
@@ -102,7 +102,7 @@ public class IceCandidateGathererTests
     Assert.Null(relayed);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task GatherServerReflexiveAsync_WhenServerEchoesTheSource_BuildsTheCandidateFromTheMappedAddress()
   {
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -133,7 +133,7 @@ public class IceCandidateGathererTests
         srflx.Foundation);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task GatherServerReflexiveAsync_WhenServerIsSilent_ReturnsNullWhenTheDeadlinePasses()
   {
     using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
@@ -148,7 +148,7 @@ public class IceCandidateGathererTests
     Assert.Null(srflx);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task GatherServerReflexiveAsync_WhenServerRejects_ReturnsNull()
   {
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -171,7 +171,7 @@ public class IceCandidateGathererTests
     Assert.Null(srflx);
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("2001:db8::1", true)]
   [InlineData("192.0.2.1", true)]
   [InlineData("fe80::1", false)]
@@ -186,7 +186,7 @@ public class IceCandidateGathererTests
     Assert.Equal(gatherable, IceCandidateGatherer.IsGatherableAddress(IPAddress.Parse(address), includeLoopback: false));
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("127.0.0.1")]
   public void IsGatherableAddress_WhenLoopbackIsIncluded_AcceptsLoopbackAddresses(string address)
   {

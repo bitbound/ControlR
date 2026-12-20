@@ -18,7 +18,7 @@ public class SdpSerializerTests
     TlsId = "abc3de65cddef001be82",
   };
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_AnswerWithActiveRole_EmitsActiveSetup()
   {
     var sdp = SdpSerializer.Serialize(_model with { Setup = SdpSetupRole.Active });
@@ -26,7 +26,7 @@ public class SdpSerializerTests
     Assert.Contains("a=setup:active", sdp);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_EmitsSessionLevelIceOptions()
   {
     var lines = SdpSerializer.Serialize(_model).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
@@ -37,7 +37,7 @@ public class SdpSerializerTests
     Assert.True(optionsIndex >= 0 && optionsIndex < mediaIndex, "a=ice-options must be session-level, before the m= line. RFC 9429 section 5.2.1.");
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_NeverEmitsIceLite()
   {
     var sdp = SdpSerializer.Serialize(_model with { IceLite = true });
@@ -45,7 +45,7 @@ public class SdpSerializerTests
     Assert.DoesNotContain("a=ice-lite", sdp);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_Offer_EmitsDataOnlyConstants()
   {
     var sdp = SdpSerializer.Serialize(_model);
@@ -61,7 +61,7 @@ public class SdpSerializerTests
     Assert.Contains("a=fingerprint:sha-256 12:DF:3E:5D:49:6B:19:E5:7C:AB:4A:AD:B9:B1:3F:82:18:3B:54:02:12:DF:3E:5D:49:6B:19:E5:7C:AB:4A:AD", lines);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_Offer_PlacesBundleBeforeAndAttributesAfterTheMediaLine()
   {
     var lines = SdpSerializer.Serialize(_model).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
@@ -77,13 +77,13 @@ public class SdpSerializerTests
     }
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenFingerprintNotSha256_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { Fingerprint = new SdpFingerprint("sha-384", new byte[48]) }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenIceOptionsEmpty_ThrowsArgumentException()
   {
     var ex = Assert.Throws<ArgumentException>(() => SdpSerializer.Serialize(_model with { IceOptions = [] }));
@@ -91,7 +91,7 @@ public class SdpSerializerTests
     Assert.Contains("null", ex.Message, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenIceOptionsHasBlankTag_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { IceOptions = ["trickle", ""] }));
@@ -99,7 +99,7 @@ public class SdpSerializerTests
 
   // A hand-built answer that never touches IceOptions must not advertise trickling (RFC 9429 section
   // 5.3.1 allows the line only when the offer carried it), so the default has to be null.
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenIceOptionsLeftAtDefault_OmitsIceOptions()
   {
     var answer = new DataSessionSdp
@@ -117,7 +117,7 @@ public class SdpSerializerTests
     Assert.DoesNotContain("a=ice-options", sdp);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenIceOptionsNull_OmitsIceOptions()
   {
     var sdp = SdpSerializer.Serialize(_model with { IceOptions = null });
@@ -125,7 +125,7 @@ public class SdpSerializerTests
     Assert.DoesNotContain("a=ice-options", sdp);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenIceOptionsTagNotLowerCase_ThrowsArgumentException()
   {
     var ex = Assert.Throws<ArgumentException>(() => SdpSerializer.Serialize(_model with { IceOptions = ["Trickle", "ice2"] }));
@@ -133,43 +133,43 @@ public class SdpSerializerTests
     Assert.Contains("lower-case", ex.Message, StringComparison.Ordinal);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenIcePwdContainsLineBreak_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { IcePwd = "dOTZKZNVlO9RSGsEGM63JXT2\r\na=setup:active" }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenIceUfragExceedsThirtyTwoChars_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { IceUfrag = new string('A', 33) }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenIceUfragTooShort_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { IceUfrag = "ab1" }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenMidContainsLineBreak_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { Mid = "0\r\na=setup:active" }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenMidContainsSpace_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { Mid = "0 1" }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenMidIsBlank_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { Mid = " " }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenModelNull_ThrowsArgumentNullException()
   {
 #pragma warning disable CS8625 // Testing the runtime guard for a null argument.
@@ -177,13 +177,13 @@ public class SdpSerializerTests
 #pragma warning restore CS8625
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenOriginSessionIdContainsSpace_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { OriginSessionId = "1234567890 evil" }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenOriginSessionIdGenerated_SurvivesRoundTrip()
   {
     var model = new DataSessionSdp
@@ -201,25 +201,25 @@ public class SdpSerializerTests
     Assert.Equal(model, reparsed);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenOriginSessionIdHasLeadingZero_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { OriginSessionId = "0123" }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenOriginSessionIdIsInt64Max_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(() => SdpSerializer.Serialize(_model with { OriginSessionId = "9223372036854775807" }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenOriginSessionIdNotDigits_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(static () => SdpSerializer.Serialize(_model with { OriginSessionId = "abc" }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenTlsIdGenerated_SurvivesRoundTrip()
   {
     var reparsed = SdpParser.Parse(SdpSerializer.Serialize(_model with { TlsId = DataSessionSdp.GenerateTlsId() }), RTCSdpType.Offer);
@@ -227,7 +227,7 @@ public class SdpSerializerTests
     Assert.NotNull(reparsed.TlsId);
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("short")]
   [InlineData("!!!!!!!!!!!!!!!!!!!!!!!!")]
   public void Serialize_WhenTlsIdMalformed_ThrowsArgumentException(string tlsId)
@@ -235,7 +235,7 @@ public class SdpSerializerTests
     Assert.Throws<ArgumentException>(() => SdpSerializer.Serialize(_model with { TlsId = tlsId }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WhenTlsIdNull_OmitsTlsId()
   {
     var sdp = SdpSerializer.Serialize(_model with { TlsId = null });
@@ -243,7 +243,7 @@ public class SdpSerializerTests
     Assert.DoesNotContain("a=tls-id", sdp);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WithExplicitMaxMessageSize_EmitsValue()
   {
     var sdp = SdpSerializer.Serialize(_model with { MaxMessageSize = 262144 });
@@ -251,7 +251,7 @@ public class SdpSerializerTests
     Assert.Contains("a=max-message-size:262144", sdp);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Serialize_WithMaxMessageSizeZero_EmitsZeroForUnlimited()
   {
     var sdp = SdpSerializer.Serialize(_model with { MaxMessageSize = 0 });

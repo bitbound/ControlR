@@ -15,7 +15,7 @@ public class SctpAssociationTests
   private static readonly TimeSpan _retransmissionTimeout = TimeSpan.FromMilliseconds(100);
   private static readonly TimeSpan _wait = TimeSpan.FromSeconds(10);
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Abort_WhenOneSideAborts_TheOtherSideFails()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -30,7 +30,7 @@ public class SctpAssociationTests
     Assert.Equal(SctpAssociationState.Closed, pair.Right.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenBothInitChunksCrossWhileBothSidesWait_AnswersEachWithACookie()
   {
     // RFC 9260 section 5.2.1 has an endpoint in COOKIE WAIT answer the peer's INIT with a cookie
@@ -57,7 +57,7 @@ public class SctpAssociationTests
     Assert.Contains(rightChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.InitAcknowledgement));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenBothSidesOpenAtOnce_Establishes()
   {
     // Both endpoints open actively, as RFC 8841 section 9.3 requires. Which side answers the
@@ -74,7 +74,7 @@ public class SctpAssociationTests
     Assert.Contains(pair.RightChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.Init));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenTheFirstInitIsLost_RetransmitsItAndEstablishes()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -87,7 +87,7 @@ public class SctpAssociationTests
     Assert.Equal(SctpAssociationState.Established, pair.Right.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenThePeerNeverAnswers_FailsTheSetup()
   {
     await using var pair = TestPair.Create(TimeSpan.FromMilliseconds(10));
@@ -103,7 +103,7 @@ public class SctpAssociationTests
     await Assert.ThrowsAsync<SctpException>(() => rightConnecting);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DatagramReceived_WhenADataChunkCarriesNoUserData_AbortsTheAssociation()
   {
     // RFC 9260 section 6.2 answers a DATA chunk whose length is 16 with an ABORT.
@@ -121,7 +121,7 @@ public class SctpAssociationTests
     Assert.Contains("no user data", reason.Message);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DatagramReceived_WhenAForwardTsnArrives_DeliversTheMessageBehindTheAbandonedOne()
   {
     // RFC 3758 section 3.6 moves the cumulative point to the value the FORWARD TSN carried and
@@ -147,7 +147,7 @@ public class SctpAssociationTests
     Assert.Equal(new byte[] { 9 }, received.Single().Payload.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DatagramReceived_WhenAForwardTsnNamesAStreamOutsideTheSignaledCount_IgnoresTheIdentifier()
   {
     // RFC 3758 section 3.6 has the receiver silently ignore identifiers outside the streams it knows,
@@ -171,7 +171,7 @@ public class SctpAssociationTests
     Assert.Equal(SctpAssociationState.Established, pair.Right.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DatagramReceived_WhenAHeartbeatCarriesALargeInformationField_EchoesItAndKeepsTheAssociation()
   {
     // RFC 9260 section 8.3 copies the information field into the answer, so an answer longer than
@@ -195,7 +195,7 @@ public class SctpAssociationTests
     Assert.Equal(SctpAssociationState.Established, pair.Right.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DatagramReceived_WhenAnInitCarriesAKnownParameterAndAnUnknownOne_ReportsOnlyTheUnknownOne()
   {
     // RFC 9260 section 3.2.1 Table 3 decides an action only for a type the processing endpoint does
@@ -217,7 +217,7 @@ public class SctpAssociationTests
     Assert.DoesNotContain((ushort)49152, quoted);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DatagramReceived_WhenAPacketCarriesABadChecksum_IgnoresIt()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -236,7 +236,7 @@ public class SctpAssociationTests
     Assert.Empty(received);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DatagramReceived_WhenAPacketCarriesAForeignVerificationTag_IgnoresIt()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -255,7 +255,7 @@ public class SctpAssociationTests
     Assert.Equal(SctpAssociationState.Established, pair.Right.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DatagramReceived_WhenASackAcknowledgesATsnThatWasNotSent_AbortsTheAssociation()
   {
     // RFC 9260 section 12.4 has the endpoint abort on a SACK that acknowledges a TSN it has not
@@ -275,7 +275,7 @@ public class SctpAssociationTests
     Assert.Contains(pair.LeftChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.Abort));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DatagramReceived_WhenASackGapBlockCoversATsnThatWasNotSent_AbortsTheAssociation()
   {
     // A gap block marks every chunk in its range as received, so one that reaches a chunk still
@@ -300,7 +300,7 @@ public class SctpAssociationTests
     Assert.Contains("never sent", reason.Message);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DatagramReceived_WhenAShutdownAcknowledgesATsnThatWasNotSent_AbortsTheAssociation()
   {
     // RFC 9260 section 9.2 has the receiver apply a SHUTDOWN's cumulative point before it
@@ -319,7 +319,7 @@ public class SctpAssociationTests
     Assert.Contains(pair.LeftChannel.Sent, packet => ContainsChunk(packet, SctpChunkType.Abort));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_BeforeTheAssociationIsEstablished_Throws()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -327,7 +327,7 @@ public class SctpAssociationTests
     Assert.Throws<InvalidOperationException>(() => pair.Left.Send(0, 53, new byte[] { 1 }, true));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenADataChunkIsLost_RetransmitsItAndDeliversTheMessage()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -343,7 +343,7 @@ public class SctpAssociationTests
     Assert.Equal(1, pair.LeftChannel.Dropped);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenAForwardTsnIsLostAndNothingElseIsOutstanding_SendsItAgain()
   {
     // RFC 3758 section 3.5 rule C5 keeps a retransmission timer running while a FORWARD TSN is
@@ -403,7 +403,7 @@ public class SctpAssociationTests
     await WaitUntilAsync(() => forwards >= 2, _wait);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenAForwardTsnIsLost_SendsItAgainSoTheReceiverStopsWaiting()
   {
     // RFC 3758 section 3.5 rule A5 retries a FORWARD TSN the peer has not caught up with. A lost
@@ -439,7 +439,7 @@ public class SctpAssociationTests
     Assert.True(forwards >= 2, "The lost forward was never sent again.");
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenAMessageIsLargerThanOneChunk_FragmentsAndReassemblesIt()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout, maximumPacketLength: 300);
@@ -456,7 +456,7 @@ public class SctpAssociationTests
     Assert.True(pair.LeftChannel.Sent.Count(packet => ContainsChunk(packet, SctpChunkType.Data)) > 1);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenAMessageOutlivesItsLifetime_AbandonsItAndForwardsTheTsn()
   {
     // RFC 3758 section 4.1 rule TR4 abandons a message whose lifetime ran out before it would go
@@ -473,7 +473,7 @@ public class SctpAssociationTests
     Assert.Equal(1, pair.LeftChannel.Sent.Count(packet => ContainsChunk(packet, SctpChunkType.Data)));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenAWindowProbeIsLost_ProbesAgainUntilTheWindowReopens()
   {
     // RFC 9260 section 6.1 requires zero window probing so that a lost SACK which reopened the
@@ -521,7 +521,7 @@ public class SctpAssociationTests
     Assert.Equal([1, 2, 3], received.Select(message => message.Payload.Span[0]));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenAWindowProbeWouldExceedTheRetransmissionLimit_AbandonsTheMessage()
   {
     // RFC 7496 section 3.1 counts a probe that goes out again as a retransmission, so a probe must
@@ -560,7 +560,7 @@ public class SctpAssociationTests
     Assert.True(droppedData <= 2, $"The message went out {droppedData} times against a limit of one retransmission.");
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenManyMessagesAreQueued_KeepsTheirOrderOnOneStream()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -577,7 +577,7 @@ public class SctpAssociationTests
     Assert.Equal(Enumerable.Range(0, 200).Select(index => (byte)index), received.Select(message => message.Payload.Span[0]));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheAssociationIsEstablished_CarriesMessagesBothWays()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -597,7 +597,7 @@ public class SctpAssociationTests
     Assert.Equal([53u, 51u], rightReceived.Select(message => message.PayloadProtocolIdentifier));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheCallerReusesItsBuffer_SendsTheBytesThatWereHandedToSend()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -614,7 +614,7 @@ public class SctpAssociationTests
     Assert.All(received.Single().Payload.ToArray(), value => Assert.Equal(0xAA, value));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheForwardThatAbandonedAStreamIsLost_TheMessageQueuedBehindItStillArrives()
   {
     // RFC 3758 section 3.6 examines only the streams a FORWARD TSN lists, so a stream the peer has
@@ -652,7 +652,7 @@ public class SctpAssociationTests
     Assert.True(forwards >= 2, "The forward that replaced the lost one was never sent.");
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheMessageIsEmpty_Throws()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -661,7 +661,7 @@ public class SctpAssociationTests
     Assert.Throws<ArgumentException>(() => pair.Left.Send(0, 53, ReadOnlyMemory<byte>.Empty, true));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenThePeerAcknowledgesTheData_AdaptsTheRetransmissionTimeoutToTheRoundTrip()
   {
     // RFC 9260 section 6.3.1 rule C2 takes the first measurement as SRTT and half of it as RTTVAR,
@@ -682,7 +682,7 @@ public class SctpAssociationTests
     Assert.True(left.RetransmissionTimeout > TimeSpan.FromSeconds(1), "The timeout stayed at RTO.Min.");
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheProbeIsTheLastQueuedChunk_ProbesAgainAfterItIsLost()
   {
     // RFC 9260 section 6.1 requires zero window probing so that a lost SACK which reopened the
@@ -730,7 +730,7 @@ public class SctpAssociationTests
     Assert.Equal([1, 2], received.Select(message => message.Payload.Span[0]));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheRetransmissionLimitIsTwo_RetransmitsTwiceAndThenAbandons()
   {
     // RFC 7496 section 3.1 abandons a message once a retransmission would exceed the limit.
@@ -746,7 +746,7 @@ public class SctpAssociationTests
     Assert.Equal(3, pair.LeftChannel.Sent.Count(packet => ContainsChunk(packet, SctpChunkType.Data)));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheRetransmissionLimitIsZero_AbandonsTheMessageAtTheFirstTimeout()
   {
     // RFC 7496 section 3.1 lets a limit of zero give the UDP-like service that never retransmits.
@@ -762,7 +762,7 @@ public class SctpAssociationTests
     Assert.Equal(1, pair.LeftChannel.Sent.Count(packet => ContainsChunk(packet, SctpChunkType.Data)));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheStreamIdentifierIsOutsideTheNegotiatedRange_Throws()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -771,7 +771,7 @@ public class SctpAssociationTests
     Assert.Throws<ArgumentOutOfRangeException>(() => pair.Left.Send(65535, 53, new byte[] { 1 }, true));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ShutdownAsync_WhenDataIsStillQueued_DeliversItBeforeTheShutdown()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -786,7 +786,7 @@ public class SctpAssociationTests
     Assert.Equal(new byte[] { 5 }, received.Single().Payload.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ShutdownAsync_WhenOneSideShutsDown_BothSidesEndTheAssociation()
   {
     await using var pair = TestPair.Create(_retransmissionTimeout);
@@ -803,7 +803,7 @@ public class SctpAssociationTests
 
   // Rewrites the a_rwnd of every SACK to zero, which is what a receiver that cannot take more data
   // looks like on the wire.
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ShutdownAsync_WhenThePeerWindowClosedWhileDataQueues_KeepsProbingAndCompletes()
   {
     // RFC 9260 section 9.2 requires a SHUTDOWN-PENDING endpoint to keep transmitting all outstanding

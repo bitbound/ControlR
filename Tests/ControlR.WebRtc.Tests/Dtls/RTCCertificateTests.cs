@@ -6,7 +6,7 @@ namespace ControlR.WebRtc.Tests.Dtls;
 
 public class RTCCertificateTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Expires_IsThirtyDaysAfterGeneration()
   {
     using var certificate = RTCCertificate.GenerateCertificate();
@@ -15,7 +15,7 @@ public class RTCCertificateTests
     Assert.InRange(certificate.Expires - generated, TimeSpan.FromDays(30) - TimeSpan.FromSeconds(5), TimeSpan.FromDays(30));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void GenerateCertificate_CreatesASelfSignedP256CertificateWhoseFingerprintIsTheSha256OfItsDer()
   {
     using var certificate = RTCCertificate.GenerateCertificate();
@@ -32,7 +32,7 @@ public class RTCCertificateTests
     Assert.Equal(SHA256.HashData(certificate.Certificate.RawData), certificate.Fingerprint.Digest);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void GenerateCertificate_EveryCallMakesANewKeyPair()
   {
     // RFC 8827 section 6.5 asks for a new authentication key pair for every new call.

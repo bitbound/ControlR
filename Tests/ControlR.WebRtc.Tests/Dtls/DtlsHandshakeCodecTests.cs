@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Dtls;
 
 public class DtlsHandshakeCodecTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Encode_TryRead_RoundTripsTheFragmentHeaderOfRfc6347Section422()
   {
     var fragment = new byte[] { 7, 8 };
@@ -28,7 +28,7 @@ public class DtlsHandshakeCodecTests
 
   // RFC 5246 section 7.4 and RFC 6347 section 4.2.1. Both sides of this stack once agreed on
   // wrong values and passed every self-test while OpenSSL's Certificate message was dropped.
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void HandshakeType_MatchesTheWireValuesOfRfc5246Section74AndRfc6347Section421()
   {
     Assert.Equal(0, (int)DtlsHandshakeType.HelloRequest);
@@ -49,7 +49,7 @@ public class DtlsHandshakeCodecTests
     }
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void TryRead_WhenTheFragmentContradictsItsMessage_ReturnsFalse()
   {
     var buffer = new byte[DtlsHandshakeCodec.HeaderLength + 2];

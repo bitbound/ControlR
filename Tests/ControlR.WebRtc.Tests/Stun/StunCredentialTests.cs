@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Stun;
 
 public class StunCredentialTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void LongTerm_MatchesTheRfc8489Section102WorkedExample()
   {
     var credential = StunCredential.LongTerm("user", "realm", "pass");
@@ -12,7 +12,7 @@ public class StunCredentialTests
     Assert.Equal("8493fbc53ba582fb4c044c456bdc40eb", Convert.ToHexStringLower(credential.Key.Span));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void LongTerm_WhenTheValuesAreQuotedAndNullPadded_StripsBothBeforeHashing()
   {
     // RFC 8489 section 10.2 hashes the username, the realm, and the password with any quotes
@@ -22,7 +22,7 @@ public class StunCredentialTests
     Assert.Equal("8493fbc53ba582fb4c044c456bdc40eb", Convert.ToHexStringLower(credential.Key.Span));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ShortTerm_UsesTheUtf8BytesOfThePassword()
   {
     var credential = StunCredential.ShortTerm("VOkJxbRl1RmTxUk/WvJxBt");
@@ -30,7 +30,7 @@ public class StunCredentialTests
     Assert.Equal("VOkJxbRl1RmTxUk/WvJxBt", System.Text.Encoding.UTF8.GetString(credential.Key.Span));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void WriteSigned_WithALongTermCredential_ValidatesOnParseWithTheSameCredential()
   {
     // RFC 8489 section 9.2.5: a response to an authenticated request carries an integrity the

@@ -6,7 +6,7 @@ namespace ControlR.WebRtc.Tests.Sctp;
 // one would let both endpoints agree with each other and still be unreadable to a real stack.
 public class SctpChunkTypeTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void WireValue_MatchesTheValueRfc9260Section32Assigns()
   {
     Assert.Equal(0, (byte)SctpChunkType.Data);

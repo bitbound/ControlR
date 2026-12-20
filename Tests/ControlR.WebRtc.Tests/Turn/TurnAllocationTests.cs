@@ -12,7 +12,7 @@ public class TurnAllocationTests
 {
   private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task AllocateAsync_WhenTheServerDemandsCredentials_RetriesWithTheLongTermCredential()
   {
     await using var server = new FakeTurnServer(lifetime: 1200);
@@ -46,7 +46,7 @@ public class TurnAllocationTests
     Assert.Equal(TimeSpan.FromSeconds(1200), allocation.Lifetime);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task AllocateAsync_WhenTheServerIsSilent_EndsWhenCancelled()
   {
     await using var server = new FakeTurnServer(silent: true);
@@ -57,7 +57,7 @@ public class TurnAllocationTests
     await Assert.ThrowsAnyAsync<OperationCanceledException>(() => allocation.AllocateAsync(cancellation.Token));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task AllocateAsync_WhenTheServerNeedsNoCredentials_AcceptsTheUnsignedAllocate()
   {
     await using var server = new FakeTurnServer(requireCredentials: false);
@@ -73,7 +73,7 @@ public class TurnAllocationTests
     Assert.NotNull(allocation.RelayedEndPoint);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task AllocateAsync_WhenTheServerRejectsTheCredentials_ThrowsWithTheErrorCode()
   {
     await using var server = new FakeTurnServer(rejectCredentials: true);
@@ -86,7 +86,7 @@ public class TurnAllocationTests
     Assert.Equal(401, exception.ErrorCode?.Code);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task AllocateAsync_WhenTheServerStalesItsNonceOnce_RetriesOnceWithTheNewNonce()
   {
     // RFC 8489 section 9.2.5: a 438 is retried with the nonce it carries.
@@ -106,7 +106,7 @@ public class TurnAllocationTests
     Assert.NotNull(allocation.RelayedEndPoint);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task BindChannelAsync_AfterwardsCarriesDataInChannelDataBothWays()
   {
     await using var server = new FakeTurnServer();
@@ -140,7 +140,7 @@ public class TurnAllocationTests
     Assert.Equal(peerEndPoint, inbound.Peer);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DisposeAsync_AfterAllocation_SendsARefreshWithLifetimeZero()
   {
     await using var server = new FakeTurnServer();
@@ -163,7 +163,7 @@ public class TurnAllocationTests
     Assert.Equal(0u, lifetime);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DtlsDatagramReceived_WhenAPermittedPeerSendsDTLS_RaisesItWithThePeerAddress()
   {
     await using var server = new FakeTurnServer();
@@ -183,7 +183,7 @@ public class TurnAllocationTests
     Assert.Equal(peerEndPoint, result.Peer);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DtlsDatagramReceived_WhenTheServerRelaysFromAnAddressWithNoPermission_DropsIt()
   {
     // RFC 8656 section 11.4: the client discards data from an address it holds no permission
@@ -202,7 +202,7 @@ public class TurnAllocationTests
     Assert.Equal(0, received);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task EnsurePermissionAsync_SendsCreatePermissionForThePeerAddress()
   {
     await using var server = new FakeTurnServer();
@@ -218,7 +218,7 @@ public class TurnAllocationTests
     Assert.Equal(new IPEndPoint(peer.Address, 0), requested);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RequestReceived_WhenAPermittedPeerSendsACheck_AnswersThroughTheRelay()
   {
     // RFC 8445 section 7.3.1.2: the source address for the check is the peer address of the
@@ -257,7 +257,7 @@ public class TurnAllocationTests
     Assert.Equal(StunMessageType.BindingSuccessResponse, response.MessageType);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RunRefresh_OnEachTick_RenewsThePermissionsTheChannelAndTheAllocation()
   {
     await using var server = new FakeTurnServer(lifetime: 600, refreshLifetime: 900);
@@ -294,7 +294,7 @@ public class TurnAllocationTests
     Assert.False(refresh.Contains(StunAttributeType.Lifetime));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task RunRefresh_WhenTheServerReportsAllocationMismatch_AbandonsTheAllocation()
   {
     await using var server = new FakeTurnServer(refuseRefresh: true);
@@ -323,7 +323,7 @@ public class TurnAllocationTests
     Assert.Throws<ObjectDisposedException>(() => allocation.Send([1], new IPEndPoint(IPAddress.Loopback, 9)));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task SendRequestAsync_CarriesTheRequestInASendIndicationAndTakesTheResponseFromTheDataIndication()
   {
     await using var server = new FakeTurnServer();
@@ -359,7 +359,7 @@ public class TurnAllocationTests
     Assert.Contains(peerEndPoint.Address, server.Permissions);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WithoutABoundChannel_ReachesThePeerFromTheRelayedAddress()
   {
     await using var server = new FakeTurnServer();

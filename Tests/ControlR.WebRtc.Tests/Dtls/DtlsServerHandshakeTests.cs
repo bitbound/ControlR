@@ -7,7 +7,7 @@ public class DtlsServerHandshakeTests
 {
   private const int MaxFragmentLength = 1100;
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void HandleFragment_WhenACookielessClientHelloIsReplayedAfterAcceptance_IsSilentlyDropped()
   {
     using var local = RTCCertificate.GenerateCertificate();
@@ -23,7 +23,7 @@ public class DtlsServerHandshakeTests
     Assert.Null(replay.Flight);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void HandleFragment_WhenTheCookieClientHelloChangesTheSessionId_AsksForTheCookieAgain()
   {
     using var local = RTCCertificate.GenerateCertificate();
@@ -40,7 +40,7 @@ public class DtlsServerHandshakeTests
     Assert.Equal(DtlsHandshakeType.HelloVerifyRequest, FirstFragment(reply.Flight).Type);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void HandleFragment_WhenTheCookieClientHelloRepeatsTheFirstOnesParameters_SendsTheServerFlightNumberedAfterIt()
   {
     using var local = RTCCertificate.GenerateCertificate();

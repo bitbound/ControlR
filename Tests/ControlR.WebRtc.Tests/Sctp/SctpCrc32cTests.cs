@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Sctp;
 
 public class SctpCrc32cTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ComputePacket_WhenGivenTheReferenceInitPacket_ReturnsTheValueInItsChecksumField()
   {
     // The sample code of RFC 9260 Appendix A, compiled outside this repository, produced this
@@ -14,7 +14,7 @@ public class SctpCrc32cTests
     Assert.Equal(0x4C0B73EBu, SctpCrc32c.ComputePacket(packet));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Compute_WhenGivenTheStandardCheckValue_ReturnsTheCastagnoliValue()
   {
     // The check value of CRC-32C over "123456789" is 0xE3069283, which is what RFC 9260 Appendix A

@@ -5,7 +5,7 @@ namespace ControlR.WebRtc.Tests.Stun;
 
 public class StunAttributeTests
 {
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Create_WhenValueLengthNotMultipleOfFour_PadsWithZeros()
   {
     var attribute = StunAttribute.Create(0x0006, new byte[] { 0x61, 0x62, 0x63 });
@@ -14,7 +14,7 @@ public class StunAttributeTests
     Assert.Equal(new byte[] { 0x61, 0x62, 0x63, 0x00 }, attribute.PaddedValue.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Create_WithUint_WritesFourBigEndianBytes()
   {
     var attribute = StunAttribute.Create(StunAttributeType.Priority, 0x6E0001FFu);
@@ -23,7 +23,7 @@ public class StunAttributeTests
     Assert.Equal(Convert.FromHexString("6E0001FF"), attribute.PaddedValue.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Create_WithUlong_WritesEightBigEndianBytes()
   {
     var attribute = StunAttribute.Create(StunAttributeType.IceControlling, 0x932FF9B151263B36ul);
@@ -32,7 +32,7 @@ public class StunAttributeTests
     Assert.Equal(Convert.FromHexString("932FF9B151263B36"), attribute.PaddedValue.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Ctor_CopiesTheBufferSoLaterMutationDoesNotChangeTheValue()
   {
     var buffer = new byte[] { 0x01, 0x02, 0x03, 0x04 };
@@ -43,33 +43,33 @@ public class StunAttributeTests
     Assert.Equal(new byte[] { 0x01, 0x02, 0x03, 0x04 }, attribute.PaddedValue.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Ctor_WhenLengthNegative_ThrowsArgumentOutOfRangeException()
   {
     Assert.Throws<ArgumentOutOfRangeException>(() => new StunAttribute(0x0006, -1, new byte[0]));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void Ctor_WhenPaddedValueNotLogicalLengthRoundedUp_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(() => new StunAttribute(0x0006, 9, new byte[11]));
     Assert.Throws<ArgumentException>(() => new StunAttribute(0x0006, 9, new byte[8]));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ErrorCode_WhenCodeOutsideThreeToSixNineNine_ThrowsArgumentOutOfRangeException()
   {
     Assert.Throws<ArgumentOutOfRangeException>(() => StunAttribute.ErrorCode(299, "x"));
     Assert.Throws<ArgumentOutOfRangeException>(() => StunAttribute.ErrorCode(700, "x"));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ErrorCode_WhenReasonPhraseAtLeast128Characters_ThrowsArgumentOutOfRangeException()
   {
     Assert.Throws<ArgumentOutOfRangeException>(() => StunAttribute.ErrorCode(400, new string('x', 128)));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void ErrorCode_WritesClassAndNumberBytesThenReason()
   {
     var attribute = StunAttribute.ErrorCode(487, "Role Conflict");
@@ -84,7 +84,7 @@ public class StunAttributeTests
     Assert.Equal(0, value[^1]);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public void XorMappedAddress_WhenTransactionIdWrongLength_ThrowsArgumentException()
   {
     var endpoint = new IPEndPoint(IPAddress.Loopback, 3478);

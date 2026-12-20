@@ -13,7 +13,7 @@ public class RTCSctpTransportTests
   private static readonly TimeSpan _retransmissionTimeout = TimeSpan.FromMilliseconds(100);
   private static readonly TimeSpan _wait = TimeSpan.FromSeconds(10);
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task ConnectAsync_WhenTheAssociationIsEstablished_ReportsTheChannelLimit()
   {
     await using var pair = TestPair.Create();
@@ -24,7 +24,7 @@ public class RTCSctpTransportTests
     Assert.Equal((ushort)65535, pair.Client.MaxChannels);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateDataChannel_BeforeTheTransportIsConnected_Throws()
   {
     await using var pair = TestPair.Create();
@@ -34,7 +34,7 @@ public class RTCSctpTransportTests
     Assert.Throws<InvalidOperationException>(() => pair.Client.CreateDataChannel("chat"));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateDataChannel_UsesTheStreamIdentifierParityOfTheDtlsRole()
   {
     // RFC 8832 section 6 gives the DTLS client the even identifiers and the server the odd ones.
@@ -53,7 +53,7 @@ public class RTCSctpTransportTests
     await WaitUntilAsync(() => serverChannels.Count == 2, _wait);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateDataChannel_WhenBothReliabilityLimitsAreSet_Throws()
   {
     // The W3C createDataChannel throws a TypeError when both limits are set.
@@ -68,7 +68,7 @@ public class RTCSctpTransportTests
     }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateDataChannel_WhenBothTransportsAreConnected_OpensTheSameChannelOnBothSides()
   {
     await using var pair = TestPair.Create();
@@ -86,7 +86,7 @@ public class RTCSctpTransportTests
     await WaitUntilAsync(() => client.ReadyState == RTCDataChannelState.Open, _wait);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateDataChannel_WhenNegotiatedWithoutAnIdentifier_Throws()
   {
     await using var pair = TestPair.Create();
@@ -99,7 +99,7 @@ public class RTCSctpTransportTests
     }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateDataChannel_WhenNegotiated_IsOpenAtOnceOnTheGivenIdentifier()
   {
     // A negotiated channel sends no DATA_CHANNEL_OPEN, so it carries no parity rule and needs no
@@ -119,7 +119,7 @@ public class RTCSctpTransportTests
     Assert.True(channel.Negotiated);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateDataChannel_WhenNoProtocolIsGiven_LeavesTheProtocolEmpty()
   {
     await using var pair = TestPair.Create();
@@ -134,7 +134,7 @@ public class RTCSctpTransportTests
     Assert.Equal(string.Empty, client.Protocol);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateDataChannel_WithARetransmitLimit_OpensAPartiallyReliableChannelOnBothSides()
   {
     // RFC 8832 section 5.1 carries the retransmission count in the reliability parameter.
@@ -159,7 +159,7 @@ public class RTCSctpTransportTests
     Assert.Null(server.MaxPacketLifeTime);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task CreateDataChannel_WithATimedLimit_OpensAPartiallyReliableChannelOnBothSides()
   {
     // RFC 8832 section 5.1 carries the lifetime in milliseconds in the reliability parameter.
@@ -182,7 +182,7 @@ public class RTCSctpTransportTests
     Assert.Null(server.MaxRetransmits);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task DisposeAsync_WhenAChannelIsOpen_ClosesTheChannelsAndTheTransport()
   {
     await using var pair = TestPair.Create();
@@ -202,7 +202,7 @@ public class RTCSctpTransportTests
     Assert.Equal(RTCSctpTransportState.Closed, pair.Server.State);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheAssociationRefusesTheMessage_LeavesTheBufferedAmountAlone()
   {
     // The W3C algorithm raises the buffered amount only once the transport has taken the data.
@@ -217,7 +217,7 @@ public class RTCSctpTransportTests
     rightChannel.Dispose();
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheChannelIsOpen_CarriesBinaryAndTextMessagesBothWays()
   {
     await using var pair = TestPair.Create();
@@ -242,7 +242,7 @@ public class RTCSctpTransportTests
     Assert.Equal(new byte[] { 9 }, clientReceived.Single().Data.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheChannelIsStillConnecting_Throws()
   {
     await using var pair = TestPair.Create();
@@ -255,7 +255,7 @@ public class RTCSctpTransportTests
     Assert.Throws<InvalidOperationException>(() => channel.Send(new byte[] { 1 }));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheControlMessageWasAcknowledged_LeavesNoBufferedAmountBehind()
   {
     // The W3C bufferedAmount counts the application data queued with send(), so the control
@@ -271,7 +271,7 @@ public class RTCSctpTransportTests
     await WaitUntilAsync(() => received.Count == 1 && client.BufferedAmount == 0, _wait);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheMessageIsEmpty_DeliversAnEmptyMessage()
   {
     // RFC 8831 section 6.6 sends one zero byte under an empty identifier, because SCTP carries no
@@ -293,7 +293,7 @@ public class RTCSctpTransportTests
     Assert.Equal(string.Empty, messages[1].GetText());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheMessageIsEmpty_LeavesTheBufferedAmountAtZero()
   {
     // The W3C bufferedAmount counts application bytes, and an empty message queues none.
@@ -310,7 +310,7 @@ public class RTCSctpTransportTests
     Assert.Equal(0, client.BufferedAmount);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheMessageIsLargerThanOneChunk_FragmentsAndReassemblesIt()
   {
     await using var pair = TestPair.Create();
@@ -327,7 +327,7 @@ public class RTCSctpTransportTests
     Assert.Equal(payload, serverReceived.Single().Data.ToArray());
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheMessageIsLargerThanTheMaximum_Throws()
   {
     await using var pair = TestPair.Create();
@@ -338,7 +338,7 @@ public class RTCSctpTransportTests
     Assert.Throws<ArgumentOutOfRangeException>(() => client.Send(new byte[65537]));
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenThePeerAcknowledgesTheData_ReportsTheBufferedAmountAndFiresTheLowEvent()
   {
     // The W3C bufferedAmount counts the application bytes the transport still holds, and the
@@ -363,7 +363,7 @@ public class RTCSctpTransportTests
     Assert.Equal(0, client.BufferedAmount);
   }
 
-  [Fact]
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task Send_WhenTheSendQueueIsFull_ThrowsAndLeavesTheBufferedAmountAlone()
   {
     // Both browser engines reject a send that would push bufferedAmount past the send-queue limit,

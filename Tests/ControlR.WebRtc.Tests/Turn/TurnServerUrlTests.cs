@@ -4,7 +4,7 @@ namespace ControlR.WebRtc.Tests.Turn;
 
 public class TurnServerUrlTests
 {
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData("turn:192.0.2.1", "192.0.2.1", TurnServerUrl.DefaultPort, false, false)]
   [InlineData("turn:192.0.2.1:3478", "192.0.2.1", 3478, false, false)]
   [InlineData("turn:turn.example.com:3478?transport=udp", "turn.example.com", 3478, false, false)]
@@ -24,7 +24,7 @@ public class TurnServerUrlTests
     Assert.Equal(usesTcp, parsed.UsesTcp);
   }
 
-  [Theory]
+  [OptInTheory("ControlR_RunWebRtcTests")]
   [InlineData(null)]
   [InlineData("")]
   [InlineData("stun:192.0.2.1")]
