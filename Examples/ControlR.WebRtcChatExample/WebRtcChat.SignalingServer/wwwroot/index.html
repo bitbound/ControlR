@@ -168,10 +168,9 @@ async function handleMessage(data) {
         }
       } else if (message.kind === 'candidate') {
         const peer = peers.get(message.from);
-        if (peer?.pc) {
-          const payload = message.payload;
-          await addCandidate(peer, payload && payload.candidate ? payload : null);
-        }
+        if (!peer) { log(`dropped a candidate from unknown peer ${message.from}.`); return; }
+        const payload = message.payload;
+        await addCandidate(peer, payload && payload.candidate ? payload : null);
       }
       break;
   }
@@ -192,12 +191,14 @@ function disconnect() {
 
 $('connect').onclick = () => {
   if (ws) { disconnect(); return; }
-  ws = new WebSocket($('server').value);
-  ws.onopen = () => ws.send(JSON.stringify({
+  const socket = new WebSocket($('server').value);
+  ws = socket;
+  socket.onopen = () => socket.send(JSON.stringify({
     type: 'join', room: $('room').value, name: $('name').value }));
-  ws.onmessage = (e) => handleMessage(e.data);
-  ws.onclose = disconnect;
-  ws.onerror = () => $('status').textContent = 'Connection failed.';
+  socket.onmessage = (e) => handleMessage(e.data).catch((err) => log(`signaling failed: ${err.message}`));
+  // The closing handshake is async, so a stale socket's close must not tear down a newer one.
+  socket.onclose = () => { if (ws === socket) { disconnect(); } };
+  socket.onerror = () => { if (ws === socket) { $('status').textContent = 'Connection failed.'; } };
 };
 
 async function sendMessage() {

@@ -11,11 +11,12 @@ namespace ControlR.WebRtcChatExample;
 // channel per peer. The joiner creates the offer toward every peer already in the room, so a pair
 // never races for the initiator role. The offerer opens the channel once its connection reports
 // Connected, because this stack creates channels only on a Connected connection. After the
-// handshake the server carries nothing; chat bytes travel peer to peer over DataChannels.
+// handshake the server carries nothing. Chat bytes travel peer to peer over DataChannels.
 public sealed class ChatClient : IAsyncDisposable
 {
   private readonly RTCConfiguration? _configuration;
   private readonly string _displayName;
+  private readonly object _gate = new();
   private readonly Dictionary<string, PeerLink> _links = new(StringComparer.Ordinal);
   private readonly string _room;
   private readonly SemaphoreSlim _sendLock = new(1, 1);
@@ -42,13 +43,21 @@ public sealed class ChatClient : IAsyncDisposable
   public event Action? PeersChanged;
 
   public string? PeerId => _peerId;
-  public IReadOnlyList<ChatPeerInfo> Peers =>
-    _links.Values
-      .Select(link => new ChatPeerInfo(
-        link.PeerId,
-        link.Name,
-        link.Channel?.ReadyState == RTCDataChannelState.Open))
-      .ToList();
+  public IReadOnlyList<ChatPeerInfo> Peers
+  {
+    get
+    {
+      lock (_gate)
+      {
+        return _links.Values
+          .Select(link => new ChatPeerInfo(
+            link.PeerId,
+            link.Name,
+            link.Channel?.ReadyState == RTCDataChannelState.Open))
+          .ToList();
+      }
+    }
+  }
 
   public async Task Connect()
   {
@@ -61,27 +70,51 @@ public sealed class ChatClient : IAsyncDisposable
   public async ValueTask DisposeAsync()
   {
     _shutdown.Cancel();
-
-    foreach (var link in _links.Values)
+    List<PeerLink> links;
+    lock (_gate)
     {
-      if (link.Connection is { } connection)
-      {
-        await connection.DisposeAsync();
-      }
+      links = [.. _links.Values];
+      _links.Clear();
     }
 
-    _socket?.Dispose();
-    _sendLock.Dispose();
-    _shutdown.Dispose();
+    try
+    {
+      foreach (var link in links)
+      {
+        await DisposeConnection(link.Connection);
+      }
+    }
+    finally
+    {
+      _socket?.Dispose();
+      _sendLock.Dispose();
+      _shutdown.Dispose();
+    }
   }
 
   public void Send(string text)
   {
-    foreach (var link in _links.Values)
+    List<RTCDataChannel> channels;
+    lock (_gate)
     {
-      if (link.Channel is { ReadyState: RTCDataChannelState.Open } channel)
+      channels = _links.Values
+        .Select(link => link.Channel)
+        .Where(channel => channel?.ReadyState == RTCDataChannelState.Open)
+        .Cast<RTCDataChannel>()
+        .ToList();
+    }
+
+    foreach (var channel in channels)
+    {
+      try
       {
         channel.Send(text);
+      }
+      catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException)
+      {
+        // The channel can leave Open between the snapshot and the write, and an oversized paste
+        // exceeds the message cap. One closed peer must not fail the broadcast or fault the caller.
+        Log($"dropped a message: {ex.Message}");
       }
     }
   }
@@ -96,7 +129,7 @@ public sealed class ChatClient : IAsyncDisposable
     catch (ArgumentException ex)
     {
       // Chrome obfuscates LAN host candidates as mDNS .local names this stack cannot resolve, and
-      // the facade refuses them at the door. Dropping keeps the loop alive; the pair still meets
+      // the facade refuses them at the door. Dropping keeps the loop alive. The pair still meets
       // on any usable candidate both sides were given.
       Log($"dropping candidate from {link.Name}: {ex.Message}");
     }
@@ -110,9 +143,15 @@ public sealed class ChatClient : IAsyncDisposable
     connection.ConnectionStateChange += state =>
     {
       Log($"{link.Name} is {state}.");
-      if (state == RTCPeerConnectionState.Connected && link.IsOfferer && link.Channel is null)
+      if (state == RTCPeerConnectionState.Connected && link.IsOfferer && !link.ChannelOpened)
       {
         _ = OpenOfferedChannel(link);
+      }
+      else if (state == RTCPeerConnectionState.Failed)
+      {
+        // A peer that stays attached to the server but cannot reach the data plane would pin a
+        // dead connection, its agent, and its pending candidates until the room breaks up.
+        _ = RetireLink(link, $"{link.Name} failed to connect.");
       }
     };
     connection.DataChannelReceived += channel => WireChannel(link, channel);
@@ -126,6 +165,23 @@ public sealed class ChatClient : IAsyncDisposable
     return connection;
   }
 
+  private async Task DisposeConnection(RTCPeerConnection? connection)
+  {
+    if (connection is null)
+    {
+      return;
+    }
+
+    try
+    {
+      await connection.DisposeAsync();
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+      // Teardown of one peer never gates the others.
+    }
+  }
+
   private async Task FlushPendingCandidates(PeerLink link, RTCPeerConnection connection)
   {
     foreach (var candidate in link.PendingCandidates)
@@ -136,15 +192,26 @@ public sealed class ChatClient : IAsyncDisposable
     link.PendingCandidates.Clear();
   }
 
+  private PeerLink? GetLink(string peerId)
+  {
+    lock (_gate)
+    {
+      return _links.TryGetValue(peerId, out var link) ? link : null;
+    }
+  }
+
   private PeerLink GetOrCreateLink(string peerId)
   {
-    if (!_links.TryGetValue(peerId, out var link))
+    lock (_gate)
     {
-      link = new PeerLink(peerId) { Name = peerId };
-      _links[peerId] = link;
-    }
+      if (!_links.TryGetValue(peerId, out var link))
+      {
+        link = new PeerLink(peerId) { Name = peerId };
+        _links[peerId] = link;
+      }
 
-    return link;
+      return link;
+    }
   }
 
   private async Task Handle(ChatEnvelope? envelope)
@@ -164,17 +231,20 @@ public sealed class ChatClient : IAsyncDisposable
       case "peer-joined":
         if (envelope.PeerId is { } joinedId)
         {
-          GetOrCreateLink(joinedId).Name = envelope.Name ?? joinedId;
+          lock (_gate)
+          {
+            GetOrCreateLink(joinedId).Name = envelope.Name ?? joinedId;
+          }
+
           Log($"{envelope.Name} joined.");
         }
 
         break;
 
       case "peer-left":
-        if (envelope.PeerId is { } leftId && _links.Remove(leftId))
+        if (envelope.PeerId is { } leftId)
         {
-          Log($"{leftId} left.");
-          PeersChanged?.Invoke();
+          _ = RetireLink(GetLink(leftId), $"{leftId} left.");
         }
 
         break;
@@ -194,7 +264,7 @@ public sealed class ChatClient : IAsyncDisposable
       return;
     }
 
-    if (_links.TryGetValue(from, out var link) && link.Connection is { } connection)
+    if (GetLink(from)?.Connection is { } connection)
     {
       await connection.SetRemoteDescriptionAsync(description);
     }
@@ -202,11 +272,18 @@ public sealed class ChatClient : IAsyncDisposable
 
   private async Task HandleCandidate(string from, JsonElement? payload)
   {
-    var link = GetOrCreateLink(from);
+    var link = GetLink(from);
+    if (link is null)
+    {
+      // The server relays only between peers it has welcomed, so an unknown id is a stale or
+      // forged signal. Creating a link here would let it linger as a phantom participant.
+      Log($"dropping a candidate from unknown peer {from}.");
+      return;
+    }
+
     var candidate = payload?.Deserialize<RTCIceCandidate>(ChatJson.Options);
 
-    // Candidates may reach us before the offer that creates the connection: gathering starts at
-    // CreateOfferAsync, so a peer can signal them ahead of its offer.
+    // A peer's candidates ride separate relay hops from its offer, so they can arrive first.
     if (link.Connection is not { } connection)
     {
       link.PendingCandidates.Add(candidate);
@@ -276,8 +353,18 @@ public sealed class ChatClient : IAsyncDisposable
   private async Task OfferTo(PeerInfo peer)
   {
     var link = GetOrCreateLink(peer.PeerId);
-    link.Name = peer.Name;
-    link.IsOfferer = true;
+    lock (_gate)
+    {
+      link.Name = peer.Name;
+      link.IsOfferer = true;
+    }
+
+    if (link.Connection is { } stale)
+    {
+      // A re-join can race a peer-left. Replace the old connection rather than orphan it.
+      _ = DisposeConnection(stale);
+    }
+
     var connection = CreateConnection(link);
 
     var offer = await connection.CreateOfferAsync();
@@ -289,9 +376,19 @@ public sealed class ChatClient : IAsyncDisposable
 
   private async Task OpenOfferedChannel(PeerLink link)
   {
+    lock (_gate)
+    {
+      if (link.ChannelOpened)
+      {
+        return;
+      }
+
+      link.ChannelOpened = true;
+    }
+
     try
     {
-      if (link.Connection is not { } connection || link.Channel is not null)
+      if (link.Connection is not { } connection)
       {
         return;
       }
@@ -302,6 +399,11 @@ public sealed class ChatClient : IAsyncDisposable
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
+      lock (_gate)
+      {
+        link.ChannelOpened = false;
+      }
+
       Log($"could not open the channel to {link.Name}: {ex.Message}");
     }
   }
@@ -316,28 +418,64 @@ public sealed class ChatClient : IAsyncDisposable
       {
         StringBuilder text = new();
         WebSocketReceiveResult result;
-        do
+        try
         {
-          result = await socket.ReceiveAsync(buffer, _shutdown.Token);
-          if (result.MessageType == WebSocketMessageType.Close)
+          do
           {
-            return;
+            result = await socket.ReceiveAsync(buffer, _shutdown.Token);
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+              return;
+            }
+
+            _ = text.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
           }
+          while (!result.EndOfMessage);
 
-          _ = text.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+          await Handle(JsonSerializer.Deserialize<ChatEnvelope>(text.ToString(), ChatJson.Options));
         }
-        while (!result.EndOfMessage);
-
-        await Handle(JsonSerializer.Deserialize<ChatEnvelope>(text.ToString(), ChatJson.Options));
+        catch (OperationCanceledException)
+        {
+          return;
+        }
+        catch (WebSocketException)
+        {
+          return;
+        }
+        catch (Exception ex)
+        {
+          // One malformed frame must not end signaling for every session.
+          Log($"could not process a frame: {ex.Message}");
+        }
       }
-    }
-    catch (OperationCanceledException)
-    {
     }
     catch (Exception ex)
     {
       Log($"receive loop failed: {ex}");
     }
+  }
+
+  private async Task RetireLink(PeerLink? link, string reason)
+  {
+    if (link is null)
+    {
+      return;
+    }
+
+    bool removed;
+    lock (_gate)
+    {
+      removed = _links.Remove(link.PeerId);
+    }
+
+    if (!removed)
+    {
+      return;
+    }
+
+    Log(reason);
+    await DisposeConnection(link.Connection);
+    PeersChanged?.Invoke();
   }
 
   private async Task SendEnvelope(ChatEnvelope envelope)
@@ -392,8 +530,21 @@ public sealed class ChatClient : IAsyncDisposable
 
   private void WireChannel(PeerLink link, RTCDataChannel channel)
   {
-    link.Channel = channel;
-    channel.MessageReceived += message => ChatMessageReceived?.Invoke(link.Name, Encoding.UTF8.GetString(message.Data.Span));
+    lock (_gate)
+    {
+      // The facade exposes no channel close; the owning connection disposes its channels, and a
+      // replaced one stops being reachable from Send here.
+      link.Channel = channel;
+      link.ChannelOpened = true;
+    }
+
+    channel.MessageReceived += message =>
+    {
+      if (message.IsText)
+      {
+        ChatMessageReceived?.Invoke(link.Name, Encoding.UTF8.GetString(message.Data.Span));
+      }
+    };
     channel.Opened += () => PeersChanged?.Invoke();
     channel.Closed += () => PeersChanged?.Invoke();
     PeersChanged?.Invoke();
@@ -402,6 +553,7 @@ public sealed class ChatClient : IAsyncDisposable
   private sealed class PeerLink(string peerId)
   {
     public RTCDataChannel? Channel { get; set; }
+    public bool ChannelOpened { get; set; }
     public RTCPeerConnection? Connection { get; set; }
     public bool IsOfferer { get; set; }
     public string Name { get; set; } = peerId;

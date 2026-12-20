@@ -34,10 +34,13 @@ _ = Task.Run(async () =>
 {
   if (say is not null)
   {
+    // Without --expect an unmet "peers.Count >= expect - 1" is always true and an empty roster
+    // satisfies All(), so --say would fire before the welcome arrived and reach nobody.
     for (var tick = 0; tick < 300; tick++)
     {
       var peers = client.Peers;
-      if (peers.Count >= expect - 1 && peers.All(p => p.IsOpen))
+      var ready = peers.Count >= (expect > 0 ? expect - 1 : 1) && peers.All(p => p.IsOpen);
+      if (ready)
       {
         break;
       }

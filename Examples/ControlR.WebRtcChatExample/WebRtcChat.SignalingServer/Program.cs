@@ -29,7 +29,12 @@ public static class Program
     await app.RunAsync();
   }
 
-  private static async Task Forward(Peer sender, string to, ChatEnvelope message)
+  private static ChatEnvelope? Deserialize(string? text)
+  {
+    return string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<ChatEnvelope>(text, ChatJson.Options);
+  }
+
+  private static async Task Forward(Peer sender, string to, ChatEnvelope message, CancellationToken ct)
   {
     Peer? target;
     lock (_gate)
@@ -39,7 +44,7 @@ public static class Program
 
     if (target is not null)
     {
-      await Send(target, message with { From = sender.PeerId, To = target.PeerId });
+      await Send(target, message with { From = sender.PeerId, To = target.PeerId }, ct);
     }
   }
 
@@ -52,9 +57,16 @@ public static class Program
     }
 
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
-
-    var joinText = await Receive(socket, context.RequestAborted);
-    var join = JsonSerializer.Deserialize<ChatEnvelope>(joinText ?? string.Empty, ChatJson.Options);
+    var ct = context.RequestAborted;
+    ChatEnvelope? join;
+    try
+    {
+      join = Deserialize(await Receive(socket, ct));
+    }
+    catch (Exception ex) when (ex is WebSocketException or JsonException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+    {
+      return;
+    }
 
     if (join is not { Type: "join" } || string.IsNullOrWhiteSpace(join.Room))
     {
@@ -62,38 +74,39 @@ public static class Program
     }
 
     var roomName = join.Room;
-    var peer = Join(roomName, socket, join.Name ?? "anonymous");
+    var peer = await Join(roomName, socket, join.Name ?? "anonymous", ct);
     Console.WriteLine($"{peer.Name} ({peer.PeerId}) joined {roomName}.");
 
     try
     {
       while (socket.State == WebSocketState.Open)
       {
-        var text = await Receive(socket, context.RequestAborted);
-        if (text is null)
+        var message = Deserialize(await Receive(socket, ct));
+        if (message is null)
         {
           break;
         }
 
-        var message = JsonSerializer.Deserialize<ChatEnvelope>(text, ChatJson.Options);
         if (message is { Type: "signal", To: { } to })
         {
-          await Forward(peer, to, message);
+          await Forward(peer, to, message, ct);
         }
       }
     }
-    catch (WebSocketException)
+    catch (Exception ex) when (ex is WebSocketException or JsonException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
     {
     }
     finally
     {
-      Leave(peer.Room, peer);
+      await Leave(peer.Room, peer, CancellationToken.None);
       Console.WriteLine($"{peer.Name} ({peer.PeerId}) left {roomName}.");
     }
   }
 
-  private static Peer Join(string roomName, WebSocket socket, string name)
+  private static async Task<Peer> Join(string roomName, WebSocket socket, string name, CancellationToken ct)
   {
+    List<(Peer Target, ChatEnvelope Message)> deliveries;
+    Peer peer;
     lock (_gate)
     {
       if (!_rooms.TryGetValue(roomName, out var room))
@@ -103,7 +116,7 @@ public static class Program
       }
 
       room.NextId++;
-      var peer = new Peer($"P{room.NextId}", name, socket, room);
+      peer = new Peer($"P{room.NextId}", name, socket, room);
       room.Peers[peer.PeerId] = peer;
 
       var existing = room.Peers
@@ -112,18 +125,24 @@ public static class Program
         .Select(p => new PeerInfo(p.PeerId, p.Name))
         .ToList();
 
-      _ = Send(peer, new ChatEnvelope { Type = "welcome", PeerId = peer.PeerId, Peers = existing });
-      foreach (var other in room.Peers.Values.Where(p => !ReferenceEquals(p, peer)))
-      {
-        _ = Send(other, new ChatEnvelope { Type = "peer-joined", PeerId = peer.PeerId, Name = peer.Name });
-      }
-
-      return peer;
+      deliveries = [(peer, new ChatEnvelope { Type = "welcome", PeerId = peer.PeerId, Peers = existing })];
+      deliveries.AddRange(
+        room.Peers.Values
+          .Where(p => !ReferenceEquals(p, peer))
+          .Select(other => (other, new ChatEnvelope { Type = "peer-joined", PeerId = peer.PeerId, Name = peer.Name })));
     }
+
+    foreach (var (target, message) in deliveries)
+    {
+      await Send(target, message, ct);
+    }
+
+    return peer;
   }
 
-  private static void Leave(Room room, Peer peer)
+  private static async Task Leave(Room room, Peer peer, CancellationToken ct)
   {
+    List<(Peer Target, ChatEnvelope Message)> deliveries = [];
     lock (_gate)
     {
       if (!room.Peers.Remove(peer.PeerId))
@@ -131,22 +150,23 @@ public static class Program
         return;
       }
 
-      foreach (var other in room.Peers.Values)
-      {
-        _ = Send(other, new ChatEnvelope { Type = "peer-left", PeerId = peer.PeerId });
-      }
-
+      deliveries.AddRange(room.Peers.Values.Select(other => (other, new ChatEnvelope { Type = "peer-left", PeerId = peer.PeerId })));
       if (room.Peers.Count == 0)
       {
         _ = _rooms.Remove(room.Name);
       }
+    }
+
+    foreach (var (target, message) in deliveries)
+    {
+      await Send(target, message, ct);
     }
   }
 
   private static async Task<string?> Receive(WebSocket socket, CancellationToken ct)
   {
     var buffer = new byte[64 * 1024];
-    var text = new StringBuilder();
+    using var accumulated = new MemoryStream();
 
     while (true)
     {
@@ -157,20 +177,22 @@ public static class Program
         return null;
       }
 
-      _ = text.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+      accumulated.Write(buffer, 0, result.Count);
       if (result.EndOfMessage)
       {
-        return text.ToString();
+        // Decode once over the whole frame: a chunk boundary can split a multi-byte UTF-8
+        // sequence, which per-chunk decoding would turn into replacement characters.
+        return Encoding.UTF8.GetString(accumulated.ToArray());
       }
 
-      if (text.Length > 256 * 1024)
+      if (accumulated.Length > 256 * 1024)
       {
         return null;
       }
     }
   }
 
-  private static async Task Send(Peer peer, ChatEnvelope envelope)
+  private static async Task Send(Peer peer, ChatEnvelope envelope, CancellationToken ct)
   {
     if (peer.Socket.State != WebSocketState.Open)
     {
@@ -178,18 +200,15 @@ public static class Program
     }
 
     var json = JsonSerializer.Serialize(envelope, ChatJson.Options);
-    await peer.SendLock.WaitAsync();
+    await peer.SendLock.WaitAsync(ct);
 
     try
     {
-      await peer.Socket.SendAsync(
-        Encoding.UTF8.GetBytes(json),
-        WebSocketMessageType.Text,
-        true,
-        CancellationToken.None);
+      await peer.Socket.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, ct);
     }
-    catch (WebSocketException)
+    catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
     {
+      // A peer that vanished or stopped reading is not this connection's failure.
     }
     finally
     {
@@ -205,7 +224,6 @@ public static class Program
     public SemaphoreSlim SendLock { get; } = new(1, 1);
     public WebSocket Socket { get; } = socket;
   }
-
   private sealed class Room
   {
     public string Name { get; set; } = string.Empty;

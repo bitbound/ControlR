@@ -8,8 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\ChatClient.cs" />
-    <Compile Include="..\ChatProtocol.cs" />
+    <Compile Include="..\*.cs" />
   </ItemGroup>
 
   <ItemGroup>

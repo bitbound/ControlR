@@ -48,16 +48,34 @@ public partial class MainViewModel : ObservableObject
     }
 
     var client = new ChatClient(uri, Room, DisplayName);
-    client.ActivityLogged += message => Dispatcher.UIThread.Post(() => Status = message);
-    client.ChatMessageReceived += (from, text) => Dispatcher.UIThread.Post(() => Transcript.Add($"{from}: {text}"));
-    client.PeersChanged += () => Dispatcher.UIThread.Post(RefreshPeers);
+    client.ActivityLogged += message =>
+    {
+      if (ReferenceEquals(_client, client))
+      {
+        Dispatcher.UIThread.Post(() => Status = message);
+      }
+    };
+    client.ChatMessageReceived += (from, text) =>
+    {
+      if (ReferenceEquals(_client, client))
+      {
+        Dispatcher.UIThread.Post(() => Transcript.Add($"{from}: {text}"));
+      }
+    };
+    client.PeersChanged += () =>
+    {
+      if (ReferenceEquals(_client, client))
+      {
+        Dispatcher.UIThread.Post(RefreshPeers);
+      }
+    };
     _client = client;
 
     try
     {
       await client.Connect();
       ConnectLabel = "Disconnect";
-      Status = $"Connected as {client.PeerId}.";
+      Status = "Connected. Waiting for the room roster.";
     }
     catch (Exception ex)
     {

@@ -1,0 +1,55 @@
+# WebRTC chat example
+
+Three surfaces exchanging chat over peer-to-peer WebRTC DataChannels through the
+`ControlR.WebRtc` facade, proving browser interoperability before any ControlR feature
+depends on it.
+
+- `WebRtcChat.SignalingServer` — ASP.NET Core app that hosts the browser page and does
+  WebSocket signaling. Test plumbing, not production signaling.
+- `WebRtcChat.Desktop` — Avalonia MVVM desktop peer.
+- `WebRtcChat.ConsolePeer` — headless peer for scripted runs.
+- `ChatClient.cs` / `ChatProtocol.cs` — shared mesh engine compiled into all three.
+
+The joiner sends the offer to every peer already in the room, so a pair never races for
+the initiator role. The offerer opens its DataChannel once the connection reports
+Connected, because this facade creates channels only on a Connected connection. After
+the handshake the server carries nothing; chat bytes travel peer to peer.
+
+## Run it
+
+Start the signaling server (serves the browser page too):
+
+```bash
+dotnet run --project Examples/ControlR.WebRtcChatExample/WebRtcChat.SignalingServer
+```
+
+Open <http://localhost:5199>, fill in the fields, and connect. Launch one or more desktop
+peers from an IDE or:
+
+```bash
+dotnet run --project Examples/ControlR.WebRtcChatExample/WebRtcChat.Desktop
+```
+
+Console peer, for scripted or headless runs:
+
+```bash
+dotnet run --project Examples/ControlR.WebRtcChatExample/WebRtcChat.ConsolePeer -- \
+  --name console-a --loopback
+```
+
+Console peer flags: `--server <ws uri>` (default `ws://localhost:5199/ws`), `--room`,
+`--name`, `--say <text>` sends after peers open, `--expect <n>` waits for n room members,
+`--loopback` includes loopback ICE candidates (same-machine peers), `--turn <uri>` with
+`--turn-user` and `--turn-pass`.
+
+## Chrome and mDNS
+
+Chrome hides LAN host candidates as mDNS `.local` names, and this facade accepts only
+literal addresses (RFC 8839). A Chrome peer whose only candidate is `.local` completes
+ICE locally but never reaches DTLS with a .NET peer. Launch Chrome with
+`--disable-features=WebRtcHideLocalIpsWithMdns`, or set the same in
+`chrome://flags/#webrtc-hide-local-ips-with-mdns`. A TURN or STUN server gives both
+sides server-reflexive candidates and works around it without the flag.
+
+Peers on one machine need `--loopback` on the .NET side (loopback candidates are off by
+default) and the browser flag above, or the pair has no shared candidate.

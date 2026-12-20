@@ -5,7 +5,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\ChatProtocol.cs" />
+    <Compile Include="..\ChatEnvelope.cs" />
+    <Compile Include="..\ChatJson.cs" />
+    <Compile Include="..\ChatPeerInfo.cs" />
+    <Compile Include="..\PeerInfo.cs" />
   </ItemGroup>
 
   <ItemGroup>
