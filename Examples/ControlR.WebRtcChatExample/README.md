@@ -8,7 +8,7 @@ depends on it.
   WebSocket signaling. Test plumbing, not production signaling.
 - `WebRtcChat.Desktop` — Avalonia MVVM desktop peer.
 - `WebRtcChat.ConsolePeer` — headless peer for scripted runs.
-- `ChatClient.cs` / `ChatProtocol.cs` — shared mesh engine compiled into all three.
+- `ChatClient.cs`, with `ChatEnvelope.cs`, `ChatJson.cs`, `ChatPeerInfo.cs`, and `PeerInfo.cs`, is the shared mesh engine compiled into all three.
 
 The joiner sends the offer to every peer already in the room, so a pair never races for
 the initiator role. The offerer opens its DataChannel once the connection reports
@@ -56,3 +56,7 @@ Whether you hit it depends on who joined last. The late joiner sends the offers 
 
 Peers on one machine need `--loopback` on the .NET side (loopback candidates are off by
 default) and the browser flag above, or the pair has no shared candidate.
+
+## Wiring it into the ControlR server
+
+The library has no caller in the ControlR server or clients. [SERVER-WIRING.md](SERVER-WIRING.md) carries the complete integration that was built for it, with the hub, the ICE servers endpoint, and the client and API client pieces, so it can be added later without being designed again.
