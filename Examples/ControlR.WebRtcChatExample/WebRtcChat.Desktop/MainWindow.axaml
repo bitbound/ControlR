@@ -75,10 +75,19 @@
         <ListBox ItemsSource="{Binding Transcript}" />
       </TabItem>
       <TabItem Header="Debug">
-        <ListBox
-          ItemsSource="{Binding DebugLog}"
-          FontFamily="Consolas,Menlo,monospace"
-          FontSize="11" />
+        <DockPanel>
+          <Button
+            DockPanel.Dock="Top"
+            HorizontalAlignment="Left"
+            Margin="0,0,0,4"
+            Padding="10,2"
+            Content="Copy all"
+            Click="OnCopyDebugClick" />
+          <ListBox
+            ItemsSource="{Binding DebugLog}"
+            FontFamily="Consolas,Menlo,monospace"
+            FontSize="11" />
+        </DockPanel>
       </TabItem>
     </TabControl>
   </DockPanel>
