@@ -1,0 +1,61 @@
+<Window
+  xmlns="https://github.com/avaloniaui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:vm="using:ControlR.WebRtcChatExample.Desktop"
+  x:Class="ControlR.WebRtcChatExample.Desktop.MainWindow"
+  x:DataType="vm:MainViewModel"
+  Title="ControlR WebRTC Chat"
+  Width="560"
+  Height="600">
+  <DockPanel Margin="12">
+    <StackPanel
+      DockPanel.Dock="Top"
+      Spacing="6"
+      Margin="0,0,0,8">
+      <DockPanel LastChildFill="False">
+        <TextBox Text="{Binding ServerUrl}" PlaceholderText="Server URL" />
+      </DockPanel>
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <TextBox Text="{Binding Room}" Width="120" PlaceholderText="Room" />
+        <TextBox Text="{Binding DisplayName}" Width="140" PlaceholderText="Name" />
+        <Button
+          Content="{Binding ConnectLabel}"
+          Command="{Binding ConnectCommand}"
+          MinWidth="96" />
+      </StackPanel>
+      <TextBlock Text="{Binding Status}" Foreground="Gray" TextWrapping="Wrap" />
+      <ItemsControl ItemsSource="{Binding Peers}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:MainViewModel+PeerRow">
+            <Border
+              Margin="0,0,6,0"
+              Padding="8,2"
+              Background="{Binding Background}"
+              CornerRadius="10">
+              <TextBlock Text="{Binding Display}" />
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+    <StackPanel
+      DockPanel.Dock="Bottom"
+      Orientation="Horizontal"
+      Spacing="6"
+      Margin="0,8,0,0">
+      <TextBox
+        x:Name="InputBox"
+        Text="{Binding InputText}"
+        PlaceholderText="Message"
+        Width="420"
+        KeyDown="OnInputKeyDown" />
+      <Button Content="Send" Command="{Binding SendCommand}" MinWidth="96" />
+    </StackPanel>
+    <ListBox ItemsSource="{Binding Transcript}" />
+  </DockPanel>
+</Window>

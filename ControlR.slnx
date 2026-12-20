@@ -5,6 +5,9 @@
   <Folder Name="/Examples/">
     <Project Path="Examples/ControlR.ApiClientExample/ControlR.ApiClientExample.csproj" Id="fa6b0650-0e67-4ee8-8924-e06eeea1a2d7" />
     <Project Path="Examples/ControlR.AvaloniaViewerExample/ControlR.AvaloniaViewerExample.csproj" Id="d28213d2-1049-4fe0-9668-82c7da87c436" />
+    <Project Path="Examples/ControlR.WebRtcChatExample/WebRtcChat.ConsolePeer/WebRtcChat.ConsolePeer.csproj" Id="3b7a2c14-5d6e-4f81-9a2b-1c4d7e0f60a1" />
+    <Project Path="Examples/ControlR.WebRtcChatExample/WebRtcChat.Desktop/WebRtcChat.Desktop.csproj" Id="6f2c9d88-4a13-4b6e-8d5f-2e9a0c7b4d13" />
+    <Project Path="Examples/ControlR.WebRtcChatExample/WebRtcChat.SignalingServer/WebRtcChat.SignalingServer.csproj" Id="9d4e1f70-8b25-4c3a-a6e8-5f0b2d9c3e77" />
   </Folder>
   <Folder Name="/Libraries/">
     <Project Path="Libraries/ControlR.Libraries.CaptureRecording/ControlR.Libraries.CaptureRecording.csproj" Id="777e376b-af47-4610-8962-9a03a2d51037" />

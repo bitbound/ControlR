@@ -1,0 +1,112 @@
+using Avalonia.Media;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using System.Collections.ObjectModel;
+
+namespace ControlR.WebRtcChatExample.Desktop;
+
+public partial class MainViewModel : ObservableObject
+{
+  private ChatClient? _client;
+
+  [ObservableProperty]
+  public partial string ConnectLabel { get; set; } = "Connect";
+
+  [ObservableProperty]
+  public partial string DisplayName { get; set; } = "desktop";
+
+  [ObservableProperty]
+  public partial string InputText { get; set; } = string.Empty;
+
+  public ObservableCollection<PeerRow> Peers { get; } = [];
+
+  [ObservableProperty]
+  public partial string Room { get; set; } = "demo";
+
+  [ObservableProperty]
+  public partial string ServerUrl { get; set; } = "ws://localhost:5199/ws";
+
+  [ObservableProperty]
+  public partial string Status { get; set; } = "Not connected.";
+
+  public ObservableCollection<string> Transcript { get; } = [];
+
+  [RelayCommand]
+  private async Task Connect()
+  {
+    if (_client is not null)
+    {
+      await Disconnect();
+      return;
+    }
+
+    if (!Uri.TryCreate(ServerUrl, UriKind.Absolute, out var uri))
+    {
+      Status = "Server URL is not a valid absolute URI.";
+      return;
+    }
+
+    var client = new ChatClient(uri, Room, DisplayName);
+    client.ActivityLogged += message => Dispatcher.UIThread.Post(() => Status = message);
+    client.ChatMessageReceived += (from, text) => Dispatcher.UIThread.Post(() => Transcript.Add($"{from}: {text}"));
+    client.PeersChanged += () => Dispatcher.UIThread.Post(RefreshPeers);
+    _client = client;
+
+    try
+    {
+      await client.Connect();
+      ConnectLabel = "Disconnect";
+      Status = $"Connected as {client.PeerId}.";
+    }
+    catch (Exception ex)
+    {
+      await client.DisposeAsync();
+      _client = null;
+      Status = $"Could not connect: {ex.Message}";
+    }
+  }
+
+  private async Task Disconnect()
+  {
+    if (_client is null)
+    {
+      return;
+    }
+
+    await _client.DisposeAsync();
+    _client = null;
+    ConnectLabel = "Connect";
+    Status = "Not connected.";
+    Peers.Clear();
+  }
+
+  private void RefreshPeers()
+  {
+    Peers.Clear();
+
+    foreach (var peer in _client?.Peers ?? [])
+    {
+      Peers.Add(new PeerRow(peer.Name, peer.IsOpen));
+    }
+  }
+
+  [RelayCommand]
+  private void Send()
+  {
+    if (_client is null || string.IsNullOrWhiteSpace(InputText))
+    {
+      return;
+    }
+
+    _client.Send(InputText);
+    Transcript.Add($"{DisplayName} (me): {InputText}");
+    InputText = string.Empty;
+  }
+
+  public sealed record PeerRow(string Name, bool IsOpen)
+  {
+    public IBrush Background { get; } = IsOpen ? Brushes.SeaGreen : Brushes.Gray;
+    public string Display { get; } = $"{Name} ({(IsOpen ? "open" : "connecting")})";
+  }
+}
