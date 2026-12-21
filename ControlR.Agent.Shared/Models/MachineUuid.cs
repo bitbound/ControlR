@@ -7,7 +7,6 @@ namespace ControlR.Agent.Shared.Models;
 public readonly record struct MachineUuid(string? Value, string Source)
 {
   public const int MaxValueLength = 64;
-  public const int MaxSourceLength = 32;
 
   private const string UninitializedMachineId = "uninitialized";
   private static readonly Guid _dmiPlaceholder = new("03000201-0300-0201-0300-020103000201");
