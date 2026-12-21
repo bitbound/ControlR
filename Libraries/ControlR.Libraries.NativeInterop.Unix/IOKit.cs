@@ -11,6 +11,8 @@ namespace ControlR.Libraries.NativeInterop.Unix;
 [SupportedOSPlatform("macos")]
 public static class IOKit
 {
+  private const string CoreFoundationFramework = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+  private const string IOKitFramework = "/System/Library/Frameworks/IOKit.framework/IOKit";
   private const uint KcfStringEncodingUtf8 = 0x08000100;
   private const uint KioMainPortDefault = 0;
 
@@ -87,33 +89,33 @@ public static class IOKit
     return Encoding.UTF8.GetString(buffer, 0, terminator < 0 ? buffer.Length : terminator);
   }
 
-  [DllImport("CoreFoundation.framework/CoreFoundation")]
+  [DllImport(CoreFoundationFramework)]
   private static extern nuint CFGetTypeID(nint cf);
 
-  [DllImport("CoreFoundation.framework/CoreFoundation")]
+  [DllImport(CoreFoundationFramework)]
   private static extern void CFRelease(nint cf);
 
-  [DllImport("CoreFoundation.framework/CoreFoundation", CharSet = CharSet.Ansi)]
+  [DllImport(CoreFoundationFramework, CharSet = CharSet.Ansi)]
   private static extern nint CFStringCreateWithCString(nint allocator, string cString, uint encoding);
 
-  [DllImport("CoreFoundation.framework/CoreFoundation")]
+  [DllImport(CoreFoundationFramework)]
   private static extern byte CFStringGetCString(nint theString, byte[] buffer, nint bufferLength, uint encoding);
 
-  [DllImport("CoreFoundation.framework/CoreFoundation")]
+  [DllImport(CoreFoundationFramework)]
   private static extern nint CFStringGetLength(nint theString);
 
-  [DllImport("CoreFoundation.framework/CoreFoundation")]
+  [DllImport(CoreFoundationFramework)]
   private static extern nuint CFStringGetTypeID();
 
-  [DllImport("IOKit.framework/IOKit")]
+  [DllImport(IOKitFramework)]
   private static extern int IOObjectRelease(uint obj);
 
-  [DllImport("IOKit.framework/IOKit")]
+  [DllImport(IOKitFramework)]
   private static extern nint IORegistryEntryCreateCFProperty(uint entry, nint key, nint allocator, uint options);
 
-  [DllImport("IOKit.framework/IOKit")]
+  [DllImport(IOKitFramework)]
   private static extern uint IOServiceGetMatchingService(uint mainPort, nint matching);
 
-  [DllImport("IOKit.framework/IOKit", CharSet = CharSet.Ansi)]
+  [DllImport(IOKitFramework, CharSet = CharSet.Ansi)]
   private static extern nint IOServiceMatching(string name);
 }
