@@ -12,6 +12,8 @@ public class Device : TenantEntityBase
   public const int MaxDnsHostNameLength = 255;
   public const int MaxLocalIpV4Length = 15;
   public const int MaxLocalIpV6Length = 39;
+  public const int MaxMachineUuidLength = 64;
+  public const int MaxMachineUuidSourceLength = 32;
   public const int MaxNameLength = 100;
   public const int MaxOsDescriptionLength = 300;
 
@@ -44,6 +46,12 @@ public class Device : TenantEntityBase
   public string LocalIpV6 { get; set; } = string.Empty;
   public List<LogonToken>? LogonTokens { get; set; }
   public string[] MacAddresses { get; set; } = [];
+
+  [StringLength(MaxMachineUuidLength)]
+  public string? MachineUuid { get; set; }
+
+  [StringLength(MaxMachineUuidSourceLength)]
+  public string? MachineUuidSource { get; set; }
 
   [StringLength(MaxNameLength)]
   public string Name { get; set; } = string.Empty;

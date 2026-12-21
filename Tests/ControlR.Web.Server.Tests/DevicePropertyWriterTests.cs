@@ -46,11 +46,13 @@ public class DevicePropertyWriterTests
     // land here without a write.
     DevicePropertyWriter.ApplyDto(
       device,
-      UpdateDto() with { Name = null!, CurrentUsers = null!, MacAddresses = null! });
+      UpdateDto() with { Name = null!, CurrentUsers = null!, MacAddresses = null!, MachineUuid = null!, MachineUuidSource = null! });
 
     Assert.Equal(stored.Name, device.Name);
     Assert.Equal(stored.CurrentUsers, device.CurrentUsers);
     Assert.Equal(stored.MacAddresses, device.MacAddresses);
+    Assert.Equal(stored.MachineUuid, device.MachineUuid);
+    Assert.Equal(stored.MachineUuidSource, device.MachineUuidSource);
   }
 
   [Fact]
@@ -162,6 +164,8 @@ public class DevicePropertyWriterTests
     LocalIpV4 = "10.0.0.1",
     LocalIpV6 = "fe80::1",
     MacAddresses = ["00:00:00:00:00:01"],
+    MachineUuid = "stored-uuid",
+    MachineUuidSource = "stored-source",
     Name = "stored-name",
     OsArchitecture = Architecture.X86,
     OsDescription = "stored-os",
@@ -196,5 +200,7 @@ public class DevicePropertyWriterTests
     LocalIpV4: "10.1.2.3",
     LocalIpV6: "fe80::99",
     Drives: [new Drive { Name = "incoming-drive", TotalSize = 4096, FreeSpace = 2048 }],
-    DnsHostName: "incoming-host");
+    DnsHostName: "incoming-host",
+    MachineUuid: "incoming-uuid",
+    MachineUuidSource: "incoming-source");
 }

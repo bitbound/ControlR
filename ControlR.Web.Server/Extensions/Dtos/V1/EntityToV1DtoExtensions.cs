@@ -32,7 +32,9 @@ public static class EntityToV1DtoExtensions
       device.LocalIpV6,
       device.Drives,
       isOutdated,
-      device.DnsHostName)
+      device.DnsHostName,
+      device.MachineUuid,
+      device.MachineUuidSource)
     {
       AgentInstallerKeyId = device.AgentInstallerKeyId,
       Alias = device.Alias,
@@ -116,6 +118,8 @@ public static class EntityToV1DtoExtensions
       device.Id,
       device.LastSeen,
       device.AgentVersion,
-      device.AgentInstallerKeyId);
+      device.AgentInstallerKeyId,
+      device.MachineUuid,
+      device.MachineUuidSource);
   }
 }

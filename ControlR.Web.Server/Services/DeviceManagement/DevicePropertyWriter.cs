@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 using ControlR.Libraries.Api.Contracts.Dtos.HubDtos;
 
@@ -22,6 +23,8 @@ internal static class DevicePropertyWriter
     device.LocalIpV4 = Bounded(dto.LocalIpV4, device.LocalIpV4, Device.MaxLocalIpV4Length);
     device.LocalIpV6 = Bounded(dto.LocalIpV6, device.LocalIpV6, Device.MaxLocalIpV6Length);
     device.MacAddresses = IfChanged(dto.MacAddresses, device.MacAddresses);
+    device.MachineUuid = Bounded(dto.MachineUuid, device.MachineUuid, Device.MaxMachineUuidLength);
+    device.MachineUuidSource = Bounded(dto.MachineUuidSource, device.MachineUuidSource, Device.MaxMachineUuidSourceLength);
     device.Name = Bounded(dto.Name, device.Name, Device.MaxNameLength);
     device.OsArchitecture = dto.OsArchitecture;
     device.OsDescription = Bounded(dto.OsDescription, device.OsDescription, Device.MaxOsDescriptionLength);
@@ -56,7 +59,8 @@ internal static class DevicePropertyWriter
   ///   Keeps the stored value when the field is omitted, and truncates past the column limit. Nothing
   ///   upstream bounds an agent-supplied string.
   /// </summary>
-  private static string Bounded(string? incoming, string current, int maxLength)
+  [return: NotNullIfNotNull(nameof(current))]
+  private static string? Bounded(string? incoming, string? current, int maxLength)
   {
     if (incoming is null)
     {
