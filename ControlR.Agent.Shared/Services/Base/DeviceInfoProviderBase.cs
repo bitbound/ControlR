@@ -3,6 +3,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using ControlR.Agent.Shared.Constants;
+using ControlR.Agent.Shared.Models;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
 using ControlR.Libraries.Shared.Services.FileSystem;
 
@@ -21,6 +22,7 @@ public abstract class DeviceInfoProviderBase(
   private readonly ILogger<DeviceInfoProviderBase> _logger = logger;
   private readonly IOptionsAccessor _optionsAccessor = optionsAccessor;
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
+  private MachineUuid? _machineUuid;
 
   public async Task<DeviceUpdateRequestDto> GetDeviceInfo()
   {
@@ -28,6 +30,7 @@ public abstract class DeviceInfoProviderBase(
     {
       var systemDriveInfo = GetSystemDriveInfo();
       var memoryInfo = await GetMemoryInGb();
+      var machineUuid = GetCachedMachineUuid();
 
       return new DeviceUpdateRequestDto(
         Id: _optionsAccessor.DeviceId,
@@ -49,7 +52,9 @@ public abstract class DeviceInfoProviderBase(
         LocalIpV4: GetLocalIpV4(),
         LocalIpV6: GetLocalIpV6(),
         Drives: GetAllDrives(),
-        DnsHostName: GetDnsHostName()
+        DnsHostName: GetDnsHostName(),
+        MachineUuid: machineUuid.Value,
+        MachineUuidSource: machineUuid.Source
       );
     }
     catch (Exception ex)
@@ -127,6 +132,8 @@ public abstract class DeviceInfoProviderBase(
     }
   }
 
+  protected abstract MachineUuid GetMachineUuid();
+
   protected abstract Task<MemoryInfo> GetMemoryInGb();
 
   protected StorageInfo GetSystemDriveInfo()
@@ -167,6 +174,14 @@ public abstract class DeviceInfoProviderBase(
     }
 
     return new StorageInfo(0, 0);
+  }
+
+  private MachineUuid GetCachedMachineUuid()
+  {
+    // Firmware does not change while the machine runs, so the identifier is read once per process
+    // and a failed read is not retried on every beat.
+    _machineUuid ??= ReadMachineUuid();
+    return _machineUuid.Value;
   }
 
   private string GetLocalIpV4()
@@ -268,6 +283,19 @@ public abstract class DeviceInfoProviderBase(
     }
 
     return macAddress;
+  }
+
+  private MachineUuid ReadMachineUuid()
+  {
+    try
+    {
+      return GetMachineUuid();
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error getting the machine identifier.");
+      return MachineUuid.None;
+    }
   }
 
   protected record MemoryInfo(double UsedMemory, double TotalMemory);

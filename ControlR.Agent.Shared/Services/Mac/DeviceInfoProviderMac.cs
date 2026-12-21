@@ -1,4 +1,6 @@
-﻿using ControlR.Libraries.Shared.Services.FileSystem;
+﻿using ControlR.Agent.Shared.Models;
+using ControlR.Libraries.NativeInterop.Unix;
+using ControlR.Libraries.Shared.Services.FileSystem;
 using ControlR.Libraries.Shared.Services.Processes;
 
 namespace ControlR.Agent.Shared.Services.Mac;
@@ -29,6 +31,13 @@ public class DeviceInfoProviderMac(
 
     _logger.LogResult(result);
     return [];
+  }
+
+  protected override MachineUuid GetMachineUuid()
+  {
+    return OperatingSystem.IsMacOS()
+      ? MachineUuid.FromRaw(IOKit.GetPlatformUuid(), MachineUuid.Sources.IOKit)
+      : MachineUuid.None;
   }
 
   protected override async Task<MemoryInfo> GetMemoryInGb()
