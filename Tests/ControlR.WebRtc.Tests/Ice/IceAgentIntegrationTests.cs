@@ -248,6 +248,153 @@ public class IceAgentIntegrationTests
   }
 
   [OptInFact("ControlR_RunWebRtcTests")]
+  public async Task Nomination_WhenNoOtherValidPairRemains_FailsTheSession()
+  {
+    // With no valid pair left to nominate, the checklist fails instead of pacing forever.
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    const string remotePassword = "peerpassword0123456789ab";
+    using var peer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    var peerEndPoint = (IPEndPoint)peer.Client.LocalEndPoint!;
+    await using var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
+
+    // The peer answers the ordinary check and refuses the nomination.
+    var responder = Task.Run(async () =>
+    {
+      try
+      {
+        while (true)
+        {
+          var received = await peer.ReceiveAsync(TestContext.Current.CancellationToken);
+          if (!StunMessage.TryParse(received.Buffer, remotePassword, true, out var request, out _) || !request.IsRequest)
+          {
+            continue;
+          }
+
+          var response = request.Contains(StunAttributeType.UseCandidate)
+              ? new StunMessage(
+                  StunMessageType.BindingErrorResponse,
+                  request.TransactionId,
+                  [StunAttribute.ErrorCode(400, "Bad Request")])
+              : new StunMessage(
+                  StunMessageType.BindingSuccessResponse,
+                  request.TransactionId,
+                  [StunAttribute.XorMappedAddress(received.RemoteEndPoint, request.TransactionId.Span)]);
+          await peer.SendAsync(response.WriteSigned(remotePassword, StunIntegrityAlgorithm.Sha1), received.RemoteEndPoint, TestContext.Current.CancellationToken);
+        }
+      }
+      catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException or SocketException)
+      {
+      }
+    }, TestContext.Current.CancellationToken);
+
+    await agent.StartAsync(cancellation.Token);
+    agent.AddRemoteCandidates(
+        [new IceCandidate { Foundation = "1", Priority = 2130706431, Address = IPAddress.Loopback, Port = peerEndPoint.Port, Type = IceCandidateType.Host }],
+        "peerfrag",
+        remotePassword);
+
+    await Assert.ThrowsAsync<IceConnectivityFailedException>(() => agent.Completion.WaitAsync(cancellation.Token));
+    Assert.Equal(IceChecklistState.Failed, agent.ChecklistState);
+  }
+
+  [OptInFact("ControlR_RunWebRtcTests")]
+  public async Task Nomination_WhenTheChosenPairsCheckFails_NominatesTheNextValidPair()
+  {
+    // RFC 8445 section 8.1.1 leaves the controlling agent's choice of pair to local optimization,
+    // so a nomination the peer refuses moves to the next valid pair instead of failing the session.
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    const string remotePassword = "peerpassword0123456789ab";
+    using var chosenPeer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    using var nextPeer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    var chosenEndPoint = (IPEndPoint)chosenPeer.Client.LocalEndPoint!;
+    var nextEndPoint = (IPEndPoint)nextPeer.Client.LocalEndPoint!;
+    var nextValidated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var refusedNominations = 0;
+    await using var agent = new IceAgent(IceRole.Controlling, includeLoopbackCandidates: true);
+
+    // The higher-priority peer refuses the nomination, but only once the lower-priority pair is
+    // valid, because the triggered nomination check runs before that pair's ordinary check.
+    var chosenResponder = Task.Run(async () =>
+    {
+      try
+      {
+        while (true)
+        {
+          var received = await chosenPeer.ReceiveAsync(TestContext.Current.CancellationToken);
+          if (!StunMessage.TryParse(received.Buffer, remotePassword, true, out var request, out _) || !request.IsRequest)
+          {
+            continue;
+          }
+
+          StunMessage response;
+          if (request.Contains(StunAttributeType.UseCandidate))
+          {
+            Interlocked.Increment(ref refusedNominations);
+            await nextValidated.Task.WaitAsync(TestContext.Current.CancellationToken);
+            response = new StunMessage(
+                StunMessageType.BindingErrorResponse,
+                request.TransactionId,
+                [StunAttribute.ErrorCode(400, "Bad Request")]);
+          }
+          else
+          {
+            response = new StunMessage(
+                StunMessageType.BindingSuccessResponse,
+                request.TransactionId,
+                [StunAttribute.XorMappedAddress(received.RemoteEndPoint, request.TransactionId.Span)]);
+          }
+
+          await chosenPeer.SendAsync(response.WriteSigned(remotePassword, StunIntegrityAlgorithm.Sha1), received.RemoteEndPoint, TestContext.Current.CancellationToken);
+        }
+      }
+      catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException or SocketException)
+      {
+      }
+    }, TestContext.Current.CancellationToken);
+
+    var nextResponder = Task.Run(async () =>
+    {
+      try
+      {
+        while (true)
+        {
+          var received = await nextPeer.ReceiveAsync(TestContext.Current.CancellationToken);
+          if (!StunMessage.TryParse(received.Buffer, remotePassword, true, out var request, out _) || !request.IsRequest)
+          {
+            continue;
+          }
+
+          var response = new StunMessage(
+              StunMessageType.BindingSuccessResponse,
+              request.TransactionId,
+              [StunAttribute.XorMappedAddress(received.RemoteEndPoint, request.TransactionId.Span)]);
+          await nextPeer.SendAsync(response.WriteSigned(remotePassword, StunIntegrityAlgorithm.Sha1), received.RemoteEndPoint, TestContext.Current.CancellationToken);
+          nextValidated.TrySetResult();
+        }
+      }
+      catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException or SocketException)
+      {
+      }
+    }, TestContext.Current.CancellationToken);
+
+    await agent.StartAsync(cancellation.Token);
+    agent.AddRemoteCandidates(
+        [
+          new IceCandidate { Foundation = "1", Priority = 2130706431, Address = IPAddress.Loopback, Port = chosenEndPoint.Port, Type = IceCandidateType.Host },
+          new IceCandidate { Foundation = "2", Priority = 2130706430, Address = IPAddress.Loopback, Port = nextEndPoint.Port, Type = IceCandidateType.Host },
+        ],
+        "peerfrag",
+        remotePassword);
+
+    var selected = await agent.Completion.WaitAsync(cancellation.Token);
+
+    Assert.Equal(nextEndPoint.Port, selected.Remote.EndPoint.Port);
+    Assert.True(selected.Nominated);
+    Assert.Equal(IceChecklistState.Completed, agent.ChecklistState);
+    Assert.True(Volatile.Read(ref refusedNominations) >= 1);
+  }
+
+  [OptInFact("ControlR_RunWebRtcTests")]
   public async Task PairSelected_FiresOnceEvenWhenThePeerKeepsCheckingAfterCompletion()
   {
     using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));

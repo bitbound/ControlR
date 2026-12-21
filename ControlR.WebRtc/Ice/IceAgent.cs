@@ -569,6 +569,24 @@ public sealed class IceAgent : IAsyncDisposable
     }
   }
 
+  // RFC 8445 section 8.1.1: the controlling agent repeats a valid pair's check with
+  // USE-CANDIDATE. Returns false when no valid pair is left to nominate. Callers hold the gate.
+  private bool NominateNextValidPairLocked()
+  {
+    var target = _checklist.ValidPairs
+        .Where(candidate => !candidate.Nominated)
+        .MaxBy(static candidate => candidate.Priority);
+    if (target is null)
+    {
+      return false;
+    }
+
+    _nominatedOnce = true;
+    _nominationTargets.Add(target);
+    _checklist.EnqueueTriggered(target);
+    return true;
+  }
+
   // RFC 8445 sections 7.3.1.1 through 7.3.1.5 for an inbound check the transport already
   // authenticated, which reached the given local candidate.
   private void OnBindingRequest(StunMessage request, IPEndPoint remote, IIceTransport transport, IceCandidate local)
@@ -732,7 +750,11 @@ public sealed class IceAgent : IAsyncDisposable
     if (_nominationTargets.Remove(pair))
     {
       _checklist.RemoveValidPair(pair);
-      _checklist.Fail();
+      // Section 7.3.1.5 fails a controlled agent here; a controlling agent nominates its next valid pair instead (section 8.1.1) and fails only when none is left.
+      if (Role != IceRole.Controlling || _nominatedSucceeded || !NominateNextValidPairLocked())
+      {
+        _checklist.Fail();
+      }
     }
 
     TryCompleteLocked();
@@ -816,15 +838,7 @@ public sealed class IceAgent : IAsyncDisposable
       // check with USE-CANDIDATE. The stopping criterion here is the first succeeded pair.
       if (Role == IceRole.Controlling && !_nominatedOnce && !_nominatedSucceeded)
       {
-        var target = _checklist.ValidPairs
-            .Where(candidate => !candidate.Nominated)
-            .MaxBy(static candidate => candidate.Priority);
-        if (target is not null)
-        {
-          _nominatedOnce = true;
-          _nominationTargets.Add(target);
-          _checklist.EnqueueTriggered(target);
-        }
+        NominateNextValidPairLocked();
       }
 
       selected = TryCompleteLocked();
