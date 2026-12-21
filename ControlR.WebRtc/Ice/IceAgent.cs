@@ -188,6 +188,12 @@ public sealed class IceAgent : IAsyncDisposable
       _remoteCredentialsSupplied = true;
       foreach (var candidate in candidates)
       {
+        if (_remoteCandidates.Count >= _pairCountLimit)
+        {
+          // The signaled list gets the same budget as learned candidates, so a flooding peer cannot grow the tables.
+          break;
+        }
+
         // A peer-reflexive candidate learned from an inbound request is superseded by the
         // signaled candidate for the same transport address. RFC 8445 section 7.3.1.3.
         _remoteCandidates.RemoveAll(learned => learned.Type == IceCandidateType.PeerReflexive
@@ -292,6 +298,7 @@ public sealed class IceAgent : IAsyncDisposable
   {
     lock (_gate)
     {
+      ObjectDisposedException.ThrowIf(_disposed != 0, this);
       if (_selectedPair is null || !TryResolveTransport(_selectedPair.Local, out var transport) || transport is null)
       {
         return null;
@@ -536,6 +543,12 @@ public sealed class IceAgent : IAsyncDisposable
   {
     lock (_gate)
     {
+      if (_disposed != 0)
+      {
+        // A late 487 must not switch roles or rebuild the checklist of a disposed agent.
+        return;
+      }
+
       SwitchRoleLocked();
       _tieBreaker = NextTieBreaker();
       _checklist.EnqueueTriggered(pair);
@@ -703,6 +716,12 @@ public sealed class IceAgent : IAsyncDisposable
   {
     lock (_gate)
     {
+      if (_disposed != 0)
+      {
+        // A check finishing after DisposeAsync must not fail the checklist or complete Completion.
+        return;
+      }
+
       OnCheckFailedCore(pair);
     }
   }
@@ -823,97 +842,21 @@ public sealed class IceAgent : IAsyncDisposable
     }
   }
 
-  // RFC 8445 section 7.2.4: send the check from the local candidate's base, and section 7.2.5.2
-  // for the outcomes. Responses from an unexpected source never complete the transaction, so
-  // the pair fails through the transaction timeout.
+  // The pacing loop runs each check detached, so an exception the transports did not turn into a
+  // failed response is caught here instead of stranding the pair InProgress.
   private async Task PerformCheckAsync(IceCandidatePair pair, CancellationToken cancellationToken)
   {
-    StunMessage request;
-    IIceTransport transport;
-    string remotePassword;
-    lock (_gate)
-    {
-      if (_remotePassword is null || _remoteUsernameFragment is null)
-      {
-        // The peer's credentials have not arrived yet; retry at the next Ta.
-        pair.State = IceCandidatePairState.Waiting;
-        return;
-      }
-
-      if (!TryResolveTransport(pair.Local, out var resolved) || resolved is null)
-      {
-        pair.State = IceCandidatePairState.Failed;
-        TryCompleteLocked();
-        return;
-      }
-
-      transport = resolved;
-
-      remotePassword = _remotePassword;
-      request = IceConnectivityCheck.BuildRequest(
-          pair,
-          _tieBreaker,
-          Role == IceRole.Controlling && _nominationTargets.Contains(pair),
-          LocalUsernameFragment,
-          _remoteUsernameFragment);
-      _pendingChecks[pair] = request.TransactionId.ToArray();
-    }
-
-    StunMessage? response;
     try
     {
-      response = await transport.SendRequestAsync(request, remotePassword, pair.Remote.EndPoint, cancellationToken).ConfigureAwait(false);
+      await SendCheckAsync(pair, cancellationToken).ConfigureAwait(false);
     }
-    catch (OperationCanceledException)
+    catch (Exception exception) when (exception is not OperationCanceledException)
     {
       lock (_gate)
       {
-        // Drop only this transaction's id; a triggered recheck may already own the pair again.
-        if (_pendingChecks.TryGetValue(pair, out var recorded) && recorded.AsSpan().SequenceEqual(request.TransactionId.Span))
-        {
-          _pendingChecks.Remove(pair);
-        }
+        _pendingChecks.Remove(pair);
       }
 
-      return;
-    }
-    catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
-    {
-      response = null;
-    }
-
-    lock (_gate)
-    {
-      if (!_pendingChecks.TryGetValue(pair, out var expectedTransactionId))
-      {
-        return;
-      }
-
-      if (!expectedTransactionId.AsSpan().SequenceEqual((response ?? request).TransactionId.Span))
-      {
-        // A triggered recheck replaced this transaction. A response to the superseded one is
-        // stale: it scores nothing and must not retire the check that now owns the pair.
-        return;
-      }
-
-      _pendingChecks.Remove(pair);
-    }
-
-    if (response is null || response.IsIndication)
-    {
-      // Section 7.2.5.2.3 timeout and 7.2.5.2.4 for an unusable answer.
-      OnCheckFailed(pair);
-    }
-    else if (response.IsSuccessResponse)
-    {
-      OnCheckSucceeded(pair, response);
-    }
-    else if (response.TryGetErrorCode(out var errorCode) && errorCode.Code == 487)
-    {
-      ApplyRoleConflictResponse(pair);
-    }
-    else
-    {
       OnCheckFailed(pair);
     }
   }
@@ -1079,6 +1022,100 @@ public sealed class IceAgent : IAsyncDisposable
     }
     catch (OperationCanceledException)
     {
+    }
+  }
+
+  // RFC 8445 section 7.2.4: send the check from the local candidate's base, and section 7.2.5.2
+  // for the outcomes. Responses from an unexpected source never complete the transaction, so
+  // the pair fails through the transaction timeout.
+  private async Task SendCheckAsync(IceCandidatePair pair, CancellationToken cancellationToken)
+  {
+    StunMessage request;
+    IIceTransport transport;
+    string remotePassword;
+    lock (_gate)
+    {
+      if (_remotePassword is null || _remoteUsernameFragment is null)
+      {
+        // The peer's credentials have not arrived yet; retry at the next Ta.
+        pair.State = IceCandidatePairState.Waiting;
+        return;
+      }
+
+      if (!TryResolveTransport(pair.Local, out var resolved) || resolved is null)
+      {
+        OnCheckFailedCore(pair);
+        return;
+      }
+
+      transport = resolved;
+
+      remotePassword = _remotePassword;
+      request = IceConnectivityCheck.BuildRequest(
+          pair,
+          _tieBreaker,
+          Role == IceRole.Controlling && _nominationTargets.Contains(pair),
+          LocalUsernameFragment,
+          _remoteUsernameFragment);
+      _pendingChecks[pair] = request.TransactionId.ToArray();
+    }
+
+    StunMessage? response;
+    try
+    {
+      response = await transport.SendRequestAsync(request, remotePassword, pair.Remote.EndPoint, cancellationToken).ConfigureAwait(false);
+    }
+    catch (OperationCanceledException)
+    {
+      lock (_gate)
+      {
+        // Drop only this transaction's id; a triggered recheck may already own the pair again.
+        if (_pendingChecks.TryGetValue(pair, out var recorded) && recorded.AsSpan().SequenceEqual(request.TransactionId.Span))
+        {
+          _pendingChecks.Remove(pair);
+        }
+      }
+
+      return;
+    }
+    catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
+    {
+      response = null;
+    }
+
+    lock (_gate)
+    {
+      if (!_pendingChecks.TryGetValue(pair, out var expectedTransactionId))
+      {
+        return;
+      }
+
+      if (!expectedTransactionId.AsSpan().SequenceEqual((response ?? request).TransactionId.Span))
+      {
+        // A triggered recheck replaced this transaction. A response to the superseded one is
+        // stale: it scores nothing and must not retire the check that now owns the pair.
+        return;
+      }
+
+      _pendingChecks.Remove(pair);
+    }
+
+    if (response is null || response.IsIndication)
+    {
+      // Section 7.2.5.2.3 timeout and 7.2.5.2.4 for an unusable answer.
+      OnCheckFailed(pair);
+    }
+    else if (response.IsSuccessResponse)
+    {
+      OnCheckSucceeded(pair, response);
+    }
+    else if (response.TryGetErrorCode(out var errorCode) && errorCode.Code == 487)
+    {
+      ApplyRoleConflictResponse(pair);
+    }
+    else
+    {
+      OnCheckFailed(pair);
     }
   }
 
