@@ -56,6 +56,21 @@ public class DevicePropertyWriterTests
   }
 
   [Fact]
+  public void ApplyDto_KeepsTheStoredPairWhenTheIncomingIdentifierIsNull()
+  {
+    // A failed read beats with a source beside a null value, and relabeling the stored identifier
+    // would show wrong provenance on the overview.
+    var device = StoredDevice();
+
+    DevicePropertyWriter.ApplyDto(
+      device,
+      UpdateDto() with { MachineUuid = null!, MachineUuidSource = "incoming-source" });
+
+    Assert.Equal("stored-uuid", device.MachineUuid);
+    Assert.Equal("stored-source", device.MachineUuidSource);
+  }
+
+  [Fact]
   public void ApplyDto_LeavesColumnsTheServerOwnsAlone()
   {
     var stored = StoredDevice();

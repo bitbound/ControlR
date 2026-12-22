@@ -23,8 +23,14 @@ internal static class DevicePropertyWriter
     device.LocalIpV4 = Bounded(dto.LocalIpV4, device.LocalIpV4, Device.MaxLocalIpV4Length);
     device.LocalIpV6 = Bounded(dto.LocalIpV6, device.LocalIpV6, Device.MaxLocalIpV6Length);
     device.MacAddresses = IfChanged(dto.MacAddresses, device.MacAddresses);
-    device.MachineUuid = Bounded(dto.MachineUuid, device.MachineUuid, Device.MaxMachineUuidLength);
-    device.MachineUuidSource = Bounded(dto.MachineUuidSource, device.MachineUuidSource, Device.MaxMachineUuidSourceLength);
+
+    // A failed read reports a source beside a null value, so only a present value may move the pair.
+    if (dto.MachineUuid is not null)
+    {
+      device.MachineUuid = Bounded(dto.MachineUuid, device.MachineUuid, Device.MaxMachineUuidLength);
+      device.MachineUuidSource = Bounded(dto.MachineUuidSource, device.MachineUuidSource, Device.MaxMachineUuidSourceLength);
+    }
+
     device.Name = Bounded(dto.Name, device.Name, Device.MaxNameLength);
     device.OsArchitecture = dto.OsArchitecture;
     device.OsDescription = Bounded(dto.OsDescription, device.OsDescription, Device.MaxOsDescriptionLength);
