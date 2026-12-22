@@ -65,7 +65,7 @@ public class Device : TenantEntityBase
   [StringLength(15)]
   public string PublicIpV4 { get; set; } = string.Empty;
 
-  [StringLength(39)]
+  [StringLength(45)]
   public string PublicIpV6 { get; set; } = string.Empty;
 
   [StringLength(100)]

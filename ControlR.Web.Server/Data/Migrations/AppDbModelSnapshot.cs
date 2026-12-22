@@ -417,8 +417,8 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<string>("PublicIpV6")
                         .IsRequired()
-                        .HasMaxLength(39)
-                        .HasColumnType("character varying(39)");
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)");
 
                     b.Property<string>("PublicKey")
                         .IsRequired()

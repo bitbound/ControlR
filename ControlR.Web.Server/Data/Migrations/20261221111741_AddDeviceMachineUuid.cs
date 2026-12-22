@@ -33,6 +33,16 @@ namespace ControlR.Web.Server.Data.Migrations
                 oldClrType: typeof(string),
                 oldType: "character varying(39)",
                 oldMaxLength: 39);
+
+            migrationBuilder.AlterColumn<string>(
+                name: "PublicIpV6",
+                table: "Devices",
+                type: "character varying(45)",
+                maxLength: 45,
+                nullable: false,
+                oldClrType: typeof(string),
+                oldType: "character varying(39)",
+                oldMaxLength: 39);
         }
 
         /// <inheritdoc />
@@ -48,6 +58,16 @@ namespace ControlR.Web.Server.Data.Migrations
 
             migrationBuilder.AlterColumn<string>(
                 name: "LocalIpV6",
+                table: "Devices",
+                type: "character varying(39)",
+                maxLength: 39,
+                nullable: false,
+                oldClrType: typeof(string),
+                oldType: "character varying(45)",
+                oldMaxLength: 45);
+
+            migrationBuilder.AlterColumn<string>(
+                name: "PublicIpV6",
                 table: "Devices",
                 type: "character varying(39)",
                 maxLength: 39,
