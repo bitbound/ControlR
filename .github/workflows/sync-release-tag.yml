@@ -34,38 +34,25 @@ jobs:
           owner: bitbound
           repositories: ControlR-dev, controlr-portal-builds
 
-      - name: Push the release tag to ControlR-dev
-        env:
-          TOKEN: ${{ steps.app-token.outputs.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: |
-          set -euo pipefail
-
-          if ! git rev-parse --verify "refs/tags/${TAG}" >/dev/null; then
-            echo "::error::Tag ${TAG} is not present in the checkout."
-            exit 1
-          fi
-
-          git push "https://x-access-token:${TOKEN}@github.com/bitbound/ControlR-dev.git" \
-            "refs/tags/${TAG}"
-
       # ControlR-dev main carries its own PR merges and its ruleset requires signed commits and
       # forbids non-fast-forward pushes, so the archive lands as a GitHub-signed API commit on top
       # of its head rather than a merge or a force-push.
-      - name: Mirror the release-notes archive commit into ControlR-dev main
+      - name: Sync to ControlR-dev
         shell: pwsh
         env:
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
           DEV_REPOSITORY: bitbound/ControlR-dev
-          DEV_APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-
-          if (-not $env:DEV_APP_TOKEN) {
-            throw 'The ControlR-dev App token is empty, so the mirror archive commit cannot be created.'
-          }
-
           $tag = $env:TAG
+
+          & git rev-parse --verify "refs/tags/$tag" > $null 2>&1
+          if ($LASTEXITCODE -ne 0) { throw "Tag $tag is not present in the checkout." }
+
+          & git push "https://x-access-token:$($env:APP_TOKEN)@github.com/bitbound/ControlR-dev.git" "refs/tags/$tag"
+          if ($LASTEXITCODE -ne 0) { throw "The release tag push to ControlR-dev failed." }
+
           $archivePath = ".release-notes/$tag.md"
 
           function Get-TagFile([string]$Path) {
@@ -83,13 +70,13 @@ jobs:
           }
 
           $jsonHeaders = @{
-            Authorization = "Bearer $env:DEV_APP_TOKEN"
+            Authorization = "Bearer $env:APP_TOKEN"
             Accept        = 'application/vnd.github+json'
           }
 
           function Get-RemoteText([string]$Path) {
             try {
-              return Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:DEV_APP_TOKEN"; Accept = 'application/vnd.github.raw' } `
+              return Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:APP_TOKEN"; Accept = 'application/vnd.github.raw' } `
                 -Uri "https://api.github.com/repos/$env:DEV_REPOSITORY/contents/$($Path)?ref=main"
             }
             catch {
@@ -100,7 +87,7 @@ jobs:
 
           # Reset only while ControlR-dev still holds the released notes, so next-cycle notes are never discarded.
           if ((Get-RemoteText '.release-notes/current.md') -cne $releasedNotes) {
-            Write-Host "Skipping the mirror because ControlR-dev's current.md no longer holds the notes released as $tag."
+            Write-Host "Skipping the archive commit because ControlR-dev's current.md no longer holds the notes released as $tag."
             return
           }
 
@@ -147,9 +134,9 @@ jobs:
           }
 
           $commit = $response.data.createCommitOnBranch.commit
-          Write-Host "Mirrored the release-notes archive into ControlR-dev main at $($commit.oid), signed by GitHub $($commit.signature.wasSignedByGitHub)."
+          Write-Host "Archived release notes in ControlR-dev main at $($commit.oid), signed by GitHub $($commit.signature.wasSignedByGitHub)."
 
-      - name: Push the release tag to controlr-portal-builds
+      - name: Sync to controlr-portal-builds
         env:
           TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -163,13 +150,6 @@ jobs:
 
           git push "https://x-access-token:${TOKEN}@github.com/bitbound/controlr-portal-builds.git" \
             "refs/tags/${TAG}"
-
-      - name: Force-push controlr-portal-builds main to the release commit
-        env:
-          TOKEN: ${{ steps.app-token.outputs.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: |
-          set -euo pipefail
 
           RELEASE_COMMIT="$(git rev-parse "refs/tags/${TAG}^{commit}")"
           git push "https://x-access-token:${TOKEN}@github.com/bitbound/controlr-portal-builds.git" \
