@@ -9211,6 +9211,7 @@
           "autoQualityMinimum",
           "autoQualityUpperThresholdMbps",
           "captureCursor",
+          "captureSystemShortcuts",
           "encodingFormat",
           "enableDirectX",
           "hideOfflineDevices",
@@ -9250,6 +9251,9 @@
             "format": "double"
           },
           "captureCursor": {
+            "type": "boolean"
+          },
+          "captureSystemShortcuts": {
             "type": "boolean"
           },
           "encodingFormat": {

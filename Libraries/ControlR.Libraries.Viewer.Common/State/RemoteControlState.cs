@@ -9,6 +9,7 @@ public interface IRemoteControlState : IStateBase
   int AutoQualityMinimum { get; set; }
   double AutoQualityUpperThresholdMbps { get; set; }
   bool CaptureCursor { get; set; }
+  bool CaptureSystemShortcuts { get; set; }
   IDisposable? ConnectionClosedRegistration { get; set; }
   RemoteControlSession? CurrentSession { get; set; }
   DisplayDto[]? DisplayData { get; set; }
@@ -76,6 +77,11 @@ public class RemoteControlState(ILogger<ObservableState> logger) : ObservableSta
     set => Set(Math.Max(AutoQualityLowerThresholdMbps + 0.1d, Math.Round(value, 2)));
   }
   public bool CaptureCursor
+  {
+    get => Get<bool>();
+    set => Set(value);
+  }
+  public bool CaptureSystemShortcuts
   {
     get => Get<bool>();
     set => Set(value);

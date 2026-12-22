@@ -58,7 +58,9 @@
 .virtual-keyboard {
     position: absolute;
     opacity: 0;
-    left: -10000px;
-    top: -10000px;
+    left: 0;
+    top: 0;
+    width: 1px;
+    height: 1px;
     z-index: -1;
 }

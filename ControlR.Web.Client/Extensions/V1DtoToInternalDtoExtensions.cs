@@ -16,6 +16,7 @@ public static class V1DtoToInternalDtoExtensions
       preferences.AutoQualityMinimum,
       preferences.AutoQualityUpperThresholdMbps,
       preferences.CaptureCursor,
+      preferences.CaptureSystemShortcuts,
       preferences.EncodingFormat,
       preferences.EnableDirectX,
       preferences.HideOfflineDevices,

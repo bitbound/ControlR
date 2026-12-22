@@ -11,6 +11,7 @@ public partial class Settings : IDisposable
   private int _autoQualityMinimum = AppConstants.DefaultRemoteControlAutoQualityMinimum;
   private double _autoQualityUpperThresholdMbps = AppConstants.DefaultRemoteControlAutoQualityUpperThresholdMbps;
   private bool _captureCursor = AppConstants.DefaultRemoteControlCaptureCursor;
+  private bool _captureSystemShortcuts = UserPreferenceDefinitions.DefaultCaptureSystemShortcuts;
   private bool _enableDirectX = UserPreferenceDefinitions.DefaultEnableDirectX;
   private ImageFormat _encodingFormat = UserPreferenceDefinitions.DefaultEncodingFormat;
   private bool _isAutoQualityEnabled = AppConstants.DefaultRemoteControlIsAutoQualityEnabled;
@@ -30,6 +31,8 @@ public partial class Settings : IDisposable
   public required AuthenticationStateProvider AuthState { get; init; }
   [Inject]
   public required IClipboardManager ClipboardManager { get; init; }
+  [Inject]
+  public required IDialogService DialogService { get; init; }
   [Inject]
   public required IEffectiveUserPreferences EffectiveUserPreferences { get; init; }
   [Inject]
@@ -73,6 +76,7 @@ public partial class Settings : IDisposable
     _keyboardInputMode = preferences.KeyboardInputMode;
     _viewMode = preferences.ViewMode;
     _captureCursor = preferences.CaptureCursor;
+    _captureSystemShortcuts = preferences.CaptureSystemShortcuts;
     _enableDirectX = preferences.EnableDirectX;
     _encodingFormat = preferences.EncodingFormat;
     _isAutoQualityEnabled = preferences.IsAutoQualityEnabled;
@@ -216,6 +220,13 @@ public partial class Settings : IDisposable
     Snackbar.Add("Default capture cursor updated", Severity.Success);
   }
 
+  private async Task SetCaptureSystemShortcuts(bool value)
+  {
+    _captureSystemShortcuts = value;
+    await UserPreferences.SetPreference(UserPreferenceNames.CaptureSystemShortcuts, value);
+    Snackbar.Add("Fullscreen system shortcut capture updated", Severity.Success);
+  }
+
   private async Task SetEnableDirectX(bool value)
   {
     _enableDirectX = value;
@@ -306,5 +317,10 @@ public partial class Settings : IDisposable
     _viewMode = value;
     await UserPreferences.SetPreference(UserPreferenceNames.ViewMode, value);
     Snackbar.Add("View mode updated", Severity.Success);
+  }
+
+  private async Task ShowCaptureHelp()
+  {
+    await DialogService.ShowAsync<FullscreenCaptureHelpDialog>();
   }
 }

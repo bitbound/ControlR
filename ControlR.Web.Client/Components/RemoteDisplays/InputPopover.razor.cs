@@ -1,7 +1,58 @@
 namespace ControlR.Web.Client.Components.RemoteDisplays;
 
-public partial class InputPopover : DisposableComponent
+public partial class InputPopover : ViewportAwareComponent
 {
+  private static readonly SystemKeySet _linuxKeys = new(
+    Modifiers:
+    [
+      new("Super", [KeyStroke.Meta]),
+      new("Shift", [KeyStroke.Shift]),
+      new("Ctrl", [KeyStroke.Control]),
+      new("Alt", [KeyStroke.Alt]),
+      // Linux AltGr is one key. The right Alt sends ISO_Level3_Shift, and Ctrl+Alt is a different
+      // modifier there.
+      new("AltGr", [KeyStroke.AltGraph]),
+    ],
+    StandardKeys:
+    [
+      new("Del", [KeyStroke.Delete]),
+      new("Esc", [KeyStroke.Escape]),
+      new("Tab", [KeyStroke.Tab]),
+    ]);
+
+  private static readonly SystemKeySet _macKeys = new(
+    Modifiers:
+    [
+      new("Cmd", [KeyStroke.Meta]),
+      new("Shift", [KeyStroke.Shift]),
+      new("Ctrl", [KeyStroke.Control]),
+      new("Opt", [KeyStroke.Alt]),
+    ],
+    StandardKeys:
+    [
+      new("Del", [KeyStroke.Delete]),
+      new("Esc", [KeyStroke.Escape]),
+      new("Tab", [KeyStroke.Tab]),
+    ]);
+
+  private static readonly SystemKeySet _windowsKeys = new(
+    Modifiers:
+    [
+      new("Win", [KeyStroke.Meta]),
+      new("Shift", [KeyStroke.Shift]),
+      new("Ctrl", [KeyStroke.Control]),
+      new("Alt", [KeyStroke.Alt]),
+      // Windows has no AltGr key. It synthesizes left Ctrl plus right Alt for the layouts that
+      // have one.
+      new("AltGr", [KeyStroke.Control, KeyStroke.AltGraph]),
+    ],
+    StandardKeys:
+    [
+      new("Del", [KeyStroke.Delete]),
+      new("Esc", [KeyStroke.Escape]),
+      new("Tab", [KeyStroke.Tab]),
+    ]);
+
   private bool _isBlockInputDisabled;
 
   [Inject]
@@ -29,7 +80,33 @@ public partial class InputPopover : DisposableComponent
   public required ISnackbar Snackbar { get; init; }
 
   [Inject]
+  public required ISystemKeyService SystemKeys { get; init; }
+
+  [Inject]
   public required IHubConnection<IViewerHub> ViewerHub { get; init; }
+
+  private SystemKeySet? CurrentKeySet =>
+    CurrentBreakpoint > Breakpoint.Sm
+      ? null
+      : DeviceState.TryGetCurrentDevice()?.Platform switch
+      {
+        SystemPlatform.Windows => _windowsKeys,
+        SystemPlatform.Linux => _linuxKeys,
+        SystemPlatform.MacOs => _macKeys,
+        _ => null
+      };
+
+  private SystemKey[] SelectedModifiers => [.. SystemKeys.HeldModifiers];
+
+  protected override void Dispose(bool disposing)
+  {
+    if (disposing)
+    {
+      // Closing the popover drops any held modifiers without sending them.
+      SystemKeys.Clear();
+    }
+    base.Dispose(disposing);
+  }
 
   protected override async Task OnAfterRenderAsync(bool firstRender)
   {
@@ -38,6 +115,7 @@ public partial class InputPopover : DisposableComponent
       Disposables.AddRange(
         RemoteControlState.OnStateChanged(() => InvokeAsync(StateHasChanged)),
         DeviceAccessPermissionsState.OnStateChanged(() => InvokeAsync(StateHasChanged)),
+        SystemKeys.OnStateChanged(() => InvokeAsync(StateHasChanged)),
         RemoteControlStream.RegisterMessageHandler(this, HandleDtoReceived));
     }
     await base.OnAfterRenderAsync(firstRender);
@@ -142,6 +220,24 @@ public partial class InputPopover : DisposableComponent
     RemoteControlState.KeyboardInputMode = mode;
   }
 
+  private async Task HandleModifiersChanged(IEnumerable<SystemKey>? values)
+  {
+    var selected = values?.ToArray() ?? [];
+
+    foreach (var key in selected.Where(x => !SystemKeys.HeldModifiers.Contains(x)))
+    {
+      SystemKeys.Hold(key);
+
+      // Turning the keyboard on from the action bar would close this popover, so a toggle does it.
+      RemoteControlState.IsVirtualKeyboardToggled = true;
+    }
+
+    foreach (var key in SystemKeys.HeldModifiers.Where(x => !selected.Contains(x)).ToArray())
+    {
+      await SystemKeys.Release(key, ComponentClosing);
+    }
+  }
+
   private async Task HandleReceiveClipboardClicked()
   {
     try
@@ -219,6 +315,17 @@ public partial class InputPopover : DisposableComponent
     }
   }
 
+  private async Task HandleStandardKeyClicked(SystemKey key)
+  {
+    await SystemKeys.SendKey(key, ComponentClosing);
+  }
+
+  private void HandleSystemKeyCaptureToggled(bool isEnabled)
+  {
+    // Session-only, the same way the keyboard input mode and view mode behave in this popover.
+    RemoteControlState.CaptureSystemShortcuts = isEnabled;
+  }
+
   private async Task HandleTypeClipboardClicked()
   {
     try
@@ -245,4 +352,6 @@ public partial class InputPopover : DisposableComponent
       Snackbar.Add("An error occurred while sending clipboard", Severity.Error);
     }
   }
+
+  private sealed record SystemKeySet(SystemKey[] Modifiers, SystemKey[] StandardKeys);
 }

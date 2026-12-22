@@ -36,6 +36,7 @@ public class UserPreferencesManagerTests(ITestOutputHelper testOutput) : IAsyncL
     Assert.Equal(UserPreferenceDefinitions.DefaultAutoQualityMinimum, result.AutoQualityMinimum);
     Assert.Equal(UserPreferenceDefinitions.DefaultAutoQualityUpperThresholdMbps, result.AutoQualityUpperThresholdMbps);
     Assert.Equal(UserPreferenceDefinitions.DefaultCaptureCursor, result.CaptureCursor);
+    Assert.Equal(UserPreferenceDefinitions.DefaultCaptureSystemShortcuts, result.CaptureSystemShortcuts);
     Assert.Equal(UserPreferenceDefinitions.DefaultHideOfflineDevices, result.HideOfflineDevices);
     Assert.Equal(UserPreferenceDefinitions.DefaultShowOnlyUntaggedDevices, result.ShowOnlyUntaggedDevices);
     Assert.Equal(UserPreferenceDefinitions.DefaultShowOnlyUngroupedDevices, result.ShowOnlyUngroupedDevices);
@@ -120,6 +121,7 @@ public class UserPreferencesManagerTests(ITestOutputHelper testOutput) : IAsyncL
         25,
         16.5,
         true,
+        true,
         ImageFormat.WebP,
         true,
         false,
@@ -163,6 +165,7 @@ public class UserPreferencesManagerTests(ITestOutputHelper testOutput) : IAsyncL
         85,
         25,
         16.5,
+        true,
         true,
         ImageFormat.WebP,
         true,
@@ -222,6 +225,7 @@ public class UserPreferencesManagerTests(ITestOutputHelper testOutput) : IAsyncL
         25,
         16.5,
         true,
+        true,
         ImageFormat.WebP,
         true,
         false,
@@ -246,6 +250,7 @@ public class UserPreferencesManagerTests(ITestOutputHelper testOutput) : IAsyncL
     Assert.Equal(25, result.Value.AutoQualityMinimum);
     Assert.Equal(16.5, result.Value.AutoQualityUpperThresholdMbps);
     Assert.True(result.Value.CaptureCursor);
+    Assert.True(result.Value.CaptureSystemShortcuts);
     Assert.True(result.Value.EnableDirectX);
     Assert.False(result.Value.HideOfflineDevices);
     Assert.True(result.Value.ShowOnlyUntaggedDevices);

@@ -1,4 +1,4 @@
-@inherits DisposableComponent
+@inherits ViewportAwareComponent
 @using ControlR.Libraries.Api.Contracts.Enums
 
 <div class="d-flex flex-column gap-2">
@@ -44,6 +44,39 @@
                OnClick="HandleTypeClipboardClicked" FullWidth>
       Type Clipboard
     </MudButton>
+  }
+
+  <MudText Typo="Typo.caption" Class="mt-2">
+    Capture System Keys
+  </MudText>
+  
+  <MudTooltip
+    Text="While fullscreen, send OS shortcuts such as Win and Alt+Tab to the remote device instead of acting on them locally. Chromium-based browsers only.">
+    <MudSwitch @bind-Value:get="RemoteControlState.CaptureSystemShortcuts" @bind-Value:set="HandleSystemKeyCaptureToggled"
+               Color="Color.Secondary" Label="Capture in fullscreen"
+               ThumbIcon="@(Icons.Material.Filled.Keyboard)" />
+  </MudTooltip>
+
+  @if (!RemoteControlState.IsViewOnlyEnabled && CurrentKeySet is { } keySet)
+  {
+    <MudText Typo="Typo.caption" Class="mt-2">Shortcuts</MudText>
+
+    <MudToggleGroup T="SystemKey" SelectionMode="SelectionMode.MultiSelection" Size="Size.Small" Outlined="true"
+                    Values="SelectedModifiers" ValuesChanged="HandleModifiersChanged">
+      @foreach (var modifier in keySet.Modifiers)
+      {
+        <MudToggleItem T="SystemKey" Value="@modifier" Text="@modifier.Label" />
+      }
+    </MudToggleGroup>
+
+    <div class="d-flex flex-wrap gap-2">
+      @foreach (var key in keySet.StandardKeys)
+      {
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => HandleStandardKeyClicked(key))">
+          @key.Label
+        </MudButton>
+      }
+    </div>
   }
 
   @if (DeviceState.TryGetCurrentDevice()?.Platform == SystemPlatform.Windows && DeviceAccessPermissionsState.Permissions?.CanSendCtrlAltDel == true)
