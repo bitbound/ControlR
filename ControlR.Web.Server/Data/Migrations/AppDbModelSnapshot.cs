@@ -376,8 +376,8 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<string>("LocalIpV6")
                         .IsRequired()
-                        .HasMaxLength(39)
-                        .HasColumnType("character varying(39)");
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)");
 
                     b.PrimitiveCollection<string[]>("MacAddresses")
                         .IsRequired()

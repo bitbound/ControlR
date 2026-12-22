@@ -23,6 +23,16 @@ namespace ControlR.Web.Server.Data.Migrations
                 type: "character varying(32)",
                 maxLength: 32,
                 nullable: true);
+
+            migrationBuilder.AlterColumn<string>(
+                name: "LocalIpV6",
+                table: "Devices",
+                type: "character varying(45)",
+                maxLength: 45,
+                nullable: false,
+                oldClrType: typeof(string),
+                oldType: "character varying(39)",
+                oldMaxLength: 39);
         }
 
         /// <inheritdoc />
@@ -35,6 +45,16 @@ namespace ControlR.Web.Server.Data.Migrations
             migrationBuilder.DropColumn(
                 name: "MachineUuidSource",
                 table: "Devices");
+
+            migrationBuilder.AlterColumn<string>(
+                name: "LocalIpV6",
+                table: "Devices",
+                type: "character varying(39)",
+                maxLength: 39,
+                nullable: false,
+                oldClrType: typeof(string),
+                oldType: "character varying(45)",
+                oldMaxLength: 45);
         }
     }
 }

@@ -11,7 +11,7 @@ public class Device : TenantEntityBase
   public const int MaxAgentVersionLength = 50;
   public const int MaxDnsHostNameLength = 255;
   public const int MaxLocalIpV4Length = 15;
-  public const int MaxLocalIpV6Length = 39;
+  public const int MaxLocalIpV6Length = 45;
   public const int MaxMachineUuidLength = 64;
   public const int MaxMachineUuidSourceLength = 32;
   public const int MaxNameLength = 100;
