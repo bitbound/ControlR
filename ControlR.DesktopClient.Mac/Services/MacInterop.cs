@@ -10,6 +10,7 @@ namespace ControlR.DesktopClient.Mac.Services;
 
 public interface IMacInterop
 {
+  Version GetMacOSProductVersion();
   Result InvokeKeyEvent(string key, string code, bool isPressed, KeyboardInputMode inputMode);
   void InvokeMouseButtonEvent(int x, int y, int button, bool isPressed);
   void InvokeWheelScroll(int x, int y, int scrollY, int scrollX);
@@ -31,6 +32,8 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
 
   private static readonly TimeSpan _doubleClickTimeThreshold = TimeSpan.FromMilliseconds(500);
   private static readonly nint _eventSource = MacInputSimulation.CGEventSourceCreate(MacInputSimulation.kCGHIDEventTap);
+  private static readonly Lazy<Version> _macOSProductVersion = new(() =>
+    Version.TryParse(SystemInterop.GetOSProductVersion(), out var version) ? version : new Version(0, 0));
 
   private readonly ILogger<MacInterop> _logger = logger;
 
@@ -48,6 +51,11 @@ public class MacInterop(ILogger<MacInterop> logger) : IMacInterop
   private bool _optionDown;
   private bool _rightButtonDown;
   private bool _shiftDown;
+
+  public Version GetMacOSProductVersion()
+  {
+    return _macOSProductVersion.Value;
+  }
 
   public Result InvokeKeyEvent(string key, string code, bool isPressed, KeyboardInputMode inputMode)
   {
