@@ -200,6 +200,22 @@
         <MudText Typo="Typo.body1">
           @(GetUsedStorageDisplay())
         </MudText>
+
+        @if (!string.IsNullOrWhiteSpace(Device.MachineUuid))
+        {
+          <MudText Typo="Typo.subtitle1" Color="Color.Secondary">
+            Machine UUID:
+          </MudText>
+          <div class="d-flex align-center gap-2">
+            <MudText Typo="Typo.body1">
+              @Device.MachineUuid
+            </MudText>
+            <MudTooltip Text="Copy Machine UUID">
+              <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Color="Color.Default" Size="Size.Small"
+                             OnClick="CopyMachineUuid" />
+            </MudTooltip>
+          </div>
+        }
       </div>
     </div>
   </MudItem>
