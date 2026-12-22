@@ -11,7 +11,7 @@ public readonly record struct MachineUuid(string? Value, string Source)
   private const string UninitializedMachineId = "uninitialized";
   private static readonly Guid _dmiPlaceholder = new("03000201-0300-0201-0300-020103000201");
 
-  public static MachineUuid None { get; } = new(null, Sources.None);
+  public static MachineUuid None { get; } = new(null, MachineUuidSources.None);
 
   /// <summary>
   ///   Normalizes a raw identifier. Guid-shaped values are stored lowercase in dashed form, and
@@ -37,14 +37,5 @@ public readonly record struct MachineUuid(string? Value, string Source)
     return trimmed.Length <= MaxValueLength
       ? new MachineUuid(trimmed, source)
       : new MachineUuid(null, source);
-  }
-
-  public static class Sources
-  {
-    public const string Dmi = "Dmi";
-    public const string IOKit = "IOKit";
-    public const string MachineId = "MachineId";
-    public const string None = "None";
-    public const string Smbios = "Smbios";
   }
 }

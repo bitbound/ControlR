@@ -26,7 +26,7 @@ public class DeviceInfoProviderLinux(
     string dmiProductUuidPath,
     string machineIdPath)
   {
-    var firmware = ReadIdentifierFile(fileSystem, logger, dmiProductUuidPath, MachineUuid.Sources.Dmi);
+    var firmware = ReadIdentifierFile(fileSystem, logger, dmiProductUuidPath, MachineUuidSources.Dmi);
 
     // A placeholder from the firmware table is not a value, so the installation id is still the
     // better answer.
@@ -35,7 +35,7 @@ public class DeviceInfoProviderLinux(
       return firmware.Value;
     }
 
-    return ReadIdentifierFile(fileSystem, logger, machineIdPath, MachineUuid.Sources.MachineId) ?? MachineUuid.None;
+    return ReadIdentifierFile(fileSystem, logger, machineIdPath, MachineUuidSources.MachineId) ?? MachineUuid.None;
   }
 
   protected override async Task<string[]> GetCurrentUsers()

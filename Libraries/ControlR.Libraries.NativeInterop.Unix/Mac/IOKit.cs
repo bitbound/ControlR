@@ -6,7 +6,7 @@ using System.Text;
 #pragma warning disable SYSLIB1054 // Use 'LibraryImportAttribute' instead of 'DllImportAttribute' to generate P/Invoke marshalling code at compile time
 #pragma warning disable CA1401 // P/Invokes should not be visible
 
-namespace ControlR.Libraries.NativeInterop.Unix;
+namespace ControlR.Libraries.NativeInterop.Unix.Mac;
 
 [SupportedOSPlatform("macos")]
 public static class IOKit

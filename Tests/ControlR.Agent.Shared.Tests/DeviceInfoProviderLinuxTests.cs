@@ -20,7 +20,7 @@ public class DeviceInfoProviderLinuxTests
     var result = DeviceInfoProviderLinux.ReadMachineUuid(fileSystem, NullLogger.Instance, DmiPath, MachineIdPath);
 
     Assert.Equal("4c4c4544-0042-5a10-8037-b1c04f4d3532", result.Value);
-    Assert.Equal(MachineUuid.Sources.Dmi, result.Source);
+    Assert.Equal(MachineUuidSources.Dmi, result.Source);
   }
 
   [Theory]
@@ -41,7 +41,7 @@ public class DeviceInfoProviderLinuxTests
     var result = DeviceInfoProviderLinux.ReadMachineUuid(fileSystem, NullLogger.Instance, DmiPath, MachineIdPath);
 
     Assert.Equal("01234567-89ab-cdef-0123-456789abcdef", result.Value);
-    Assert.Equal(MachineUuid.Sources.MachineId, result.Source);
+    Assert.Equal(MachineUuidSources.MachineId, result.Source);
   }
 
   [Fact]
@@ -50,6 +50,6 @@ public class DeviceInfoProviderLinuxTests
     var result = DeviceInfoProviderLinux.ReadMachineUuid(new FakeFileSystem(), NullLogger.Instance, DmiPath, MachineIdPath);
 
     Assert.Null(result.Value);
-    Assert.Equal(MachineUuid.Sources.None, result.Source);
+    Assert.Equal(MachineUuidSources.None, result.Source);
   }
 }

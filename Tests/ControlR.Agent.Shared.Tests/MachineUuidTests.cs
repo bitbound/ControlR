@@ -9,10 +9,10 @@ public class MachineUuidTests
   [Fact]
   public void FromRaw_WhenGuidShapedWithUppercaseAndBraces_ReturnsLowercaseDashed()
   {
-    var result = MachineUuid.FromRaw($"{{{DellUuid.ToUpperInvariant()}}}\n", MachineUuid.Sources.IOKit);
+    var result = MachineUuid.FromRaw($"{{{DellUuid.ToUpperInvariant()}}}\n", MachineUuidSources.IOKit);
 
     Assert.Equal(DellUuid, result.Value);
-    Assert.Equal(MachineUuid.Sources.IOKit, result.Source);
+    Assert.Equal(MachineUuidSources.IOKit, result.Source);
   }
 
   [Fact]
@@ -20,10 +20,10 @@ public class MachineUuidTests
   {
     var raw = new string('x', MachineUuid.MaxValueLength + 1);
 
-    var result = MachineUuid.FromRaw(raw, MachineUuid.Sources.Dmi);
+    var result = MachineUuid.FromRaw(raw, MachineUuidSources.Dmi);
 
     Assert.Null(result.Value);
-    Assert.Equal(MachineUuid.Sources.Dmi, result.Source);
+    Assert.Equal(MachineUuidSources.Dmi, result.Source);
   }
 
   [Theory]
@@ -35,16 +35,16 @@ public class MachineUuidTests
   [InlineData(null)]
   public void FromRaw_WhenPlaceholderOrEmpty_ReturnsNullWithTheSource(string? raw)
   {
-    var result = MachineUuid.FromRaw(raw, MachineUuid.Sources.Smbios);
+    var result = MachineUuid.FromRaw(raw, MachineUuidSources.Smbios);
 
     Assert.Null(result.Value);
-    Assert.Equal(MachineUuid.Sources.Smbios, result.Source);
+    Assert.Equal(MachineUuidSources.Smbios, result.Source);
   }
 
   [Fact]
   public void FromRaw_WhenThirtyTwoHexMachineId_ReturnsDashedForm()
   {
-    var result = MachineUuid.FromRaw("0123456789abcdef0123456789abcdef", MachineUuid.Sources.MachineId);
+    var result = MachineUuid.FromRaw("0123456789abcdef0123456789abcdef", MachineUuidSources.MachineId);
 
     Assert.Equal("01234567-89ab-cdef-0123-456789abcdef", result.Value);
   }
@@ -52,7 +52,7 @@ public class MachineUuidTests
   [Fact]
   public void FromRaw_WhenUntrimmedNonGuidText_ReturnsTheTrimmedText()
   {
-    var result = MachineUuid.FromRaw(" board-serial-42\n", MachineUuid.Sources.Dmi);
+    var result = MachineUuid.FromRaw(" board-serial-42\n", MachineUuidSources.Dmi);
 
     Assert.Equal("board-serial-42", result.Value);
   }

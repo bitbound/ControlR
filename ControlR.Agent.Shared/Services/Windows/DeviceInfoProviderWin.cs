@@ -52,11 +52,19 @@ public class DeviceInfoProviderWin(
 
   protected override MachineUuid GetMachineUuid()
   {
-    var table = SystemFirmwareTable.GetRawSmbiosData();
+    try
+    {
+      var table = SystemFirmwareTable.GetRawSmbiosData();
 
-    return table is not null && RawSmbiosData.TryReadSystemUuid(table, out var uuid)
-      ? MachineUuid.FromRaw(uuid.ToString("D"), MachineUuid.Sources.Smbios)
-      : MachineUuid.None;
+      return table is not null && RawSmbiosData.TryReadSystemUuid(table, out var uuid)
+        ? MachineUuid.FromRaw(uuid.ToString("D"), MachineUuidSources.Smbios)
+        : MachineUuid.None;
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error getting the machine identifier.");
+      return MachineUuid.None;
+    }
   }
 
   protected override Task<MemoryInfo> GetMemoryInGb()

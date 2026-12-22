@@ -1,5 +1,5 @@
 ﻿using ControlR.Agent.Shared.Models;
-using ControlR.Libraries.NativeInterop.Unix;
+using ControlR.Libraries.NativeInterop.Unix.Mac;
 using ControlR.Libraries.Shared.Services.FileSystem;
 using ControlR.Libraries.Shared.Services.Processes;
 
@@ -36,7 +36,7 @@ public class DeviceInfoProviderMac(
   protected override MachineUuid GetMachineUuid()
   {
     return OperatingSystem.IsMacOS()
-      ? MachineUuid.FromRaw(IOKit.GetPlatformUuid(), MachineUuid.Sources.IOKit)
+      ? MachineUuid.FromRaw(IOKit.GetPlatformUuid(), MachineUuidSources.IOKit)
       : MachineUuid.None;
   }
 
