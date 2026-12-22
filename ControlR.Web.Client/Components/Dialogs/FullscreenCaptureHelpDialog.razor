@@ -1,5 +1,3 @@
-@inject IMudDialogInstance MudDialog
-
 <MudDialog>
   <TitleContent>
     <MudText Typo="Typo.h5" Color="Color.Primary">
@@ -36,5 +34,8 @@
 </MudDialog>
 
 @code {
+  [CascadingParameter]
+  public required IMudDialogInstance MudDialog { get; set; }
+
   private void Close() => MudDialog.Close();
 }
