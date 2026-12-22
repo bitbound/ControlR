@@ -57,10 +57,10 @@ public class InputPopoverSystemKeyTests
     Assert.Equal(
       [
         new SentKey("Control", "ControlLeft", true, new(true, false, false, false)),
-        new SentKey("Alt", "AltRight", true, new(true, false, true, false)),
+        new SentKey("AltGraph", "AltRight", true, new(true, false, true, false)),
         new SentKey("Tab", "Tab", true, new(true, false, true, false)),
         new SentKey("Tab", "Tab", false, new(true, false, true, false)),
-        new SentKey("Alt", "AltRight", false, new(true, false, false, false)),
+        new SentKey("AltGraph", "AltRight", false, new(true, false, false, false)),
         new SentKey("Control", "ControlLeft", false, KeyEventModifiersDto.None),
       ],
       host.SentKeys);
@@ -183,7 +183,7 @@ public class InputPopoverSystemKeyTests
       MacAddresses: [],
       PublicIpV4: "203.0.113.10",
       PublicIpV6: "2001:db8::10",
-      LocalIpV4: "192.168.0.10",
+      LocalIpV4: "10.0.0.10",
       LocalIpV6: "fe80::10",
       Drives: [],
       IsOutdated: false);

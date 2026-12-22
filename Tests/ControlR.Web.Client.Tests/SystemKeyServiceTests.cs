@@ -46,6 +46,17 @@ public class SystemKeyServiceTests
   }
 
   [Fact]
+  public void Hold_WhenAnEquivalentKeyIsAlreadyHeld_DoesNotAddIt()
+  {
+    var host = new Host();
+    host.Service.Hold(Control);
+
+    host.Service.Hold(new SystemKey("Ctrl", [KeyStroke.Control]));
+
+    Assert.Equal([Control], host.Service.HeldModifiers);
+  }
+
+  [Fact]
   public async Task Release_WhenAnotherModifierIsStillHeld_SendsNothing()
   {
     var host = new Host();
@@ -95,6 +106,25 @@ public class SystemKeyServiceTests
   }
 
   [Fact]
+  public async Task SendKey_WhenTheCallerCancelsMidSequence_StillReleasesHeldModifiers()
+  {
+    var host = new Host(cancelCallerAfterSends: 2);
+    host.Service.Hold(Control);
+    host.Service.Hold(Shift);
+
+    await host.Service.SendKey(Tab, host.CallerCts!.Token);
+
+    Assert.Equal(
+      [
+        new SentKey("Control", "ControlLeft", true, new(true, false, false, false)),
+        new SentKey("Shift", "ShiftLeft", true, new(true, true, false, false)),
+        new SentKey("Shift", "ShiftLeft", false, new(true, false, false, false)),
+        new SentKey("Control", "ControlLeft", false, KeyEventModifiersDto.None),
+      ],
+      host.SentKeys);
+  }
+
+  [Fact]
   public async Task SendKey_WhenTwoModifiersAreHeld_PressesInOrderAndReleasesInReverse()
   {
     var host = new Host();
@@ -133,12 +163,19 @@ public class SystemKeyServiceTests
 
   private sealed class Host
   {
+    private readonly int? _cancelCallerAfterSends;
     private readonly int? _dropSessionAfterSends;
     private bool _isSessionOpen = true;
 
-    public Host(bool isViewOnly = false, int? dropSessionAfterSends = null)
+    public Host(bool isViewOnly = false, int? dropSessionAfterSends = null, int? cancelCallerAfterSends = null)
     {
       _dropSessionAfterSends = dropSessionAfterSends;
+      _cancelCallerAfterSends = cancelCallerAfterSends;
+
+      if (cancelCallerAfterSends is not null)
+      {
+        CallerCts = new CancellationTokenSource();
+      }
 
       var state = new RemoteControlState(NullLogger<ObservableState>.Instance);
       state.IsViewOnlyEnabled = isViewOnly;
@@ -155,13 +192,24 @@ public class SystemKeyServiceTests
           It.IsAny<KeyboardInputMode>(),
           It.IsAny<KeyEventModifiersDto>(),
           It.IsAny<CancellationToken>()))
-        .Callback((string key, string? code, bool isPressed, KeyboardInputMode _, KeyEventModifiersDto modifiers, CancellationToken __) =>
+        .Callback((string key, string? code, bool isPressed, KeyboardInputMode _, KeyEventModifiersDto modifiers, CancellationToken token) =>
         {
+          // The real stream swallows a canceled send, so the mock drops it the same way.
+          if (token.IsCancellationRequested)
+          {
+            return;
+          }
+
           SentKeys.Add(new SentKey(key, code, isPressed, modifiers));
 
           if (_dropSessionAfterSends is { } limit && SentKeys.Count >= limit)
           {
             _isSessionOpen = false;
+          }
+
+          if (_cancelCallerAfterSends is { } cancelLimit && SentKeys.Count >= cancelLimit)
+          {
+            CallerCts?.Cancel();
           }
         })
         .Returns(Task.CompletedTask);
@@ -173,6 +221,7 @@ public class SystemKeyServiceTests
       Service = new SystemKeyService(stream.Object, state, NullLogger<ObservableState>.Instance);
     }
 
+    public CancellationTokenSource? CallerCts { get; }
     public int ResetCount { get; private set; }
     public List<SentKey> SentKeys { get; } = [];
     public SystemKeyService Service { get; }

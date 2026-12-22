@@ -44,7 +44,7 @@ public partial class InputPopover : ViewportAwareComponent
       new("Alt", [KeyStroke.Alt]),
       // Windows has no AltGr key. It synthesizes left Ctrl plus right Alt for the layouts that
       // have one.
-      new("AltGr", [KeyStroke.Control, KeyStroke.AltRight]),
+      new("AltGr", [KeyStroke.Control, KeyStroke.AltGraph]),
     ],
     StandardKeys:
     [

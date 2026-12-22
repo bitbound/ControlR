@@ -67,18 +67,17 @@ internal class SystemKeyService(
     }
 
     // Untoggling the only held modifier without pressing anything else taps that key on the remote.
-    return await SendSequence(modifier.Strokes, key: null, cancellationToken);
+    return await SendSequence(modifier.Strokes, [], cancellationToken);
   }
 
   public async Task<bool> SendKey(SystemKey key, CancellationToken cancellationToken)
   {
-    var strokes = key.Strokes;
-    if (strokes.Count == 0)
+    if (key.Strokes.Count == 0)
     {
       return false;
     }
 
-    return await SendKey(strokes[0].Key, strokes[0].Code, cancellationToken);
+    return await SendHeldAndKeys(key.Strokes, cancellationToken);
   }
 
   public async Task<bool> SendKey(string key, string? code, CancellationToken cancellationToken)
@@ -88,11 +87,7 @@ internal class SystemKeyService(
       return false;
     }
 
-    var modifiers = _heldModifiers.SelectMany(x => x.Strokes).ToArray();
-    _heldModifiers.Clear();
-    _ = NotifyStateChanged();
-
-    return await SendSequence(modifiers, new KeyStroke(key, code ?? string.Empty), cancellationToken);
+    return await SendHeldAndKeys([new KeyStroke(key, code ?? string.Empty)], cancellationToken);
   }
 
   private bool CanSend()
@@ -112,9 +107,18 @@ internal class SystemKeyService(
     }
   }
 
+  private async Task<bool> SendHeldAndKeys(IReadOnlyList<KeyStroke> keys, CancellationToken cancellationToken)
+  {
+    var modifiers = _heldModifiers.SelectMany(x => x.Strokes).ToArray();
+    _heldModifiers.Clear();
+    _ = NotifyStateChanged();
+
+    return await SendSequence(modifiers, keys, cancellationToken);
+  }
+
   private async Task<bool> SendSequence(
     IReadOnlyList<KeyStroke> modifiers,
-    KeyStroke? key,
+    IReadOnlyList<KeyStroke> keys,
     CancellationToken cancellationToken)
   {
     if (!CanSend())
@@ -124,6 +128,9 @@ internal class SystemKeyService(
 
     using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
     cts.CancelAfter(TimeSpan.FromSeconds(5));
+
+    // Cleanup gets its own deadline. A press phase that spends the budget must not cancel the key-ups.
+    using var cleanupCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
     var heldStrokes = new List<KeyStroke>();
     var isComplete = false;
@@ -139,9 +146,20 @@ internal class SystemKeyService(
         }
       }
 
-      isComplete = key is null ||
-        (await SendStroke(key, true, heldStrokes, cts.Token) &&
-         await SendStroke(key, false, heldStrokes, cts.Token));
+      isComplete = true;
+      foreach (var key in keys)
+      {
+        heldStrokes.Add(key);
+        if (await SendStroke(key, true, heldStrokes, cts.Token) &&
+            await SendStroke(key, false, heldStrokes, cts.Token))
+        {
+          heldStrokes.RemoveAt(heldStrokes.Count - 1);
+          continue;
+        }
+
+        isComplete = false;
+        break;
+      }
     }
     finally
     {
@@ -151,12 +169,12 @@ internal class SystemKeyService(
       {
         var stroke = heldStrokes[i];
         heldStrokes.RemoveAt(i);
-        await SendStroke(stroke, false, heldStrokes, cts.Token);
+        await SendStroke(stroke, false, heldStrokes, cleanupCts.Token);
       }
 
       if (!isComplete)
       {
-        await ResetRemoteKeyboard(cts.Token);
+        await ResetRemoteKeyboard(cleanupCts.Token);
       }
     }
 
