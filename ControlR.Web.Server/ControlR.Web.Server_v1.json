@@ -20315,8 +20315,14 @@
       "DeviceSummaryDto": {
         "required": [
           "id",
+          "name",
           "lastSeen",
-          "agentVersion"
+          "agentVersion",
+          "publicIpV4",
+          "publicIpV6",
+          "agentInstallerKeyId",
+          "machineUuid",
+          "machineUuidSource"
         ],
         "type": "object",
         "properties": {
@@ -20324,11 +20330,20 @@
             "type": "string",
             "format": "uuid"
           },
+          "name": {
+            "type": "string"
+          },
           "lastSeen": {
             "type": "string",
             "format": "date-time"
           },
           "agentVersion": {
+            "type": "string"
+          },
+          "publicIpV4": {
+            "type": "string"
+          },
+          "publicIpV6": {
             "type": "string"
           },
           "agentInstallerKeyId": {
