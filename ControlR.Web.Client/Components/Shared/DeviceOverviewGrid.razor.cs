@@ -87,6 +87,24 @@ public partial class DeviceOverviewGrid
     }
   }
 
+  private async Task CopyMachineUuid()
+  {
+    if (Device.MachineUuid is not { } machineUuid)
+    {
+      return;
+    }
+
+    try
+    {
+      await ClipboardManager.SetText(machineUuid);
+      Snackbar.Add("Machine UUID copied to clipboard.", Severity.Success);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Failed to copy: {ex.Message}", Severity.Error);
+    }
+  }
+
   private string GetCurrentUsersDisplay()
   {
     if (Device.CurrentUsers == null || Device.CurrentUsers.Count == 0)

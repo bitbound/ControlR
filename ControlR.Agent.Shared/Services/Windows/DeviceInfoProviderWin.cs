@@ -1,4 +1,5 @@
 ﻿using System.Runtime.Versioning;
+using ControlR.Agent.Shared.Models;
 using ControlR.Libraries.Shared.Services.FileSystem;
 using ControlR.Libraries.NativeInterop.Windows;
 using Windows.Win32;
@@ -47,6 +48,23 @@ public class DeviceInfoProviderWin(
     }
 
     return base.GetDnsHostName();
+  }
+
+  protected override MachineUuid GetMachineUuid()
+  {
+    try
+    {
+      var table = SystemFirmwareTable.GetRawSmbiosData();
+
+      return table is not null && RawSmbiosData.TryReadSystemUuid(table, out var uuid)
+        ? MachineUuid.FromRaw(uuid.ToString("D"), MachineUuidSources.Smbios)
+        : MachineUuid.None;
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error getting the machine identifier.");
+      return MachineUuid.None;
+    }
   }
 
   protected override Task<MemoryInfo> GetMemoryInGb()

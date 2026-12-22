@@ -33,7 +33,9 @@ public record DeviceResponseDto(
   string LocalIpV6,
   IReadOnlyList<Drive> Drives,
   bool IsOutdated,
-  string DnsHostName = "")
+  string DnsHostName = "",
+  string? MachineUuid = null,
+  string? MachineUuidSource = null)
 {
   public ImmutableArray<Guid>? TagIds { get; set; }
 
