@@ -5,4 +5,6 @@ public record DeviceSummaryDto(
     Guid Id,
     DateTimeOffset LastSeen,
     string AgentVersion,
-    Guid? AgentInstallerKeyId = null);
+    Guid? AgentInstallerKeyId = null,
+    string? MachineUuid = null,
+    string? MachineUuidSource = null);

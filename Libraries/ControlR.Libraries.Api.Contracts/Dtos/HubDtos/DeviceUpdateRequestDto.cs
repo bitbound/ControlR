@@ -29,5 +29,8 @@ public record DeviceUpdateRequestDto(
     IReadOnlyList<Drive> Drives,
     string DnsHostName = "",
     // A beat that asks for a broadcast even when nothing changed. The handshake ignores it.
-    bool Force = false
+    bool Force = false,
+    // Agents older than this field send nothing for either, and the server keeps the stored value.
+    string? MachineUuid = null,
+    string? MachineUuidSource = null
 );

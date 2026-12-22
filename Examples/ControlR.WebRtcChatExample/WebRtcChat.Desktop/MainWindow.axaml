@@ -1,0 +1,94 @@
+<Window
+  xmlns="https://github.com/avaloniaui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:vm="using:ControlR.WebRtcChatExample.Desktop"
+  x:Class="ControlR.WebRtcChatExample.Desktop.MainWindow"
+  x:DataType="vm:MainViewModel"
+  Title="ControlR WebRTC Chat"
+  Width="560"
+  Height="600">
+  <DockPanel Margin="12">
+    <StackPanel
+      DockPanel.Dock="Top"
+      Spacing="6"
+      Margin="0,0,0,8">
+      <TextBox Text="{Binding ServerUrl}" PlaceholderText="Server URL" />
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <TextBox Text="{Binding Room}" Width="120" PlaceholderText="Room" />
+        <TextBox Text="{Binding DisplayName}" Width="140" PlaceholderText="Name" />
+        <Button
+          Content="{Binding ConnectLabel}"
+          Command="{Binding ConnectCommand}"
+          MinWidth="96" />
+      </StackPanel>
+      <TextBlock Text="{Binding Status}" Foreground="Gray" TextWrapping="Wrap" />
+      <Expander Header="ICE servers (applied on Connect)">
+        <StackPanel Spacing="6" Margin="0,6,0,0">
+          <TextBox Text="{Binding StunUrl}" PlaceholderText="stun:host:port (blank for none)" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <CheckBox
+              IsChecked="{Binding UseTurn}"
+              VerticalAlignment="Center"
+              Content="Use"
+              ToolTip.Tip="Include this TURN server on the next Connect" />
+            <TextBox Text="{Binding TurnUrl}" Width="200" PlaceholderText="turn:host:3478 (optional)" />
+            <TextBox Text="{Binding TurnUsername}" Width="110" PlaceholderText="username" />
+            <TextBox Text="{Binding TurnCredential}" Width="140" PlaceholderText="credential" />
+          </StackPanel>
+          <CheckBox IsChecked="{Binding UseLoopbackCandidates}" Content="Include loopback candidates (same-machine peers)" />
+        </StackPanel>
+      </Expander>
+      <ItemsControl ItemsSource="{Binding Peers}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:MainViewModel+PeerRow">
+            <Border
+              Margin="0,0,6,0"
+              Padding="8,2"
+              Background="{Binding Background}"
+              CornerRadius="10">
+              <TextBlock Text="{Binding Display}" />
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+    <StackPanel
+      DockPanel.Dock="Bottom"
+      Orientation="Horizontal"
+      Spacing="6"
+      Margin="0,8,0,0">
+      <TextBox
+        x:Name="InputBox"
+        Text="{Binding InputText}"
+        PlaceholderText="Message"
+        Width="420"
+        KeyDown="OnInputKeyDown" />
+      <Button Content="Send" Command="{Binding SendCommand}" MinWidth="96" />
+    </StackPanel>
+    <TabControl>
+      <TabItem Header="Chat">
+        <ListBox ItemsSource="{Binding Transcript}" />
+      </TabItem>
+      <TabItem Header="Debug">
+        <DockPanel>
+          <Button
+            DockPanel.Dock="Top"
+            HorizontalAlignment="Left"
+            Margin="0,0,0,4"
+            Padding="10,2"
+            Content="Copy all"
+            Click="OnCopyDebugClick" />
+          <ListBox
+            ItemsSource="{Binding DebugLog}"
+            FontFamily="Consolas,Menlo,monospace"
+            FontSize="11" />
+        </DockPanel>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

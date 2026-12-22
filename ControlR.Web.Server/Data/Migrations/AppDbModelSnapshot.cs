@@ -376,12 +376,20 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<string>("LocalIpV6")
                         .IsRequired()
-                        .HasMaxLength(39)
-                        .HasColumnType("character varying(39)");
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)");
 
                     b.PrimitiveCollection<string[]>("MacAddresses")
                         .IsRequired()
                         .HasColumnType("text[]");
+
+                    b.Property<string>("MachineUuid")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("MachineUuidSource")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -409,8 +417,8 @@ namespace ControlR.Web.Server.Data.Migrations
 
                     b.Property<string>("PublicIpV6")
                         .IsRequired()
-                        .HasMaxLength(39)
-                        .HasColumnType("character varying(39)");
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)");
 
                     b.Property<string>("PublicKey")
                         .IsRequired()

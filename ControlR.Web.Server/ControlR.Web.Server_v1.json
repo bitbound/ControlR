@@ -20064,6 +20064,18 @@
             "type": "string",
             "default": ""
           },
+          "machineUuid": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "machineUuidSource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "tagIds": {
             "type": [
               "null",
@@ -20325,6 +20337,18 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "machineUuid": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "machineUuidSource": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -23046,6 +23070,7 @@
           "autoQualityMinimum",
           "autoQualityUpperThresholdMbps",
           "captureCursor",
+          "captureSystemShortcuts",
           "encodingFormat",
           "enableDirectX",
           "hideOfflineDevices",
@@ -23085,6 +23110,9 @@
             "format": "double"
           },
           "captureCursor": {
+            "type": "boolean"
+          },
+          "captureSystemShortcuts": {
             "type": "boolean"
           },
           "encodingFormat": {

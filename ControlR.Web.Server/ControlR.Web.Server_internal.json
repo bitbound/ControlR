@@ -7657,6 +7657,18 @@
             "type": "string",
             "default": ""
           },
+          "machineUuid": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "machineUuidSource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "tagIds": {
             "type": [
               "null",
@@ -7854,6 +7866,18 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "machineUuid": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "machineUuidSource": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -7985,6 +8009,18 @@
           "force": {
             "type": "boolean",
             "default": false
+          },
+          "machineUuid": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "machineUuidSource": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "Represents the information an agent reports about the machine it runs on."
@@ -9211,6 +9247,7 @@
           "autoQualityMinimum",
           "autoQualityUpperThresholdMbps",
           "captureCursor",
+          "captureSystemShortcuts",
           "encodingFormat",
           "enableDirectX",
           "hideOfflineDevices",
@@ -9250,6 +9287,9 @@
             "format": "double"
           },
           "captureCursor": {
+            "type": "boolean"
+          },
+          "captureSystemShortcuts": {
             "type": "boolean"
           },
           "encodingFormat": {

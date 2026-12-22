@@ -1628,6 +1628,9 @@ public unsafe partial class Win32Interop(ILogger<Win32Interop> logger) : IWin32I
       // Right-side modifiers are extended (left-side are not)
       VIRTUAL_KEY.VK_RCONTROL or
         VIRTUAL_KEY.VK_RMENU or
+        // The Windows keys only read as LWIN and RWIN with the extended flag on their scancode
+        VIRTUAL_KEY.VK_LWIN or
+        VIRTUAL_KEY.VK_RWIN or
         // Navigation cluster keys (not numpad)
         VIRTUAL_KEY.VK_INSERT or
         VIRTUAL_KEY.VK_DELETE or
@@ -1867,6 +1870,7 @@ public unsafe partial class Win32Interop(ILogger<Win32Interop> logger) : IWin32I
       "Enter" => VIRTUAL_KEY.VK_RETURN,
       "Esc" or "Escape" => VIRTUAL_KEY.VK_ESCAPE,
       "Alt" => VIRTUAL_KEY.VK_MENU,
+      "AltGraph" => VIRTUAL_KEY.VK_RMENU,
       "Control" => VIRTUAL_KEY.VK_CONTROL,
       "Shift" => VIRTUAL_KEY.VK_SHIFT,
       "PAUSE" => VIRTUAL_KEY.VK_PAUSE,

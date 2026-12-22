@@ -13,10 +13,26 @@ class State {
   componentRef;
   /** @type {"touch" | "mouse"} */
   currentPointerType;
+  /** @type {WindowEventHandler[]} */
+  documentEventHandlers;
   /** @type {boolean} */
   isDragging;
   /** @type {boolean} */
+  isAltHeld;
+  /** @type {boolean} */
+  isControlHeld;
+  /** @type {boolean} */
+  isKeyboardLocked;
+  /** @type {boolean} */
+  isMetaHeld;
+  /** @type {boolean} */
   isPanning;
+  /** @type {boolean} */
+  isShiftHeld;
+  /** @type {boolean} */
+  isSystemKeyCaptureEnabled;
+  /** @type {Promise<void>} */
+  keyboardLockSync;
   /** @type {number} */
   lastMouseMove;
   /** @type {number} */
@@ -46,6 +62,14 @@ class State {
 
   constructor() {
     this.windowEventHandlers = [];
+    this.documentEventHandlers = [];
+    this.isAltHeld = false;
+    this.isControlHeld = false;
+    this.isKeyboardLocked = false;
+    this.isMetaHeld = false;
+    this.isShiftHeld = false;
+    this.isSystemKeyCaptureEnabled = false;
+    this.keyboardLockSync = Promise.resolve();
     this.touchList = { length: 0 };
     this.previousPinchDistance = -1;
     this.mouseMoveTimeout = -1;
@@ -516,6 +540,8 @@ export async function initialize(componentRef, canvasId) {
 
   /** @param {KeyboardEvent} ev */
   const onKeyDown = async (ev) => {
+    trackHeldModifier(state, ev, true);
+
     if (document.querySelector("input:focus") || document.querySelector("textarea:focus")) {
       return;
     }
@@ -528,13 +554,23 @@ export async function initialize(componentRef, canvasId) {
       ev.preventDefault();
     }
 
-    await state.invokeDotNet("SendKeyEvent", ev.key, ev.code, true, ev.ctrlKey, ev.shiftKey, ev.altKey, ev.metaKey);
+    await state.invokeDotNet(
+      "SendKeyEvent",
+      ev.key,
+      ev.code,
+      true,
+      ev.ctrlKey || state.isControlHeld,
+      ev.shiftKey || state.isShiftHeld,
+      ev.altKey || isAltGraphActive(ev) || state.isAltHeld,
+      ev.metaKey || state.isMetaHeld);
   };
   window.addEventListener("keydown", onKeyDown, { passive: false });
   state.windowEventHandlers.push(new WindowEventHandler("keydown", onKeyDown));
 
   /** @param {KeyboardEvent} ev */
   const onKeyUp = (ev) => {
+    trackHeldModifier(state, ev, false);
+
     if (document.querySelector("input:focus") || document.querySelector("textarea:focus")) {
       return;
     }
@@ -545,16 +581,36 @@ export async function initialize(componentRef, canvasId) {
 
     ev.preventDefault();
 
-    state.invokeDotNet("SendKeyEvent", ev.key, ev.code, false, ev.ctrlKey, ev.shiftKey, ev.altKey, ev.metaKey);
+    state.invokeDotNet(
+      "SendKeyEvent",
+      ev.key,
+      ev.code,
+      false,
+      ev.ctrlKey || state.isControlHeld,
+      ev.shiftKey || state.isShiftHeld,
+      ev.altKey || isAltGraphActive(ev) || state.isAltHeld,
+      ev.metaKey || state.isMetaHeld);
   }
   window.addEventListener("keyup", onKeyUp, { passive: false });
   state.windowEventHandlers.push(new WindowEventHandler("keyup", onKeyUp));
 
   const onBlur = async () => {
+    state.isControlHeld = false;
+    state.isShiftHeld = false;
+    state.isAltHeld = false;
+    state.isMetaHeld = false;
     await state.invokeDotNet("SendKeyboardStateReset");
   }
   window.addEventListener("blur", onBlur, { passive: false });
   state.windowEventHandlers.push(new WindowEventHandler("blur", onBlur));
+
+  // Fullscreen decides when the keyboard lock may be held, and the lock is only requested when
+  // the session asked for system shortcut capture.
+  const onFullscreenChange = () => {
+    queueKeyboardLockSync(state);
+  };
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+  state.documentEventHandlers.push(new WindowEventHandler("fullscreenchange", onFullscreenChange));
 
   console.log("Initialized with state: ", state);
 }
@@ -640,6 +696,17 @@ async function dispose(canvasId) {
     console.log("Removing event handler: ", x);
     window.removeEventListener(x.type, x.handler, { passive: false });
   })
+
+  state.documentEventHandlers.forEach(x => {
+    document.removeEventListener(x.type, x.handler);
+  });
+
+  if (state.isKeyboardLocked) {
+    state.isKeyboardLocked = false;
+    try { navigator.keyboard.unlock(); } catch (e) { console.warn("Failed to unlock the keyboard.", e); }
+    try { await state.invokeDotNet("SendKeyboardStateReset"); } catch (e) { console.warn("Failed to reset the remote keyboard state.", e); }
+  }
+
   delete window[`controlr-canvas-${canvasId}`];
 }
 
@@ -652,6 +719,49 @@ async function dispose(canvasId) {
 function getDistanceBetween(point1X, point1Y, point2X, point2Y) {
   return Math.sqrt(Math.pow(point1X - point2X, 2) +
     Math.pow(point1Y - point2Y, 2));
+}
+
+/**
+ * The remote has no AltGraph modifier flag and picks between typing text and sending a key event
+ * from the modifiers it does have, so a held AltGr travels as Alt.
+ * @param {KeyboardEvent} ev
+ * @returns {boolean}
+ */
+function isAltGraphActive(ev) {
+  return typeof ev.getModifierState === "function" && ev.getModifierState("AltGraph");
+}
+
+/**
+ * Focuses an element without letting the browser scroll it into view.
+ * @param {HTMLElement} element
+ */
+export function focusNoScroll(element) {
+  element.focus({ preventScroll: true });
+}
+
+/**
+ * Keeps the held modifiers, because a locked keyboard hook swallows the modifier press before the
+ * OS records it, and the next key event then arrives without it.
+ * @param {State} state
+ * @param {KeyboardEvent} ev
+ * @param {boolean} isPressed
+ */
+function trackHeldModifier(state, ev, isPressed) {
+  switch (ev.key) {
+    case "Control":
+      state.isControlHeld = isPressed;
+      break;
+    case "Shift":
+      state.isShiftHeld = isPressed;
+      break;
+    case "Alt":
+    case "AltGraph":
+      state.isAltHeld = isPressed;
+      break;
+    case "Meta":
+      state.isMetaHeld = isPressed;
+      break;
+  }
 }
 
 /**
@@ -797,5 +907,73 @@ function stopPanInertia(state) {
   if (state.panAnimationFrameId !== -1) {
     cancelAnimationFrame(state.panAnimationFrameId);
     state.panAnimationFrameId = -1;
+  }
+}
+
+/**
+ * Sets whether the page should hold the keyboard lock while the document is fullscreen.
+ * @param {string} canvasId
+ * @param {boolean} isEnabled
+ * @returns {Promise<void>}
+ */
+export function setSystemKeyCapture(canvasId, isEnabled) {
+  const state = getState(canvasId);
+  state.isSystemKeyCaptureEnabled = isEnabled;
+  return queueKeyboardLockSync(state);
+}
+
+/**
+ * Runs each sync after the previous one settles. The browser applies the lock asynchronously, so
+ * an unqueued unlock can finish before a slow lock that was requested earlier.
+ * @param {State} state
+ * @returns {Promise<void>}
+ */
+function queueKeyboardLockSync(state) {
+  state.keyboardLockSync = state.keyboardLockSync
+    .then(() => applyKeyboardLock(state))
+    .catch(e => console.warn("Error while syncing the keyboard lock.", e));
+
+  return state.keyboardLockSync;
+}
+
+/**
+ * Locks or unlocks the keyboard to match the requested capture state and the current fullscreen
+ * state. The Keyboard Lock API is Chromium-only, so elsewhere this does nothing.
+ * @param {State} state
+ */
+async function applyKeyboardLock(state) {
+  const keyboard = navigator.keyboard;
+  if (!keyboard || typeof keyboard.lock !== "function") {
+    return;
+  }
+
+  const shouldLock = state.isSystemKeyCaptureEnabled && document.fullscreenElement !== null;
+  if (shouldLock === state.isKeyboardLocked) {
+    return;
+  }
+
+  if (shouldLock) {
+    try {
+      await keyboard.lock();
+      state.isKeyboardLocked = true;
+    } catch (e) {
+      console.warn("Failed to lock the keyboard.", e);
+    }
+    return;
+  }
+
+  state.isKeyboardLocked = false;
+  try {
+    keyboard.unlock();
+  } catch (e) {
+    console.warn("Failed to unlock the keyboard.", e);
+  }
+
+  // A key held as fullscreen ended never delivers its keyup, so the remote device is told to
+  // release everything the page may have left pressed.
+  try {
+    await state.invokeDotNet("SendKeyboardStateReset");
+  } catch (e) {
+    console.warn("Failed to reset the remote keyboard state.", e);
   }
 }

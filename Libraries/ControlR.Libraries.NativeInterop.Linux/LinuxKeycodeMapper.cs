@@ -161,6 +161,8 @@ public static class LinuxKeycodeMapper
         case "escape":
         case "esc":
           return 1;
+        case "altgraph":
+          return 100;
         case "space":
           return 57;
         case "arrowup":

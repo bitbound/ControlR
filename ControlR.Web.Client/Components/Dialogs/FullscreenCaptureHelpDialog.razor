@@ -1,0 +1,41 @@
+<MudDialog>
+  <TitleContent>
+    <MudText Typo="Typo.h5" Color="Color.Primary">
+      Capture system shortcuts in fullscreen
+    </MudText>
+  </TitleContent>
+  <DialogContent>
+    <MudText Typo="Typo.body2" Class="mb-2">
+      While a remote session is fullscreen, this sends keys like Win and Alt+Tab to the remote device instead
+      of your computer. It works in Chrome and Edge. Hold Esc to leave fullscreen.
+    </MudText>
+    <MudAlert Severity="Severity.Warning" Class="mb-2">
+      Microsoft Edge may block the page or show a scam warning. Locking the keyboard in fullscreen is also
+      what scam sites do, so Edge treats it as suspicious.
+    </MudAlert>
+    <MudText Typo="Typo.body2" Class="mb-2">
+      Edge can skip its scam protection for your server. An admin adds the server address to this policy:
+    </MudText>
+    <MudPaper Class="pa-2 mb-2" Elevation="0">
+      <MudText Typo="Typo.body2" Style="font-family: monospace;">
+        ScarewareBlockerAllowListDomains<br />
+        controlr.example.com
+      </MudText>
+    </MudPaper>
+    <MudText Typo="Typo.body2">
+      Edge 142 or newer on Windows and macOS. The ScarewareBlockerProtectionEnabled,
+      ScarewareBlockerBlocksDetectedSitesEnabled, and ScarewareBlockerSendDetectedSitesToSmartScreenEnabled
+      policies control the rest.
+    </MudText>
+  </DialogContent>
+  <DialogActions>
+    <MudButton Color="Color.Primary" Variant="Variant.Text" OnClick="Close">Close</MudButton>
+  </DialogActions>
+</MudDialog>
+
+@code {
+  [CascadingParameter]
+  public required IMudDialogInstance MudDialog { get; set; }
+
+  private void Close() => MudDialog.Close();
+}

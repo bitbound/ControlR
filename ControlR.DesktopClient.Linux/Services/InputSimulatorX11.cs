@@ -506,6 +506,7 @@ public class InputSimulatorX11 : IInputSimulator
       "Enter" => "Return",
       "Esc" or "Escape" => "Escape",
       "Alt" => "Alt_L",
+      "AltGraph" => "ISO_Level3_Shift",
       "Control" => "Control_L",
       "Shift" => "Shift_L",
       "PAUSE" => "Pause",
