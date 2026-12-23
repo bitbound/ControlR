@@ -116,10 +116,13 @@ public static class EntityToV1DtoExtensions
   {
     return new V1Dtos.DeviceSummaryDto(
       device.Id,
+      device.Name,
       device.LastSeen,
       device.AgentVersion,
-      device.AgentInstallerKeyId,
+      device.PublicIpV4,
+      device.PublicIpV6,
       device.MachineUuid,
-      device.MachineUuidSource);
+      device.MachineUuidSource,
+      device.AgentInstallerKeyId);
   }
 }
