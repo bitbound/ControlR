@@ -52,7 +52,8 @@ public partial class DeviceOverviewGrid
     _aliasValue = Device.Alias;
 
     var authState = await AuthState.GetAuthenticationStateAsync();
-    _canEditCustomer = authState.User.HasClientPolicy(PolicyNames.RequireCustomersWrite)
+    _canEditCustomer = authState.User.HasClientPolicy(PolicyNames.RequireCustomersRead)
+      && authState.User.HasClientPolicy(PolicyNames.RequireCustomersWrite)
       && authState.User.TryGetTenantId(out _tenantId);
 
     await base.OnInitializedAsync();
@@ -182,11 +183,6 @@ public partial class DeviceOverviewGrid
 
   private async Task LoadCustomers()
   {
-    if (_customers.Count > 0)
-    {
-      return;
-    }
-
     try
     {
       var result = await ControlrApi.V1.Customers.GetAllCustomers(_tenantId);
