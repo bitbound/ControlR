@@ -244,6 +244,11 @@ internal class AgentInstallerWindows(
     }
   }
 
+  public bool IsAgentServiceRegistered()
+  {
+    return _agentServiceRegistration.TryGetRegistration(GetServiceName()) is not null;
+  }
+
   public async Task RepairDesktopClient(AgentInstallRequest request)
   {
     if (!await _installLock.WaitAsync(0))

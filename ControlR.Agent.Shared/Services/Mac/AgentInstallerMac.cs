@@ -211,6 +211,11 @@ internal class AgentInstallerMac(
     }
   }
 
+  public bool IsAgentServiceRegistered()
+  {
+    return _fileSystem.FileExists(FilesystemPathProvider.GetServiceFilePath());
+  }
+
   public async Task RepairDesktopClient(AgentInstallRequest request)
   {
     if (!await _installLock.WaitAsync(0))

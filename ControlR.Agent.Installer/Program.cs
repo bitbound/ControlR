@@ -267,6 +267,7 @@ static async Task<int> RunInstall(
   string? previousBrand = null;
   string? previousInstanceId = null;
   string? previousPublisher = null;
+  var hadRunningInstall = false;
 
   try
   {
@@ -274,6 +275,10 @@ static async Task<int> RunInstall(
     var downloader = host.Services.GetRequiredService<IBundleDownloader>();
     var installer = host.Services.GetRequiredService<IAgentInstaller>();
     var systemEnvironment = host.Services.GetRequiredService<ISystemEnvironment>();
+
+    // Read before anything is stopped or written, so a first install on a clean machine is not
+    // mistaken for one that can put a previous agent back.
+    hadRunningInstall = installer.IsAgentServiceRegistered();
 
     logger.LogInformation("ControlR Agent Installer started.");
     logger.LogInformation("Server URI: {ServerUri}", request.ServerUri);
@@ -402,7 +407,7 @@ static async Task<int> RunInstall(
     if (!installResult.IsSuccess)
     {
       logger.LogError("Installation failed. Reason: {Reason}", installResult.Reason);
-      await RecoverFromFailedInstall(host, installer, logger, previousPublisher, previousBrand, previousInstanceId);
+      await RecoverFromFailedInstall(host, installer, logger, previousPublisher, previousBrand, previousInstanceId, hadRunningInstall);
       return installResult.ExitCode;
     }
 
@@ -422,7 +427,7 @@ static async Task<int> RunInstall(
     logger.LogError(ex, "Installation failed.");
 
     var installer = host.Services.GetRequiredService<IAgentInstaller>();
-    await RecoverFromFailedInstall(host, installer, logger, previousPublisher, previousBrand, previousInstanceId);
+    await RecoverFromFailedInstall(host, installer, logger, previousPublisher, previousBrand, previousInstanceId, hadRunningInstall);
     return InstallerExitCodes.GenericFailure;
   }
   finally
@@ -443,15 +448,22 @@ static async Task<int> RunInstall(
 
 // Puts a running agent back after a failed install. Every install stops a service before replacing
 // files, so a failure part-way through could otherwise leave the machine with nothing running and no
-// way in except a physical visit.
+// way in except a physical visit. A machine that had no agent before this install has nothing to put
+// back, so recovery does nothing there and the failure is the last thing reported.
 static async Task RecoverFromFailedInstall(
   IHost host,
   IAgentInstaller installer,
   ILogger logger,
   string? previousPublisher,
   string? previousBrand,
-  string? previousInstanceId)
+  string? previousInstanceId,
+  bool hadRunningInstall)
 {
+  if (previousBrand is null && !hadRunningInstall)
+  {
+    return;
+  }
+
   try
   {
     if (previousBrand is not null)
