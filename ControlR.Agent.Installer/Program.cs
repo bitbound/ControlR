@@ -1,4 +1,4 @@
-using ControlR.Agent.Installer.Services;
+using ControlR.Agent.Installer.Services.BundleDownload;
 using ControlR.Agent.Shared.Interfaces;
 using ControlR.Agent.Shared.Models;
 using ControlR.Agent.Shared.Options;

@@ -3,7 +3,7 @@ using ControlR.Libraries.Shared.Services.FileSystem;
 using ControlR.Libraries.Shared.Services.Http;
 using Microsoft.Extensions.Logging;
 
-namespace ControlR.Agent.Installer.Services;
+namespace ControlR.Agent.Installer.Services.BundleDownload;
 
 internal interface IBundleDownloader
 {
