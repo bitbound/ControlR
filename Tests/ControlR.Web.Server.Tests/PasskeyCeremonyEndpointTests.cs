@@ -51,18 +51,21 @@ public class PasskeyCeremonyEndpointTests(ITestOutputHelper output)
     var tenant = await testServer.Services.CreateTestTenant();
     var user = await testServer.Services.CreateTestUser(tenant.Id, email: "local@test.local");
 
-    using var httpClient = await testServer.GetHttpClient();
-
-    foreach (var url in new[]
-    {
+    // PasskeyCreationOptions now sits behind RequireFullSession, so an anonymous client never
+    // reaches the local-auth branch. A full-session cookie does.
+    using var httpClient = await CreateAuthenticatedClient(testServer, user);
+    var creationResponse = await httpClient.PostAsync(
       "/Account/PasskeyCreationOptions",
-      $"/Account/PasskeyRequestOptions?username={Uri.EscapeDataString(user.Email!)}"
-    })
-    {
-      var response = await httpClient.PostAsync(url, content: null, TestContext.Current.CancellationToken);
-      output.WriteLine($"{url} returned {(int)response.StatusCode} {response.StatusCode}.");
-      Assert.NotEqual(HttpStatusCode.NotFound, response.StatusCode);
-    }
+      content: null,
+      TestContext.Current.CancellationToken);
+    output.WriteLine($"/Account/PasskeyCreationOptions returned {(int)creationResponse.StatusCode} {creationResponse.StatusCode}.");
+    Assert.NotEqual(HttpStatusCode.NotFound, creationResponse.StatusCode);
+
+    using var anonClient = await testServer.GetHttpClient();
+    var requestOptionsUrl = $"/Account/PasskeyRequestOptions?username={Uri.EscapeDataString(user.Email!)}";
+    var requestOptionsResponse = await anonClient.PostAsync(requestOptionsUrl, content: null, TestContext.Current.CancellationToken);
+    output.WriteLine($"{requestOptionsUrl} returned {(int)requestOptionsResponse.StatusCode} {requestOptionsResponse.StatusCode}.");
+    Assert.NotEqual(HttpStatusCode.NotFound, requestOptionsResponse.StatusCode);
   }
 
   [Fact]

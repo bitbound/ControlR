@@ -3,8 +3,10 @@ using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Authz.Permissions;
+using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Services;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ControlR.Web.Server.Tests;
@@ -145,6 +147,62 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
 
     var fullSessionHome = await fullSessionClient.GetStringAsync("/", TestContext.Current.CancellationToken);
     Assert.DoesNotContain("This session can only access the device page.", fullSessionHome, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task LogonTokenSession_CannotReachPasswordChangeRequired()
+  {
+    using var testApp = await TestWebServerBuilder.CreateTestServer(
+      _testOutput,
+      settings: new Dictionary<string, string?> { ["AppOptions:EnableInteractiveBearerLogin"] = "true" });
+    using var httpClient = testApp.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+    var deviceId = Guid.NewGuid();
+    var user = await testApp.TestServer.Services.CreateTestUser();
+    await testApp.TestServer.Services.CreateTestDevice(user.TenantId, deviceId);
+
+    var patManager = testApp.TestServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
+    var patCreate = await patManager.CreateToken(
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("Password Change Page Test PAT", PersonalAccessTokenPermissionMode.InheritOwner),
+      user.Id,
+      new PrincipalDescriptor(PrincipalType.User, user.Id, user.TenantId));
+    Assert.True(patCreate.IsSuccess, patCreate.Reason);
+
+    httpClient.DefaultRequestHeaders.Add(PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName, patCreate.Value.PlainTextToken);
+    var logonTokenResponse = await httpClient.PostAsJsonAsync(
+      HttpConstants.Internal.LogonTokensEndpoint,
+      new InternalDtos.LogonTokenRequestDto(deviceId, ExpirationMinutes: 5),
+      TestContext.Current.CancellationToken);
+    logonTokenResponse.EnsureSuccessStatusCode();
+    var logonTokenResult = await logonTokenResponse.Content.ReadFromJsonAsync<InternalDtos.LogonTokenResponseDto>(TestContext.Current.CancellationToken);
+    Assert.NotNull(logonTokenResult);
+
+    var firstAccess = await httpClient.GetAsync(logonTokenResult.DeviceAccessUrl, TestContext.Current.CancellationToken);
+    Assert.True(firstAccess.IsSuccessStatusCode || firstAccess.StatusCode == HttpStatusCode.Redirect || firstAccess.StatusCode == HttpStatusCode.Found);
+
+    httpClient.DefaultRequestHeaders.Remove(PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName);
+
+    using (var scope = testApp.TestServer.Services.CreateScope())
+    {
+      var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+      var trackedUser = await userManager.FindByIdAsync(user.Id.ToString());
+      Assert.NotNull(trackedUser);
+      trackedUser.RequirePasswordChange = true;
+      var flagUpdate = await userManager.UpdateAsync(trackedUser);
+      Assert.True(flagUpdate.Succeeded, string.Join(", ", flagUpdate.Errors.Select(error => error.Description)));
+    }
+
+    var pageResponse = await httpClient.GetAsync("/password-change-required", TestContext.Current.CancellationToken);
+    Assert.True(
+      pageResponse.StatusCode == HttpStatusCode.Redirect ||
+      pageResponse.StatusCode == HttpStatusCode.Found ||
+      pageResponse.StatusCode == HttpStatusCode.Forbidden,
+      $"Expected the password change page to be refused, got {pageResponse.StatusCode}");
+    Assert.Contains("Account/AccessDenied", pageResponse.Headers.Location?.OriginalString ?? string.Empty, StringComparison.Ordinal);
+
+    using var fullSessionClient = await SignInAsync(testApp, user.Email!);
+    var fullSessionPage = await fullSessionClient.GetAsync("/password-change-required", TestContext.Current.CancellationToken);
+    Assert.DoesNotContain("Account/AccessDenied", fullSessionPage.Headers.Location?.OriginalString ?? string.Empty, StringComparison.Ordinal);
   }
 
   [Fact]
