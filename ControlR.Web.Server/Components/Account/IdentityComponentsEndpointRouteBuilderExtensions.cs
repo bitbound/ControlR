@@ -96,7 +96,7 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         DisplayName = userName
       });
       return TypedResults.Content(optionsJson, contentType: "application/json");
-    });
+    }).RequireAuthorization(SessionPolicies.RequireFullSession);
 
     accountGroup.MapPost("/PasskeyRequestOptions", async (
         HttpContext context,
@@ -118,7 +118,9 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
       return TypedResults.Content(optionsJson, contentType: "application/json");
     });
 
-    var manageGroup = accountGroup.MapGroup("/Manage").RequireAuthorization();
+    var manageGroup = accountGroup
+      .MapGroup("/Manage")
+      .RequireAuthorization(SessionPolicies.RequireFullSession);
 
     manageGroup.MapPost("/LinkExternalLogin", async (
         HttpContext context,

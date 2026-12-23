@@ -73,6 +73,11 @@ public static class AuthorizationRegistrationExtensions
         .RequireAuthenticatedUser()
         .Build());
 
+    authorizationBuilder.AddPolicy(SessionPolicies.RequireFullSession, policy => policy
+      .AddAuthenticationSchemes(CustomSchemes.Dynamic)
+      .RequireAuthenticatedUser()
+      .RequireAssertion(context => !context.User.HasClaim(claim => claim.Type == PrincipalClaimTypes.CredentialId)));
+
     foreach (var (policyName, definition) in PermissionPolicies.Definitions)
     {
       authorizationBuilder.AddPolicy(policyName, policy =>

@@ -1,2 +1,2 @@
 ﻿@layout ManageLayout
-@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = ControlR.Web.Server.Authz.Policies.SessionPolicies.RequireFullSession)]

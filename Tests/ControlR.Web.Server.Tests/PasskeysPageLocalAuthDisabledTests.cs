@@ -1,8 +1,7 @@
 using System.Net;
-using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Data.Entities;
-using ControlR.Web.Server.Services;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,8 +14,6 @@ namespace ControlR.Web.Server.Tests;
 /// </summary>
 public class PasskeysPageLocalAuthDisabledTests(ITestOutputHelper output)
 {
-  private const string PatSecret = "0123456789abcdef0123456789abcdef";
-
   [Fact]
   public async Task Passkeys_WhenLocalAuthDisabled_ListsExistingPasskeysWithRenameAndDelete()
   {
@@ -103,27 +100,24 @@ public class PasskeysPageLocalAuthDisabledTests(ITestOutputHelper output)
 
   private static async Task<HttpClient> CreateAuthenticatedClient(TestWebServer testServer, AppUser user)
   {
-    var tokenId = Guid.NewGuid();
-    using (var scope = testServer.Services.CreateScope())
-    {
-      var tokenManager = scope.ServiceProvider.GetRequiredService<IPersonalAccessTokenManager>();
-      var result = await tokenManager.CreateTokenWithKey(
-        tokenId,
-        PatSecret,
-        "passkeys-page-test",
-        user.Id,
-        PersonalAccessTokenPermissionMode.InheritOwner);
-      Assert.True(result.IsSuccess);
-    }
+    using var scope = testServer.Services.CreateScope();
+    var httpContext = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+    scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext = httpContext;
+
+    var signInManager = scope.ServiceProvider.GetRequiredService<SignInManager<AppUser>>();
+    await signInManager.SignInAsync(user, isPersistent: false);
+
+    var cookieHeader = string.Join(
+      "; ",
+      httpContext.Response.Headers.SetCookie.Select(cookie => cookie?.Split(';')[0] ?? string.Empty));
+    Assert.False(string.IsNullOrWhiteSpace(cookieHeader));
 
     var client = testServer.Factory.CreateClient(new WebApplicationFactoryClientOptions
     {
       AllowAutoRedirect = false,
-      HandleCookies = true,
+      HandleCookies = false,
     });
-    client.DefaultRequestHeaders.Add(
-      PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,
-      $"{Convert.ToHexString(tokenId.ToByteArray())}:{PatSecret}");
+    client.DefaultRequestHeaders.Add("Cookie", cookieHeader);
     return client;
   }
 

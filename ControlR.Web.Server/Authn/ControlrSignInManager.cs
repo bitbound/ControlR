@@ -19,6 +19,19 @@ public class ControlrSignInManager(
   IUserConfirmation<AppUser> confirmation)
   : SignInManager<AppUser>(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation)
 {
+  public override async Task RefreshSignInAsync(AppUser user)
+  {
+    // Rebuilding this cookie from the user alone would drop the credential and device-scope claims.
+    var current = await Context.AuthenticateAsync(IdentityConstants.ApplicationScheme);
+    var principal = current.Principal ?? Context.User;
+    if (principal.HasClaim(claim => claim.Type == PrincipalClaimTypes.CredentialId))
+    {
+      return;
+    }
+
+    await base.RefreshSignInAsync(user);
+  }
+
   public override async Task SignInWithClaimsAsync(
     AppUser user,
     AuthenticationProperties? authenticationProperties,
