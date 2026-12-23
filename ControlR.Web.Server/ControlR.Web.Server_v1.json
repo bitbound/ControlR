@@ -20320,7 +20320,6 @@
           "agentVersion",
           "publicIpV4",
           "publicIpV6",
-          "agentInstallerKeyId",
           "machineUuid",
           "machineUuidSource"
         ],
@@ -20346,13 +20345,6 @@
           "publicIpV6": {
             "type": "string"
           },
-          "agentInstallerKeyId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
           "machineUuid": {
             "type": [
               "null",
@@ -20364,6 +20356,13 @@
               "null",
               "string"
             ]
+          },
+          "agentInstallerKeyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
