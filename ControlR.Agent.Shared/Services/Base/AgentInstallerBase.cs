@@ -1,6 +1,9 @@
 using System.Text.Json;
+using System.Net;
 using System.Text.Json.Nodes;
+using ControlR.Agent.Shared.Models;
 using ControlR.Agent.Shared.Options;
+using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.Internal;
 using ControlR.Libraries.Branding;
 using ControlR.Libraries.Shared.Services.Encryption;
@@ -33,6 +36,14 @@ internal abstract class AgentInstallerBase(
   protected IFileSystemPathProvider FilesystemPathProvider { get; } = fileSystemPathProvider;
   protected ILogger<AgentInstallerBase> Logger { get; } = logger;
   protected IProcessManager ProcessManager { get; } = processManager;
+
+  /// <summary>
+  /// Whether this brand and instance already has its service definition on this machine.
+  /// </summary>
+  public virtual bool IsAgentServiceRegistered()
+  {
+    return FileSystem.FileExists(FilesystemPathProvider.GetServiceFilePath());
+  }
 
   /// <summary>
   /// Starts the service of the install being replaced. Used to roll back when this install cannot
@@ -116,6 +127,22 @@ internal abstract class AgentInstallerBase(
     return Result.Ok();
   }
 
+  // The server states the key refusal in its status and reason. A revocation answers 403, while an
+  // expired or spent key answers 400 with text naming which, so those two are told apart by the reason.
+  // Every other failure is a device creation failure.
+  internal static int ClassifyDeviceCreationFailure(ApiResult createResult)
+  {
+    return createResult.StatusCode switch
+    {
+      HttpStatusCode.NotFound => InstallerExitCodes.InstallerKeyNotFound,
+      HttpStatusCode.Unauthorized => InstallerExitCodes.InstallerKeyInvalidSecret,
+      HttpStatusCode.Forbidden when Mentions(createResult.Reason, "revoked") => InstallerExitCodes.InstallerKeyRevoked,
+      HttpStatusCode.BadRequest when Mentions(createResult.Reason, "expired") => InstallerExitCodes.InstallerKeyExpired,
+      HttpStatusCode.BadRequest when Mentions(createResult.Reason, "no allowed installs") => InstallerExitCodes.InstallerKeyExhausted,
+      _ => InstallerExitCodes.DeviceCreationFailed,
+    };
+  }
+
   protected static string GetAgentPath(string installDirectory, SystemPlatform platform, string brandName)
   {
     // The executable is named for its own brand, so addressing an install of another brand means using
@@ -132,16 +159,16 @@ internal abstract class AgentInstallerBase(
     return Path.Combine(rootDirectory, installDirectoryName);
   }
 
-  protected async Task<Result> CreateDeviceOnServer(Guid? installerKeyId, string? installerKeySecret, Guid[]? tagIds, Guid? customerId)
+  protected async Task<AgentInstallResult> CreateDeviceOnServer(Guid? installerKeyId, string? installerKeySecret, Guid[]? tagIds, Guid? customerId)
   {
     if (installerKeyId is null)
     {
-      return Result.Ok();
+      return AgentInstallResult.Ok(AgentInstallOutcome.Installed);
     }
 
     if (string.IsNullOrWhiteSpace(installerKeySecret))
     {
-      return Result.Fail("Installer key secret is required when installer key ID is provided.");
+      return AgentInstallResult.Fail(InstallerExitCodes.InstallerKeySecretMissing, "Installer key secret is required when installer key ID is provided.");
     }
 
     var (publicKey, privateKey) = _keyProvider.GenerateKeyPair();
@@ -168,13 +195,11 @@ internal abstract class AgentInstallerBase(
     if (createResult.IsSuccess)
     {
       Logger.LogInformation("Device created successfully.");
-    }
-    else
-    {
-      Logger.LogError("Device creation failed.  Reason: {Reason}", createResult.Reason);
+      return AgentInstallResult.Ok(AgentInstallOutcome.Installed);
     }
 
-    return createResult.ToResult();
+    Logger.LogError("Device creation failed.  Reason: {Reason}", createResult.Reason);
+    return AgentInstallResult.Fail(ClassifyDeviceCreationFailure(createResult), createResult.Reason ?? "Device creation failed.");
   }
 
   protected async Task ExtractBundleToInstallDirectory(
@@ -201,14 +226,14 @@ internal abstract class AgentInstallerBase(
   /// agent may hold the device's connection on the server, and both would otherwise keep taking it, so
   /// the caller has to be able to refuse to continue when this fails.
   /// </summary>
-  protected async Task<Result> StopPreviousBrandService(
+  protected async Task<AgentInstallResult> StopPreviousBrandService(
     string? previousPublisher,
     string? previousBrandName,
     string? previousInstanceId)
   {
     if (string.IsNullOrWhiteSpace(previousBrandName))
     {
-      return Result.Ok();
+      return AgentInstallResult.Ok(AgentInstallOutcome.Installed);
     }
 
     using var _ = Logger.BeginMemberScope();
@@ -230,9 +255,11 @@ internal abstract class AgentInstallerBase(
         "Could not stop the {PreviousBrandName} service: {Reason}. Starting this install anyway would leave both signing as the same device.",
         previousBrandName,
         result.Reason);
+
+      return AgentInstallResult.Fail(InstallerExitCodes.StopPreviousBrandFailed, $"Failed to stop the {previousBrandName} install being replaced.");
     }
 
-    return result;
+    return AgentInstallResult.Ok(AgentInstallOutcome.Installed);
   }
 
   protected Result StopProcesses(string targetAgentPath, string? targetDesktopClientPath = null)
@@ -287,7 +314,6 @@ internal abstract class AgentInstallerBase(
       return Result.Fail(ex);
     }
   }
-
 
   protected async Task UpdateAppSettings(Uri? serverUri, Guid? tenantId, Guid? deviceId)
   {
@@ -353,6 +379,11 @@ internal abstract class AgentInstallerBase(
     Logger.LogInformation("Writing bundle hash to {BundleHashPath}.", bundleHashPath);
     FileSystem.CreateDirectory(settingsDirectory);
     await FileSystem.WriteAllTextAsync(bundleHashPath, bundleSha256.Trim());
+  }
+
+  private static bool Mentions(string? reason, string phrase)
+  {
+    return reason?.Contains(phrase, StringComparison.OrdinalIgnoreCase) == true;
   }
 
   /// <summary>

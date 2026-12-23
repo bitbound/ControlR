@@ -1,8 +1,11 @@
+using System.Net;
 using ControlR.Agent.Shared.Interfaces;
+using ControlR.Agent.Shared.Models;
 using ControlR.Agent.Shared.Options;
 using ControlR.Agent.Shared.Services;
 using ControlR.Agent.Shared.Services.Base;
 using ControlR.ApiClient;
+using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Branding;
 using ControlR.Libraries.Shared.Constants;
 using ControlR.Libraries.Shared.Primitives;
@@ -21,7 +24,27 @@ public class AgentInstallerBaseTests
 {
   private const string LegacySettingsDirectory = "/etc/controlr/default";
   private const string ThisInstallSettingsPath = "/etc/bitbound/controlr/default/appsettings.json";
+
   private static readonly Uri _serverUri = new("https://controlr.example.com");
+
+  [Theory]
+  [InlineData(HttpStatusCode.NotFound, "[Status: 404] Key not found", InstallerExitCodes.InstallerKeyNotFound)]
+  [InlineData(HttpStatusCode.Unauthorized, "[Status: 401] Invalid key secret", InstallerExitCodes.InstallerKeyInvalidSecret)]
+  [InlineData(HttpStatusCode.Forbidden, "[Status: 403] Key has been revoked", InstallerExitCodes.InstallerKeyRevoked)]
+  [InlineData(HttpStatusCode.Forbidden, "[Status: 403] Key has been revoked and its agents are being uninstalled", InstallerExitCodes.InstallerKeyRevoked)]
+  [InlineData(HttpStatusCode.BadRequest, "[Status: 400] Key has expired", InstallerExitCodes.InstallerKeyExpired)]
+  [InlineData(HttpStatusCode.BadRequest, "[Status: 400] Key has no allowed installs remaining", InstallerExitCodes.InstallerKeyExhausted)]
+  [InlineData(HttpStatusCode.BadRequest, "[Status: 400] Device already exists in another tenant.", InstallerExitCodes.DeviceCreationFailed)]
+  [InlineData(HttpStatusCode.InternalServerError, "[Status: 500] Unhandled exception.", InstallerExitCodes.DeviceCreationFailed)]
+  public void ClassifyDeviceCreationFailure_MapsServerStatusAndReasonToExitCode(
+    HttpStatusCode statusCode,
+    string reason,
+    int expectedExitCode)
+  {
+    var result = AgentInstallerBase.ClassifyDeviceCreationFailure(ApiResult.Fail(reason, statusCode));
+
+    Assert.Equal(expectedExitCode, result);
+  }
 
   [Fact]
   public void GetInstanceInstallDirectory_WhenInstanceIdMissing_UsesDefaultSubdirectory()

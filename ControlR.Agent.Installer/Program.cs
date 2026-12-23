@@ -1,4 +1,4 @@
-using ControlR.Agent.Installer.Services;
+using ControlR.Agent.Installer.Services.BundleDownload;
 using ControlR.Agent.Shared.Interfaces;
 using ControlR.Agent.Shared.Models;
 using ControlR.Agent.Shared.Options;
@@ -264,9 +264,8 @@ static async Task<int> RunInstall(
   var tempBundlePath = Path.Combine(tempDir, TempBundleFileName);
 
   // Declared out here so the catch can roll the replaced install back too.
-  string? previousBrand = null;
-  string? previousInstanceId = null;
-  string? previousPublisher = null;
+  PreviousInstall? previousInstall = null;
+  var serviceWasRegistered = false;
 
   try
   {
@@ -285,7 +284,7 @@ static async Task<int> RunInstall(
     if (!metadataResult.IsSuccess || metadataResult.Value is null)
     {
       logger.LogError("Failed to fetch bundle metadata. Reason: {Reason}", metadataResult.Reason);
-      return 1;
+      return InstallerExitCodes.BundleMetadataFailed;
     }
 
     var metadata = metadataResult.Value;
@@ -306,11 +305,11 @@ static async Task<int> RunInstall(
         metadata.Publisher,
         BrandingConstants.BrandName,
         BrandingConstants.Publisher);
-      return 1;
+      return InstallerExitCodes.BrandMismatch;
     }
 
     // A migration is indicated by the install being replaced, which the resident install passes in.
-    var previousInstall = PreviousInstall.Resolve(
+    previousInstall = PreviousInstall.Resolve(
       previousPublisherArg,
       previousBrandArg,
       previousInstanceIdArg,
@@ -327,14 +326,8 @@ static async Task<int> RunInstall(
         logger.LogWarning("Ignoring the previous-install arguments because they describe this same install.");
       }
     }
-    else
-    {
-      previousBrand = previousInstall.BrandName;
-      previousInstanceId = previousInstall.InstanceId;
-      previousPublisher = previousInstall.Publisher;
-    }
 
-    if (previousBrand is not null)
+    if (previousInstall is not null)
     {
       // The replacing install writes its settings into this brand's directory before this runs, and
       // those settings are what carry the device ID and signing key across. Without them this install
@@ -345,20 +338,33 @@ static async Task<int> RunInstall(
         logger.LogCritical(
           "Refusing to migrate from brand {PreviousBrandName}: this brand's settings file carries no device ID or no signing key, " +
           "so this install would register a new device and the existing one could never authenticate again. Nothing on this machine was changed.",
-          previousBrand);
-        return 1;
+          previousInstall.BrandName);
+        return InstallerExitCodes.MigrationSettingsMissing;
       }
 
       logger.LogWarning(
         "Migrating install from brand {PreviousBrandName} (instance id {PreviousInstanceId}) to {InstallerBrandName} (instance id {InstallerInstanceId}). Device identity and signing key carry over from the settings file already staged for this brand.",
-        previousBrand,
-        previousInstanceId,
+        previousInstall.BrandName,
+        previousInstall.InstanceId,
         BrandingConstants.BrandName,
         GetEffectiveInstanceId(instanceId));
     }
 
     logger.LogInformation("Downloading bundle to temp file: {TempBundlePath}", tempBundlePath);
-    await downloader.DownloadBundle(metadata.BundleDownloadUrl, metadata.BundleSha256, tempBundlePath);
+    try
+    {
+      await downloader.DownloadBundle(metadata.BundleDownloadUrl, metadata.BundleSha256, tempBundlePath);
+    }
+    catch (BundleHashMismatchException ex)
+    {
+      logger.LogError(ex, "Downloaded bundle failed its SHA-256 check.");
+      return InstallerExitCodes.BundleHashMismatch;
+    }
+    catch (Exception ex)
+    {
+      logger.LogError(ex, "Failed to download bundle.");
+      return InstallerExitCodes.DownloadFailed;
+    }
 
     var installRequest = new AgentInstallRequest
     {
@@ -371,46 +377,53 @@ static async Task<int> RunInstall(
       DeviceId = request.DeviceId,
       TagIds = request.TagIds,
       CustomerId = request.CustomerId,
-      PreviousBrandName = previousBrand,
-      PreviousInstanceId = previousInstanceId,
-      PreviousPublisher = previousPublisher,
+      PreviousBrandName = previousInstall?.BrandName,
+      PreviousInstanceId = previousInstall?.InstanceId,
+      PreviousPublisher = previousInstall?.Publisher,
     };
 
-    var installResult = await installer.Install(installRequest);
-    if (!installResult.IsSuccess)
+    // Read here rather than at the top of the command, because nothing before this stops a service or
+    // writes a service definition, and a migration never uses this value.
+    if (previousInstall is null)
     {
-      logger.LogError("Installation failed. Reason: {Reason}", installResult.Reason);
-      await RecoverFromFailedInstall(host, installer, logger, previousPublisher, previousBrand, previousInstanceId);
-      return 1;
+      serviceWasRegistered = installer.IsAgentServiceRegistered();
     }
 
-    if (installResult.Value == AgentInstallOutcome.HandedOff)
+    var installResult = await installer.Install(installRequest);
+    if (installResult.Outcome == AgentInstallOutcome.HandedOff)
     {
       // This process copied itself to a temp directory and started that copy, which owns the result.
       // Rolling back here would put the replaced install back while the copy is still replacing it,
       // and retiring here would remove the install that copy is still working from.
       logger.LogInformation("This process handed the install to a temp copy, which will report its own result.");
-      return 0;
+      return InstallerExitCodes.Success;
+    }
+
+    if (!installResult.IsSuccess)
+    {
+      logger.LogError("Installation failed. Reason: {Reason}", installResult.Reason);
+      await RecoverFromFailedInstall(host, installer, logger, previousInstall, serviceWasRegistered);
+      return installResult.ExitCode;
     }
 
     logger.LogInformation("Installation completed successfully.");
 
-    if (previousBrand is not null)
+    if (previousInstall is not null)
     {
       // Best effort. This install is already working, so a failure here must not report a failed
       // install. A leftover old-brand service is recoverable; reporting success as failure is not.
-      await installer.RetirePreviousBrand(previousPublisher, previousBrand, previousInstanceId);
+      await installer.RetirePreviousBrand(previousInstall.Publisher, previousInstall.BrandName, previousInstall.InstanceId);
     }
 
-    return 0;
+    return InstallerExitCodes.Success;
   }
   catch (Exception ex)
   {
     logger.LogError(ex, "Installation failed.");
 
     var installer = host.Services.GetRequiredService<IAgentInstaller>();
-    await RecoverFromFailedInstall(host, installer, logger, previousPublisher, previousBrand, previousInstanceId);
-    return 1;
+    await RecoverFromFailedInstall(host, installer, logger, previousInstall, serviceWasRegistered);
+    return InstallerExitCodes.GenericFailure;
   }
   finally
   {
@@ -430,20 +443,25 @@ static async Task<int> RunInstall(
 
 // Puts a running agent back after a failed install. Every install stops a service before replacing
 // files, so a failure part-way through could otherwise leave the machine with nothing running and no
-// way in except a physical visit.
+// way in except a physical visit. A machine that had no agent service before this install has nothing
+// to put back, so recovery does nothing there and the failure is the last thing reported.
 static async Task RecoverFromFailedInstall(
   IHost host,
   IAgentInstaller installer,
   ILogger logger,
-  string? previousPublisher,
-  string? previousBrand,
-  string? previousInstanceId)
+  PreviousInstall? previousInstall,
+  bool serviceWasRegistered)
 {
+  if (previousInstall is null && !serviceWasRegistered)
+  {
+    return;
+  }
+
   try
   {
-    if (previousBrand is not null)
+    if (previousInstall is not null)
     {
-      await installer.RestorePreviousBrand(previousPublisher, previousBrand, previousInstanceId);
+      await installer.RestorePreviousBrand(previousInstall.Publisher, previousInstall.BrandName, previousInstall.InstanceId);
       return;
     }
 
