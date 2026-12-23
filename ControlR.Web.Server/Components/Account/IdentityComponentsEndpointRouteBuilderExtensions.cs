@@ -79,13 +79,6 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         return Results.NotFound();
       }
 
-      // Checked inside the handler, not with RequireAuthorization, so the DisableLocalAuth check
-      // above still answers 404 before any authentication challenge can redirect.
-      if (context.User.HasClaim(claim => claim.Type == PrincipalClaimTypes.CredentialId))
-      {
-        return Results.StatusCode(StatusCodes.Status403Forbidden);
-      }
-
       await antiforgery.ValidateRequestAsync(context);
 
       var user = await userManager.GetUserAsync(context.User);
@@ -103,7 +96,7 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
         DisplayName = userName
       });
       return TypedResults.Content(optionsJson, contentType: "application/json");
-    });
+    }).RequireAuthorization(SessionPolicies.RequireFullSession);
 
     accountGroup.MapPost("/PasskeyRequestOptions", async (
         HttpContext context,

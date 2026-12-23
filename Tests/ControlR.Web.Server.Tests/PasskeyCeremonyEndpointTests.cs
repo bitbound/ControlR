@@ -1,5 +1,9 @@
 using System.Net;
+using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Tests.Helpers;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ControlR.Web.Server.Tests;
 
@@ -21,9 +25,11 @@ public class PasskeyCeremonyEndpointTests(ITestOutputHelper output)
       });
 
     var tenant = await testServer.Services.CreateTestTenant();
-    await testServer.Services.CreateTestUser(tenant.Id, email: "sso-only@test.local");
+    var user = await testServer.Services.CreateTestUser(tenant.Id, email: "sso-only@test.local");
 
-    using var httpClient = await testServer.GetHttpClient();
+    // Authorization runs before the handler, so only a full session reaches the DisableLocalAuth
+    // check. An anonymous or credential session is refused by the policy first.
+    using var httpClient = await CreateAuthenticatedClient(testServer, user);
     var response = await httpClient.PostAsync(
       "/Account/PasskeyCreationOptions",
       content: null,
@@ -80,5 +86,28 @@ public class PasskeyCeremonyEndpointTests(ITestOutputHelper output)
       TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+  }
+
+  private static async Task<HttpClient> CreateAuthenticatedClient(TestWebServer testServer, AppUser user)
+  {
+    using var scope = testServer.Services.CreateScope();
+    var httpContext = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+    scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext = httpContext;
+
+    var signInManager = scope.ServiceProvider.GetRequiredService<SignInManager<AppUser>>();
+    await signInManager.SignInAsync(user, isPersistent: false);
+
+    var cookieHeader = string.Join(
+      "; ",
+      httpContext.Response.Headers.SetCookie.Select(cookie => cookie?.Split(';')[0] ?? string.Empty));
+    Assert.False(string.IsNullOrWhiteSpace(cookieHeader));
+
+    var client = testServer.Factory.CreateClient(new WebApplicationFactoryClientOptions
+    {
+      AllowAutoRedirect = false,
+      HandleCookies = false,
+    });
+    client.DefaultRequestHeaders.Add("Cookie", cookieHeader);
+    return client;
   }
 }

@@ -122,7 +122,12 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
     Assert.Equal(HttpStatusCode.Forbidden, manageApi.StatusCode);
 
     var passkeyOptions = await httpClient.PostAsync("/Account/PasskeyCreationOptions", content: null, TestContext.Current.CancellationToken);
-    Assert.Equal(HttpStatusCode.Forbidden, passkeyOptions.StatusCode);
+    Assert.True(
+      passkeyOptions.StatusCode == HttpStatusCode.Redirect ||
+      passkeyOptions.StatusCode == HttpStatusCode.Found ||
+      passkeyOptions.StatusCode == HttpStatusCode.Forbidden,
+      $"Expected passkey creation to be refused, got {passkeyOptions.StatusCode}");
+    Assert.Contains("Account/AccessDenied", passkeyOptions.Headers.Location?.OriginalString ?? string.Empty, StringComparison.Ordinal);
 
     var usersApi = await httpClient.GetAsync(HttpConstants.Internal.UsersEndpoint, TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.Forbidden, usersApi.StatusCode);
