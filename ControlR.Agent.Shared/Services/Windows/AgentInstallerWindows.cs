@@ -246,7 +246,7 @@ internal class AgentInstallerWindows(
 
   public bool IsAgentServiceRegistered()
   {
-    return _agentServiceRegistration.TryGetRegistration(GetServiceName()) is not null;
+    return _registryAccessor.ServiceKeyExists(GetServiceName());
   }
 
   public async Task RepairDesktopClient(AgentInstallRequest request)

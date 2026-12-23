@@ -355,19 +355,25 @@ internal abstract class AgentInstallerBase(
   }
 
   // The server states the cause in the status and reason, so the exit code follows them instead of
-  // guessing from the message alone. Only a refusal of the key gets its own code; every other
-  // failure is a device creation failure.
+  // guessing from the message alone. A refused key answers 403 for a revocation and 400 for a key that
+  // ran out of time or installs, so those two are told apart by the reason. Every other failure is a
+  // device creation failure.
   private static int ClassifyDeviceCreationFailure(ApiResult createResult)
   {
     return createResult.StatusCode switch
     {
       System.Net.HttpStatusCode.NotFound => InstallerExitCodes.InstallerKeyNotFound,
       System.Net.HttpStatusCode.Unauthorized => InstallerExitCodes.InstallerKeyInvalidSecret,
-      System.Net.HttpStatusCode.Forbidden when createResult.Reason?.Contains("revoked", StringComparison.OrdinalIgnoreCase) == true => InstallerExitCodes.InstallerKeyRevoked,
-      System.Net.HttpStatusCode.Forbidden when createResult.Reason?.Contains("expired", StringComparison.OrdinalIgnoreCase) == true => InstallerExitCodes.InstallerKeyExpired,
-      System.Net.HttpStatusCode.Forbidden when createResult.Reason?.Contains("no allowed installs", StringComparison.OrdinalIgnoreCase) == true => InstallerExitCodes.InstallerKeyExhausted,
+      System.Net.HttpStatusCode.Forbidden when Mentions(createResult.Reason, "revoked") => InstallerExitCodes.InstallerKeyRevoked,
+      (System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.BadRequest) when Mentions(createResult.Reason, "expired") => InstallerExitCodes.InstallerKeyExpired,
+      (System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.BadRequest) when Mentions(createResult.Reason, "no allowed installs") => InstallerExitCodes.InstallerKeyExhausted,
       _ => InstallerExitCodes.DeviceCreationFailed,
     };
+  }
+
+  private static bool Mentions(string? reason, string phrase)
+  {
+    return reason?.Contains(phrase, StringComparison.OrdinalIgnoreCase) == true;
   }
 
   /// <summary>
