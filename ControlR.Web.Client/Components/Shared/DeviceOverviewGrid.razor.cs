@@ -1,46 +1,72 @@
-using Microsoft.AspNetCore.Components.Web;
+using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Api.Contracts.Dtos.Devices;
+using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Customers;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace ControlR.Web.Client.Components.Shared;
 
 public partial class DeviceOverviewGrid
 {
   private string? _aliasValue;
+  private bool _canEditCustomer;
+  private List<CustomerDto> _customers = [];
   private Guid _editDeviceId;
   private bool _isEditingAlias;
+  private bool _isEditingCustomer;
   private bool _isSavingAlias;
+  private bool _isSavingCustomer;
+  private CustomerDto? _selectedCustomer;
+  private Guid _tenantId;
+
+  [Inject]
+  public required AuthenticationStateProvider AuthState { get; init; }
 
   [Inject]
   public required IClipboardManager ClipboardManager { get; init; }
+
   [Inject]
   public required IControlrApi ControlrApi { get; init; }
+
   [Parameter]
   [EditorRequired]
   public required InternalDtos.DeviceResponseDto Device { get; init; }
+
   [Inject]
   public required IDeviceStore DeviceStore { get; init; }
+
   [Inject]
   public required ILogger<DeviceOverviewGrid> Logger { get; init; }
+
   [CascadingParameter]
   public required Palette Palette { get; init; }
+
   [Inject]
   public required ISnackbar Snackbar { get; init; }
+
   [Inject]
   public required IHubConnection<IViewerHub> ViewerHub { get; init; }
 
-  protected override Task OnInitializedAsync()
+  protected override async Task OnInitializedAsync()
   {
     _aliasValue = Device.Alias;
-    return base.OnInitializedAsync();
+
+    var authState = await AuthState.GetAuthenticationStateAsync();
+    _canEditCustomer = authState.User.HasClientPolicy(PolicyNames.RequireCustomersWrite)
+      && authState.User.TryGetTenantId(out _tenantId);
+
+    await base.OnInitializedAsync();
   }
 
   protected override void OnParametersSet()
   {
     // A reused instance can be handed a different device, so abandon an edit that belongs to another one.
-    if (!_isEditingAlias || _editDeviceId != Device.Id)
+    if ((!_isEditingAlias && !_isEditingCustomer) || _editDeviceId != Device.Id)
     {
       _isEditingAlias = false;
+      _isEditingCustomer = false;
       _aliasValue = Device.Alias;
+      _selectedCustomer = null;
     }
     base.OnParametersSet();
   }
@@ -72,6 +98,12 @@ public partial class DeviceOverviewGrid
   {
     _isEditingAlias = false;
     _aliasValue = Device.Alias;
+  }
+
+  private void CancelEditCustomer()
+  {
+    _isEditingCustomer = false;
+    _selectedCustomer = null;
   }
 
   private async Task CopyDeviceId()
@@ -122,6 +154,13 @@ public partial class DeviceOverviewGrid
     return $"{currentUser} and {additionalUsersCount} more";
   }
 
+  private CustomerDto? GetDeviceCustomer()
+  {
+    return Device.CustomerId is { } customerId
+      ? new CustomerDto(customerId, Device.CustomerName ?? string.Empty, null, null, default, 0)
+      : null;
+  }
+
   private string GetUsedStorageDisplay()
   {
     var usedStorageGB = Device.UsedStorage.ToString("N0");
@@ -138,6 +177,31 @@ public partial class DeviceOverviewGrid
     else if (e.Key == "Escape")
     {
       CancelEditAlias();
+    }
+  }
+
+  private async Task LoadCustomers()
+  {
+    if (_customers.Count > 0)
+    {
+      return;
+    }
+
+    try
+    {
+      var result = await ControlrApi.V1.Customers.GetAllCustomers(_tenantId);
+      if (!result.IsSuccess)
+      {
+        Snackbar.Add("Failed to load customers.", Severity.Error);
+        return;
+      }
+
+      _customers = [.. result.Value.Items];
+    }
+    catch (Exception ex)
+    {
+      Logger.LogError(ex, "Failed to load customers for tenant {TenantId}.", _tenantId);
+      Snackbar.Add("Failed to load customers.", Severity.Error);
     }
   }
 
@@ -180,9 +244,95 @@ public partial class DeviceOverviewGrid
     }
   }
 
+  private async Task SaveCustomer()
+  {
+    if (_selectedCustomer?.Id == Device.CustomerId)
+    {
+      _isEditingCustomer = false;
+      return;
+    }
+
+    _isSavingCustomer = true;
+
+    try
+    {
+      ApiResult result;
+      if (_selectedCustomer is { } customer)
+      {
+        result = await ControlrApi.V1.Customers.AssignCustomerDevices(
+          customer.Id,
+          _tenantId,
+          new AssignCustomerDevicesRequestDto([Device.Id], []));
+      }
+      else if (Device.CustomerId is { } currentCustomerId)
+      {
+        result = await ControlrApi.V1.Customers.AssignCustomerDevices(
+          currentCustomerId,
+          _tenantId,
+          new AssignCustomerDevicesRequestDto([], [Device.Id]));
+      }
+      else
+      {
+        _isEditingCustomer = false;
+        return;
+      }
+
+      if (!result.IsSuccess)
+      {
+        Snackbar.Add(result.Reason, Severity.Error);
+        return;
+      }
+
+      var updatedDevice = Device with
+      {
+        CustomerId = _selectedCustomer?.Id,
+        CustomerName = _selectedCustomer?.Name
+      };
+      await DeviceStore.AddOrUpdate(updatedDevice);
+
+      var refreshResult = await ViewerHub.Server.RefreshDeviceInfo2(new(Device.Id));
+      if (!refreshResult.IsSuccess)
+      {
+        Logger.LogWarning("Failed to refresh device info after customer update for {DeviceId}: {Reason}", Device.Id, refreshResult.Reason);
+      }
+
+      Snackbar.Add("Customer updated.", Severity.Success);
+      _isEditingCustomer = false;
+    }
+    catch (Exception ex)
+    {
+      Logger.LogError(ex, "Failed to update customer for device {DeviceId}.", Device.Id);
+      Snackbar.Add("Failed to update customer.", Severity.Error);
+    }
+    finally
+    {
+      _isSavingCustomer = false;
+      await InvokeAsync(StateHasChanged);
+    }
+  }
+
+  private Task<IEnumerable<CustomerDto>> SearchCustomers(string searchText, CancellationToken cancellationToken)
+  {
+    if (string.IsNullOrWhiteSpace(searchText))
+    {
+      return Task.FromResult<IEnumerable<CustomerDto>>(_customers);
+    }
+
+    return Task.FromResult<IEnumerable<CustomerDto>>(
+      _customers.Where(x => x.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase)));
+  }
+
   private void StartEditAlias()
   {
     _editDeviceId = Device.Id;
     _isEditingAlias = true;
+  }
+
+  private async Task StartEditCustomer()
+  {
+    _editDeviceId = Device.Id;
+    _selectedCustomer = GetDeviceCustomer();
+    _isEditingCustomer = true;
+    await LoadCustomers();
   }
 }
