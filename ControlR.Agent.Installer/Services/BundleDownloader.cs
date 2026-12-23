@@ -5,18 +5,6 @@ using Microsoft.Extensions.Logging;
 
 namespace ControlR.Agent.Installer.Services;
 
-/// <summary>Raised when the bundle cannot be downloaded from the server.</summary>
-internal class BundleDownloadException : InvalidOperationException
-{
-  public BundleDownloadException(string reason) : base(reason) { }
-}
-
-/// <summary>Raised when the downloaded bundle does not match the SHA-256 the server announced.</summary>
-internal class BundleHashMismatchException : InvalidOperationException
-{
-  public BundleHashMismatchException(string reason) : base(reason) { }
-}
-
 internal interface IBundleDownloader
 {
   Task DownloadBundle(

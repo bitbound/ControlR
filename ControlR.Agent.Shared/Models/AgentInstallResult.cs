@@ -2,7 +2,7 @@ namespace ControlR.Agent.Shared.Models;
 
 /// <summary>
 /// The outcome of one install attempt, carrying the process exit code the installer reports when
-/// this attempt fails. Success carries the <see cref="AgentInstallOutcome"/>; failure carries the
+/// this attempt fails. Success carries the <see cref="AgentInstallOutcome"/>. Failure carries the
 /// exit code from <see cref="InstallerExitCodes"/> and the reason the install stopped.
 /// </summary>
 public sealed record AgentInstallResult

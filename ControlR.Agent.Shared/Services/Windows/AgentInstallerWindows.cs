@@ -67,12 +67,8 @@ internal class AgentInstallerWindows(
 
       if (IsRunningFromAppDir())
       {
-        // Reached only when the installer is started from inside its own install directory, which the
-        // updater never does because it downloads to temp first. Control passes to the copy this just
-        // started, and that copy owns the result, so this is a handoff rather than a failure. This
-        // process has to exit for the copy to delete the install directory, so it cannot wait for the
-        // copy and report its exit code. A caller that read it as a failure would put the old install
-        // back while the copy is still replacing it, and both would briefly run.
+        // The copy this process just started owns the install. This process has to exit for the copy
+        // to delete the install directory, so it cannot wait for the copy or report its exit code.
         return AgentInstallResult.Ok(AgentInstallOutcome.HandedOff);
       }
 
