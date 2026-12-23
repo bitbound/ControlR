@@ -17,9 +17,6 @@ public sealed record AgentInstallResult
   public static AgentInstallResult Ok(AgentInstallOutcome outcome) =>
     new() { Outcome = outcome, ExitCode = InstallerExitCodes.Success };
 
-  public static AgentInstallResult HandedOff(int exitCode) =>
-    new() { Outcome = AgentInstallOutcome.HandedOff, ExitCode = exitCode };
-
   public static AgentInstallResult Fail(int exitCode, string reason) =>
     new() { ExitCode = exitCode, Reason = reason };
 

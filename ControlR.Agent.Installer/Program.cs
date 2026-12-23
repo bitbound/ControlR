@@ -392,10 +392,11 @@ static async Task<int> RunInstall(
     var installResult = await installer.Install(installRequest);
     if (installResult.Outcome == AgentInstallOutcome.HandedOff)
     {
-      // This process handed the install to a temp copy and waited for it. The copy already did any
-      // rollback or retirement, so this process reports its exit code and does neither.
-      logger.LogInformation("This process handed the install to a temp copy, which exited with code {ExitCode}.", installResult.ExitCode);
-      return installResult.ExitCode;
+      // This process copied itself to a temp directory and started that copy, which owns the result.
+      // Rolling back here would put the replaced install back while the copy is still replacing it,
+      // and retiring here would remove the install that copy is still working from.
+      logger.LogInformation("This process handed the install to a temp copy, which will report its own result.");
+      return 0;
     }
 
     if (!installResult.IsSuccess)

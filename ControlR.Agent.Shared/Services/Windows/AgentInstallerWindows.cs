@@ -65,15 +65,15 @@ internal class AgentInstallerWindows(
         return AgentInstallResult.Fail(InstallerExitCodes.NotElevated, "Install command must be run as administrator.");
       }
 
-      var handedOffExitCode = await TryHandOffFromAppDir();
-      if (handedOffExitCode is not null)
+      if (IsRunningFromAppDir())
       {
         // Reached only when the installer is started from inside its own install directory, which the
-        // updater never does because it downloads to temp first. The copy owns the work, and this
-        // process waits for it and reports its exit code, so a caller sees the real result instead of
-        // a success from a process that only launched the copy. The caller still has to treat a
-        // handoff differently from a failure, because the copy already did any rollback itself.
-        return AgentInstallResult.HandedOff(handedOffExitCode.Value);
+        // updater never does because it downloads to temp first. Control passes to the copy this just
+        // started, and that copy owns the result, so this is a handoff rather than a failure. This
+        // process has to exit for the copy to delete the install directory, so it cannot wait for the
+        // copy and report its exit code. A caller that read it as a failure would put the old install
+        // back while the copy is still replacing it, and both would briefly run.
+        return AgentInstallResult.Ok(AgentInstallOutcome.HandedOff);
       }
 
       var installDir = GetInstallDirectory();
@@ -266,7 +266,7 @@ internal class AgentInstallerWindows(
         return;
       }
 
-      if (await TryHandOffFromAppDir() is not null)
+      if (IsRunningFromAppDir())
       {
         return;
       }
@@ -314,7 +314,7 @@ internal class AgentInstallerWindows(
         return;
       }
 
-      if (await TryHandOffFromAppDir() is not null)
+      if (IsRunningFromAppDir())
       {
         return;
       }
@@ -435,6 +435,41 @@ internal class AgentInstallerWindows(
   private string GetUninstallKeyPath()
   {
     return FilesystemPathProvider.GetUninstallKeyPath();
+  }
+
+  // Copies this exe to a temp directory and runs the command from there. The install, repair, and
+  // uninstall paths all delete or replace the install directory, so they cannot run while the
+  // running exe is inside it. The caller exits immediately after this returns, which is what
+  // releases the exe so the copy can delete the directory.
+  private bool IsRunningFromAppDir()
+  {
+    var exePath = _systemEnvironment.StartupExePath;
+    var appDir = _systemEnvironment.StartupDirectory;
+
+    if (!string.Equals(appDir.TrimEnd('\\'), GetInstallDirectory().TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+    {
+      return false;
+    }
+
+    var args = Environment.GetCommandLineArgs().Skip(1).StringJoin(" ");
+
+    Logger.LogInformation(
+      "Installer is being run from the app directory.  " +
+      "Copying to temp directory and relaunching with args: {args}.",
+      args);
+
+    var dest = Path.Combine(Path.GetTempPath(), $"{BrandingConstants.BrandName}_{Guid.NewGuid()}.exe");
+
+    FileSystem.CopyFile(exePath, dest, true);
+
+    var psi = new ProcessStartInfo
+    {
+      FileName = dest,
+      Arguments = args,
+      UseShellExecute = true
+    };
+    _processes.Start(psi);
+    return true;
   }
 
   /// <summary>
@@ -681,49 +716,6 @@ internal class AgentInstallerWindows(
     {
       Logger.LogWarning(ex, "Failed to delete directory {DirectoryPath}.", directoryPath);
     }
-  }
-
-  // Copies this exe to a temp directory and runs the command from there, returning the copy's exit
-  // code. The install, repair, and uninstall paths all delete or replace the install directory, so
-  // they cannot run while the running exe is inside it. Returns null when this process is not
-  // running from the install directory.
-  private async Task<int?> TryHandOffFromAppDir()
-  {
-    var exePath = _systemEnvironment.StartupExePath;
-    var appDir = _systemEnvironment.StartupDirectory;
-
-    if (!string.Equals(appDir.TrimEnd('\\'), GetInstallDirectory().TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-    {
-      return null;
-    }
-
-    var args = Environment.GetCommandLineArgs().Skip(1).StringJoin(" ");
-
-    Logger.LogInformation(
-      "Installer is being run from the app directory.  " +
-      "Copying to temp directory and relaunching with args: {args}.",
-      args);
-
-    var dest = Path.Combine(Path.GetTempPath(), $"{BrandingConstants.BrandName}_{Guid.NewGuid()}.exe");
-
-    FileSystem.CopyFile(exePath, dest, true);
-
-    var psi = new ProcessStartInfo
-    {
-      FileName = dest,
-      Arguments = args,
-      UseShellExecute = true
-    };
-
-    using var handedOff = _processes.Start(psi);
-    if (handedOff is null)
-    {
-      Logger.LogError("Failed to start the temp copy of the installer.");
-      return InstallerExitCodes.GenericFailure;
-    }
-
-    await handedOff.WaitForExitAsync(CancellationToken.None);
-    return handedOff.ExitCode;
   }
 
   private async Task WaitForProcessExit(IProcess process)
