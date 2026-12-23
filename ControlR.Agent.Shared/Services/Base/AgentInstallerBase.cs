@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ControlR.Agent.Shared.Models;
 using ControlR.Agent.Shared.Options;
+using ControlR.Libraries.Api.Contracts.Dtos;
 using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.Internal;
 using ControlR.Libraries.Branding;
 using ControlR.Libraries.Shared.Services.Encryption;
@@ -132,16 +134,16 @@ internal abstract class AgentInstallerBase(
     return Path.Combine(rootDirectory, installDirectoryName);
   }
 
-  protected async Task<Result> CreateDeviceOnServer(Guid? installerKeyId, string? installerKeySecret, Guid[]? tagIds, Guid? customerId)
+  protected async Task<AgentInstallResult> CreateDeviceOnServer(Guid? installerKeyId, string? installerKeySecret, Guid[]? tagIds, Guid? customerId)
   {
     if (installerKeyId is null)
     {
-      return Result.Ok();
+      return AgentInstallResult.Ok(AgentInstallOutcome.Installed);
     }
 
     if (string.IsNullOrWhiteSpace(installerKeySecret))
     {
-      return Result.Fail("Installer key secret is required when installer key ID is provided.");
+      return AgentInstallResult.Fail(InstallerExitCodes.InstallerKeySecretMissing, "Installer key secret is required when installer key ID is provided.");
     }
 
     var (publicKey, privateKey) = _keyProvider.GenerateKeyPair();
@@ -168,13 +170,11 @@ internal abstract class AgentInstallerBase(
     if (createResult.IsSuccess)
     {
       Logger.LogInformation("Device created successfully.");
-    }
-    else
-    {
-      Logger.LogError("Device creation failed.  Reason: {Reason}", createResult.Reason);
+      return AgentInstallResult.Ok(AgentInstallOutcome.Installed);
     }
 
-    return createResult.ToResult();
+    Logger.LogError("Device creation failed.  Reason: {Reason}", createResult.Reason);
+    return AgentInstallResult.Fail(ClassifyDeviceCreationFailure(createResult), createResult.Reason ?? "Device creation failed.");
   }
 
   protected async Task ExtractBundleToInstallDirectory(
@@ -288,7 +288,6 @@ internal abstract class AgentInstallerBase(
     }
   }
 
-
   protected async Task UpdateAppSettings(Uri? serverUri, Guid? tenantId, Guid? deviceId)
   {
     using var _ = Logger.BeginMemberScope();
@@ -353,6 +352,22 @@ internal abstract class AgentInstallerBase(
     Logger.LogInformation("Writing bundle hash to {BundleHashPath}.", bundleHashPath);
     FileSystem.CreateDirectory(settingsDirectory);
     await FileSystem.WriteAllTextAsync(bundleHashPath, bundleSha256.Trim());
+  }
+
+  // The server states the cause in the status and reason, so the exit code follows them instead of
+  // guessing from the message alone. Only a refusal of the key gets its own code; every other
+  // failure is a device creation failure.
+  private static int ClassifyDeviceCreationFailure(ApiResult createResult)
+  {
+    return createResult.StatusCode switch
+    {
+      System.Net.HttpStatusCode.NotFound => InstallerExitCodes.InstallerKeyNotFound,
+      System.Net.HttpStatusCode.Unauthorized => InstallerExitCodes.InstallerKeyInvalidSecret,
+      System.Net.HttpStatusCode.Forbidden when createResult.Reason?.Contains("revoked", StringComparison.OrdinalIgnoreCase) == true => InstallerExitCodes.InstallerKeyRevoked,
+      System.Net.HttpStatusCode.Forbidden when createResult.Reason?.Contains("expired", StringComparison.OrdinalIgnoreCase) == true => InstallerExitCodes.InstallerKeyExpired,
+      System.Net.HttpStatusCode.Forbidden when createResult.Reason?.Contains("no allowed installs", StringComparison.OrdinalIgnoreCase) == true => InstallerExitCodes.InstallerKeyExhausted,
+      _ => InstallerExitCodes.DeviceCreationFailed,
+    };
   }
 
   /// <summary>

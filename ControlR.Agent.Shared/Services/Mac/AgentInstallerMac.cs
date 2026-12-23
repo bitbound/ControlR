@@ -40,12 +40,12 @@ internal class AgentInstallerMac(
   private readonly ILogger<AgentInstallerMac> _logger = logger;
   private readonly IServiceControl _serviceControl = serviceControl;
 
-  public async Task<Result<AgentInstallOutcome>> Install(AgentInstallRequest request)
+  public async Task<AgentInstallResult> Install(AgentInstallRequest request)
   {
     if (!await _installLock.WaitAsync(0))
     {
       _logger.LogWarning("Installer lock already acquired.  Aborting.");
-      return Result.Fail<AgentInstallOutcome>("The installer is already running.");
+      return AgentInstallResult.Fail(InstallerExitCodes.AlreadyRunning, "The installer is already running.");
     }
 
     try
@@ -55,7 +55,7 @@ internal class AgentInstallerMac(
       if (Libc.Geteuid() != 0)
       {
         _logger.LogError("Install command must be run with sudo.");
-        return Result.Fail<AgentInstallOutcome>("Install command must be run with sudo.");
+        return AgentInstallResult.Fail(InstallerExitCodes.NotElevated, "Install command must be run with sudo.");
       }
 
       // This install boots out the agent that spawned it, and launchd tears down the whole process
@@ -75,7 +75,7 @@ internal class AgentInstallerMac(
       var relocation = _legacyPathMigration.Plan();
       if (relocation is not null && !(await _legacyPathMigration.TryStageSettings(relocation)).IsSuccess)
       {
-        return Result.Fail<AgentInstallOutcome>("Could not carry this install's settings to the new path.");
+        return AgentInstallResult.Fail(InstallerExitCodes.RelocationSettingsFailed, "Could not carry this install's settings to the new path.");
       }
 
       await _serviceControl.StopDesktopClientService(throwOnFailure: false);
@@ -108,6 +108,11 @@ internal class AgentInstallerMac(
 
         SetExecutablePermissions(appBundleInstallPath);
 
+      }
+      catch (Exception ex)
+      {
+        _logger.LogError(ex, "Unable to extract bundle to install directory.  Aborting.");
+        return AgentInstallResult.Fail(InstallerExitCodes.ExtractFailed, ex);
       }
       finally
       {
@@ -144,7 +149,7 @@ internal class AgentInstallerMac(
       var createResult = await CreateDeviceOnServer(request.InstallerKeyId, request.InstallerKeySecret, request.TagIds, request.CustomerId);
       if (!createResult.IsSuccess)
       {
-        return createResult.ToResult(AgentInstallOutcome.Installed);
+        return createResult;
       }
 
       await WriteBundleHashFile(request.BundleSha256);
@@ -158,7 +163,7 @@ internal class AgentInstallerMac(
         request.PreviousInstanceId);
       if (!stopPreviousBrandResult.IsSuccess)
       {
-        return Result.Fail<AgentInstallOutcome>($"Failed to stop the {request.PreviousBrandName} install being replaced.");
+        return AgentInstallResult.Fail(InstallerExitCodes.StopPreviousBrandFailed, $"Failed to stop the {request.PreviousBrandName} install being replaced.");
       }
 
       try
@@ -179,7 +184,7 @@ internal class AgentInstallerMac(
           await _legacyPathMigration.RestoreServiceDefinitionFiles(previousPlists);
         }
 
-        return Result.Fail<AgentInstallOutcome>("Failed to start the agent service after installation.");
+        return AgentInstallResult.Fail(InstallerExitCodes.StartServiceFailed, "Failed to start the agent service after installation.");
       }
 
       await _serviceControl.StartDesktopClientService(throwOnFailure: false);
@@ -193,12 +198,12 @@ internal class AgentInstallerMac(
       }
 
       _logger.LogInformation("Installer finished.");
-      return Result.Ok(AgentInstallOutcome.Installed);
+      return AgentInstallResult.Ok(AgentInstallOutcome.Installed);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, $"Error while installing the {BrandingConstants.BrandName} service.");
-      return Result.Fail<AgentInstallOutcome>(ex);
+      return AgentInstallResult.Fail(InstallerExitCodes.GenericFailure, ex);
     }
     finally
     {

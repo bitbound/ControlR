@@ -9,7 +9,7 @@ public interface IAgentInstaller
   /// being replaced is stopped before this one starts. The outcome says whether this process did the
   /// work or handed it to a copy of itself, and the caller has to treat those differently.
   /// </summary>
-  Task<Result<AgentInstallOutcome>> Install(AgentInstallRequest request);
+  Task<AgentInstallResult> Install(AgentInstallRequest request);
 
   Task RepairDesktopClient(AgentInstallRequest request);
 

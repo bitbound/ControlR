@@ -5,6 +5,18 @@ using Microsoft.Extensions.Logging;
 
 namespace ControlR.Agent.Installer.Services;
 
+/// <summary>Raised when the bundle cannot be downloaded from the server.</summary>
+internal class BundleDownloadException : InvalidOperationException
+{
+  public BundleDownloadException(string reason) : base(reason) { }
+}
+
+/// <summary>Raised when the downloaded bundle does not match the SHA-256 the server announced.</summary>
+internal class BundleHashMismatchException : InvalidOperationException
+{
+  public BundleHashMismatchException(string reason) : base(reason) { }
+}
+
 internal interface IBundleDownloader
 {
   Task DownloadBundle(
@@ -46,7 +58,7 @@ internal class BundleDownloader(
     var downloadResult = await _downloadsApi.DownloadFile(bundleDownloadPath, destinationPath, cancellationToken);
     if (!downloadResult.IsSuccess)
     {
-      throw new InvalidOperationException(downloadResult.Reason);
+      throw new BundleDownloadException(downloadResult.Reason);
     }
 
     var fileInfo = _fileSystem.GetFileInfo(destinationPath);
@@ -59,7 +71,7 @@ internal class BundleDownloader(
 
     if (!computedHash.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
     {
-      throw new InvalidOperationException(
+      throw new BundleHashMismatchException(
         $"Bundle hash mismatch. Expected: {expectedSha256}, Computed: {computedHash}");
     }
 

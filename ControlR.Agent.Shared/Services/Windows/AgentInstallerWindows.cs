@@ -47,12 +47,12 @@ internal class AgentInstallerWindows(
   private readonly IRegistryAccessor _registryAccessor = registryAccessor;
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
 
-  public async Task<Result<AgentInstallOutcome>> Install(AgentInstallRequest request)
+  public async Task<AgentInstallResult> Install(AgentInstallRequest request)
   {
     if (!await _installLock.WaitAsync(0))
     {
       Logger.LogWarning("Installer lock already acquired.  Aborting.");
-      return Result.Fail<AgentInstallOutcome>("The installer is already running.");
+      return AgentInstallResult.Fail(InstallerExitCodes.AlreadyRunning, "The installer is already running.");
     }
 
     try
@@ -62,17 +62,18 @@ internal class AgentInstallerWindows(
       if (!_systemEnvironment.IsDebug && !_elevationChecker.IsElevated())
       {
         Logger.LogError("Install command must be run as administrator.");
-        return Result.Fail<AgentInstallOutcome>("Install command must be run as administrator.");
+        return AgentInstallResult.Fail(InstallerExitCodes.NotElevated, "Install command must be run as administrator.");
       }
 
-      if (IsRunningFromAppDir())
+      var handedOffExitCode = await TryHandOffFromAppDir();
+      if (handedOffExitCode is not null)
       {
         // Reached only when the installer is started from inside its own install directory, which the
-        // updater never does because it downloads to temp first. Control passes to the copy this just
-        // started, and that copy owns the result, so this is a handoff rather than a failure. A caller
-        // that read it as a failure would put the old install back while the copy is still replacing
-        // it, and both would briefly run.
-        return Result.Ok(AgentInstallOutcome.HandedOff);
+        // updater never does because it downloads to temp first. The copy owns the work, and this
+        // process waits for it and reports its exit code, so a caller sees the real result instead of
+        // a success from a process that only launched the copy. The caller still has to treat a
+        // handoff differently from a failure, because the copy already did any rollback itself.
+        return AgentInstallResult.HandedOff(handedOffExitCode.Value);
       }
 
       var installDir = GetInstallDirectory();
@@ -86,7 +87,8 @@ internal class AgentInstallerWindows(
       var (relocation, registeredElsewhere) = PlanRelocation(installDir, registration, request.PreviousPublisher);
       if (relocation is null && registeredElsewhere)
       {
-        return Result.Fail<AgentInstallOutcome>(
+        return AgentInstallResult.Fail(
+          InstallerExitCodes.RegisteredElsewhere,
           $"The agent service is registered to run from {registration!.Directory}, which is not this install's " +
           "directory and is not a layout this build can name. Nothing on this machine was changed.");
       }
@@ -97,20 +99,20 @@ internal class AgentInstallerWindows(
 
       if (relocation is not null && !await _legacyPathMigration.TryStageSettings(relocation))
       {
-        return Result.Fail<AgentInstallOutcome>("Could not carry this install's settings to the new path.");
+        return AgentInstallResult.Fail(InstallerExitCodes.RelocationSettingsFailed, "Could not carry this install's settings to the new path.");
       }
 
       var stopResult = StopAgentService();
       if (!stopResult.IsSuccess)
       {
         Logger.LogError("Failed to stop existing agent service. Aborting installation.");
-        return Result.Fail<AgentInstallOutcome>("Failed to stop existing agent service.");
+        return AgentInstallResult.Fail(InstallerExitCodes.StopExistingServiceFailed, "Failed to stop existing agent service.");
       }
       stopResult = StopProcesses(targetAgentPath, targetDesktopClientPath);
       if (!stopResult.IsSuccess)
       {
         Logger.LogError("Failed to stop existing agent processes. Aborting installation.");
-        return Result.Fail<AgentInstallOutcome>("Failed to stop existing agent processes.");
+        return AgentInstallResult.Fail(InstallerExitCodes.StopExistingProcessesFailed, "Failed to stop existing agent processes.");
       }
 
       // The install being replaced runs its desktop client from the directory this move removes, and a
@@ -144,7 +146,7 @@ internal class AgentInstallerWindows(
       catch (Exception ex)
       {
         Logger.LogError(ex, "Unable to copy app to install directory.  Aborting.");
-        return Result.Fail<AgentInstallOutcome>("Unable to copy app to install directory.");
+        return AgentInstallResult.Fail(InstallerExitCodes.ExtractFailed, "Unable to copy app to install directory.");
       }
 
       await UpdateAppSettings(request.ServerUri, request.TenantId, request.DeviceId);
@@ -152,7 +154,7 @@ internal class AgentInstallerWindows(
       var createResult = await CreateDeviceOnServer(request.InstallerKeyId, request.InstallerKeySecret, request.TagIds, request.CustomerId);
       if (!createResult.IsSuccess)
       {
-        return createResult.ToResult(AgentInstallOutcome.Installed);
+        return createResult;
       }
 
       await WriteBundleHashFile(request.BundleSha256);
@@ -174,7 +176,7 @@ internal class AgentInstallerWindows(
         if (!repointResult.IsSuccess)
         {
           Logger.LogError("Failed to point the {ServiceName} service at the relocated install.", serviceName);
-          return Result.Fail<AgentInstallOutcome>("Failed to repoint the agent service.");
+          return AgentInstallResult.Fail(InstallerExitCodes.RepointServiceFailed, "Failed to repoint the agent service.");
         }
 
         relocatedFrom = registration;
@@ -189,7 +191,7 @@ internal class AgentInstallerWindows(
         if (!result.IsSuccess)
         {
           Logger.LogResult(result);
-          return Result.Fail<AgentInstallOutcome>("Failed to register the agent service.");
+          return AgentInstallResult.Fail(InstallerExitCodes.RegisterServiceFailed, "Failed to register the agent service.");
         }
       }
 
@@ -209,7 +211,7 @@ internal class AgentInstallerWindows(
         request.PreviousInstanceId);
       if (!stopPreviousBrandResult.IsSuccess)
       {
-        return Result.Fail<AgentInstallOutcome>($"Failed to stop the {request.PreviousBrandName} install being replaced.");
+        return AgentInstallResult.Fail(InstallerExitCodes.StopPreviousBrandFailed, $"Failed to stop the {request.PreviousBrandName} install being replaced.");
       }
 
       var startResult = await StartService();
@@ -222,7 +224,7 @@ internal class AgentInstallerWindows(
         // was already running. Nothing else between the repoint and here can fail without that recovery
         // still working from what this install wrote.
         await RestoreOriginalRegistration(serviceName, relocatedFrom);
-        return startResult.ToResult(AgentInstallOutcome.Installed);
+        return AgentInstallResult.Fail(InstallerExitCodes.StartServiceFailed, startResult.Exception ?? new InvalidOperationException(startResult.Reason), startResult.Reason);
       }
 
       if (relocation is not null)
@@ -233,12 +235,12 @@ internal class AgentInstallerWindows(
       }
 
       Logger.LogInformation("Install completed.");
-      return Result.Ok(AgentInstallOutcome.Installed);
+      return AgentInstallResult.Ok(AgentInstallOutcome.Installed);
     }
     catch (Exception ex)
     {
       Logger.LogError(ex, $"Error while installing the {BrandingConstants.BrandName} service.");
-      return Result.Fail<AgentInstallOutcome>(ex);
+      return AgentInstallResult.Fail(InstallerExitCodes.GenericFailure, ex);
     }
     finally
     {
@@ -264,7 +266,7 @@ internal class AgentInstallerWindows(
         return;
       }
 
-      if (IsRunningFromAppDir())
+      if (await TryHandOffFromAppDir() is not null)
       {
         return;
       }
@@ -312,7 +314,7 @@ internal class AgentInstallerWindows(
         return;
       }
 
-      if (IsRunningFromAppDir())
+      if (await TryHandOffFromAppDir() is not null)
       {
         return;
       }
@@ -420,8 +422,6 @@ internal class AgentInstallerWindows(
     return FilesystemPathProvider.GetAgentInstallDirectory();
   }
 
-
-
   private string GetServiceName()
   {
     if (string.IsNullOrWhiteSpace(instanceOptions.Value.InstanceId))
@@ -435,37 +435,6 @@ internal class AgentInstallerWindows(
   private string GetUninstallKeyPath()
   {
     return FilesystemPathProvider.GetUninstallKeyPath();
-  }
-
-  private bool IsRunningFromAppDir()
-  {
-    var exePath = _systemEnvironment.StartupExePath;
-    var appDir = _systemEnvironment.StartupDirectory;
-
-    if (!string.Equals(appDir.TrimEnd('\\'), GetInstallDirectory().TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-    {
-      return false;
-    }
-
-    var args = Environment.GetCommandLineArgs().Skip(1).StringJoin(" ");
-
-    Logger.LogInformation(
-      "Installer is being run from the app directory.  " +
-      "Copying to temp directory and relaunching with args: {args}.",
-      args);
-
-    var dest = Path.Combine(Path.GetTempPath(), $"{BrandingConstants.BrandName}_{Guid.NewGuid()}.exe");
-
-    FileSystem.CopyFile(exePath, dest, true);
-
-    var psi = new ProcessStartInfo
-    {
-      FileName = dest,
-      Arguments = args,
-      UseShellExecute = true
-    };
-    _processes.Start(psi);
-    return true;
   }
 
   /// <summary>
@@ -712,6 +681,49 @@ internal class AgentInstallerWindows(
     {
       Logger.LogWarning(ex, "Failed to delete directory {DirectoryPath}.", directoryPath);
     }
+  }
+
+  // Copies this exe to a temp directory and runs the command from there, returning the copy's exit
+  // code. The install, repair, and uninstall paths all delete or replace the install directory, so
+  // they cannot run while the running exe is inside it. Returns null when this process is not
+  // running from the install directory.
+  private async Task<int?> TryHandOffFromAppDir()
+  {
+    var exePath = _systemEnvironment.StartupExePath;
+    var appDir = _systemEnvironment.StartupDirectory;
+
+    if (!string.Equals(appDir.TrimEnd('\\'), GetInstallDirectory().TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+    {
+      return null;
+    }
+
+    var args = Environment.GetCommandLineArgs().Skip(1).StringJoin(" ");
+
+    Logger.LogInformation(
+      "Installer is being run from the app directory.  " +
+      "Copying to temp directory and relaunching with args: {args}.",
+      args);
+
+    var dest = Path.Combine(Path.GetTempPath(), $"{BrandingConstants.BrandName}_{Guid.NewGuid()}.exe");
+
+    FileSystem.CopyFile(exePath, dest, true);
+
+    var psi = new ProcessStartInfo
+    {
+      FileName = dest,
+      Arguments = args,
+      UseShellExecute = true
+    };
+
+    using var handedOff = _processes.Start(psi);
+    if (handedOff is null)
+    {
+      Logger.LogError("Failed to start the temp copy of the installer.");
+      return InstallerExitCodes.GenericFailure;
+    }
+
+    await handedOff.WaitForExitAsync(CancellationToken.None);
+    return handedOff.ExitCode;
   }
 
   private async Task WaitForProcessExit(IProcess process)

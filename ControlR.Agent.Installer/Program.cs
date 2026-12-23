@@ -285,7 +285,7 @@ static async Task<int> RunInstall(
     if (!metadataResult.IsSuccess || metadataResult.Value is null)
     {
       logger.LogError("Failed to fetch bundle metadata. Reason: {Reason}", metadataResult.Reason);
-      return 1;
+      return InstallerExitCodes.BundleMetadataFailed;
     }
 
     var metadata = metadataResult.Value;
@@ -306,7 +306,7 @@ static async Task<int> RunInstall(
         metadata.Publisher,
         BrandingConstants.BrandName,
         BrandingConstants.Publisher);
-      return 1;
+      return InstallerExitCodes.BrandMismatch;
     }
 
     // A migration is indicated by the install being replaced, which the resident install passes in.
@@ -346,7 +346,7 @@ static async Task<int> RunInstall(
           "Refusing to migrate from brand {PreviousBrandName}: this brand's settings file carries no device ID or no signing key, " +
           "so this install would register a new device and the existing one could never authenticate again. Nothing on this machine was changed.",
           previousBrand);
-        return 1;
+        return InstallerExitCodes.MigrationSettingsMissing;
       }
 
       logger.LogWarning(
@@ -358,7 +358,20 @@ static async Task<int> RunInstall(
     }
 
     logger.LogInformation("Downloading bundle to temp file: {TempBundlePath}", tempBundlePath);
-    await downloader.DownloadBundle(metadata.BundleDownloadUrl, metadata.BundleSha256, tempBundlePath);
+    try
+    {
+      await downloader.DownloadBundle(metadata.BundleDownloadUrl, metadata.BundleSha256, tempBundlePath);
+    }
+    catch (BundleHashMismatchException ex)
+    {
+      logger.LogError(ex, "Downloaded bundle failed its SHA-256 check.");
+      return InstallerExitCodes.BundleHashMismatch;
+    }
+    catch (Exception ex)
+    {
+      logger.LogError(ex, "Failed to download bundle.");
+      return InstallerExitCodes.DownloadFailed;
+    }
 
     var installRequest = new AgentInstallRequest
     {
@@ -377,20 +390,19 @@ static async Task<int> RunInstall(
     };
 
     var installResult = await installer.Install(installRequest);
+    if (installResult.Outcome == AgentInstallOutcome.HandedOff)
+    {
+      // This process handed the install to a temp copy and waited for it. The copy already did any
+      // rollback or retirement, so this process reports its exit code and does neither.
+      logger.LogInformation("This process handed the install to a temp copy, which exited with code {ExitCode}.", installResult.ExitCode);
+      return installResult.ExitCode;
+    }
+
     if (!installResult.IsSuccess)
     {
       logger.LogError("Installation failed. Reason: {Reason}", installResult.Reason);
       await RecoverFromFailedInstall(host, installer, logger, previousPublisher, previousBrand, previousInstanceId);
-      return 1;
-    }
-
-    if (installResult.Value == AgentInstallOutcome.HandedOff)
-    {
-      // This process copied itself to a temp directory and started that copy, which owns the result.
-      // Rolling back here would put the replaced install back while the copy is still replacing it,
-      // and retiring here would remove the install that copy is still working from.
-      logger.LogInformation("This process handed the install to a temp copy, which will report its own result.");
-      return 0;
+      return installResult.ExitCode;
     }
 
     logger.LogInformation("Installation completed successfully.");
@@ -410,7 +422,7 @@ static async Task<int> RunInstall(
 
     var installer = host.Services.GetRequiredService<IAgentInstaller>();
     await RecoverFromFailedInstall(host, installer, logger, previousPublisher, previousBrand, previousInstanceId);
-    return 1;
+    return InstallerExitCodes.GenericFailure;
   }
   finally
   {
