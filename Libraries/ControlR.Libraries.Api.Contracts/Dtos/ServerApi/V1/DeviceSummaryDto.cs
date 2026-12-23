@@ -9,5 +9,4 @@ public record DeviceSummaryDto(
     string PublicIpV4,
     string PublicIpV6,
     string? MachineUuid,
-    string? MachineUuidSource,
     Guid? AgentInstallerKeyId = null);

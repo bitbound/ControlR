@@ -122,7 +122,6 @@ public static class EntityToV1DtoExtensions
       device.PublicIpV4,
       device.PublicIpV6,
       device.MachineUuid,
-      device.MachineUuidSource,
       device.AgentInstallerKeyId);
   }
 }

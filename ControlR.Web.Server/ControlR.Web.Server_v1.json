@@ -20320,8 +20320,7 @@
           "agentVersion",
           "publicIpV4",
           "publicIpV6",
-          "machineUuid",
-          "machineUuidSource"
+          "machineUuid"
         ],
         "type": "object",
         "properties": {
@@ -20346,12 +20345,6 @@
             "type": "string"
           },
           "machineUuid": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "machineUuidSource": {
             "type": [
               "null",
               "string"
