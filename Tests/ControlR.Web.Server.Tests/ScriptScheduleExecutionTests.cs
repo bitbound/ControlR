@@ -694,6 +694,43 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
+  public async Task RunAsync_WhenTheScriptLinkIsGone_DisablesTheScheduleWithoutRecordingARun()
+  {
+    // A user delete nulls the link without going through the script delete endpoint, so the runner
+    // is the backstop that stops the schedule.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (_, _, _, scheduleId, _) = await CreateScheduleAsync(
+      scope,
+      "Scriptless Tenant",
+      "scriptless@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var schedule = await db.ScriptSchedules.FirstAsync(
+      x => x.Id == scheduleId,
+      TestContext.Current.CancellationToken);
+    schedule.ScriptId = null;
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var runner = scope.ServiceProvider.GetRequiredService<IScriptScheduleRunner>();
+    var run = await runner.Run(scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.Null(run);
+    Assert.False(await db.ScriptRuns.AnyAsync(
+      x => x.ScheduleId == scheduleId,
+      TestContext.Current.CancellationToken));
+
+    var stopped = await db.ScriptSchedules
+      .AsNoTracking()
+      .FirstAsync(x => x.Id == scheduleId, TestContext.Current.CancellationToken);
+
+    Assert.False(stopped.IsEnabled);
+    Assert.Null(stopped.NextRunAt);
+  }
+
+  [Fact]
   public async Task Run_WhenADeviceHasAPriorWaitingRow_StillRecordsBothDevices()
   {
     // Relational so the Dispatched bookkeeping's ExecuteUpdateAsync SQL is exercised.
@@ -801,6 +838,35 @@ public class ScriptScheduleExecutionTests(ITestOutputHelper testOutput)
     Assert.Equal(ScriptRunResultStatus.Created, row.Status);
     Assert.Null(row.Reason);
     Assert.Null(row.FinishedAt);
+  }
+
+  [Fact]
+  public async Task Sweep_ClaimsAnEnabledScheduleWhoseScriptLinkIsGone()
+  {
+    // A user delete nulls the link without disabling, so the due scan must still claim the schedule
+    // for the runner's guard to turn it off on the next tick.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDb>>();
+
+    var (_, _, _, scheduleId, _) = await CreateScheduleAsync(
+      scope,
+      "Scriptless Sweep Tenant",
+      "scriptless-sweep@test.local",
+      PermissionPresets.TenantAdministrator);
+
+    var schedule = await db.ScriptSchedules.FirstAsync(
+      x => x.Id == scheduleId,
+      TestContext.Current.CancellationToken);
+    schedule.ScriptId = null;
+    schedule.NextRunAt = testApp.TimeProvider.GetUtcNow().AddDays(1);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var runner = new RecordingScheduleRunner();
+    await CreateService(dbFactory, runner, testApp).Sweep(TestContext.Current.CancellationToken);
+
+    Assert.Contains(scheduleId, runner.Calls);
   }
 
   [Fact]

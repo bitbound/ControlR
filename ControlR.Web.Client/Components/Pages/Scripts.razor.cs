@@ -14,11 +14,11 @@ public partial class Scripts : JsInteropableComponent
   private readonly List<ScriptViewModel> _scriptItems = [];
 
   private Guid _callerId;
-  private bool _canDeleteSchedules;
   private bool _canDeleteTenant;
   private bool _canPersonal;
   private bool _canReadAuditLogs;
   private bool _canReadTenant;
+  private bool _canWriteSchedules;
   private bool _canWriteTenant;
   private bool _disposed;
   private string? _editingContent;
@@ -308,7 +308,7 @@ public partial class Scripts : JsInteropableComponent
     var state = await AuthState.GetAuthenticationStateAsync();
     _canReadTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsRead);
     _canWriteTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsWrite);
-    _canDeleteSchedules = state.User.HasClientPolicy(PolicyNames.RequireScriptSchedulesDelete);
+    _canWriteSchedules = state.User.HasClientPolicy(PolicyNames.RequireScriptSchedulesWrite);
     _canDeleteTenant = state.User.HasClientPolicy(PolicyNames.RequireScriptsDelete);
     _canPersonal = state.User.HasClientPolicy(PolicyNames.RequireScriptsSelfWrite);
     _canReadAuditLogs =
@@ -588,7 +588,7 @@ public partial class Scripts : JsInteropableComponent
       return;
     }
 
-    // A delete takes the schedules still on the script with it, so the caller sees them before confirming.
+    // A delete stops the schedules still on the script, so the caller sees them before confirming.
     var schedules = await ControlrApi.V1.Scripts.GetScriptSchedules(script.Id, tenantId);
 
     if (!schedules.IsSuccess)
@@ -598,7 +598,7 @@ public partial class Scripts : JsInteropableComponent
     }
 
     var scheduleNames = schedules.Value.Items.Select(x => x.Name).ToArray();
-    var confirmed = await DialogService.ShowDeleteScriptDialog(script.Name, scheduleNames, _canDeleteSchedules);
+    var confirmed = await DialogService.ShowDeleteScriptDialog(script.Name, scheduleNames, _canWriteSchedules);
 
     if (!confirmed)
     {

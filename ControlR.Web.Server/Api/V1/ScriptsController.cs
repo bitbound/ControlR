@@ -178,13 +178,12 @@ public class ScriptsController(
       return Forbid();
     }
 
-    var hasDependentSchedules = await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken);
+    // Deleting a script stops the schedules that still run it, so a caller with some also needs the schedule write permission.
+    var scheduleWritePermissionVerified =
+      (await authorizationService.AuthorizeAsync(User, PolicyNames.RequireScriptSchedulesWrite)).Succeeded;
 
-    // Schedules go with the script they still run, so a caller with some also needs the schedule delete permission.
-    var scheduleDeletePermissionVerified =
-      (await authorizationService.AuthorizeAsync(User, PolicyNames.RequireScriptSchedulesDelete)).Succeeded;
-
-    if (hasDependentSchedules && !scheduleDeletePermissionVerified)
+    if (!scheduleWritePermissionVerified &&
+      await appDb.ScriptSchedules.AnyAsync(x => x.ScriptId == scriptId, cancellationToken))
     {
       return Forbid();
     }
@@ -196,8 +195,8 @@ public class ScriptsController(
     await appDb.ExecuteInTransaction(
       async () =>
       {
-        // The delete clears the link that finds these runs, so they are read first, and only runs
-        // still holding waiting rows matter.
+        // The delete nulls the FK links these reads traverse, so both id sets are captured before it.
+        // Only runs still holding waiting rows matter.
         var runIds = await appDb.ScriptRuns
           .IgnoreQueryFilters()
           .Where(x => x.ScriptId == scriptId &&
@@ -206,10 +205,15 @@ public class ScriptsController(
           .Select(x => x.Id)
           .ToListAsync(cancellationToken);
 
-        // Only a caller cleared to remove schedules may take one that attached after the check.
+        var dependentScheduleIds = await appDb.ScriptSchedules
+          .Where(x => x.TenantId == resolvedTenantId && x.ScriptId == scriptId && x.IsEnabled)
+          .Select(x => x.Id)
+          .ToListAsync(cancellationToken);
+
+        // Only a caller cleared to edit schedules may delete beside a schedule that attached after the check.
         deleted = await appDb.ScriptDefinitions
           .Where(x => x.Id == scriptId && x.TenantId == resolvedTenantId &&
-            (scheduleDeletePermissionVerified || !appDb.ScriptSchedules.Any(s => s.ScriptId == x.Id)))
+            (scheduleWritePermissionVerified || !appDb.ScriptSchedules.Any(s => s.ScriptId == x.Id)))
           .ExecuteDeleteCompat(appDb, cancellationToken);
 
         if (deleted == 0)
@@ -217,26 +221,63 @@ public class ScriptsController(
           return;
         }
 
+        // A stopped schedule keeps its run history and stays off until an editor chooses a new script.
+        if (dependentScheduleIds.Count > 0)
+        {
+          await appDb.ScriptSchedules
+            .Where(x => dependentScheduleIds.Contains(x.Id))
+            .ExecuteUpdateCompat(
+              appDb,
+              query => query.ExecuteUpdateAsync(
+                setters => setters
+                  .SetProperty(x => x.IsEnabled, false)
+                  .SetProperty(x => x.NextRunAt, (DateTimeOffset?)null)
+                  .SetProperty(x => x.RunOnDemand, false)
+                  .SetProperty(x => x.UpdatedAt, now),
+                cancellationToken),
+              entity =>
+              {
+                entity.IsEnabled = false;
+                entity.NextRunAt = null;
+                entity.RunOnDemand = false;
+                entity.UpdatedAt = now;
+              },
+              cancellationToken);
+
+          foreach (var scheduleId in dependentScheduleIds)
+          {
+            appDb.AuditLogs.Add(_auditLogFactory.Create(
+              AuditLogActions.ScriptScheduleAutoDisabled,
+              User.ToPrincipalDescriptor(),
+              AuditLogTargetTypes.ScriptSchedule,
+              scheduleId,
+              resolvedTenantId));
+          }
+        }
+
         // A run outlives its schedule's move to another script, so its waiting rows stop with the script.
-        await appDb.ScriptRunResults
-          .IgnoreQueryFilters()
-          .Where(x => runIds.Contains(x.RunId) &&
-            (x.Status == ScriptRunResultStatus.Created || x.Status == ScriptRunResultStatus.Dispatched))
-          .ExecuteUpdateCompat(
-            appDb,
-            query => query.ExecuteUpdateAsync(
-              setters => setters
-                .SetProperty(x => x.Status, ScriptRunResultStatus.Cancelled)
-                .SetProperty(x => x.Reason, ScriptDeletedReason)
-                .SetProperty(x => x.FinishedAt, now),
-              cancellationToken),
-            entity =>
-            {
-              entity.Status = ScriptRunResultStatus.Cancelled;
-              entity.Reason = ScriptDeletedReason;
-              entity.FinishedAt = now;
-            },
-            cancellationToken);
+        if (runIds.Count > 0)
+        {
+          await appDb.ScriptRunResults
+            .IgnoreQueryFilters()
+            .Where(x => runIds.Contains(x.RunId) &&
+              (x.Status == ScriptRunResultStatus.Created || x.Status == ScriptRunResultStatus.Dispatched))
+            .ExecuteUpdateCompat(
+              appDb,
+              query => query.ExecuteUpdateAsync(
+                setters => setters
+                  .SetProperty(x => x.Status, ScriptRunResultStatus.Cancelled)
+                  .SetProperty(x => x.Reason, ScriptDeletedReason)
+                  .SetProperty(x => x.FinishedAt, now),
+                cancellationToken),
+              entity =>
+              {
+                entity.Status = ScriptRunResultStatus.Cancelled;
+                entity.Reason = ScriptDeletedReason;
+                entity.FinishedAt = now;
+              },
+              cancellationToken);
+        }
 
         appDb.AuditLogs.Add(_auditLogFactory.Create(
           AuditLogActions.ScriptDeleted,
@@ -364,8 +405,8 @@ public class ScriptsController(
   }
 
   /// <summary>
-  /// The schedules that still run this script. A script delete takes them and their run history with it,
-  /// so a caller reads this first to warn the user.
+  /// The schedules that still run this script. A script delete stops them, so a caller reads this
+  /// first to warn the user.
   /// </summary>
   [HttpGet("{scriptId:guid}/schedules")]
   [Authorize(Policy = PolicyNames.RequireScriptsAnyRead)]

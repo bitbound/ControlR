@@ -5,7 +5,7 @@ namespace ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Scripts;
 public record ScriptScheduleDto(
   Guid Id,
   string Name,
-  Guid ScriptId,
+  Guid? ScriptId,
   ScriptRepeatInterval RepeatInterval,
   DateTime StartAt,
   string TimeZoneId,

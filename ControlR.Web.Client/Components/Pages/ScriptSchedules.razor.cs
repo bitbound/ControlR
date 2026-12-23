@@ -45,7 +45,6 @@ public partial class ScriptSchedules
   private int _runsTotal;
   private List<ScriptScheduleDto> _scheduleItems = [];
   private int _scheduleListKey;
-  private IDisposable? _scriptChangeRegistration;
   private bool _scrollToResults;
   private ScriptRunDto? _selectedRun;
   private ScriptScheduleDto? _selectedSchedule;
@@ -115,7 +114,7 @@ public partial class ScriptSchedules
   private bool HasUnsavedChanges =>
     SelectedSchedule is { } schedule &&
     (_editingName != schedule.Name ||
-     _editingScriptId != schedule.ScriptId ||
+     _editingScriptId != SavedScriptId(schedule) ||
      _editingRepeatInterval != schedule.RepeatInterval ||
      EditingStartAt != schedule.StartAt ||
      _editingTimeZoneId != schedule.TimeZoneId ||
@@ -165,7 +164,6 @@ public partial class ScriptSchedules
   {
     _disposed = true;
     _deviceChangeRegistration?.Dispose();
-    _scriptChangeRegistration?.Dispose();
     _tagChangeRegistration?.Dispose();
   }
 
@@ -192,7 +190,6 @@ public partial class ScriptSchedules
       state.User.HasClientPolicy(PolicyNames.RequireServerAuditLogsRead);
 
     _deviceChangeRegistration = DeviceStore.RegisterChangeHandler(this, OnTargetNamesChanged);
-    _scriptChangeRegistration = ScriptStore.RegisterChangeHandler(this, OnScriptsChanged);
     _tagChangeRegistration = TagStore.RegisterChangeHandler(this, OnTargetNamesChanged);
     IsLoading = true;
 
@@ -276,6 +273,9 @@ public partial class ScriptSchedules
       SortOrder = x.Index,
     })];
   }
+
+  // A schedule stopped by a script delete carries no script, so the editor starts on the empty sentinel.
+  private static Guid SavedScriptId(ScriptScheduleDto schedule) => schedule.ScriptId ?? Guid.Empty;
 
   // A weekly schedule saved without a mask runs on the anchor's weekday, so the editor shows that day
   // rather than an empty row of buttons.
@@ -494,7 +494,7 @@ public partial class ScriptSchedules
   private void LoadEditor(ScriptScheduleDto schedule)
   {
     _editingName = schedule.Name;
-    _editingScriptId = schedule.ScriptId;
+    _editingScriptId = SavedScriptId(schedule);
     _editingRepeatInterval = schedule.RepeatInterval;
     _editingStartDate = schedule.StartAt.Date;
     _editingStartTime = schedule.StartAt.TimeOfDay;
@@ -759,15 +759,6 @@ public partial class ScriptSchedules
   {
     _editingScriptId = value;
     return Task.CompletedTask;
-  }
-
-  private async Task OnScriptsChanged()
-  {
-    if (_editingScriptId == Guid.Empty)
-    {
-      _editingScriptId = ScriptStore.Items.FirstOrDefault()?.Id ?? Guid.Empty;
-      await InvokeAsync(RenderIfNotDisposed);
-    }
   }
 
   private Task OnStartDateChanged(DateTime? value)

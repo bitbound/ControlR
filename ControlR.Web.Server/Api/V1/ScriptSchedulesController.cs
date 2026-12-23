@@ -349,6 +349,14 @@ public class ScriptSchedulesController(
       return NotFound();
     }
 
+    if (schedule.ScriptId is null)
+    {
+      return Problem(
+        detail: "Choose a script for this schedule before running it.",
+        title: "No script",
+        statusCode: StatusCodes.Status400BadRequest);
+    }
+
     if (schedule.Targets.Count == 0)
     {
       return Problem(

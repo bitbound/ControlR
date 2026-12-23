@@ -57,6 +57,14 @@ public sealed class ScriptScheduleRunner(
       return null;
     }
 
+    // A script delete nulls the link. A run with no script would record a failed row every interval, so the schedule stops the way an orphaned principal does.
+    if (schedule.ScriptId is null)
+    {
+      _logger.LogWarning("Schedule {ScheduleId} has no script and was disabled.", scheduleId);
+      await DisableOrphanedSchedule(db, schedule, cancellationToken);
+      return null;
+    }
+
     // A cascade can delete a schedule's last target row. A run with zero results would record a failed run every interval, so the schedule stops the way an orphaned principal does.
     if (schedule.Targets.Count == 0)
     {

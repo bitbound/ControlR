@@ -285,9 +285,42 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
   }
 
   [Fact]
-  public async Task DeleteScript_WhenAScheduleReferencesIt_AndTheCallerCanDeleteSchedules_RemovesTheScheduleAndItsHistory()
+  public async Task DeleteScript_WhenAScheduleReferencesIt_AndTheCallerCannotWriteSchedules_ReturnsForbidden()
   {
-    // Relational, because only the database cascade carries the schedule and its run away with the script.
+    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
+    using var scope = testApp.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
+      userEmail: "script-in-use@test.local",
+      presets: []);
+
+    // Script write and delete alone are not enough once a schedule rides on the script.
+    // Stopping the schedule is a schedule edit, so the write permission is the one that matters.
+    await SeedTenantGrantAsync(scope, user.Id, tenant.Id, PermissionNames.TenantScriptsWrite);
+    await SeedTenantGrantAsync(scope, user.Id, tenant.Id, PermissionNames.TenantScriptsDelete);
+    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Scheduled.ps1", null);
+
+    var schedule = NewSchedule(tenant.Id, user.Id, scriptId, "Uses the script");
+    db.ScriptSchedules.Add(schedule);
+    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    var result = await controller.Delete(
+      db,
+      scope.ServiceProvider.GetRequiredService<IAuthorizationService>(),
+      scriptId,
+      tenant.Id,
+      TestContext.Current.CancellationToken);
+
+    Assert.IsType<ForbidResult>(result);
+    Assert.True(await db.ScriptDefinitions.AnyAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken));
+    Assert.True(await db.ScriptSchedules.AnyAsync(x => x.Id == schedule.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task DeleteScript_WhenAScheduleReferencesIt_AndTheCallerCanWriteSchedules_KeepsTheScheduleStoppedWithoutItsScript()
+  {
+    // Relational, because the SetNull foreign key and the conditional delete translate to real SQL here.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
     using var scope = testApp.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDb>();
@@ -330,44 +363,29 @@ public class ScriptsV1ControllerTests(ITestOutputHelper testOutput)
 
     Assert.IsType<NoContentResult>(result);
     Assert.False(await db.ScriptDefinitions.AnyAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken));
-    Assert.False(await db.ScriptSchedules.AnyAsync(x => x.Id == schedule.Id, TestContext.Current.CancellationToken));
-    Assert.False(await db.ScriptRuns.AnyAsync(x => x.Id == run.Id, TestContext.Current.CancellationToken));
-  }
 
-  [Fact]
-  public async Task DeleteScript_WhenAScheduleReferencesIt_AndTheCallerCannotDeleteSchedules_ReturnsForbidden()
-  {
-    await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput);
-    using var scope = testApp.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-
-    var (controller, tenant, user) = await scope.CreateControllerWithTestData<ScriptsController>(
-      userEmail: "script-in-use@test.local",
-      presets: []);
-
-    // Script write and delete alone are not enough once a schedule rides on the script.
-    await SeedTenantGrantAsync(scope, user.Id, tenant.Id, PermissionNames.TenantScriptsWrite);
-    await SeedTenantGrantAsync(scope, user.Id, tenant.Id, PermissionNames.TenantScriptsDelete);
-    var scriptId = await CreateScriptAsync(controller, db, tenant.Id, "Scheduled.ps1", null);
-
-    var schedule = NewSchedule(tenant.Id, user.Id, scriptId, "Uses the script");
-    db.ScriptSchedules.Add(schedule);
-    await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-    var result = await controller.Delete(
-      db,
-      scope.ServiceProvider.GetRequiredService<IAuthorizationService>(),
-      scriptId,
-      tenant.Id,
+    // The stop was a bulk update the tracker never saw, so the stale instances are dropped before asserting.
+    db.ChangeTracker.Clear();
+    var kept = await db.ScriptSchedules.FirstOrDefaultAsync(
+      x => x.Id == schedule.Id,
       TestContext.Current.CancellationToken);
 
-    Assert.IsType<ForbidResult>(result);
-    Assert.True(await db.ScriptDefinitions.AnyAsync(x => x.Id == scriptId, TestContext.Current.CancellationToken));
-    Assert.True(await db.ScriptSchedules.AnyAsync(x => x.Id == schedule.Id, TestContext.Current.CancellationToken));
+    Assert.NotNull(kept);
+    Assert.Null(kept.ScriptId);
+    Assert.False(kept.IsEnabled);
+    Assert.True(await db.ScriptRuns.AnyAsync(x => x.Id == run.Id, TestContext.Current.CancellationToken));
+
+    var cancelled = await db.ScriptRunResults
+      .Where(x => x.RunId == run.Id)
+      .Select(x => new { x.Status, x.Reason })
+      .SingleAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriptRunResultStatus.Cancelled, cancelled.Status);
+    Assert.Equal(ScriptsController.ScriptDeletedReason, cancelled.Reason);
   }
 
   [Fact]
-  public async Task DeleteScript_WhenNoScheduleReferencesIt_RemovesScriptWithoutTheScheduleDeletePermission()
+  public async Task DeleteScript_WhenNoScheduleReferencesIt_RemovesScriptWithoutTheScheduleWritePermission()
   {
     // Relational so the conditional delete's schedule-absence guard translates to real SQL.
     await using var testApp = await TestAppBuilder.CreateTestApp(_testOutput, useInMemoryDatabase: false);
