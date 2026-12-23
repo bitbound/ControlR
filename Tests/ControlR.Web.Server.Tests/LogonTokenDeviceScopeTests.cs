@@ -113,6 +113,11 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
       $"Expected account management to be refused, got {managePage.StatusCode}");
     Assert.Contains("Account/AccessDenied", managePage.Headers.Location?.OriginalString ?? string.Empty, StringComparison.Ordinal);
 
+    var mainPage = await httpClient.GetAsync("/", TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.OK, mainPage.StatusCode);
+    var mainPageContent = await mainPage.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+    Assert.Contains("This session can only access the device page.", mainPageContent, StringComparison.Ordinal);
+
     var manageApi = await httpClient.GetAsync($"{HttpConstants.Internal.AuthEndpoint}/manage/info", TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.Forbidden, manageApi.StatusCode);
 
@@ -129,6 +134,9 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
     using var fullSessionClient = await SignInAsync(testApp, user.Email!);
     var fullSessionManage = await fullSessionClient.GetAsync("/Account/Manage", TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, fullSessionManage.StatusCode);
+
+    var fullSessionHome = await fullSessionClient.GetStringAsync("/", TestContext.Current.CancellationToken);
+    Assert.DoesNotContain("This session can only access the device page.", fullSessionHome, StringComparison.Ordinal);
   }
 
   [Fact]
