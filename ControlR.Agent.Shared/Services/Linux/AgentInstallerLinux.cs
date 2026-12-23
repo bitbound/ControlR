@@ -47,12 +47,12 @@ internal class AgentInstallerLinux(
   private readonly IServiceControl _serviceControl = serviceControl;
   private readonly ISystemEnvironment _systemEnvironment = systemEnvironment;
 
-  public async Task<Result<AgentInstallOutcome>> Install(AgentInstallRequest request)
+  public async Task<AgentInstallResult> Install(AgentInstallRequest request)
   {
     if (!await _installLock.WaitAsync(0))
     {
       _logger.LogWarning("Installer lock already acquired.  Aborting.");
-      return Result.Fail<AgentInstallOutcome>("The installer is already running.");
+      return AgentInstallResult.Fail(InstallerExitCodes.AlreadyRunning, "The installer is already running.");
     }
 
     try
@@ -62,7 +62,7 @@ internal class AgentInstallerLinux(
       if (!_elevationChecker.IsElevated())
       {
         _logger.LogError("Install command must be run with sudo.");
-        return Result.Fail<AgentInstallOutcome>("Install command must be run with sudo.");
+        return AgentInstallResult.Fail(InstallerExitCodes.NotElevated, "Install command must be run with sudo.");
       }
 
       // The install is usually handed off from the running agent's own service directory, so this
@@ -81,7 +81,7 @@ internal class AgentInstallerLinux(
       var relocation = _legacyPathMigration.Plan();
       if (relocation is not null && !(await _legacyPathMigration.TryStageSettings(relocation)).IsSuccess)
       {
-        return Result.Fail<AgentInstallOutcome>("Could not carry this install's settings to the new path.");
+        return AgentInstallResult.Fail(InstallerExitCodes.RelocationSettingsFailed, "Could not carry this install's settings to the new path.");
       }
 
       var legacyInstallDirectory = relocation?.InstallDirectory;
@@ -116,10 +116,18 @@ internal class AgentInstallerLinux(
       _fileSystem.CreateDirectory(installDir);
 
       _logger.LogInformation("Extracting bundle {BundleZipPath} to {InstallDirectory}.", request.BundleZipPath, installDir);
-      await retryer.Retry(
-        () => ExtractBundleToInstallDirectory(request.BundleZipPath, installDir),
-        5,
-        TimeSpan.FromSeconds(1));
+      try
+      {
+        await retryer.Retry(
+          () => ExtractBundleToInstallDirectory(request.BundleZipPath, installDir),
+          5,
+          TimeSpan.FromSeconds(1));
+      }
+      catch (Exception ex)
+      {
+        _logger.LogError(ex, "Unable to extract bundle to install directory.  Aborting.");
+        return AgentInstallResult.Fail(InstallerExitCodes.ExtractFailed, ex);
+      }
 
       SetExecutablePermissions(installDir);
 
@@ -149,7 +157,7 @@ internal class AgentInstallerLinux(
       var createResult = await CreateDeviceOnServer(request.InstallerKeyId, request.InstallerKeySecret, request.TagIds, request.CustomerId);
       if (!createResult.IsSuccess)
       {
-        return createResult.ToResult(AgentInstallOutcome.Installed);
+        return createResult;
       }
 
       await WriteBundleHashFile(request.BundleSha256);
@@ -185,9 +193,10 @@ internal class AgentInstallerLinux(
         request.PreviousPublisher,
         request.PreviousBrandName,
         request.PreviousInstanceId);
+
       if (!stopPreviousBrandResult.IsSuccess)
       {
-        return Result.Fail<AgentInstallOutcome>($"Failed to stop the {request.PreviousBrandName} install being replaced.");
+        return stopPreviousBrandResult;
       }
 
       // The replaced install's agent cannot be trusted to kill its own login screen client. Older
@@ -204,7 +213,7 @@ internal class AgentInstallerLinux(
 
         if (!stopPreviousDesktopResult.IsSuccess)
         {
-          return Result.Fail<AgentInstallOutcome>($"Failed to stop the {request.PreviousBrandName} desktop client service being replaced.");
+          return AgentInstallResult.Fail(InstallerExitCodes.StopPreviousBrandDesktopFailed, stopPreviousDesktopResult.Reason);
         }
       }
 
@@ -221,7 +230,7 @@ internal class AgentInstallerLinux(
       {
         _logger.LogError(ex, "The {BrandName} service did not start.", BrandingConstants.BrandName);
         await RestoreRelocatedUnit(previousServiceFiles);
-        return Result.Fail<AgentInstallOutcome>("Failed to start the agent service after installation.");
+        return AgentInstallResult.Fail(InstallerExitCodes.StartServiceFailed, "Failed to start the agent service after installation.");
       }
 
       _logger.LogInformation("Starting desktop user services for logged-in users.");
@@ -236,12 +245,12 @@ internal class AgentInstallerLinux(
       }
 
       _logger.LogInformation("Install completed.");
-      return Result.Ok(AgentInstallOutcome.Installed);
+      return AgentInstallResult.Ok(AgentInstallOutcome.Installed);
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, $"Error while installing the {BrandingConstants.BrandName} service.");
-      return Result.Fail<AgentInstallOutcome>(ex);
+      return AgentInstallResult.Fail(InstallerExitCodes.GenericFailure, ex);
     }
     finally
     {

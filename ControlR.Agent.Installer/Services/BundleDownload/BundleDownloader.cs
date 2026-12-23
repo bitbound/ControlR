@@ -3,7 +3,7 @@ using ControlR.Libraries.Shared.Services.FileSystem;
 using ControlR.Libraries.Shared.Services.Http;
 using Microsoft.Extensions.Logging;
 
-namespace ControlR.Agent.Installer.Services;
+namespace ControlR.Agent.Installer.Services.BundleDownload;
 
 internal interface IBundleDownloader
 {
@@ -46,7 +46,7 @@ internal class BundleDownloader(
     var downloadResult = await _downloadsApi.DownloadFile(bundleDownloadPath, destinationPath, cancellationToken);
     if (!downloadResult.IsSuccess)
     {
-      throw new InvalidOperationException(downloadResult.Reason);
+      throw new BundleDownloadException(downloadResult.Reason);
     }
 
     var fileInfo = _fileSystem.GetFileInfo(destinationPath);
@@ -59,7 +59,7 @@ internal class BundleDownloader(
 
     if (!computedHash.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
     {
-      throw new InvalidOperationException(
+      throw new BundleHashMismatchException(
         $"Bundle hash mismatch. Expected: {expectedSha256}, Computed: {computedHash}");
     }
 

@@ -302,7 +302,7 @@ public class AgentInstallerWindowsRepairTests
       keyProvider,
       logger)
   {
-    public Task<Result> StopPreviousBrand(string? previousBrandName, string? previousInstanceId)
+    public Task<AgentInstallResult> StopPreviousBrand(string? previousBrandName, string? previousInstanceId)
     {
       return StopPreviousBrandService(null, previousBrandName, previousInstanceId);
     }

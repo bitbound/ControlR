@@ -10,6 +10,7 @@
 - A new setting lets the web viewer send system shortcuts such as Win and Alt+Tab to the remote device while you are fullscreen. It needs a Chromium-based browser, and holding Esc still exits fullscreen.
 - On phones, the Input menu has buttons that hold Win, Ctrl, Alt, and other modifier keys until you press another key, plus quick buttons for Del, Esc, and Tab.
 - Each device now reports a machine identifier and where it came from, available on the device API responses.
+- You can now assign or change a device's customer from the device overview.
 
 ## Fixes
 

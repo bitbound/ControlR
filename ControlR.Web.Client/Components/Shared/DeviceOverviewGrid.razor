@@ -1,3 +1,5 @@
+@using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1.Customers
+
 <div class="device-overview-container">
 <MudGrid>
   <MudItem xs="12" sm="12" md="6" lg="4" Class="text-center mb-6">
@@ -47,9 +49,42 @@
         <MudText Typo="Typo.subtitle1" Color="Color.Secondary">
           Customer:
         </MudText>
-        <MudText Typo="Typo.body1">
-          @DeviceDisplay.GetCustomerDisplay(Device)
-        </MudText>
+        <div class="d-flex align-center gap-2">
+          @if (_isEditingCustomer)
+          {
+            <MudAutocomplete T="CustomerDto"
+                             @bind-Value="_selectedCustomer"
+                             SearchFunc="SearchCustomers"
+                             ToStringFunc="@(customer => customer?.Name ?? string.Empty)"
+                             Clearable="true"
+                             Dense="true"
+                             MaxItems="null"
+                             Variant="Variant.Text"
+                             Disabled="@_isSavingCustomer"
+                             Class="flex-grow-1" />
+            <MudTooltip Text="Cancel">
+              <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default" Size="Size.Small"
+                             Disabled="@_isSavingCustomer" OnClick="CancelEditCustomer" />
+            </MudTooltip>
+            <MudTooltip Text="Save">
+              <MudIconButton Icon="@Icons.Material.Filled.Check" Color="Color.Primary" Size="Size.Small"
+                             Disabled="@_isSavingCustomer" OnClick="SaveCustomer" />
+            </MudTooltip>
+          }
+          else
+          {
+            <MudText Typo="Typo.body1" Class="flex-grow-1 align-self-center">
+              @DeviceDisplay.GetCustomerDisplay(Device)
+            </MudText>
+            @if (_canEditCustomer)
+            {
+              <MudTooltip Text="Edit Customer">
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Default" Size="Size.Small"
+                               OnClick="StartEditCustomer" />
+              </MudTooltip>
+            }
+          }
+        </div>
 
         <MudText Typo="Typo.subtitle1" Color="Color.Secondary">
           Online Status:
