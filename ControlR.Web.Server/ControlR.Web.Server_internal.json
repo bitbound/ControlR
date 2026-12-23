@@ -6652,15 +6652,7 @@
           "200": {
             "description": "OK"
           }
-        },
-        "security": [
-          {
-            "Cookie": [ ]
-          },
-          {
-            "PersonalAccessToken": [ ]
-          }
-        ]
+        }
       }
     },
     "/Account/PasskeyRequestOptions": {

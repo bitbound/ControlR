@@ -121,6 +121,9 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
     var manageApi = await httpClient.GetAsync($"{HttpConstants.Internal.AuthEndpoint}/manage/info", TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.Forbidden, manageApi.StatusCode);
 
+    var passkeyOptions = await httpClient.PostAsync("/Account/PasskeyCreationOptions", content: null, TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.Forbidden, passkeyOptions.StatusCode);
+
     var usersApi = await httpClient.GetAsync(HttpConstants.Internal.UsersEndpoint, TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.Forbidden, usersApi.StatusCode);
 
