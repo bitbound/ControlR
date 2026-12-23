@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using ControlR.Web.Server.Data.Entities;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Http;
@@ -51,15 +52,16 @@ public class PasskeyCeremonyEndpointTests(ITestOutputHelper output)
     var tenant = await testServer.Services.CreateTestTenant();
     var user = await testServer.Services.CreateTestUser(tenant.Id, email: "local@test.local");
 
-    // PasskeyCreationOptions now sits behind RequireFullSession, so an anonymous client never
-    // reaches the local-auth branch. A full-session cookie does.
+    // The creation endpoint requires a full session and an antiforgery token. Request options
+    // serves sign-in, so its client stays anonymous.
     using var httpClient = await CreateAuthenticatedClient(testServer, user);
+    await AddAntiforgeryAsync(httpClient);
     var creationResponse = await httpClient.PostAsync(
       "/Account/PasskeyCreationOptions",
       content: null,
       TestContext.Current.CancellationToken);
     output.WriteLine($"/Account/PasskeyCreationOptions returned {(int)creationResponse.StatusCode} {creationResponse.StatusCode}.");
-    Assert.NotEqual(HttpStatusCode.NotFound, creationResponse.StatusCode);
+    Assert.True(creationResponse.IsSuccessStatusCode);
 
     using var anonClient = await testServer.GetHttpClient();
     var requestOptionsUrl = $"/Account/PasskeyRequestOptions?username={Uri.EscapeDataString(user.Email!)}";
@@ -89,6 +91,28 @@ public class PasskeyCeremonyEndpointTests(ITestOutputHelper output)
       TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+  }
+
+  private static async Task AddAntiforgeryAsync(HttpClient client)
+  {
+    var loginResponse = await client.GetAsync("/Account/Login", TestContext.Current.CancellationToken);
+    var loginHtml = await loginResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+    var input = Regex.Match(loginHtml, @"<input[^>]*name=""__RequestVerificationToken""[^>]*>");
+    var token = Regex.Match(input.Value, @"value=""([^""]*)""");
+    Assert.True(token.Success);
+
+    var antiforgeryCookies = string.Join(
+      "; ",
+      loginResponse.Headers.NonValidated["Set-Cookie"]
+        .Select(raw => raw.Split(';')[0])
+        .Where(pair => pair?.StartsWith(".AspNetCore.Antiforgery", StringComparison.Ordinal) == true));
+    Assert.False(string.IsNullOrEmpty(antiforgeryCookies));
+
+    var identityCookies = client.DefaultRequestHeaders.TryGetValues("Cookie", out var values) ? string.Join("; ", values) : string.Empty;
+    client.DefaultRequestHeaders.Remove("Cookie");
+    client.DefaultRequestHeaders.Add("Cookie", $"{identityCookies}; {antiforgeryCookies}");
+    client.DefaultRequestHeaders.Add("RequestVerificationToken", token.Groups[1].Value);
   }
 
   private static async Task<HttpClient> CreateAuthenticatedClient(TestWebServer testServer, AppUser user)

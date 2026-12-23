@@ -202,7 +202,7 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
 
     using var fullSessionClient = await SignInAsync(testApp, user.Email!);
     var fullSessionPage = await fullSessionClient.GetAsync("/password-change-required", TestContext.Current.CancellationToken);
-    Assert.DoesNotContain("Account/AccessDenied", fullSessionPage.Headers.Location?.OriginalString ?? string.Empty, StringComparison.Ordinal);
+    Assert.Equal(HttpStatusCode.OK, fullSessionPage.StatusCode);
   }
 
   [Fact]
