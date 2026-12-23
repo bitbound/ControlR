@@ -12,10 +12,11 @@ public interface IAgentInstaller
   Task<AgentInstallResult> Install(AgentInstallRequest request);
 
   /// <summary>
-  /// Whether this brand and instance already has its service definition on this machine. A caller uses
-  /// this before an install to learn whether a later failure has anything running to put back.
+  /// Whether this brand and instance already has its service definition on this machine. A failed
+  /// install consults this to decide whether it has anything to put back.
   /// </summary>
   bool IsAgentServiceRegistered();
+
   Task RepairDesktopClient(AgentInstallRequest request);
 
   /// <summary>

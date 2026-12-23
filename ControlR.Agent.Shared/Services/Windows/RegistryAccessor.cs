@@ -109,7 +109,7 @@ internal class RegistryAccessor(
     try
     {
       using var serviceKey =
-        Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{serviceName}", false);
+        Registry.LocalMachine.OpenSubKey(GetServiceKeyPath(serviceName), false);
 
       // ImagePath is REG_EXPAND_SZ, so a value written by another installer can still carry the
       // environment markers rather than the resolved path.
@@ -130,7 +130,7 @@ internal class RegistryAccessor(
     try
     {
       using var serviceKey =
-        Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{serviceName}", false);
+        Registry.LocalMachine.OpenSubKey(GetServiceKeyPath(serviceName), false);
 
       return serviceKey is not null;
     }
@@ -167,7 +167,7 @@ internal class RegistryAccessor(
     try
     {
       using var baseKey =
-        Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{serviceName}", true);
+        Registry.LocalMachine.OpenSubKey(GetServiceKeyPath(serviceName), true);
 
       if (baseKey is null)
       {
@@ -212,4 +212,7 @@ internal class RegistryAccessor(
       logger.LogError(ex, "Error while enabling SoftwareSASGeneration.");
     }
   }
+
+  private static string GetServiceKeyPath(string serviceName) =>
+    $@"SYSTEM\CurrentControlSet\Services\{serviceName}";
 }

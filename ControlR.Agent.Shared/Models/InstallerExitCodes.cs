@@ -1,10 +1,8 @@
 namespace ControlR.Agent.Shared.Models;
 
 /// <summary>
-/// Exit codes returned by the agent installer process. These are a process contract between the
-/// installer and whatever launched it, such as a shell or a deploy script. They are not part of the
-/// REST API and never cross a network boundary, so they live with the installer code rather than in
-/// the API contracts.
+/// Exit codes the agent installer process returns. A script that launches the installer reads these to
+/// tell one failure from another.
 /// </summary>
 public static class InstallerExitCodes
 {

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Net;
 using System.Text.Json.Nodes;
 using ControlR.Agent.Shared.Models;
 using ControlR.Agent.Shared.Options;
@@ -35,6 +36,14 @@ internal abstract class AgentInstallerBase(
   protected IFileSystemPathProvider FilesystemPathProvider { get; } = fileSystemPathProvider;
   protected ILogger<AgentInstallerBase> Logger { get; } = logger;
   protected IProcessManager ProcessManager { get; } = processManager;
+
+  /// <summary>
+  /// Whether this brand and instance already has its service definition on this machine.
+  /// </summary>
+  public virtual bool IsAgentServiceRegistered()
+  {
+    return FileSystem.FileExists(FilesystemPathProvider.GetServiceFilePath());
+  }
 
   /// <summary>
   /// Starts the service of the install being replaced. Used to roll back when this install cannot
@@ -116,6 +125,22 @@ internal abstract class AgentInstallerBase(
 
     Logger.LogInformation("Removed the {PreviousBrandName} install.", previousBrandName);
     return Result.Ok();
+  }
+
+  // The server states the key refusal in its status and reason. A revocation answers 403, while an
+  // expired or spent key answers 400 with text naming which, so those two are told apart by the reason.
+  // Every other failure is a device creation failure.
+  internal static int ClassifyDeviceCreationFailure(ApiResult createResult)
+  {
+    return createResult.StatusCode switch
+    {
+      HttpStatusCode.NotFound => InstallerExitCodes.InstallerKeyNotFound,
+      HttpStatusCode.Unauthorized => InstallerExitCodes.InstallerKeyInvalidSecret,
+      HttpStatusCode.Forbidden when Mentions(createResult.Reason, "revoked") => InstallerExitCodes.InstallerKeyRevoked,
+      HttpStatusCode.BadRequest when Mentions(createResult.Reason, "expired") => InstallerExitCodes.InstallerKeyExpired,
+      HttpStatusCode.BadRequest when Mentions(createResult.Reason, "no allowed installs") => InstallerExitCodes.InstallerKeyExhausted,
+      _ => InstallerExitCodes.DeviceCreationFailed,
+    };
   }
 
   protected static string GetAgentPath(string installDirectory, SystemPlatform platform, string brandName)
@@ -201,14 +226,14 @@ internal abstract class AgentInstallerBase(
   /// agent may hold the device's connection on the server, and both would otherwise keep taking it, so
   /// the caller has to be able to refuse to continue when this fails.
   /// </summary>
-  protected async Task<Result> StopPreviousBrandService(
+  protected async Task<AgentInstallResult> StopPreviousBrandService(
     string? previousPublisher,
     string? previousBrandName,
     string? previousInstanceId)
   {
     if (string.IsNullOrWhiteSpace(previousBrandName))
     {
-      return Result.Ok();
+      return AgentInstallResult.Ok(AgentInstallOutcome.Installed);
     }
 
     using var _ = Logger.BeginMemberScope();
@@ -230,9 +255,11 @@ internal abstract class AgentInstallerBase(
         "Could not stop the {PreviousBrandName} service: {Reason}. Starting this install anyway would leave both signing as the same device.",
         previousBrandName,
         result.Reason);
+
+      return AgentInstallResult.Fail(InstallerExitCodes.StopPreviousBrandFailed, $"Failed to stop the {previousBrandName} install being replaced.");
     }
 
-    return result;
+    return AgentInstallResult.Ok(AgentInstallOutcome.Installed);
   }
 
   protected Result StopProcesses(string targetAgentPath, string? targetDesktopClientPath = null)
@@ -352,23 +379,6 @@ internal abstract class AgentInstallerBase(
     Logger.LogInformation("Writing bundle hash to {BundleHashPath}.", bundleHashPath);
     FileSystem.CreateDirectory(settingsDirectory);
     await FileSystem.WriteAllTextAsync(bundleHashPath, bundleSha256.Trim());
-  }
-
-  // The server states the cause in the status and reason, so the exit code follows them instead of
-  // guessing from the message alone. A refused key answers 403 for a revocation and 400 for a key that
-  // ran out of time or installs, so those two are told apart by the reason. Every other failure is a
-  // device creation failure.
-  private static int ClassifyDeviceCreationFailure(ApiResult createResult)
-  {
-    return createResult.StatusCode switch
-    {
-      System.Net.HttpStatusCode.NotFound => InstallerExitCodes.InstallerKeyNotFound,
-      System.Net.HttpStatusCode.Unauthorized => InstallerExitCodes.InstallerKeyInvalidSecret,
-      System.Net.HttpStatusCode.Forbidden when Mentions(createResult.Reason, "revoked") => InstallerExitCodes.InstallerKeyRevoked,
-      (System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.BadRequest) when Mentions(createResult.Reason, "expired") => InstallerExitCodes.InstallerKeyExpired,
-      (System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.BadRequest) when Mentions(createResult.Reason, "no allowed installs") => InstallerExitCodes.InstallerKeyExhausted,
-      _ => InstallerExitCodes.DeviceCreationFailed,
-    };
   }
 
   private static bool Mentions(string? reason, string phrase)

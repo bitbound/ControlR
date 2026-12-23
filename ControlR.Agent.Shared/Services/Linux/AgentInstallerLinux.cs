@@ -193,9 +193,10 @@ internal class AgentInstallerLinux(
         request.PreviousPublisher,
         request.PreviousBrandName,
         request.PreviousInstanceId);
+
       if (!stopPreviousBrandResult.IsSuccess)
       {
-        return AgentInstallResult.Fail(InstallerExitCodes.StopPreviousBrandFailed, $"Failed to stop the {request.PreviousBrandName} install being replaced.");
+        return stopPreviousBrandResult;
       }
 
       // The replaced install's agent cannot be trusted to kill its own login screen client. Older
@@ -212,7 +213,7 @@ internal class AgentInstallerLinux(
 
         if (!stopPreviousDesktopResult.IsSuccess)
         {
-          return AgentInstallResult.Fail(InstallerExitCodes.StopPreviousBrandDesktopFailed, $"Failed to stop the {request.PreviousBrandName} desktop client service being replaced.");
+          return AgentInstallResult.Fail(InstallerExitCodes.StopPreviousBrandDesktopFailed, stopPreviousDesktopResult.Reason);
         }
       }
 
@@ -255,11 +256,6 @@ internal class AgentInstallerLinux(
     {
       _installLock.Release();
     }
-  }
-
-  public bool IsAgentServiceRegistered()
-  {
-    return _fileSystem.FileExists(FilesystemPathProvider.GetServiceFilePath());
   }
 
   public async Task RepairDesktopClient(AgentInstallRequest request)

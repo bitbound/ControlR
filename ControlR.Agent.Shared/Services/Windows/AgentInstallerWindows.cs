@@ -205,9 +205,10 @@ internal class AgentInstallerWindows(
         request.PreviousPublisher,
         request.PreviousBrandName,
         request.PreviousInstanceId);
+
       if (!stopPreviousBrandResult.IsSuccess)
       {
-        return AgentInstallResult.Fail(InstallerExitCodes.StopPreviousBrandFailed, $"Failed to stop the {request.PreviousBrandName} install being replaced.");
+        return stopPreviousBrandResult;
       }
 
       var startResult = await StartService();
@@ -220,7 +221,7 @@ internal class AgentInstallerWindows(
         // was already running. Nothing else between the repoint and here can fail without that recovery
         // still working from what this install wrote.
         await RestoreOriginalRegistration(serviceName, relocatedFrom);
-        return AgentInstallResult.Fail(InstallerExitCodes.StartServiceFailed, startResult.Exception ?? new InvalidOperationException(startResult.Reason), startResult.Reason);
+        return AgentInstallResult.Fail(InstallerExitCodes.StartServiceFailed, startResult.Reason);
       }
 
       if (relocation is not null)
@@ -244,7 +245,7 @@ internal class AgentInstallerWindows(
     }
   }
 
-  public bool IsAgentServiceRegistered()
+  public override bool IsAgentServiceRegistered()
   {
     return _registryAccessor.ServiceKeyExists(GetServiceName());
   }

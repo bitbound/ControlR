@@ -105,9 +105,6 @@ internal class AgentInstallerMac(
           },
           tryCount: 5,
           retryDelay: TimeSpan.FromSeconds(1));
-
-        SetExecutablePermissions(appBundleInstallPath);
-
       }
       catch (Exception ex)
       {
@@ -121,6 +118,8 @@ internal class AgentInstallerMac(
           _fileSystem.DeleteDirectory(tempExtractDirectory, true);
         }
       }
+
+      SetExecutablePermissions(appBundleInstallPath);
 
       var sourceAgentPath = GetSourceAgentPath(appBundleInstallPath);
 
@@ -161,9 +160,10 @@ internal class AgentInstallerMac(
         request.PreviousPublisher,
         request.PreviousBrandName,
         request.PreviousInstanceId);
+
       if (!stopPreviousBrandResult.IsSuccess)
       {
-        return AgentInstallResult.Fail(InstallerExitCodes.StopPreviousBrandFailed, $"Failed to stop the {request.PreviousBrandName} install being replaced.");
+        return stopPreviousBrandResult;
       }
 
       try
@@ -209,11 +209,6 @@ internal class AgentInstallerMac(
     {
       _installLock.Release();
     }
-  }
-
-  public bool IsAgentServiceRegistered()
-  {
-    return _fileSystem.FileExists(FilesystemPathProvider.GetServiceFilePath());
   }
 
   public async Task RepairDesktopClient(AgentInstallRequest request)
