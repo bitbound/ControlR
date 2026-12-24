@@ -23,4 +23,4 @@ None.
 
 ## Internal
 
-None.
+- ControlR now includes a WebRTC data-channel library, parked for future use and not yet connected to any live service.
