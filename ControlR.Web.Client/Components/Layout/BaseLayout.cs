@@ -43,6 +43,7 @@ public abstract class BaseLayout : LayoutComponentBase, IAsyncDisposable
   protected bool DrawerOpen { get; set; } = true;
   protected bool IsAuthenticated { get; set; }
   protected bool IsDarkMode { get; set; } = true;
+  protected bool IsFullSession { get; set; }
   [CascadingParameter(Name = "AcceptsInteractiveRouting")]
   protected bool IsInteractiveRoutingPage { get; set; }
   protected bool IsMainUiDisabled { get; private set; }
@@ -115,6 +116,7 @@ public abstract class BaseLayout : LayoutComponentBase, IAsyncDisposable
 
     var authState = await AuthState.GetAuthenticationStateAsync();
     IsAuthenticated = authState.User.Identity?.IsAuthenticated ?? false;
+    IsFullSession = authState.User.HasClaim(SessionPolicies.FullSessionClaimType, "true");
 
     // Load the user's stored theme preference in both SSR and WASM paths.
     if (IsAuthenticated)

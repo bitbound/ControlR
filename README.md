@@ -274,9 +274,13 @@ To create a PAT, follow these steps:
 5. Add the token to the `x-personal-token` header in your API requests.
 
 ## Logon Tokens
-Logon Tokens are time-limited, single-use tokens that allow you to create an authenticated browser session with a **specific device**.  Coupled with PATs, this allows you to create an integration that can open a browser tab to access a particular device.
+Logon Tokens are time-limited, single-use tokens that open an authenticated browser session for a **specific device**.
 
-See the `/api/logon-tokens` endpoint in the API spec.  A successful response includes the full URL, including the logon token, that can be opened in the browser to access the target device.
+Use `/api/v1/logon-tokens/user` for an existing internal account. A caller can create a token for their own account, or for any account in the tenant when they hold `tenant.permissions.write`. The account is only a sign-in identity, and all authority in the session comes from the token's grants.
+
+Use `/api/v1/logon-tokens/external` when the user comes from an external system and has no ControlR account. The server creates a transient guest account with no permissions, and the token's grants decide what the session can do.
+
+A successful response includes the full URL, including the logon token, that can be opened in the browser to access the target device. Without explicit permissions, the token can only view the device.
 
 Remember that the token is single-use, so the URL can only be accessed once.
 

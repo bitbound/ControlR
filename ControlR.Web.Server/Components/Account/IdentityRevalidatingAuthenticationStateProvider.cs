@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Claims;
 using ControlR.Web.Client.StateManagement;
+using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Services.Authorization;
 using Microsoft.AspNetCore.Components;
@@ -155,6 +156,15 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
         "User is authenticated but not found in the database. Username: {UserName}",
         principal.Identity?.Name);
     }
+    if (!principal.HasClaim(claim => claim.Type == PrincipalClaimTypes.CredentialId))
+    {
+      userInfo.Claims.Add(new UserClaim
+      {
+        Type = SessionPolicies.FullSessionClaimType,
+        Value = "true"
+      });
+    }
+
     _state.PersistAsJson(PersistentStateKeys.UserInfo, userInfo);
   }
 
@@ -177,13 +187,21 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
 
       var grantedPolicies = await evaluator.GetGrantedPolicies(principal, CancellationToken.None);
 
+      var projectedClaims = grantedPolicies
+        .Select(policyName => new Claim(PermissionPolicies.ClientPolicyClaimType, policyName))
+        .Append(new Claim(PermissionPolicies.ClientPolicyProjectionClaimType, "true"))
+        .ToList();
+
+      if (!state.User.HasClaim(claim => claim.Type == PrincipalClaimTypes.CredentialId))
+      {
+        projectedClaims.Add(new Claim(SessionPolicies.FullSessionClaimType, "true"));
+      }
+
       // A second identity on a copy of the principal, so HttpContext.User is never mutated. Components
       // read the grants through ClaimsPrincipal.HasClaim, which scans every identity.
       var projected = new ClaimsPrincipal(state.User);
       projected.AddIdentity(new ClaimsIdentity(
-        grantedPolicies
-          .Select(policyName => new Claim(PermissionPolicies.ClientPolicyClaimType, policyName))
-          .Append(new Claim(PermissionPolicies.ClientPolicyProjectionClaimType, "true")),
+        projectedClaims,
         state.User.Identity?.AuthenticationType));
 
       return new AuthenticationState(projected);
@@ -193,9 +211,19 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider : Revalida
       // Rendering must survive a failed evaluation. Marking the principal as projected with no
       // grants fails every client gate closed instead of falling through to live evaluation.
       _logger.LogError(ex, "Could not project client policies for principal {UserName}.", state.User.Identity?.Name ?? "<unknown>");
+      var failedClaims = new List<Claim>
+      {
+        new(PermissionPolicies.ClientPolicyProjectionClaimType, "true")
+      };
+
+      if (!state.User.HasClaim(claim => claim.Type == PrincipalClaimTypes.CredentialId))
+      {
+        failedClaims.Add(new Claim(SessionPolicies.FullSessionClaimType, "true"));
+      }
+
       var failed = new ClaimsPrincipal(state.User);
       failed.AddIdentity(new ClaimsIdentity(
-        [new Claim(PermissionPolicies.ClientPolicyProjectionClaimType, "true")],
+        failedClaims,
         state.User.Identity?.AuthenticationType));
       return new AuthenticationState(failed);
     }

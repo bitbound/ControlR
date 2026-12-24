@@ -1,7 +1,9 @@
 using Asp.Versioning;
 using ControlR.Web.Client;
+using ControlR.Web.Server.Authn;
 using ControlR.Web.Server.Authz.Permissions;
 using ControlR.Web.Server.Extensions.Dtos.V1;
+using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.LogonTokens;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
@@ -96,6 +98,7 @@ public class LogonTokensController : ControllerBase
   public async Task<ActionResult<V1Dtos.LogonTokenResponseDto>> CreateForUser(
     [FromServices] AppDb appDb,
     [FromServices] IAuthorizationService authorizationService,
+    [FromServices] IPermissionEvaluator permissionEvaluator,
     [FromServices] ILogonTokenScopeService logonTokenScopeService,
     [FromServices] IPublicUrlProvider publicUrlProvider,
     [FromBody] V1Dtos.CreateLogonTokenForUserRequestDto request)
@@ -133,6 +136,32 @@ public class LogonTokensController : ControllerBase
         detail: "Caller principal not found.",
         statusCode: StatusCodes.Status400BadRequest,
         title: V1ProblemTitles.InvalidRequest);
+    }
+
+    // The session wears the named user's identity, so naming another user is an impersonation
+    // decision. Only the user themselves or a holder of tenant.permissions.write may do it.
+    var callerIsTarget = string.Equals(
+        User.GetPrincipalType(),
+        PrincipalClaimValues.User,
+        StringComparison.Ordinal) &&
+      User.TryGetPrincipalId(out var callerPrincipalId) &&
+      callerPrincipalId == request.UserId;
+
+    if (!callerIsTarget)
+    {
+      var canTargetOthers = await permissionEvaluator.Evaluate(
+        creator,
+        PermissionNames.TenantPermissionsWrite,
+        new ResourceDescriptor(
+          PermissionScopeKind.Tenant,
+          request.TenantId,
+          request.TenantId),
+        HttpContext.RequestAborted);
+
+      if (!canTargetOthers.Allowed)
+      {
+        return Forbid();
+      }
     }
 
     // Resolved before the token is minted, so a server without a public origin leaves nothing behind.

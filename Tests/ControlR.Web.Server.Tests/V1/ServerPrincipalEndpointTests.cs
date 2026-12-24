@@ -2,6 +2,7 @@ using ControlR.Libraries.Api.Contracts.Dtos.ServerApi.V1;
 using ControlR.Web.Server.Api.V1;
 using ControlR.Web.Server.Data;
 using ControlR.Web.Server.Services;
+using ControlR.Web.Server.Services.Authorization;
 using ControlR.Web.Server.Services.LogonTokens;
 using ControlR.Web.Server.Tests.Helpers;
 using Microsoft.AspNetCore.Authorization;
@@ -56,6 +57,7 @@ public class ServerPrincipalEndpointTests(ITestOutputHelper testOutput)
     var result = await controller.CreateForUser(
       services.GetRequiredService<AppDb>(),
       services.GetRequiredService<IAuthorizationService>(),
+      services.GetRequiredService<IPermissionEvaluator>(),
       services.GetRequiredService<ILogonTokenScopeService>(),
       services.GetRequiredService<IPublicUrlProvider>(),
       new CreateLogonTokenForUserRequestDto(device.Id, tenant.Id, user.Id, ExpirationMinutes: 15));

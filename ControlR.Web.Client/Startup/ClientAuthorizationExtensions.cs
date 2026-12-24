@@ -12,6 +12,10 @@ public static class ClientAuthorizationExtensions
           .RequireAuthenticatedUser()
           .RequireClaim(PermissionPolicies.ClientPolicyClaimType, policyName));
       }
+
+      options.AddPolicy(SessionPolicies.RequireFullSession, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireClaim(SessionPolicies.FullSessionClaimType, "true"));
     });
 
     return services;
