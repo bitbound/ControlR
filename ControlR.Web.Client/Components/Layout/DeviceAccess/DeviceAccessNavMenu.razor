@@ -1,76 +1,99 @@
 ﻿@inject ILazyInjector<IDeviceState> DeviceAccessState
+@inject ILazyInjector<IControlrInternalApi> ControlrApi
+@inject ISnackbar Snackbar
+@inject NavigationManager NavMan
 
-<MudNavMenu>
-  @if (CanAccess(ClientRoutes.DeviceAccess))
-  {
-  <MudNavLink Disabled="IsDisabled" Href='@($"/device-access?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Home">
-    Overview
-  </MudNavLink>
-  }
+<div class="device-access-nav">
+  <MudNavMenu Class="device-access-nav-items">
+    @if (CanAccess(ClientRoutes.DeviceAccess))
+    {
+    <MudNavLink Disabled="IsDisabled" Href='@($"/device-access?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Home">
+      Overview
+    </MudNavLink>
+    }
 
-  @if (CanAccess(ClientRoutes.DeviceAccessRemoteControl))
-  {
-  <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/remote-control?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.ScreenShare">
-    Remote Control
-  </MudNavLink>
-  }
+    @if (CanAccess(ClientRoutes.DeviceAccessRemoteControl))
+    {
+    <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/remote-control?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.ScreenShare">
+      Remote Control
+    </MudNavLink>
+    }
 
-  @if (CanAccess(ClientRoutes.DeviceAccessTerminal))
-  {
-  <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/terminal?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Terminal">
-    Terminal
-  </MudNavLink>
-  }
+    @if (CanAccess(ClientRoutes.DeviceAccessTerminal))
+    {
+    <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/terminal?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Terminal">
+      Terminal
+    </MudNavLink>
+    }
 
-  @if (CanAccess(ClientRoutes.DeviceAccessChat))
-  {
-  <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/chat?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Chat">
-    Chat
-  </MudNavLink>
-  }
+    @if (CanAccess(ClientRoutes.DeviceAccessChat))
+    {
+    <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/chat?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Chat">
+      Chat
+    </MudNavLink>
+    }
 
-  @if (CanAccess(ClientRoutes.DeviceAccessFileSystem))
-  {
-  <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/file-system?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Folder">
-    File System
-  </MudNavLink>
-  }
+    @if (CanAccess(ClientRoutes.DeviceAccessFileSystem))
+    {
+    <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/file-system?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Folder">
+      File System
+    </MudNavLink>
+    }
 
-  @if (CanAccess(ClientRoutes.DeviceAccessRemoteLogs))
-  {
-  <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/remote-logs?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.TextSnippet">
-    Remote Logs
-  </MudNavLink>
-  }
+    @if (CanAccess(ClientRoutes.DeviceAccessRemoteLogs))
+    {
+    <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/remote-logs?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.TextSnippet">
+      Remote Logs
+    </MudNavLink>
+    }
 
-  @if (CanAccess(ClientRoutes.DeviceAccessVncRelay))
-  {
-  <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/vnc-relay?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Cast">
-    VNC Relay
-  </MudNavLink>
-  }
+    @if (CanAccess(ClientRoutes.DeviceAccessVncRelay))
+    {
+    <MudNavLink Disabled="IsDisabled" Href='@($"/device-access/vnc-relay?deviceId={GetDeviceId()}")' Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Cast">
+      VNC Relay
+    </MudNavLink>
+    }
 
-  @*
-  <MudNavLink Disabled="IsDisabled" Href="/device-access/processes" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.MonitorHeart">
-    Processes
-  </MudNavLink>
+    @*
+    <MudNavLink Disabled="IsDisabled" Href="/device-access/processes" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.MonitorHeart">
+      Processes
+    </MudNavLink>
 
-  <MudNavLink Disabled="IsDisabled" Href="/device-access/registry" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Dataset">
-    Registry
-  </MudNavLink>
+    <MudNavLink Disabled="IsDisabled" Href="/device-access/registry" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Dataset">
+      Registry
+    </MudNavLink>
 
-  <MudNavLink Disabled="IsDisabled" Href="/device-access/events" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Event">
-    Events
-  </MudNavLink>
+    <MudNavLink Disabled="IsDisabled" Href="/device-access/events" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Event">
+      Events
+    </MudNavLink>
 
-  <MudNavLink Disabled="IsDisabled" Href="/device-access/services" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.SettingsApplications">
-    Services
-  </MudNavLink>
+    <MudNavLink Disabled="IsDisabled" Href="/device-access/services" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.SettingsApplications">
+      Services
+    </MudNavLink>
 
-  <MudNavLink Disabled="IsDisabled" Href="/device-access/logs" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.TextSnippet">
-    Logs
-  </MudNavLink> *@
-</MudNavMenu>
+    <MudNavLink Disabled="IsDisabled" Href="/device-access/logs" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.TextSnippet">
+      Logs
+    </MudNavLink> *@
+  </MudNavMenu>
+  <div class="device-access-nav-logout">
+    @if (RendererInfo.IsInteractive && OperatingSystem.IsBrowser())
+    {
+      <button type="button" class="mud-nav-link mud-ripple" @onclick="HandleLogoutClicked">
+        <MudIcon Icon="@Icons.Material.Filled.Logout" Color="Color.Info" Class="mr-3"></MudIcon> Logout
+      </button>
+    }
+    else
+    {
+      <form action="Account/Logout" method="post">
+        <AntiforgeryToken />
+        <input type="hidden" name="ReturnUrl" value="" />
+        <button type="submit" class="mud-nav-link mud-ripple">
+          <MudIcon Icon="@Icons.Material.Filled.Logout" Color="Color.Info" Class="mr-3"></MudIcon> Logout
+        </button>
+      </form>
+    }
+  </div>
+</div>
 
 @code {
   [Parameter]
@@ -88,5 +111,22 @@
       return device.Id.ToString();
     }
     return string.Empty;
+  }
+
+  private async Task HandleLogoutClicked()
+  {
+    if (!RendererInfo.IsInteractive)
+    {
+      return;
+    }
+
+    var result = await ControlrApi.Value.Auth.LogOut();
+    if (!result.IsSuccess)
+    {
+      Snackbar.Add("Logout failed", Severity.Error);
+      return;
+    }
+
+    NavMan.NavigateTo("/", true);
   }
 }

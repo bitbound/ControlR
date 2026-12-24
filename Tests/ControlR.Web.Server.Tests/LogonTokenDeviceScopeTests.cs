@@ -105,6 +105,9 @@ public class LogonTokenDeviceScopeTests(ITestOutputHelper testOutput)
     var firstAccess = await httpClient.GetAsync(logonTokenResult.DeviceAccessUrl, TestContext.Current.CancellationToken);
     Assert.True(firstAccess.IsSuccessStatusCode || firstAccess.StatusCode == HttpStatusCode.Redirect || firstAccess.StatusCode == HttpStatusCode.Found);
 
+    var firstAccessContent = await firstAccess.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+    Assert.Contains("Account/Logout", firstAccessContent, StringComparison.Ordinal);
+
     httpClient.DefaultRequestHeaders.Remove(PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName);
 
     var managePage = await httpClient.GetAsync("/Account/Manage", TestContext.Current.CancellationToken);

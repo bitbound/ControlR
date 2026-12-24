@@ -5,3 +5,19 @@ html {
 body {
   height: 100% !important;
 }
+
+.device-access-nav {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.device-access-nav-items {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.device-access-nav-logout {
+  border-top: 1px solid var(--mud-palette-divider);
+}
