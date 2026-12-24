@@ -276,7 +276,7 @@ To create a PAT, follow these steps:
 ## Logon Tokens
 Logon Tokens are time-limited, single-use tokens that open an authenticated browser session for a **specific device**.
 
-Use `/api/v1/logon-tokens/user` for an existing internal account that holds no permissions. The account is only a sign-in identity, and all authority in the session comes from the token's grants. Do not use this route to give another person the permissions of an account that already has them.
+Use `/api/v1/logon-tokens/user` for an existing internal account. A caller can create a token for their own account, or for any account in the tenant when they hold `tenant.permissions.write`. The account is only a sign-in identity, and all authority in the session comes from the token's grants.
 
 Use `/api/v1/logon-tokens/external` when the user comes from an external system and has no ControlR account. The server creates a transient guest account with no permissions, and the token's grants decide what the session can do.
 

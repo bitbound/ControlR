@@ -605,7 +605,6 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
     var tenant = await testServer.Services.CreateTestTenant();
     await testServer.Services.CreateTestUser(tenant.Id, email: $"seed-{Guid.NewGuid():N}@t.local");
     var caller = await testServer.Services.CreateTestUser(tenant.Id, $"limited-{Guid.NewGuid():N}@t.local");
-    var targetUser = await testServer.Services.CreateTestUser(tenant.Id, $"target-{Guid.NewGuid():N}@t.local");
 
     await SeedAssignment(testServer, tenant.Id, caller.Id, PermissionNames.DeviceLogonTokenCreate);
     await SeedAssignment(testServer, tenant.Id, caller.Id, PermissionNames.DeviceRead);
@@ -624,7 +623,7 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
     var request = new V1Dtos.CreateLogonTokenForUserRequestDto(
       DeviceId: device.Id,
       TenantId: tenant.Id,
-      UserId: targetUser.Id,
+      UserId: caller.Id,
       ExpirationMinutes: 15,
       Permissions: [PermissionNames.DeviceTerminalUse]);
 
@@ -646,6 +645,8 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
       tenant.Id, $"caller-{Guid.NewGuid():N}@t.local", PermissionPresets.DeviceSuperUser);
     var targetUser = await testServer.Services.CreateTestUser(tenant.Id, $"target-{Guid.NewGuid():N}@t.local");
     var device = await testServer.Services.CreateTestDevice(tenant.Id);
+
+    await SeedAssignment(testServer, tenant.Id, caller.Id, PermissionNames.TenantPermissionsWrite);
 
     var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
     var patResult = await patManager.CreateToken(
@@ -683,6 +684,76 @@ public class V1LogonTokenPermissionsTests(ITestOutputHelper testOutput)
     Assert.Contains(PermissionNames.DeviceTerminalUse, grantNames);
     Assert.Contains(PermissionNames.DeviceRead, grantNames);
     Assert.DoesNotContain(PermissionNames.DeviceRemoteControlConnect, grantNames);
+  }
+
+  [Fact]
+  public async Task CreateForUser_TargetsOtherUserWithoutTenantPermissionsWrite_ReturnsForbidden()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    using var httpClient = testServer.Factory.CreateClient();
+
+    var tenant = await testServer.Services.CreateTestTenant();
+    await testServer.Services.CreateTestUser(tenant.Id, email: $"seed-{Guid.NewGuid():N}@t.local");
+    var caller = await testServer.Services.CreateTestUser(
+      tenant.Id, $"caller-{Guid.NewGuid():N}@t.local", PermissionPresets.DeviceSuperUser);
+    var targetUser = await testServer.Services.CreateTestUser(tenant.Id, $"target-{Guid.NewGuid():N}@t.local");
+    var device = await testServer.Services.CreateTestDevice(tenant.Id);
+
+    var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
+    var patResult = await patManager.CreateToken(
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("TargetOtherUser PAT", PersonalAccessTokenPermissionMode.InheritOwner), caller.Id, new PrincipalDescriptor(PrincipalType.User, caller.Id, caller.TenantId));
+    Assert.True(patResult.IsSuccess);
+
+    httpClient.DefaultRequestHeaders.Add(
+      PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,
+      patResult.Value.PlainTextToken);
+
+    var request = new V1Dtos.CreateLogonTokenForUserRequestDto(
+      DeviceId: device.Id,
+      TenantId: tenant.Id,
+      UserId: targetUser.Id,
+      ExpirationMinutes: 15);
+
+    var response = await httpClient.PostAsJsonAsync(
+      $"{HttpConstants.V1.LogonTokensEndpoint}/user", request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+  }
+
+  [Fact]
+  public async Task CreateForUser_TargetsSelf_ReturnsOk()
+  {
+    using var testServer = await TestWebServerBuilder.CreateTestServer(_testOutput);
+    using var httpClient = testServer.Factory.CreateClient();
+
+    var tenant = await testServer.Services.CreateTestTenant();
+    await testServer.Services.CreateTestUser(tenant.Id, email: $"seed-{Guid.NewGuid():N}@t.local");
+    var caller = await testServer.Services.CreateTestUser(tenant.Id, $"self-{Guid.NewGuid():N}@t.local");
+
+    await SeedAssignment(testServer, tenant.Id, caller.Id, PermissionNames.DeviceLogonTokenCreate);
+    await SeedAssignment(testServer, tenant.Id, caller.Id, PermissionNames.DeviceRead);
+
+    var device = await testServer.Services.CreateTestDevice(tenant.Id);
+
+    var patManager = testServer.Services.GetRequiredService<IPersonalAccessTokenManager>();
+    var patResult = await patManager.CreateToken(
+      new InternalDtos.CreatePersonalAccessTokenRequestDto("SelfTarget PAT", PersonalAccessTokenPermissionMode.InheritOwner), caller.Id, new PrincipalDescriptor(PrincipalType.User, caller.Id, caller.TenantId));
+    Assert.True(patResult.IsSuccess);
+
+    httpClient.DefaultRequestHeaders.Add(
+      PersonalAccessTokenAuthenticationSchemeOptions.DefaultHeaderName,
+      patResult.Value.PlainTextToken);
+
+    var request = new V1Dtos.CreateLogonTokenForUserRequestDto(
+      DeviceId: device.Id,
+      TenantId: tenant.Id,
+      UserId: caller.Id,
+      ExpirationMinutes: 15);
+
+    var response = await httpClient.PostAsJsonAsync(
+      $"{HttpConstants.V1.LogonTokensEndpoint}/user", request, TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
   }
 
   private static async Task SeedAssignment(
