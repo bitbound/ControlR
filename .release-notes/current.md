@@ -11,10 +11,11 @@
 - On phones, the Input menu has buttons that hold Win, Ctrl, Alt, and other modifier keys until you press another key, plus quick buttons for Del, Esc, and Tab.
 - Each device now reports a machine identifier and where it came from, available on the device API responses.
 - You can now assign or change a device's customer from the device overview.
+- You can now log out from the device access menu.
 
 ## Fixes
 
-None.
+- This release includes a security fix. Update as soon as possible.
 
 ## Removals
 
